@@ -42,32 +42,26 @@ interface Tip {
 }
 
 /**
- * The page's clock over its wallet's node, so N mounted surfaces cost one poll rather than N. A
- * read waits for the wallet, so a view subscribes once the wallet is built. `now` is the device
- * clock the lead is measured against, ms epoch.
+ * The page's clock over its wallet's node, so N mounted surfaces cost one poll rather than N. It
+ * reads once the wallet is built. `now` is the device clock the lead is measured against, ms epoch.
  */
 export function chainClock(
   query: QueryFactory,
-  wallet: Pick<Service<{ node: AztecNode }>, "ready">,
+  wallet: Service<{ node: AztecNode }>,
   now: () => number,
 ): ChainClock {
-  return subscribedTime(
-    nodeTip(query, async (signal) => (await wallet.ready(signal)).node),
-    now,
-  )
+  return subscribedTime(nodeTip(query, wallet), now)
 }
 
-function nodeTip(
-  query: QueryFactory,
-  nodeOf: (signal: AbortSignal) => Promise<AztecNode>,
-): QueryEntry<Tip> {
-  const tip: QueryEntry<Tip> = query<[], Tip>("chainClock", {
+function nodeTip(query: QueryFactory, wallet: Service<{ node: AztecNode }>): QueryEntry<Tip> {
+  const needs = { wallet }
+  const tip: QueryEntry<Tip> = query<[], Tip, typeof needs>("chainClock", {
+    needs,
     /**
      * A block number is ~26x smaller on the wire than block data, so the tip is what gets polled
      * and the header is fetched only when it moves.
      */
-    async load(signal) {
-      const node = await nodeOf(signal)
+    async load(_signal, { wallet: { node } }) {
       const block = Number(await node.getBlockNumber())
       const held = tip.get()
       // A new object, so a subscriber can tell this read from a failed one that kept the value.

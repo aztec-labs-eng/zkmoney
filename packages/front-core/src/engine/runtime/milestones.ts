@@ -7,6 +7,7 @@
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../core/services/transactions/TransferEventScanner"
 import { logger } from "../../utils/logger"
 import type { CatchUp } from "../store/catchUp"
+import { liveStore } from "../store/liveStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 
 /** Never shorter than the scanner's catch-up read: waiters would flood the first note discovery. */
@@ -67,6 +68,11 @@ export interface Milestones {
   reached(milestone: Milestone): boolean
   /** True once each milestone is reached or its wait ran out; false on abort or `stop`. */
   after(after: After, signal?: AbortSignal): Promise<boolean>
+  /**
+   * True once `after` would resolve true, and then for good. Its waits run while it is subscribed,
+   * and start again on the next subscribe.
+   */
+  passed(after: After): ReadonlyStore<boolean>
   stop(): void
 }
 
@@ -172,6 +178,32 @@ export function createMilestones(deps: {
       signal.addEventListener("abort", aborted)
     })
 
+  async function after(steps: After, signal?: AbortSignal): Promise<boolean> {
+    const stop = new AbortController()
+    const abort = () => stop.abort()
+    const sources = [signal, ended.signal]
+    for (const s of sources) s?.addEventListener("abort", abort)
+    if (sources.some((s) => s?.aborted)) abort()
+    try {
+      // Always yields, so a mark issued beside the call is seen.
+      await Promise.resolve()
+      for (const [m, wait] of Object.entries(steps) as [Milestone, Wait][]) {
+        const catchingUp = state.get().syncOpenedAt !== undefined
+        const bound = wait === true ? BOUNDS[m] : wait
+        const ms =
+          typeof bound === "number"
+            ? bound
+            : catchingUp
+            ? bound.whenCatchingUp
+            : bound.ms ?? BOUNDS[m]
+        if (!(await reachedWithin(m, ms, stop.signal))) return false
+      }
+      return !stop.signal.aborted
+    } finally {
+      for (const s of sources) s?.removeEventListener("abort", abort)
+    }
+  }
+
   return {
     sync: derived(
       [state.readonly],
@@ -185,31 +217,18 @@ export function createMilestones(deps: {
       write((s) => ({ ...s, [of]: { done, total } }))
     },
     reached: (m) => has(state.get(), m),
-    async after(after, signal) {
-      const stop = new AbortController()
-      const abort = () => stop.abort()
-      const sources = [signal, ended.signal]
-      for (const s of sources) s?.addEventListener("abort", abort)
-      if (sources.some((s) => s?.aborted)) abort()
-      try {
-        // Always yields, so a mark issued beside the call is seen.
-        await Promise.resolve()
-        for (const [m, wait] of Object.entries(after) as [Milestone, Wait][]) {
-          const catchingUp = state.get().syncOpenedAt !== undefined
-          const bound = wait === true ? BOUNDS[m] : wait
-          const ms =
-            typeof bound === "number"
-              ? bound
-              : catchingUp
-              ? bound.whenCatchingUp
-              : bound.ms ?? BOUNDS[m]
-          if (!(await reachedWithin(m, ms, stop.signal))) return false
-        }
-        return !stop.signal.aborted
-      } finally {
-        for (const s of sources) s?.removeEventListener("abort", abort)
-      }
-    },
+    after,
+    passed: (wait) =>
+      liveStore(
+        Object.keys(wait).every((m) => has(state.get(), m as Milestone)),
+        {
+          whileSubscribed: (set) => {
+            const unsubscribed = new AbortController()
+            void after(wait, unsubscribed.signal).then((over) => over && set(true))
+            return () => unsubscribed.abort()
+          },
+        },
+      ),
     stop() {
       ended.abort()
       unwatch()

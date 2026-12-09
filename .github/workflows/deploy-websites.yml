@@ -16,7 +16,7 @@ on:
     branches: [main]
     paths:
       - "packages/marketing-web/**"
-      - "packages/desktop-download-web/**"
+      - "packages/docs/**"
       - "packages/auth-web/**"
       - "packages/design-system/**"
       # The donation card bundles these sources (packages/marketing-web/src/xcard/cardSource.ts).
@@ -83,7 +83,7 @@ jobs:
         with:
           install-args: >-
             --filter "@obsidion/marketing-web..."
-            --filter "@obsidion/desktop-download-web..."
+            --filter "@obsidion/docs..."
             --filter "@obsidion/auth-web..."
 
       # CI does not block a push to main, so the sites' own checks gate publication here.
@@ -91,7 +91,7 @@ jobs:
         run: |
           pnpm --filter @obsidion/marketing-web typecheck
           pnpm --filter @obsidion/marketing-web test
-          pnpm --filter @obsidion/desktop-download-web typecheck
+          pnpm --filter @obsidion/docs typecheck
 
       - name: Build marketing
         run: pnpm --filter @obsidion/marketing-web build
@@ -100,7 +100,7 @@ jobs:
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
 
       - name: Build download and docs
-        run: .github/scripts/static-sites-prepare.sh packages/desktop-download-web
+        run: .github/scripts/static-sites-prepare.sh packages/docs
         env:
           DOWNLOAD_WEB_TARGET: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
 
@@ -116,8 +116,9 @@ jobs:
       - name: Publish marketing
         run: .github/scripts/marketing-web-publish.sh "$TARGET"
 
+      # The hosting facts name the site desktop-download-web, not its folder (iac/websites/desktop-download-web.tf).
       - name: Publish download and docs
-        run: .github/scripts/static-sites-publish.sh "$TARGET" packages/desktop-download-web
+        run: .github/scripts/static-sites-publish.sh "$TARGET" packages/docs desktop-download-web
 
       - name: Publish auth
         if: env.TARGET == 'prod'

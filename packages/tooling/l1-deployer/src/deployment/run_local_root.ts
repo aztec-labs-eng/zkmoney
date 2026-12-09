@@ -4,9 +4,9 @@ import path from 'node:path';
 import { type Abi, type Hex, concat, createPublicClient, encodeDeployData, http, keccak256, toHex } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
 
+import type { BridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import type { OxideBridge } from '../bridge/bridges_file.js';
 import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
-import { parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { withPinFork } from '../feature/feature_pins.js';
 import { type ClaimFpcSeed, feesInputs, feesJar } from '../fees/fees.js';
@@ -47,7 +47,6 @@ const create2Factory = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
 const priceFeedAnswer = 3_000n * 10n ** 8n;
 
 type UnitIds = {
-  bridgeFactory: string;
   channel: string;
   accounts: string;
   forwardingTable: string;
@@ -301,7 +300,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const tag = localTag(bridgesBytes, chain.genesisHash, overrides);
   const workspace = `local-${tag}`;
   const ids: UnitIds = {
-    bridgeFactory: 'bfc-local',
     channel: `chn-${tag}`,
     accounts: `acc-${tag}`,
     forwardingTable: `ftb-${tag}`,
@@ -348,40 +346,27 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   };
   const store = emptyStore();
   const { jar } = feesJar(environment, ids.fees, common);
-  // The caps of Oxide's local bridges: those of the v6-prod bridges, for a token with 18 decimals.
+  // The transaction cap of Oxide's local bridges: that of the v6-prod bridges, for a token with 18 decimals.
   const txAmountCap = '5166000000000000000000';
+  // The local gadgets take no fee and pay no subsidy.
+  const gadgets: BridgeGadgets = {
+    withdrawalSubsidyEnabled: false,
+    withdrawalPriceFeedAddress: priceFeed,
+    withdrawalPriceFeedCodeHash: liveCodeHash(priceFeed, rpc),
+    withdrawalFee: '0',
+    pricing: {
+      withdrawalSubsidyStartPriceWei: '0',
+      stablecoinWithdrawalSubsidyStartPriceWei: '0',
+      refundSubsidyStartPriceWei: '0',
+      maxSubsidyPerWithdrawal: '0',
+      maxSubsidyPerStablecoinWithdrawal: '0',
+      maxSubsidyPerRefund: '0',
+    },
+  };
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const key of keys) {
     const fact = bridgeFacts[key]!;
-    const symbol = key.toUpperCase();
     const id = `brg-${key}-${tag}`;
-    const document = parseSeedDocument({
-      deployment: {
-        underlyingAddress: fact.underlying,
-        underlyingCodeHash: fact.underlyingCodeHash,
-        bridgeFactory: ids.bridgeFactory,
-        rollupVersion,
-        txAmountCap,
-        rate: '1157407407407407407',
-        globalLimit: '100000000000000000000000',
-        withdrawalSubsidyEnabled: false,
-        withdrawalPriceFeedAddress: priceFeed,
-        withdrawalPriceFeedCodeHash: liveCodeHash(priceFeed, rpc),
-        withdrawalFee: '0',
-      },
-      policies: {
-        pricing: {
-          withdrawalSubsidyStartPriceWei: '0',
-          stablecoinWithdrawalSubsidyStartPriceWei: '0',
-          refundSubsidyStartPriceWei: '0',
-          maxSubsidyPerWithdrawal: '0',
-          maxSubsidyPerStablecoinWithdrawal: '0',
-          maxSubsidyPerRefund: '0',
-          subsidyPerProverClaim: '0',
-        },
-      },
-      token: { name: symbol, symbol, decimals: 18 },
-    });
     // The bridge as Oxide's bridges file would list it. The local run gives no refund vk hashes.
     const oxide: OxideBridge = {
       key,
@@ -393,6 +378,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       portalCodeHash: liveCodeHash(fact.portal, rpc),
       l2Token: fact.l2Token,
       l2TokenImmutables: { maxNoteAmount: txAmountCap },
+      txAmountCap,
       proverSubsidy: fact.proverSubsidy,
       firstProverProofSubmitter: fact.firstProverProofSubmitter,
       frozenNotesRefundVerifier: factory.frozenNotesVerifier,
@@ -403,17 +389,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       unprocessedDepositRefundVkSha256: '0'.repeat(64),
       published: {},
     };
-    bridges[key] = await bridgeInputs(
-      environment,
-      id,
-      ids.bridgeFactory,
-      common,
-      oxide,
-      store,
-      jar,
-      document,
-      claimFpc,
-    );
+    bridges[key] = await bridgeInputs(environment, id, common, oxide, store, jar, gadgets, claimFpc);
   }
   // A local run publishes nothing, so it may run from a checkout with changes.
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();

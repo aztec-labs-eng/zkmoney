@@ -2,6 +2,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { queries, queryKey, type QueryState } from "../../../src/engine/runtime/query"
+import type { ServiceState } from "../../../src/engine/runtime/service"
 import { memoryStore, type ReadonlyStore } from "../../../src/engine/store/store"
 import { fakeClock, flush } from "../taskTable"
 
@@ -483,6 +484,76 @@ describe("query", () => {
     calls[0].done.resolve(1)
     await flush()
     expect(entry.get()).toMatchObject({ value: 1 })
+  })
+
+  it("loads once its needs are ready, with their values, and a read waits for them", async () => {
+    const { query } = page()
+    const wallet = memoryStore<ServiceState<string>>({ status: "pending" })
+    const needs = { wallet: wallet.readonly }
+    const entry = query<[], string, typeof needs>("q", {
+      needs,
+      load: async (_signal, { wallet }) => wallet,
+    })()
+    const off = subscribe(entry)
+    const waiting = entry.read()
+    await flush()
+    expect(entry.get()).toEqual({ status: "pending", refreshing: false })
+    wallet.set({ status: "ready", value: "w1" })
+    await expect(waiting).resolves.toBe("w1")
+    off()
+  })
+
+  it("aborts the load in flight when its gate closes or a need is replaced, and loads again", async () => {
+    const { query } = page()
+    const wallet = memoryStore<ServiceState<string>>({ status: "ready", value: "w1" })
+    const when = memoryStore(true)
+    const needs = { wallet: wallet.readonly }
+    const calls: {
+      wallet: string
+      signal: AbortSignal
+      done: ReturnType<typeof deferred<string>>
+    }[] = []
+    const entry = query<[], string, typeof needs>("q", {
+      needs,
+      when: when.readonly,
+      load: (signal, { wallet }) => {
+        const done = deferred<string>()
+        calls.push({ wallet, signal, done })
+        return done.promise
+      },
+    })()
+    const off = subscribe(entry)
+    when.set(false)
+    expect(calls[0].signal.aborted).toBe(true)
+    expect(entry.get()).toEqual({ status: "pending", refreshing: false })
+    when.set(true)
+    wallet.set({ status: "ready", value: "w2" })
+    expect(calls[1].signal.aborted).toBe(true)
+    calls[2].done.resolve("v")
+    await flush()
+    expect(calls.map((c) => c.wallet)).toEqual(["w1", "w1", "w2"])
+    expect(entry.get()).toMatchObject({ status: "ready", value: "v" })
+    off()
+  })
+
+  it("fails with a need's build error, and loads once the need is ready again", async () => {
+    const { query } = page()
+    const wallet = memoryStore<ServiceState<string>>({ status: "pending" })
+    const needs = { wallet: wallet.readonly }
+    const entry = query<[], string, typeof needs>("q", {
+      needs,
+      load: async (_signal, { wallet }) => wallet,
+    })()
+    const off = subscribe(entry)
+    const waiting = entry.read()
+    const BUILD_FAILED = new Error("build failed")
+    wallet.set({ status: "failed", error: BUILD_FAILED })
+    await expect(waiting).rejects.toBe(BUILD_FAILED)
+    expect(entry.get()).toEqual({ status: "failed", error: BUILD_FAILED, refreshing: false })
+    wallet.set({ status: "ready", value: "w1" })
+    await flush()
+    expect(entry.get()).toMatchObject({ status: "ready", value: "w1" })
+    off()
   })
 
   it("keeps one entry per key: bigints by value, addresses in any case, objects by field", async () => {

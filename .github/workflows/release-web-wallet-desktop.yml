@@ -409,7 +409,7 @@ jobs:
       # of zk.money, which is the outage these two documents exist for. Their in-page links are
       # site-absolute (/docs/...), so they resolve only against the hosted site.
       - name: Attach user docs
-        run: cp packages/desktop-download-web/content/{desktop,how-it-works}.md release-assets/
+        run: cp packages/docs/content/{desktop,how-it-works}.md release-assets/
 
       # Channels: publishing the draft as a full release is the prod channel — the stable
       # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see
@@ -429,7 +429,7 @@ jobs:
         run: |
           PRERELEASE_FLAG=()
           [[ "${TAG#v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
-          DOCS="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/packages/desktop-download-web/content"
+          DOCS="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/packages/docs/content"
           NOTES="$RUNNER_TEMP/notes.md"
           cat > "$NOTES" <<EOF
           Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS.

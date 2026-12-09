@@ -129,7 +129,7 @@ export type AnalyticsEvent =
   | "migration_completed"
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform
+ * The onboarding stream (internal-docs/analytics/signup-funnel-events.md): sent on the signup platform
  * whatever the consent answer, with no identifier. zkmoney-api's ONBOARDING_EVENT_PROPS holds
  * each event's closed props.
  */

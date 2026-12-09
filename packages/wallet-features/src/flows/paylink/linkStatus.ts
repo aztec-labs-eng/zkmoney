@@ -2,11 +2,11 @@ import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
-  chainOf,
   LINK_REREAD_MS,
   latestChainSeconds,
   peekClaimStash,
   peekTicketSignup,
+  type Chain,
   type ChainSession,
   type PageChainCore,
   type Query,
@@ -147,12 +147,13 @@ export function seededLink(page: LinkPage & StashPage, fragment: string): Paymen
  */
 export async function readLinkStatus(
   session: LinkStatusSession,
+  chain: Chain,
   fragment: string,
   held: LinkStatus | undefined,
   signal: AbortSignal,
   view = viewLink,
 ): Promise<LinkStatus> {
-  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment, signal)
+  const fresh = await view({ session, ...chain }, fragment, signal)
   const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
   if (!missed) return { link: fresh, missed }
   const earlier = held && noteRead(held.link)
