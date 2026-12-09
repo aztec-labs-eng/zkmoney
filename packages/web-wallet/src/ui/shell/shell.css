@@ -5670,6 +5670,11 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   text-align: center;
 }
+/* A detail sheet's tag, at the size of the sheets' captions. */
+.ww-txd .ww-pay__handle {
+  font-size: 14px;
+  line-height: 20px;
+}
 .ww-pay__form {
   display: flex;
   flex-direction: column;
@@ -5806,11 +5811,11 @@ details[open] .ww-withdraw__warning-chevron {
 .zkm-btn-reset.ww-txd__link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   /* Whole pixels, so the chevron rounds alike with its text wherever the card rests (ZKM-2220).
      Compound selector: the reset's `font: inherit` would otherwise restore the inherited
      fractional line height. */
-  line-height: 16px;
+  line-height: 20px;
 }
 .ww-txd__actions {
   display: grid;

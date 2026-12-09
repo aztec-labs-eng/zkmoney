@@ -184,9 +184,16 @@
   text-align: center;
 }
 .camera {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
   display: flex;
   align-items: center;
   gap: var(--space-12);
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-12);
+  background: color-mix(in srgb, var(--surface-dark) 85%, transparent);
   font-size: 14px;
 }
 .camera select {

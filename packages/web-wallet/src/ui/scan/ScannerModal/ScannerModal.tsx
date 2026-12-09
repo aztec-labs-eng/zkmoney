@@ -175,28 +175,29 @@ export function ScannerModal(props: ScannerModalProps) {
             )}
           </div>
         )}
+        {/* Over the preview, so the camera list showing up never resizes it. */}
+        {!!controls?.alternatives.length && (
+          <label className={styles.camera}>
+            {copy.camera}
+            <select
+              aria-label={copy.camera}
+              value={controls.deviceId ?? ""}
+              onChange={(event) => retry(event.target.value)}
+            >
+              <option value={controls.deviceId ?? ""}>{copy.currentCamera}</option>
+              {controls.alternatives.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {/* The hint's line is held from the start, so the preview keeps its size as the camera starts. */}
       <p className={styles.hint} role="status">
         {controls && message}
       </p>
-      {!!controls?.alternatives.length && (
-        <label className={styles.camera}>
-          {copy.camera}
-          <select
-            aria-label={copy.camera}
-            value={controls.deviceId ?? ""}
-            onChange={(event) => retry(event.target.value)}
-          >
-            <option value={controls.deviceId ?? ""}>{copy.currentCamera}</option>
-            {controls.alternatives.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
 
       <div className={styles.actions}>
         {props.onShare && (

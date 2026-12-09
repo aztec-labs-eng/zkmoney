@@ -56,7 +56,7 @@ export function IncomingRequestDetailModal({
           openChat ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
               {handle}
-              <Icon name="chevron-right" size={12} color="currentColor" />
+              <Icon name="chevron-right" size={9} color="currentColor" />
             </button>
           ) : (
             handle
