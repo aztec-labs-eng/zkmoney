@@ -39,7 +39,7 @@ interface Props {
   paused: boolean
   /** The failures the person reported, for Report under a payment that failed. */
   reports: Reports
-  /** Wallet is the page on screen, with no sheet or scanner over it. */
+  /** The page that holds the notice is on screen, with no sheet or scanner over it. */
   open: boolean
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
@@ -52,9 +52,10 @@ interface Props {
 }
 
 /**
- * Wallet's notice on the payment it carries once the pay sheet closed: the beat while the page
+ * The notice on the payment the app carries once the pay sheet closed: the beat while the page
  * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
- * payment a restart dropped.
+ * payment a restart dropped. Accounts, Wallet and Savings each show it under their balance, and
+ * `PaymentVoice` says its result to VoiceOver.
  */
 export function PaymentNotice({
   payment,
@@ -71,12 +72,9 @@ export function PaymentNotice({
 }: Props) {
   const filling = paymentProgress && payment?.step === "proving" && !paused
   useTick(!!filling)
-  // A send's note shows once the node has it, and a claim's once a block has it.
-  const noted =
-    payment?.step === "sent" || (payment?.kind === "claimPaylink" && payment.step === "settled")
-  const now = useNow(noted ? payment.since + SENT_NOTE_MS : undefined)
-  const notice = paymentNotice(payment, activity, paused, now)
-  // Played only while Wallet shows: under a sheet, a page or the scanner it takes the payment silently.
+  const { notice, lost, now } = useNotices(payment, dropped, activity, paused)
+  // Played only while its page shows: under a sheet, a page or the scanner it takes the payment
+  // silently.
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
   return (
@@ -95,7 +93,7 @@ export function PaymentNotice({
         }
       />
       <Tile
-        notice={droppedNotice(dropped)}
+        notice={lost}
         l1Wallets={l1Wallets}
         // A dropped move names no direction, so its sheet can't open again.
         onRetry={
@@ -104,6 +102,54 @@ export function PaymentNotice({
       />
     </>
   )
+}
+
+/**
+ * Says a payment's result, and a payment a restart dropped, to VoiceOver, whose focus is elsewhere
+ * on the page. Root renders it once: each tab shows its own copy of the notice, and a tab that
+ * opens later would say a standing result again.
+ */
+export function PaymentVoice({
+  payment,
+  dropped,
+  activity,
+  l1Wallets,
+  paused,
+}: Pick<Props, "payment" | "dropped" | "activity" | "l1Wallets" | "paused">) {
+  const { notice, lost } = useNotices(payment, dropped, activity, paused)
+  useHeard(notice, l1Wallets)
+  useHeard(lost, l1Wallets)
+  return null
+}
+
+/** The notices on the payment and on a dropped one, at a `now` that moves on as "Sent" ends. */
+function useNotices(
+  payment: EnginePayment | undefined,
+  dropped: EngineAccount["dropped"],
+  activity: EngineActivity | undefined,
+  paused: boolean,
+) {
+  // A send's note shows once the node has it, and a claim's once a block has it.
+  const noted =
+    payment?.step === "sent" || (payment?.kind === "claimPaylink" && payment.step === "settled")
+  const now = useNow(noted ? payment.since + SENT_NOTE_MS : undefined)
+  return {
+    notice: paymentNotice(payment, activity, paused, now),
+    lost: droppedNotice(dropped),
+    now,
+  }
+}
+
+/** Says a result, a failure or a dropped payment as it comes. */
+function useHeard(notice: Said | undefined, l1Wallets: readonly EngineL1Wallet[] | undefined) {
+  const words = notice && wordsOf(notice, l1Wallets)
+  const heard =
+    words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
+      ? sentences(words.title, words.body)
+      : undefined
+  useEffect(() => {
+    if (heard) AccessibilityInfo.announceForAccessibility(heard)
+  }, [heard])
 }
 
 /**
@@ -131,14 +177,6 @@ interface TileProps {
 
 function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
-  // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
-  const heard =
-    words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
-      ? sentences(words.title, words.body)
-      : undefined
-  useEffect(() => {
-    if (heard) AccessibilityInfo.announceForAccessibility(heard)
-  }, [heard])
   if (!notice || !words) return null
   switch (notice.kind) {
     case "running":

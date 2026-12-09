@@ -50,6 +50,13 @@ export function landed(where: Where, { sheet, signingOut }: Holds, payment?: Eng
   return { ...where, bar: "accounts", tab: "accounts" }
 }
 
+/**
+ * Whether `on`'s own page is on screen, with no page over it and no sheet or scanner (`covered`).
+ * Each tab bar tab holds a copy of the payment notice, and only the open one plays its haptic.
+ */
+export const tabOpen = (on: BarTab, { tab, person }: Where, covered: boolean): boolean =>
+  tab === on && !person && !covered
+
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
 

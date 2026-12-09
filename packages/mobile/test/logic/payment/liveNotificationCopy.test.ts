@@ -90,7 +90,7 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     )
 })
 
-test("the Live Activity names a withdrawal's saved wallet, as Wallet's card does", () => {
+test("the Live Activity names a withdrawal's saved wallet, as the payment notice does", () => {
   const savings = [{ address: WITHDRAW.address.toUpperCase().replace("0X", "0x"), name: "Savings" }]
   assert.equal(
     liveNotificationCopy(at("proving", {}, WITHDRAW), savings)?.title,

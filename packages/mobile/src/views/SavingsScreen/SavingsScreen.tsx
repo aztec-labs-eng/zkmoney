@@ -3,6 +3,7 @@ import type {
   EngineSavings,
   EngineSavingsLine,
 } from "@obsidion/mobile-engine/protocol"
+import type { ReactNode } from "react"
 import { Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   ActivityRow,
@@ -44,6 +45,8 @@ interface Props {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hidden: boolean
   onHide(hidden: boolean): void
+  /** A payment's notice, under Add to Savings and Move to Wallet. */
+  notice?: ReactNode
   /** The tab bar's tabs, as dots under the figure. */
   pager: BalancePager
   onOpen(item: SavingsMove): void
@@ -73,13 +76,14 @@ export function savingsHead(savings: EngineSavings | undefined, hidden: boolean)
 /**
  * Savings' tab, after Paper's S1: what Savings holds, its combined rate and what it earned, each
  * vault with its rate, its figure and its terms, the newest moves between it and the wallet, and
- * Add to Savings and Move to Wallet.
+ * Add to Savings and Move to Wallet, with a payment's notice under them.
  */
 export function SavingsScreen({
   savings,
   activity,
   hidden,
   onHide,
+  notice,
   pager,
   onOpen,
   onViewAll,
@@ -109,6 +113,7 @@ export function SavingsScreen({
           </View>
         )}
       </BalanceHead>
+      {notice}
       <Card style={styles.rates}>
         <View style={styles.rate} accessible>
           <Text variant="caption" tone="secondary">

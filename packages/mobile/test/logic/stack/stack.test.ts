@@ -11,6 +11,8 @@ import {
   landed,
   openingTab,
   stackOf,
+  tabOpen,
+  type BarTab,
   type Holds,
   type Page,
   type Where,
@@ -256,4 +258,19 @@ test("Savings is a tab: Add money and a deposit address opened from it go back t
   }
   assert.deepEqual(seen, ["deposit", "addFunds", "savings"])
   assert.deepEqual(backAction(over({ tab: "activity" }), FREE), { kind: "page", to: savings })
+})
+
+test("of the tabs' payment notices, only the one on screen with nothing over it is open", () => {
+  const cases: [string, Where, boolean, BarTab | undefined][] = [
+    ["Accounts", at({ bar: "accounts", tab: "accounts" }), false, "accounts"],
+    ["Wallet", at({}), false, "wallet"],
+    ["Savings", at({ bar: "savings", tab: "savings" }), false, "savings"],
+    ["a sheet over Accounts", at({ bar: "accounts", tab: "accounts" }), true, undefined],
+    ["Activity over Savings", at({ bar: "savings", tab: "activity" }), false, undefined],
+    ["someone's page over Wallet", at({ person: true }), false, undefined],
+  ]
+  for (const [name, where, covered, open] of cases) {
+    const opened = barTabs(true).filter((on) => tabOpen(on, where, covered))
+    assert.deepEqual(opened, open ? [open] : [], name)
+  }
 })
