@@ -326,15 +326,6 @@ export function readRecord<B>(store: Store, spec: UnitSpec<B>, value: unknown): 
   return parseRecord(spec, store.fetch(ref), store.environment, ref);
 }
 
-// The upstream revision a dependency names, which must still have the identity the dependency recorded.
-export function readRequired<B>(store: Store, spec: UnitSpec<B>, requires: Requires, role: string): UnitRecord<B> {
-  const upstream = requires[role];
-  requireValue(upstream?.kind === spec.kind, `requires.${role} is not a ${kindNames[spec.kind]}`);
-  const value = readRecord(store, spec, upstream.ref);
-  requireValue(sameIdentity(value, upstream), `requires.${role} recorded another identity than ${value.id} has`);
-  return value;
-}
-
 export type Current<B> = CatalogPointer & { record: UnitRecord<B> };
 
 // The revision a unit's `current.json` names; undefined before its first revision.

@@ -12,9 +12,6 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
 import styles from "./AddTracker.module.css"
 
-/** The passkey that approves, by the key list's name for it. */
-export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
-
 /** Closes the sheet, where the host can; the add goes on without it. */
 export const closeAction = (
   actions: BackupActions,

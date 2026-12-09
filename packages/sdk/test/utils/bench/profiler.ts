@@ -97,22 +97,3 @@ export const profile = async (
 
   return { steps, totalGateCount }
 }
-
-/** Render a profile result as a markdown table section (used by the handshake profile docs). */
-export const renderProfileMarkdown = (
-  title: string,
-  profiled: { steps: ExecutionStep[]; totalGateCount: number },
-): string => {
-  const rows = profiled.steps
-    .map((s) => `| ${s.id} | \`${s.method}\` | ${s.gateCount.toLocaleString("en-US")} |`)
-    .join("\n")
-  return [
-    `## ${title}`,
-    "",
-    "| # | Step | Gates |",
-    "|---|------|------:|",
-    rows,
-    `| | **TOTAL** | **${profiled.totalGateCount.toLocaleString("en-US")}** |`,
-    "",
-  ].join("\n")
-}

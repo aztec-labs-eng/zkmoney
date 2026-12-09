@@ -99,13 +99,6 @@ export function setupFetchInterceptor(config: InterceptorConfig = {}) {
 }
 
 /**
- * Update the interceptor configuration
- */
-export function updateInterceptorConfig(config: InterceptorConfig) {
-  currentConfig = { ...currentConfig, ...config }
-}
-
-/**
  * Restore the original fetch function
  */
 export function restoreFetch() {

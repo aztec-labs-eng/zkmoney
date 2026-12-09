@@ -45,7 +45,6 @@ import {
   publishRevision,
   readCurrent,
   readRecord,
-  readRequired,
   requireDependency,
   s3Store,
   sameIdentity,
@@ -53,7 +52,7 @@ import {
   unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
-import { type AccountsReceipt, type accountsInputs, accountsUnit, readAccounts } from './accounts.js';
+import { type AccountsReceipt, type accountsInputs, readAccounts } from './accounts.js';
 import { liveCall, liveCodeHash, replacedContracts, zeroAddress } from './common.js';
 import { bridgeRole, resolveRowBridges, rowKeys } from './row_bridges.js';
 import {
@@ -1065,11 +1064,6 @@ export async function publishNameCore(input: {
     }
   }
   return publishRevision(store, nameCoreUnit, id, receipt, { expected }).ref;
-}
-
-// The accounts a name-core revision is bound to, which must still have the identity it recorded.
-export function nameCoreAccounts(store: Store, nameCore: NameCoreReceipt): AccountsReceipt {
-  return readRequired(store, accountsUnit, nameCore.requires, 'accounts');
 }
 
 // The name-core seed a revision recorded.

@@ -15,13 +15,10 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-labs/constants": "v6.0.0",
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
-    "@aztec-labs/pxe": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@noble/hashes": "^1.7.2",
     "@obsidion/config-client": "workspace:*",

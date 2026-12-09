@@ -797,7 +797,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       executor: EthAddress.fromString(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!),
       userPayload: stablecoinUserPayload(L1_RECIPIENT),
     })
-    emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
+    emailFixture = await generateZkJwtFixtureForCaller(caller.toString())
     const registryServer = new OidcKeyRegistryServer(
       sandbox.wallet as never,
       sandbox.accounts[0]!,

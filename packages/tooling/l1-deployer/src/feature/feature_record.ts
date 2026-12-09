@@ -8,7 +8,6 @@ import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Candidate,
   type Requires,
-  type Store,
   type UnitRecord,
   type UnitSpec,
   canonicalSha256,
@@ -148,10 +147,6 @@ export const featureUnit: UnitSpec<FeatureBody> = {
     };
   },
 };
-
-export function readFeature(store: Store, ref: unknown): FeatureRecord {
-  return readRecord(store, featureUnit, ref);
-}
 
 // The contracts of a feature module in the completed root. Each contract must carry the creation proof that Etherplan
 // recorded for it, at its recorded address.

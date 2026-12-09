@@ -32,7 +32,6 @@
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
-    "@types/aws-lambda": "^8.10.147",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

@@ -261,23 +261,6 @@ export const setupAdditionalPXE = async (
   }
 }
 
-export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
-  const strArray1 = bgArray.map((bigint) => bigint.toString())
-  const strArray2 = Array.from(buffer).map((value) => value.toString())
-
-  console.log("strArray1: ", strArray1)
-  console.log("strArray2: ", strArray2)
-
-  let result = true
-  for (let i = 0; i < strArray1.length; i++) {
-    if (strArray1[i] != strArray2[i]) {
-      result = false
-    }
-  }
-
-  return result
-}
-
 export async function deployTestToken(
   adminWallet: ObsidionWalletTest,
   adminAddress: AztecAddress,
@@ -376,22 +359,6 @@ export async function waitForPaylinkDepositMined(
 ): Promise<void> {
   const txHash = new TxHash(Fr.fromString(paylinkParams.txHash))
   await waitForTx(node, txHash)
-}
-
-export function calculateTotalGates(profileResult: {
-  executionSteps?: { gateCount?: number }[]
-}): number {
-  let totalGates = 0
-
-  if (profileResult && profileResult.executionSteps) {
-    for (const step of profileResult.executionSteps) {
-      if (step.gateCount) {
-        totalGates += step.gateCount
-      }
-    }
-  }
-
-  return totalGates
 }
 
 /** One more L2 block: the coordinator mines it on a shared stack; a private sandbox gets a filler tx. */

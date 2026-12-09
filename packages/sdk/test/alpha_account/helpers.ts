@@ -75,12 +75,12 @@ export type TeeCallResult = {
 }
 
 /** OxideToken needs TEE capsules; bare `.send()` fails in brillig note preprocessing. */
-export async function buildOxideTokenTeeCall(
+async function buildOxideTokenTeeCall(
   ctx: OxideTokenTeeTestContext,
   from: AztecAddress,
   op: Operation,
   resolveSpendMetadata: SpendMetadataResolver,
-  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
+  resolveDepositSpendMetadata: DepositSpendMetadataResolver,
 ): Promise<TeeCallResult> {
   const { batchCall, sendOpts } = await buildTeeOperation(
     { wallet: ctx.wallet, node: ctx.wallet.node, paymentMethod: ctx.paymentMethod },
@@ -134,24 +134,6 @@ export async function buildAlphaTeeCall(
   )
 }
 
-export async function sendOxideTokenTransferViaTee(
-  ctx: OxideTokenTeeTestContext,
-  from: AztecAddress,
-  to: AztecAddress,
-  amount: bigint,
-  resolveSpendMetadata: SpendMetadataResolver,
-  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
-) {
-  const { batchCall, sendOptions } = await buildOxideTokenTeeCall(
-    ctx,
-    from,
-    { kind: "transfer", from, to, amount },
-    resolveSpendMetadata,
-    resolveDepositSpendMetadata,
-  )
-  return batchCall.send(sendOptions)
-}
-
 export async function sendAlphaTransferViaTee(
   ctx: OxideTokenTeeTestContext,
   account: ObsidionAccount,
@@ -184,26 +166,5 @@ export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
       sendAlphaTransferViaTee(ctx, account, to, amount),
     profileTeeBatch: (batchCall: BatchCall, from: AztecAddress, label: string) =>
       profileTeeBatch(ctx, batchCall, from, label),
-  }
-}
-
-/** Schnorr-fixture callers: use the sandbox metadata resolvers. */
-export function createOxideTokenTeeHelpers(
-  ctx: OxideTokenTeeTestContext,
-  resolveSpendMetadata: SpendMetadataResolver,
-  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
-) {
-  return {
-    buildTeeCall: (from: AztecAddress, op: Operation) =>
-      buildOxideTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveDepositSpendMetadata),
-    sendTransferViaTee: (from: AztecAddress, to: AztecAddress, amount: bigint) =>
-      sendOxideTokenTransferViaTee(
-        ctx,
-        from,
-        to,
-        amount,
-        resolveSpendMetadata,
-        resolveDepositSpendMetadata,
-      ),
   }
 }

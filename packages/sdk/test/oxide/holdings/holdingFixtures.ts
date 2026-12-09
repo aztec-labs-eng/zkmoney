@@ -62,9 +62,6 @@ export const DAI_VAULT: HoldingDeployment = { ...base, held: held(DAI) }
 /** A vault of USDS, reached through Sky's converter. */
 export const USDS_VAULT: HoldingDeployment = { ...base, held: held(USDS) }
 
-/** A vault of USDC, reached through the PSM. */
-export const USDC_VAULT: HoldingDeployment = { ...base, held: held(USDC) }
-
 /** A chain that answers the reads a vault's route binds with: its vault's asset and the converter's tokens. */
 export const fakeChain = (asset: Address = USDS, converter = { dai: DAI, usds: USDS }) => ({
   getChainId: async () => 1,

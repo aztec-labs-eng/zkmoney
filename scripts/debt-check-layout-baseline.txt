@@ -229,7 +229,6 @@ folder ui/shell/UnsupportedBrowser.tsx no-folder  # ZKM-1668
 folder ui/parts/Warning.tsx no-css  # ZKM-1668
 folder ui/parts/Warning.tsx no-folder  # ZKM-1668
 folder ui/parts/brand/BrandTile/BrandTile.tsx no-css  # ZKM-1668
-folder ui/parts/detailRows.tsx no-css  # ZKM-1668
 folder ui/parts/detailRows.tsx no-folder  # ZKM-1668
 folder ui/parts/endpointsEditor.tsx no-css  # ZKM-1668
 folder ui/parts/endpointsEditor.tsx no-folder  # ZKM-1668

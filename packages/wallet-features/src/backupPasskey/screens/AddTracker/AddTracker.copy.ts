@@ -13,7 +13,6 @@ export default {
   move: "Move your money",
   moving: "Moving your money",
   automatic: "Automatic, already approved",
-  yourPasskey: "your passkey",
   closed: "Prompt closed, try again",
   delayed: "Delayed",
   checkedNow: "Delayed · last checked just now",

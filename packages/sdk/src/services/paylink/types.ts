@@ -4,7 +4,6 @@
 export type {
   EmailCommitmentInput,
   CommitmentInput,
-  PayLinkAsset,
   BaseClaimInput,
   DirectClaimInput,
   ZkProofClaimInput,

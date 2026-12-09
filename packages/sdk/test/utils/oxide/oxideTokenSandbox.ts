@@ -69,10 +69,6 @@ import {
   type RegistrationDeployOpts,
 } from "../tee/oxidePortalHarness.js"
 
-/** Anvil account #0 — the sandbox portal admin/relayer key. */
-export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
-  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
-
 /** L1 RPC for the oxide-token sandbox; override to run beside another anvil. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 

@@ -2707,16 +2707,9 @@ dialog.ww-modal-overlay[data-closing] {
   white-space: nowrap;
 }
 
-.ww-copy-value {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-primary);
-}
 /* zkm-pressable's 0.9 press-scale pulls a wide row in ~14px per side, so a real press released
    over an edge icon lands outside the button and the click dies; wide copy rows keep the opacity
    feedback but not the scale. */
-.zkm-pressable.ww-copy-value:active,
 .zkm-pressable.ww-send-to__copy:active {
   transform: none;
 }

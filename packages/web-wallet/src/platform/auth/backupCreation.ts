@@ -1,7 +1,5 @@
 import type {
   BackupPasskeyCreation,
-  CeremonyObserver,
-  PasskeyCeremony,
   runBackupPasskeyCreation,
   runExistingBackupAssertion,
 } from "@obsidion/passkey-web"
@@ -20,12 +18,3 @@ export type BackupCreationDriver = typeof runBackupPasskeyCreation
  * `runExistingBackupAssertion` in production, a fake in tests.
  */
 export type ExistingBackupDriver = typeof runExistingBackupAssertion
-
-/**
- * Runs one add attempt and reports it once it settles. It hands `run` the ceremony to create on
- * and the observer to pass to the driver, so a refusal or a passkey whose response failed to
- * decode is still described.
- */
-export type BackupAddTracker = <T>(
-  run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
-) => Promise<T>
