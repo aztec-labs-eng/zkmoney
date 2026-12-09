@@ -89,9 +89,9 @@ export const copy = {
     wrong: "That isn't this account's @tag.",
   },
   /** A sign-up that failed before the phone saved its passkey. */
-  signUpFailed: "We couldn't create your account. No money moved.",
+  signUpFailed: "We couldn't create your account.",
   /** A sign-up that failed after the phone saved its passkey, which the next try reuses. */
-  signUpSaved: "Your passkey is saved, but we couldn't finish your account. No money moved.",
+  signUpSaved: "Your passkey is saved, but we couldn't finish your account.",
   /** Back to Welcome back from the first run the person chose there. */
   back: "Back",
   /** The demo's link, when the way in offers one in place of the hold on the title. */
