@@ -94,6 +94,7 @@ const OnboardingMockList = import.meta.env.DEV
   : null
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
+import { CardScreen } from "./ui/card/CardScreen/CardScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
 import { SettingsScreen } from "./ui/settings/SettingsScreen"
 import { LeaveGuard } from "./ui/operations/LeaveGuard/LeaveGuard"
@@ -496,6 +497,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<WalletGate />}>
                                       <Route index element={<HomeScreen />} />
                                       <Route path="savings" element={<HomeScreen />} />
+                                      <Route path="card" element={<CardScreen />} />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/home/:name?"

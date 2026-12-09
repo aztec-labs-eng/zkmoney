@@ -22,6 +22,10 @@ function profileFor(pointer) {
         l1RpcUrl: "http://l1.ui-capture.invalid",
         accountServiceUrl: "http://account.ui-capture.invalid",
         zkmoneyApiUrl: "http://analytics.ui-capture.invalid",
+        // No request reaches it: only `?demo=card` shows the Card section, over its fake ports.
+        cardholderApiUrl: "http://card.ui-capture.invalid",
+        cardVaultsUrl: "http://card-vaults.ui-capture.invalid",
+        waitlistUrl: "http://waitlist.ui-capture.invalid",
         paylinkDomain: "http://paylink.ui-capture.invalid",
         oxide: pointer,
         // As the demo profile names it.

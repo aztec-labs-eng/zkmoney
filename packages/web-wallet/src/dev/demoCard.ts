@@ -66,7 +66,7 @@ function transactions(now: number): CardTransactionDetails[] {
       merchantName: "Taquería El Califa",
       merchantCategory: "5812 · Restaurants",
       method: "In person · Apple Pay",
-      merchant: { description: "TAQ EL CALIFA CDMX" },
+      description: "TAQ EL CALIFA CDMX",
     },
     {
       transactionId: "tx-amazon",
@@ -78,8 +78,8 @@ function transactions(now: number): CardTransactionDetails[] {
       merchantName: "Amazon Mexico",
       merchantCategory: "5942 · Book stores",
       method: "Online, mail or phone",
+      description: "AMZN MKTP MX",
       merchant: {
-        description: "AMZN MKTP MX",
         reference: "702-1184023-55",
         order: "#702-1184023",
         address: "Blvd. Manuel Ávila Camacho 40",
@@ -96,7 +96,7 @@ function transactions(now: number): CardTransactionDetails[] {
       merchantName: "Uber",
       merchantCategory: "4121 · Taxicabs and rideshares",
       method: "Online, mail or phone",
-      merchant: { description: "UBER *TRIP REFUND" },
+      description: "UBER *TRIP REFUND",
     },
     {
       transactionId: "tx-oxxo",
@@ -108,7 +108,7 @@ function transactions(now: number): CardTransactionDetails[] {
       merchantName: "OXXO",
       merchantCategory: "5499 · Convenience stores",
       method: "In person · Contactless",
-      merchant: { description: "OXXO REFORMA" },
+      description: "OXXO REFORMA",
     },
     {
       transactionId: "tx-spotify",
@@ -119,7 +119,7 @@ function transactions(now: number): CardTransactionDetails[] {
       merchantName: "Spotify",
       merchantCategory: "5815 · Digital media",
       method: "Online, mail or phone",
-      merchant: { description: "SPOTIFY P2D9" },
+      description: "SPOTIFY P2D9",
     },
   ]
 }

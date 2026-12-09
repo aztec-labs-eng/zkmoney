@@ -45,6 +45,11 @@ export const STATUS_STYLE = {
   "Needs recovery": "failed",
   "Funds not sent": "failed",
   "Cancelled": "cancelled",
+  // A card purchase the provider declined, or one the merchant reversed.
+  "Declined": "failed",
+  "Reversed": "cancelled",
+  // A card refund: funds back in the card's vault.
+  "Refund": "paid",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
   // A link refunded before the row recorded which recovery ran.
