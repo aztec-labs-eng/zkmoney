@@ -104,8 +104,7 @@ export async function fetchSignupResolverRecord(
 /**
  * The a1 account factory to predict against. Oxide owns the factory on every network and their
  * manifest tuple is the only source — L1-format + non-zero validated, failing closed rather than
- * predicting a garbage account from an absent field or mainnet's zero placeholder (which their
- * manifest ships until their ERC-4337 stack lands there).
+ * predicting a garbage account from an absent, zero or malformed field.
  */
 export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Address {
   return requireNonZeroL1Address(deps.tuple.accountFactory, "accountFactory") as Address
