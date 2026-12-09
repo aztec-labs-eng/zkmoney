@@ -1,8 +1,10 @@
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import { sipaGenerationOf, type SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isIntentDeployArgs, type SipaSweepDeployArgs, type SipaSweepRoute } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
+import { depositTokenRoutes } from "../../oxide/depositTokenRoutes"
+import { readSipaFunding } from "../../oxide/sipaFunding"
 import { sipaSweepRoutes } from "../../oxide/sipaSweepRoutes"
 import { WalletError } from "../errors"
 import type { PageChainConfig } from "../page/pageChain"
@@ -34,6 +36,18 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
+  const table = await page.chain
+    .sipaDeploymentTable(sipaTableOf(tuple, sipaArgs, sipaFactory))
+    .read()
+  return sipaSweepRoutes(table, page.config.l1ChainId, intent, sipaFactory)
+}
+
+/** The forwarding table a SIPA of `sipaArgs` commits to: its own, else its set's. */
+function sipaTableOf(
+  tuple: OxideEnvTuple,
+  sipaArgs: Exclude<SipaSweepDeployArgs, { recoveryAddress: unknown }>,
+  sipaFactory?: string,
+): string {
   const forwardingTable = isIntentDeployArgs(sipaArgs)
     ? sipaArgs.forwardingTable
     : sipaFactory
@@ -42,6 +56,56 @@ export async function getSipaSweepRoutes(
   if (!forwardingTable) {
     throw new WalletError("config.invalid", "the SIPA's set publishes no forwarding table")
   }
-  const table = await page.chain.sipaDeploymentTable(forwardingTable).read()
-  return sipaSweepRoutes(table, page.config.l1ChainId, intent, sipaFactory)
+  return forwardingTable
+}
+
+/**
+ * The routes of `routes` whose sweep of `sipa` would settle now: the address holds the route's token above its row's
+ * fee and, less the fee, within the row portal's cap. A relay runs every sweep it is sent at once, so a broadcast on
+ * a relay deployment names these alone. A legacy SIPA commits to no table, so its one route is kept.
+ */
+export async function sweepableSipaRoutes(
+  page: {
+    config: Pick<PageChainConfig, "l1ChainId">
+    chain: Pick<ChainFacts, "sipaDeploymentTable" | "tokenMetadata">
+  },
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  sipa: { address: Address; args: SipaSweepDeployArgs; factory?: string },
+  intent: SipaIntentName,
+  routes: readonly SipaSweepRoute[],
+): Promise<SipaSweepRoute[]> {
+  if ("recoveryAddress" in sipa.args) return [...routes]
+  const table = await page.chain
+    .sipaDeploymentTable(sipaTableOf(tuple, sipa.args, sipa.factory))
+    .read()
+  const accepted = depositTokenRoutes(table, page.config.l1ChainId, intent)
+  const token = async (address: Address) => ({
+    address,
+    ...(await page.chain.tokenMetadata(address).read()),
+  })
+  const sweepable = await Promise.all(
+    routes.map(async (route) => {
+      const row = accepted.find((a) => a.token.toLowerCase() === route.token.toLowerCase())?.row
+      const terms = row?.intents[intent]
+      if (!row || !terms) return false
+      const [sent, settlesIn] = await Promise.all([
+        token(route.token),
+        token(row.bridge.underlying as Address),
+      ])
+      const { status } = await readSipaFunding(publicClient, {
+        sipa: sipa.address,
+        routes: [
+          {
+            token: sent,
+            settlesIn,
+            fee: terms.sweepTip + terms.beneficiaryFee,
+            txAmountCap: row.txAmountCap,
+          },
+        ],
+      })
+      return status.sweepable
+    }),
+  )
+  return routes.filter((_, i) => sweepable[i])
 }

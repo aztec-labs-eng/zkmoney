@@ -92,7 +92,10 @@ describe("a relay deployment's own addresses", () => {
   it("mark a queued broadcast of an older build funded, lifting its wait", async () => {
     const w = await pipelineWorld()
     const sipa = await w.derive(salt(1))
-    await w.saved(sipa, { slot: SLOT, broadcast: job({ wait: "funds", retryAt: Date.now() + 1e9 }) })
+    await w.saved(sipa, {
+      slot: SLOT,
+      broadcast: job({ wait: "funds", retryAt: Date.now() + 1e9 }),
+    })
     w.pay(sipa.address, PAID)
 
     await w.scan({ tuple: RELAY })

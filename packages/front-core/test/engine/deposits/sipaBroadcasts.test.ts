@@ -60,6 +60,9 @@ class FakeProver implements BroadcastExecutor {
     private readonly chain: FakeChain,
     private readonly saved: (address: string) => Promise<string | undefined>,
   ) {}
+  /** What every unfunded job waits for, when set. */
+  awaits?: () => BroadcastDeferral
+  waits = async (job: BroadcastJob) => (job.fundedAt === undefined ? this.awaits?.() : undefined)
   landed = async (job: BroadcastJob) => this.chain.landed.has(job.address)
   onLanded = async (job: BroadcastJob, txHash: string | undefined) => {
     if (this.deferRecords > 0) {
@@ -347,6 +350,25 @@ describe("sipaBroadcasts", () => {
     }
     await p.drain()
     expect(p.job(1)?.state).toBe("landed")
+  })
+
+  it("makes no attempt for a job its executor says is waiting, and runs it once it is funded", async () => {
+    const p = page()
+    p.prover.awaits = () => broadcastDeferral(clock + 60_000, "funds")
+    await p.owe(1)
+    // On chain already: a waiting job is not even asked whether it landed.
+    chain.landed.add(address(1))
+    await p.drain()
+    expect(p.job(1)).toMatchObject({ state: "queued", failures: 0, wait: "funds" })
+    expect(p.operation(1)).toBeUndefined()
+    expect(p.prover.sent).toEqual([])
+
+    chain.landed.clear()
+    await p.owe(1, slot(1, { fundedAt: clock }))
+    await p.drain()
+    expect(p.prover.sent).toEqual([address(1)])
+    expect(p.job(1)).toMatchObject({ state: "landed" })
+    expect(p.job(1)?.wait).toBeUndefined()
   })
 
   it("keeps retrying an address nobody funded, five minutes apart at most", async () => {
