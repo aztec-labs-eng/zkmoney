@@ -39,7 +39,7 @@ export function NotificationsScreen({
   /** Names a request's sender as the person saved them. */
   contacts?: EngineContacts
   onShown(shown: boolean): void
-  /** What a tap on the entry does, when it opens anything. */
+  /** What a tap on the entry does, when it does anything. */
   opener(item: NotificationItem): (() => void) | undefined
   onRequest(notice: RequestNotice): void
   onDismiss(item: NotificationItem): void
