@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import sidebars from "../sidebars"
 import { FAQ_DOC_FILE, faqVisible, writeFaqDoc } from "../src/content"
-import { DOWNLOAD_NAV_GROUP, docNav, docPages, downloadPageHref } from "../src/docs"
+import { docNav, docPages } from "../src/docs"
 import { showDrafts } from "../src/env"
 import type { FaqEntry } from "../src/faq"
 
@@ -30,6 +30,7 @@ const EXPECTED_ROUTES = [
   "/docs/privacy",
   "/docs/exit",
   "/docs/glossary",
+  "/docs/download",
   "/docs/desktop",
   "/docs/how-it-works",
   "/docs/run-an-enclave",
@@ -143,7 +144,7 @@ describe("the FAQ page", () => {
 })
 
 describe("the sidebar", () => {
-  const nav = docNav(PAGES, downloadPageHref("production"))
+  const nav = docNav(PAGES)
 
   it("groups the pages in order", () => {
     expect(
@@ -152,23 +153,8 @@ describe("the sidebar", () => {
   })
 
   it("lists every page, because nav is not optional", () => {
-    const ids = nav
-      .flatMap((group) => group.items)
-      .flatMap((item) => (item.kind === "doc" ? [item.id] : []))
+    const ids = nav.flatMap((group) => group.items).map((item) => item.id)
     expect(ids).toEqual(PAGES.map((page) => page.id))
-  })
-
-  it("sends the download item to the download host of the build's environment", () => {
-    for (const [target, href] of [
-      ["production", "https://download.zk.money/"],
-      ["staging", "https://download.staging.zk.money/"],
-      ["preview", "/"],
-    ] as const) {
-      const item = docNav(PAGES, downloadPageHref(target)).find(
-        (group) => group.group === DOWNLOAD_NAV_GROUP,
-      )?.items[0]
-      expect(item).toEqual({ kind: "link", href, label: "Download the desktop app" })
-    }
   })
 
   it("is what sidebars.ts gives Docusaurus", () => {

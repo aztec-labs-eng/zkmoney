@@ -4,9 +4,10 @@ An Electron launcher that lets a user run the zk.money web wallet entirely on th
 with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. The user-facing docs live with the
-download site, in `packages/docs/content/`: `desktop.md` is the user guide
-(published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
-(published at `/docs/how-it-works`). Edits there go live on the next page deploy.
+docs site, in `packages/docs/content/`: `download.md` links the installers (published at
+`docs.zk.money/docs/download`), `desktop.md` is the user guide (`/docs/desktop`) and
+`how-it-works.md` explains the origin trick (`/docs/how-it-works`). Edits there go live on the next
+page deploy.
 
 ## How it works
 
@@ -319,12 +320,11 @@ downloadable).
    releases still ship.
 2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
-Users can get installers from the GitHub releases page or [download.zk.money](https://download.zk.money).
+Users can get installers from the GitHub releases page or the docs' [download page](https://docs.zk.money/docs/download).
 See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.
 
-One maintenance note: the download-verification commands live in two places —
-`packages/docs/content/desktop.md` ("Verifying your download", the canonical copy)
-and `packages/docs/src/platform.ts` — and must stay identical.
+One maintenance note: the download page's links name the release's artifacts, so renaming one
+means updating `packages/docs/content/download.md` in the same PR.
 
 ## Follow-ups
 

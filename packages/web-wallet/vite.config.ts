@@ -53,6 +53,8 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
       target: target("PREDICATE_TARGET", "https://api.predicate.io"),
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
+      // The page sends text/plain; Predicate reads JSON, as the deployed proxy sends it.
+      headers: { "content-type": "application/json" },
     },
     // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
     // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
