@@ -28,6 +28,8 @@ interface Props {
   submit: string
   /** Off until the form holds something that can go. */
   ready: boolean
+  /** The form is being checked, such as while its fee is priced: the button spins instead of fading. */
+  busy?: boolean
   onSubmit(): void
   /** Under the button. */
   footnote?: string
@@ -53,6 +55,7 @@ export function AmountForm({
   children,
   submit,
   ready,
+  busy,
   onSubmit,
   footnote,
 }: Props) {
@@ -83,7 +86,7 @@ export function AmountForm({
       )}
       {children}
       <View style={styles.submit}>
-        <Button title={submit} isDisabled={!ready} onPress={onSubmit} />
+        <Button title={submit} isDisabled={!ready && !busy} busy={busy} onPress={onSubmit} />
         {footnote && (
           <Text variant="fine" tone="secondary" align="center">
             {footnote}
