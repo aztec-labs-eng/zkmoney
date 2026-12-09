@@ -145,8 +145,8 @@ function makeNode(status: TxStatus = TxStatus.PENDING): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+async function seedStore(now: () => number = () => Date.now()): Promise<Withdrawals> {
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now })
   await store.ready
   return store
 }
@@ -591,12 +591,17 @@ describe("withdrawal tracker (chain-watching)", () => {
       await store.apply("w1", { type: "demoted" }) // → l2_mined, epoch 1
 
       const node = makeNode(TxStatus.FINALIZED)
+      const isSpent = vi.fn(async () => true).mockResolvedValueOnce(false)
       const tracker = stepper({
         store,
         node,
-        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        finalizationReader: makeReader({ isSpent }),
       })
       await tracker.syncOnce()
+      expect(await store.get("w1"), "read unspent at epoch 1").toMatchObject({
+        phase: "finalizing_l1",
+        unspentAt: expect.any(Number),
+      })
 
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("done")
@@ -685,7 +690,8 @@ describe("withdrawal tracker (chain-watching)", () => {
     })
 
     it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay and its unspent read timed from its first pass", async () => {
-      const store = await seedStore()
+      let at = 1_800_000_000_000
+      const store = await seedStore(() => at)
       await store.create(submittingRecord("w1"))
       await store.apply("w1", {
         type: "mined",
@@ -699,22 +705,24 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
 
       const reader = makeReader({ isSpent: vi.fn(async () => false) })
-      let clock = 1_000
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
-        now: () => (clock += 1_000),
+        now: () => at,
       })
 
       expect((await store.get("w1"))?.phaseEnteredAt).toBeUndefined()
       await tracker.syncOnce()
-      const firstRead = (await store.get("w1"))?.unspentAt
-      expect(firstRead).toBeGreaterThan(0)
+      const firstPass = at
+      expect((await store.get("w1"))?.unspentAt, "the first unspent read").toBe(firstPass)
+      at += 60_000
       for (let i = 0; i < 4; i++) await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
-      expect((await store.get("w1"))?.phaseEnteredAt).toBeGreaterThan(0)
-      expect((await store.get("w1"))?.unspentAt, "stamped once").toBe(firstRead)
+      expect(await store.get("w1"), "both kept from the first pass").toMatchObject({
+        phase: "finalizing_l1",
+        phaseEnteredAt: firstPass,
+        unspentAt: firstPass,
+      })
       expect(reader.isSpent).toHaveBeenCalled()
     })
   })

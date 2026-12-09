@@ -370,7 +370,8 @@ export interface WithdrawalRecord {
 
   /**
    * ms epoch when the tracker first read the burn unspent on L1 in `finalizing_l1`, so its release
-   * came after. The bell shows a rebuilt withdrawal live in that phase only once it is set.
+   * came after. The bell shows a rebuilt withdrawal live in that phase only once it is set. A reorg
+   * clears it.
    */
   unspentAt?: number
 
