@@ -735,11 +735,6 @@ export function BridgeInModal({
               {copy.progress.feeChanged}
             </p>
           )}
-          {(s.failure === "held" || s.failure === "stopped") && (
-            <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-stopped">
-              {copy.progress[s.failure]}
-            </p>
-          )}
           {s.failure === "unreachable" && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-unreachable">
               {fmt(copy.progress.unreachable, { network: chainName })}

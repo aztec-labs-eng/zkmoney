@@ -35,8 +35,6 @@ export default {
     unreachable: "Couldn't reach {network}. Try again in a few minutes.",
     feeChanged: "The fee changed. Check the new amounts before sending.",
     capacityChanged: "Network capacity changed. Review your deposit.",
-    held: "This address isn't taking a deposit right now, so nothing was sent.",
-    stopped: "The bridge didn't start, so nothing left your wallet. Try again.",
   },
   fees: {
     bridging: "Bridging fee",
