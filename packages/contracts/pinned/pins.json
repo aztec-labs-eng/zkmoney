@@ -259,6 +259,22 @@
       }
     }
   },
+  "relay_sponsor": {
+    "dir": "packages/contracts/contracts/relay_sponsor",
+    "source": "9a143b201bead4aac1468175bd9fa122503f5eb06a01fd37d72b507558ae59c6",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/madztheo/noir-date.git@v0.5.6:",
+      "https://github.com/noir-lang/schnorr@v0.4.0:"
+    ],
+    "artifacts": {
+      "relay_sponsor-RelaySponsor.json": {
+        "sha256": "22797146bdb37a48cc9c2e409c80b25ab994a21461668aed0a57966bd84f8a76",
+        "classId": "0x011bdd4b8c02ab8eb15cc4cbcfe2372728ea88af97f51a2610e869d1cedd8d01"
+      }
+    }
+  },
   "resolver_circuit": {
     "dir": "packages/contracts/circuits/resolver_circuit",
     "source": "0f2d8d1e99b4ae94fccd00e92cf81ec26a10887a27e63d3d1ecaa39fb5fb46f3",

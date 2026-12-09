@@ -197,6 +197,21 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   return _cachedBroadcasterArtifact
 }
 
+/**
+ * Loads the pinned RelaySponsor artifact. Cached once per process.
+ *
+ * Like the Broadcaster, it is not in `DEFAULT_CONTRACTS` or the profile document: a deployment names its sponsor in
+ * the `relay` section of its oxide manifest entry.
+ */
+let _cachedRelaySponsorArtifact: Promise<ContractArtifact> | null = null
+
+export const getRelaySponsorArtifact = (): Promise<ContractArtifact> => {
+  _cachedRelaySponsorArtifact ??= import("../artifacts/lazy/relay_sponsor.js").then((m) =>
+    loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
+  return _cachedRelaySponsorArtifact
+}
+
 /** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 
