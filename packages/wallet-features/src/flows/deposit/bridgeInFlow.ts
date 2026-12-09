@@ -209,6 +209,10 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
       let started: string | undefined
       let failure: BridgeInFailure | undefined
       try {
+        if (send.heldBack?.()) {
+          failure = "held"
+          return
+        }
         // A new capacity read and fee before an address is taken or the wallet is asked.
         await runFundingPreflight({
           store: send.capacity,
@@ -279,7 +283,10 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             return reprice(fresh)
         }
         // A payment that landed while the approvals did stops the bridge call.
-        if (send.heldBack?.()) return
+        if (send.heldBack?.()) {
+          failure = "held"
+          return
+        }
         // Lets the tracker find the call by its nonce should its hash never come back.
         const nonceHint = await reader.getTransactionCount({
           address: account,
