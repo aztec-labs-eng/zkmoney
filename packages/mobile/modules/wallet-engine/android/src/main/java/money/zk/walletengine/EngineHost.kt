@@ -472,6 +472,8 @@ internal class EngineHost(activity: Activity) {
   /** A web view that never shows has no console, so a debug build logs the page's errors. */
   private class Console : WebChromeClient() {
     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+      // Test only: the boot's milestones reach logcat in any build, to time a first sync.
+      if (message.message().startsWith("[boot]")) Log.i(TAG, "[wallet page] ${message.message()}")
       if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
         Log.w(TAG, "[wallet page] ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
       }
