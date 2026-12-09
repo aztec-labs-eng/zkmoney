@@ -27,6 +27,11 @@
       "source": "./src/opfs/index.ts",
       "types": "./dist/opfs/index.d.ts",
       "default": "./dist/opfs/index.js"
+    },
+    "./noir": {
+      "source": "./src/noir/index.ts",
+      "types": "./dist/noir/index.d.ts",
+      "default": "./dist/noir/index.js"
     }
   },
   "private": true,
@@ -51,6 +56,9 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@aztec-foundation/bb.js": "v6.0.0",
+    "@aztec-foundation/noir-acvm_js": "v6.0.0",
+    "@aztec-foundation/noir-noirc_abi": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/constants": "v6.0.0",
     "@aztec-labs/entrypoints": "v6.0.0",
@@ -63,6 +71,7 @@
     "@aztec-labs/simulator": "v6.0.0",
     "@noble/curves": "^1.7.0",
     "@noble/hashes": "^1.7.0",
+    "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",

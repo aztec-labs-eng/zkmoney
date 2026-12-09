@@ -37,11 +37,10 @@ import {
   usertagFor,
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
+import { browserGoldenTicketProver, type NoirWasm } from "@obsidion/front-core/noir"
 import { proverBackend } from "./barretenberg"
 import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
-import { browserGoldenTicketProver } from "./goldenTicketProver"
-import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
 
@@ -81,7 +80,7 @@ export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
   (page, auth) => async (active, current, historic) =>
     (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
 
-/** Starts the bb.js backend a local refund proves on. */
+/** Starts the page's bb.js instance, which a local refund and a golden ticket proof run on. */
 export const startBrowserProver = () => proverBackend()
 
 /** The browser passkey policy's own terms, which the wallet's flows hand back to its screens. */
@@ -130,15 +129,15 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
 }
 
 /**
- * The page's circuit provers, over its witness wasm; a proof reports on `telemetry`, timed on the
- * clock of `page`, read once the page exists.
+ * The page's circuit provers, over its witness wasm and its bb.js instance; a proof reports on
+ * `telemetry`, timed on the clock of `page`, read once the page exists.
  */
 export const browserProvers = (
   wasm: NoirWasm,
   telemetry: PlatformTelemetry,
   page: () => Pick<Page, "now">,
 ): PlatformProvers => ({
-  goldenTicket: browserGoldenTicketProver(wasm, telemetry, () => page().now()),
+  goldenTicket: browserGoldenTicketProver(wasm, startBrowserProver, telemetry, () => page().now()),
 })
 
 /** What this browser's auth service puts on the errors a sign-in ends in. */
