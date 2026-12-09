@@ -299,7 +299,7 @@ export function SwapExitModal({
               {move
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
-                  : exitCopy.moveRecover
+                  : fmt(exitCopy.moveRecover, { symbol: held })
                 : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
             </p>
 
@@ -355,7 +355,9 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? exitCopy.moveRecoverInstead : exitCopy.swapRecoverInstead}
+                {move
+                  ? fmt(exitCopy.moveRecoverInstead, { symbol: held })
+                  : exitCopy.swapRecoverInstead}
               </p>
             )}
             <TextField
