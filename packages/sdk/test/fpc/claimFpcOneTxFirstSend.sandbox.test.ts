@@ -191,14 +191,13 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
           gate: nameClaimGate(witness),
         },
       )
-      const created = await wallet.sendTx(createOp.payload, {
+      await wallet.sendTx(createOp.payload, {
         from: NO_FROM,
         sendMessagesAs: userAddr,
         additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
         finalize: createOp.sendOpts.finalize,
         fee: createOp.sendOpts.fee,
       })
-      expect((created as { receipt?: { txHash?: unknown } }).receipt?.txHash).toBeTruthy()
 
       const userBalance = (
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })

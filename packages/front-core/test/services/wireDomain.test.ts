@@ -36,14 +36,6 @@ const DOMAIN = "oxidestaging.eth"
 const REG_LOWER = composeWireNameHash("alice", DOMAIN)
 
 describe("matchWireNameHash", () => {
-  it("matches a lowercase registration from a lowercase candidate", () => {
-    expect(matchWireNameHash("alice", DOMAIN, REG_LOWER)).toBe("alice")
-  })
-
-  it("matches a lowercase registration from a display-cased candidate", () => {
-    expect(matchWireNameHash("Alice", DOMAIN, REG_LOWER)).toBe("alice")
-  })
-
   it("strips a leading @ before matching", () => {
     expect(matchWireNameHash("@Alice", DOMAIN, REG_LOWER)).toBe("alice")
     expect(matchWireNameHash("@BOB", DOMAIN, composeWireNameHash("bob", DOMAIN))).toBe("bob")

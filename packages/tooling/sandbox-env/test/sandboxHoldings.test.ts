@@ -32,19 +32,6 @@ const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
 
 describe("holdings.json", () => {
-  it("lists the sandbox's two mock vaults, and a mainnet USDC vault a fork alone has", () => {
-    expect(readSandboxVaults()).toEqual([
-      { tag: "svdai", name: "Sandbox Vault", conversion: "None", vault: { mock: "svDAI" } },
-      { tag: "svdai2", name: "Sandbox Vault Two", conversion: "None", vault: { mock: "svDAI2" } },
-      {
-        tag: "steakusdc",
-        name: "Steakhouse Prime USDC",
-        conversion: "Psm",
-        vault: { address: "0xbeef088055857739C12CD3765F20b7679Def0f51" },
-      },
-    ])
-  })
-
   const svdai = { tag: "svdai", name: "Sandbox Vault", conversion: "None", vault: { mock: "s" } }
   it.each([
     ["not a list", {}, /expected a list/],

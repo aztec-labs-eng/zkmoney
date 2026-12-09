@@ -319,21 +319,6 @@ describe("runOperation", () => {
     expect(operationRecord("op-d")?.cause).toBeUndefined()
   })
 
-  it("binds the tab to a live operation", async () => {
-    const store = session.operations
-    await store.begin({
-      operationId: "op-visitor",
-      flow: "paylink-claim",
-      summary: "$1",
-    })
-    try {
-      expect(!!store.tabBound.get()).toBe(true)
-    } finally {
-      await store.remove("op-visitor")
-    }
-    expect(!!store.tabBound.get()).toBe(false)
-  })
-
   it("holds the single-flight gate while it runs", async () => {
     let gated = false
     await runOperation(

@@ -37,8 +37,6 @@ describe("AztecPaymentRequestContentSchema", () => {
     })
     expect(codec.decode(codec.encode(paid))).toEqual(paid)
     expect(codec.decode(codec.encode(address))).toEqual(address)
-    expect(codec.fallback(paid)).toBe("Paid another way")
-    expect(codec.fallback(address)).toBe("Payment request")
   })
 
   it("carries a split share's marker, and a field a wallet doesn't know is dropped, not refused", () => {

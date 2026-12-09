@@ -7,7 +7,7 @@ import {
 import { describe, expect, test } from 'vitest';
 import { type Hex, decodeAbiParameters, keccak256, parseAbiParameters } from 'viem';
 
-import { type AuthKeyEntry, encodeAddAuthKey, encodeExecuteBatch } from './account.js';
+import type { AuthKeyEntry } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
 import { packU128LimbsToBytes32 } from './entrypoint.js';
 import {
@@ -178,19 +178,11 @@ describe('intent codec', () => {
     expect(encodeL1OperationCalldata(withTwoKeys(SIGNED_TERMS_PROOFS)).tier).toBe(TIER_4K);
   });
 
-  test('the r1 install op batches an addAuthKey call for each key and adds the batch call gas', () => {
-    const op = buildR1InstallUserOp(ACCOUNT, 0n, [FIRST_KEY, SECOND_KEY]);
-    expect(op.callData).toBe(
-      encodeExecuteBatch([
-        { target: ACCOUNT, value: 0n, data: encodeAddAuthKey(FIRST_KEY.key, FIRST_KEY.metadata) },
-        { target: ACCOUNT, value: 0n, data: encodeAddAuthKey(SECOND_KEY.key, SECOND_KEY.metadata) },
-      ]),
-    );
-    expect(op.accountGasLimits).toBe(
-      packU128LimbsToBytes32(
-        R1_INSTALL_VERIFICATION_GAS,
-        r1InstallCallGas(FIRST_KEY.metadata) + r1InstallCallGas(SECOND_KEY.metadata) + R1_INSTALL_BATCH_CALL_GAS,
-      ),
+  test('the r1 install op adds the call gas of each key to the batch call gas', () => {
+    const limits = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n, batchCall: 20_000n };
+    // The first key has no metadata, and the second one word of it.
+    expect(buildR1InstallUserOp(ACCOUNT, 0n, [FIRST_KEY, SECOND_KEY], limits).accountGasLimits).toBe(
+      packU128LimbsToBytes32(50_000n, 20_000n + 85_000n + 115_000n),
     );
   });
 

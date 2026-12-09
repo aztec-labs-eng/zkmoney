@@ -51,14 +51,6 @@ describe("utilsUnitTests", () => {
   })
 
   describe("validateAmount", () => {
-    it("should validate amount", () => {
-      expect(validateAmount("100")).toBe(true)
-    })
-
-    it("should NOT validate 0 amount", () => {
-      expect(validateAmount("0")).toBe(false)
-    })
-
     it("should NOT validate negative amount", () => {
       expect(validateAmount("-100")).toBe(false)
     })

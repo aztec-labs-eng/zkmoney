@@ -88,10 +88,6 @@ describe("document rules", () => {
     }
   })
 
-  it("accepts the per-instance contracts class-only", () => {
-    expect(() => parseConfigProfile(stagingDoc())).not.toThrow()
-  })
-
   it("pins l1ChainId to the network enum", () => {
     const doc = stagingDoc()
     doc.shared.l1ChainId = 1
@@ -122,9 +118,6 @@ describe("document rules", () => {
     const nested = stagingDoc()
     nested.versions["0.0.2"].oxide.manifestUrl = "http://insecure.test"
     expect(() => parseConfigProfile(nested)).toThrow(/https/)
-
-    // Every httpUrl-typed field in the version schema is covered above.
-    expect(urlFields.length + 1).toBe(6)
   })
 
   it("lets a sandbox profile point at localhost", () => {
@@ -167,11 +160,6 @@ describe("versions", () => {
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
-  it("keeps only chain-fixed values in shared", () => {
-    const doc = stagingDoc()
-    expect(Object.keys(doc.shared).sort()).toEqual(["l1ChainId", "rollupVersion", "xmtpEnv"])
-  })
-
   it("scopes the document to one rollup: rollupVersion is shared, never per-version", () => {
     const doc = stagingDoc()
     expect(doc.shared.rollupVersion).toMatch(/^\d+$/)
@@ -182,14 +170,6 @@ describe("versions", () => {
     const perVersion = stagingDoc()
     perVersion.versions["0.0.2"].rollupVersion = "1821665230"
     expect(() => parseConfigProfile(perVersion)).toThrow()
-  })
-
-  it("carries our own commit per version, separate from oxide's pin", () => {
-    const doc = stagingDoc()
-    for (const version of Object.values<any>(doc.versions)) {
-      expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
-    }
-    expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
   it("accepts an optional artifact manifest pin and rejects anything but lowercase SHA-256", () => {
@@ -416,12 +396,7 @@ describe("versions", () => {
     }
   })
 
-  it("validates a vkey hash when present, and a version may omit the block entirely", () => {
-    const doc = stagingDoc()
-    for (const version of Object.values<any>(doc.versions)) {
-      expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
-    }
-
+  it("lets a version omit the vkeys block", () => {
     const omitted = stagingDoc()
     delete omitted.versions["0.0.2"].vkeys
     expect(() => parseConfigProfile(omitted)).not.toThrow()

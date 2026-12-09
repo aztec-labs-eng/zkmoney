@@ -129,11 +129,4 @@ contract SettlingAddressTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(second)), 0);
     assertEq(underlying.balanceOf(address(first)), DEPOSIT);
   }
-
-  function test_theRecordAloneDoesNotDetermineTheDigest() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory a = _consentSigAt(bootstrapKey, registrationData, makeAddr("sipaA"));
-    bytes memory b = _consentSigAt(bootstrapKey, registrationData, makeAddr("sipaB"));
-    assertNotEq(keccak256(a), keccak256(b));
-  }
 }

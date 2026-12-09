@@ -147,14 +147,13 @@ describe("depositCapacityStore", () => {
   })
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
+    // The pre-boot node follows another L1 chain than the key, the booted one the key's.
+    preBoot = makeNode(1)
     const store = depositCapacityStore(page(), key(PORTAL))
-    expect((await store.retry()).status).toBe("fresh")
-    expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
+    expect((await store.retry()).status).toBe("unavailable")
 
-    const booted = makeNode()
-    wallet.set({ status: "ready", value: { node: booted } })
+    wallet.set({ status: "ready", value: { node: makeNode() } })
     expect((await store.retry()).status).toBe("fresh")
-    expect(booted.getSyncedL1Timestamp).toHaveBeenCalled()
   })
 })
 
