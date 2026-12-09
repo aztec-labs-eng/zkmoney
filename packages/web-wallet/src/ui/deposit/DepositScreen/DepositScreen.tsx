@@ -23,7 +23,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { ContactRow, GradientText, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { broadcastOpen } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
 import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useAnalytics } from "../../../lib/analytics"
@@ -34,7 +33,7 @@ import {
   useTagPresentationPending,
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
-import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
+import { broadcastOpen, settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
