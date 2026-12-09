@@ -2,7 +2,7 @@
  * Which Aztec generation each node the page's config names runs: the active node's and every
  * source rollup's, each asked once for the page's lifetime.
  */
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
 import { createNode } from "@obsidion/sdk"
 import type { QueryFactory } from "../runtime/query"
 
@@ -74,8 +74,7 @@ export function nodeGenerations(
           (error: unknown) => void (unanswered ??= error),
         )
         if (identity?.rollupAddress !== address) continue
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        const active = await identityOf(config.nodeUrl).catch(() => undefined)
+        const active = await bestEffort("unknown", identityOf(config.nodeUrl))
         return identity.major !== active?.major ? identity.major : undefined
       }
       if (unanswered !== undefined) {

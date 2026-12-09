@@ -1,13 +1,14 @@
-import type { Hash, Hex } from "viem"
+import type { Hex } from "viem"
 import type { Database } from "../../../engine/store/database"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { moveScanRange, scannedTo } from "../../../engine/moves/moveScanCursor"
 import type { MoveStore } from "../../../engine/moves/moves"
-import type {
-  MoveEvent,
-  MoveQuote,
-  MoveRail,
-  MoveRecord,
+import {
+  sameLog,
+  type MoveEvent,
+  type MoveQuote,
+  type MoveRail,
+  type MoveRecord,
 } from "../../../engine/moves/moveTransition"
 import { task, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
@@ -17,7 +18,6 @@ import {
 } from "../../../engine/withdrawals/withdrawals"
 import {
   railHoldings,
-  type BlockRange,
   type MovePorts,
   type MoveRoute,
   type MoveRoutes,
@@ -85,25 +85,13 @@ export function onRail<Rail extends MoveRail>(
   return move.rail === rail
 }
 
-/** The release of a move no burn record times, once found in `range`. */
-async function releaseSeen<R extends MoveRoute>(
-  routes: Pick<MoveRoutes<RouteHolding, R>, "release">,
-  route: R,
-  move: MoveRecord,
-  withdrawalId: Hex,
-  range: BlockRange,
-): Promise<MoveEvent | undefined> {
-  if (move.withdrawalLocalId !== undefined || move.releasedAt !== undefined) return undefined
-  const found = await routes.release(route, move.direction, withdrawalId, range)
-  return found && { type: "releaseSeen", txHash: found.txHash, at: found.at }
-}
-
 /**
- * What L1 shows of a move: its release, read by `withdrawalId` until the move is released, its
- * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it
- * makes are searched from the same cursor. `rail`: the move's rail fields, in the port's types.
- * `signal` aborts the range's reads. `releaseTx`: the release's hash, where the burn's record has
- * it.
+ * What L1 shows of a move whose burn's withdrawal is spent, one bounded range a pass: the release,
+ * read by `withdrawalId`, the route's run or recovery after it, and the deposit that run made.
+ * Anyone can run a route's L1 target or deposit to the move's commitment, so only the release,
+ * which the burn alone makes, anchors the move: while the search has not reached it, nothing it
+ * finds is the move's. `rail`: the move's rail fields, in the port's types. `signal` aborts the
+ * range's reads.
  */
 export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   { routes, route, into }: Pick<HoldingRoute<H, R, Q>, "routes" | "route" | "into">,
@@ -113,37 +101,41 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   head: bigint,
   at: number,
   signal: AbortSignal,
-  releaseTx?: Hash,
 ): Promise<MoveEvent[]> {
   const range = moveScanRange(move, head)
-  const to = range && scannedTo(move.scanFrom, range.to, head)
+  if (withdrawalId === undefined || !range) return []
+  const { releasedIn } = move
+  // An unspent withdrawal leaves the cursor where it is: nothing on L1 is the move's yet.
+  if (!releasedIn && !(await routes.withdrawalSpent(route, move.direction, withdrawalId))) return []
+  const to = scannedTo(move.scanFrom, range.to, head)
   const scanned: MoveEvent[] = to === undefined ? [] : [{ type: "scanned", to }]
-  const released: MoveEvent[] = []
-  if (move.phase === "burning" || move.phase === "burned") {
-    if (withdrawalId === undefined) return []
-    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) return []
-    const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
-    if (seen) released.push(seen)
-    const funds = { ...rail, recipientCommitment: move.recipientCommitment, withdrawalId }
-    const outcome =
-      range &&
-      (into
-        ? await into.vaultSwaps.outcome(route, into.route, funds, range, signal)
-        : await routes.outcome(route, { ...funds, direction: move.direction }, range, signal))
-    if (outcome?.kind === "recovered") {
-      return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
-    }
-    // Its destination unserved, a swap's run cannot be read: the cursor waits for it.
-    if (move.intoHoldingId !== undefined && !into) return []
-    if (outcome?.kind !== "ran") return [...released, ...scanned]
-    released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
+  signal.throwIfAborted()
+  // A reorg can move a release the range still covers: it is read again until the cursor passes it.
+  const settled = releasedIn !== undefined && releasedIn.blockNumber < range.from
+  const found = settled
+    ? undefined
+    : await routes.release(route, move.direction, withdrawalId, range)
+  const release = settled ? releasedIn : found
+  // A release a reorg dropped holds the cursor until L1 shows it again.
+  if (!release) return releasedIn ? [] : scanned
+  const anew = found && !(releasedIn && sameLog(releasedIn, found))
+  const seen: MoveEvent[] = anew ? [{ type: "releaseSeen", ...found }] : []
+  const funds = { ...rail, recipientCommitment: move.recipientCommitment, withdrawalId, release }
+  const outcome = into
+    ? await into.vaultSwaps.outcome(route, into.route, funds, range, signal)
+    : await routes.outcome(route, { ...funds, direction: move.direction }, range, signal)
+  if (outcome?.kind === "recovered") {
+    return [...seen, { type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
   }
-  // A swap's deposit is a move into its destination's.
-  const [lands, direction] = into ? [into.route, "in" as const] : [route, move.direction]
-  const found =
-    range && (await routes.findDeposit(lands, direction, move.recipientCommitment, range, signal))
-  if (!found) return [...released, ...scanned]
-  return [...released, { type: "depositSeen", txHash: found.txHash, deposit: found.deposit }]
+  // Its destination unserved, a swap's run cannot be read: the cursor waits for it.
+  if (move.intoHoldingId !== undefined && !into) return seen
+  if (outcome?.kind !== "ran") return [...seen, ...scanned]
+  const { deposit } = outcome
+  return [
+    ...seen,
+    { type: "released", txHash: release.txHash, assets: outcome.assets },
+    { type: "depositSeen", txHash: deposit.txHash, deposit: deposit.deposit },
+  ]
 }
 
 /** Applies `events` to the move in one transaction, through its transition. */
@@ -162,7 +154,7 @@ async function burnEvents(
   localId: string,
   startTime: number,
   at: number,
-): Promise<{ events: MoveEvent[]; withdrawalId?: Hex; releaseTx?: Hash }> {
+): Promise<{ events: MoveEvent[]; withdrawalId?: Hex }> {
   const burn = await deps.withdrawals.get(localId)
   if (!burn) {
     // The record is seeded after the move: a move this young may still be proving.
@@ -176,11 +168,7 @@ async function burnEvents(
     return { events: [{ type: "failed", failure, at }] }
   }
   if (burn.blockNumber === undefined) return { events: [] }
-  return {
-    events: [{ type: "burnMined" }],
-    withdrawalId: burn.withdrawalId,
-    releaseTx: burn.l1TxHash,
-  }
+  return { events: [{ type: "burnMined" }], withdrawalId: burn.withdrawalId }
 }
 
 /**
@@ -202,7 +190,7 @@ async function readMove<H extends RouteHolding, R extends MoveRoute, Q extends M
   const ended = burn.events.some((e) => e.type === "dropped" || e.type === "failed")
   const chain = ended
     ? []
-    : await chainEvents(at, move, move, burn.withdrawalId, await head, now, signal, burn.releaseTx)
+    : await chainEvents(at, move, move, burn.withdrawalId, await head, now, signal)
   const saved = await commit(deps, move.id, [...burn.events, ...chain])
   return saved && onRail(saved, at.routes.rail) ? saved : undefined
 }
@@ -248,6 +236,8 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
+  // A deposit an older build bound to no release is claimed once the move's rebind reads it again.
+  if (move.rebind) return
   const record =
     move.phase === "depositSeen" ? move : await readMove(deps, at, move, head(), signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return

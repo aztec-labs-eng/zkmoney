@@ -58,6 +58,8 @@ describe("parseAuthenticatorDataFlags", () => {
   })
 
   it("throws on a buffer that cannot carry the flags", () => {
-    expect(() => parseAuthenticatorDataFlags(new Uint8Array(36))).toThrow(/36 bytes/)
+    expect(() => parseAuthenticatorDataFlags(new Uint8Array(36))).toThrow(
+      expect.objectContaining({ code: "passkey.responseMalformed" }),
+    )
   })
 })

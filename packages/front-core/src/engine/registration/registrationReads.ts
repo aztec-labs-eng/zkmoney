@@ -4,13 +4,14 @@
  * rendering as claiming-in-progress until a confirmation write settles the identity, the logout
  * gate, and the one-shot notice a lost name owes the user.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import { matchWireNameHash } from "../../core/services/wireDomain"
 import type { RegistrationClose } from "../../oxide/oxideRegistration"
 import { stageIdentity, type WalletIdentity } from "../account/identity"
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import type { Session } from "../session/session"
+import type { RecordSet } from "../store/persistentStore"
 import { cacheNameClaimFromLog, type ConfirmedClaimSubject } from "./nameClaimLog"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import {
@@ -33,9 +34,16 @@ export type NameClaimCache = Pick<Session["nameClaims"], "put">
 export function loadedRegistrations(
   registrations: RegistrationReads,
 ): readonly PendingRegistrationRecord[] {
-  const { records, loaded, failed } = registrations.view.get()
-  if (!loaded && !failed) throw new WalletError("wallet.notReady", "registrations not loaded")
-  return records
+  return loadedRecordsOf(registrations.view.get())
+}
+
+/** `loadedRegistrations` over the records the view holds. */
+export function loadedRecordsOf(
+  view: RecordSet<PendingRegistrationRecord>,
+): readonly PendingRegistrationRecord[] {
+  if (!view.loaded && !view.failed)
+    throw new WalletError("wallet.notReady", "registrations not loaded")
+  return view.records
 }
 
 /**
@@ -93,10 +101,6 @@ export async function closeRegistration(
   })
 }
 
-export function warnNameClaimCacheFailure(err: unknown): void {
-  console.warn("[registration] NameClaim cache write failed:", err)
-}
-
 /**
  * The NameClaim cache write for a session that saw confirmation itself — a precheck that found the
  * name already ours, or a sponsor 409 disambiguated to our own account. Fire-and-forget by
@@ -114,11 +118,14 @@ export function cacheConfirmedNameClaim(
   },
   subject: ConfirmedClaimSubject,
 ): void {
-  void (async () => {
-    const tuple = await chain.oxideTuple.read()
-    const registry = requireTupleField(tuple, "registry") as Address
-    await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
-  })().catch(warnNameClaimCacheFailure)
+  void bestEffort(
+    "registration.nameClaimUncached",
+    (async () => {
+      const tuple = await chain.oxideTuple.read()
+      const registry = requireTupleField(tuple, "registry") as Address
+      await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
+    })(),
+  )
 }
 
 /** Whether `record` is the claim of the identity the session presents. */
@@ -139,9 +146,17 @@ export function isTagPresentationPending(
   registrations: RegistrationReads,
   identity: WalletIdentity | null,
 ): boolean {
+  return tagPresentationPendingOf(registrations.view.get(), identity)
+}
+
+/** `isTagPresentationPending` over the records the view holds. */
+export function tagPresentationPendingOf(
+  view: RecordSet<PendingRegistrationRecord>,
+  identity: WalletIdentity | null,
+): boolean {
   // Records that failed to load are unknown, never none: the tag keeps rendering as claiming.
-  if (identity?.handle && registrations.view.get().failed) return true
-  const record = [...loadedRegistrations(registrations)]
+  if (identity?.handle && view.failed) return true
+  const record = [...loadedRecordsOf(view)]
     .sort((a, b) => b.startTime - a.startTime)
     .find((r) => isIdentityRecord(identity, r))
   if (!record) return false
@@ -153,8 +168,9 @@ const recoveryOwed = (record: PendingRegistrationRecord) =>
   record.notice?.recovery === true && record.notice.acknowledged !== true
 
 /**
- * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a deposit
- * there. A record whose predecessor spent the rail is never broadcast; only a manual sweep registers it.
+ * Whether the record's address was published: its broadcast was sent, though it may not have landed
+ * yet (the address's broadcast job in `sipaDeposits` says when it does), or its predecessor spent the
+ * rail, so it is never broadcast and only a manual sweep registers it.
  */
 export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
   return record.broadcast || record.replaced?.broadcastSpent === true

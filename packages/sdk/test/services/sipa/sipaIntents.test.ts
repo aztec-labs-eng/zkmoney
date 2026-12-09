@@ -1,7 +1,7 @@
 /** The factory, the table and the subsidy as the wallet reads them for a sweep route. */
 import { describe, expect, it, vi } from "vitest"
 import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
   ContractFunctionRevertedError,
   createPublicClient,
@@ -29,6 +29,7 @@ const DEPOSIT_IMPL = addr("de90")
 const ZERO = addr("")
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
+const INTENT_SET = { sipaFactory: FACTORY }
 
 type Config = [bigint, bigint, bigint]
 const CONFIG: Config = [TIP, 10_000n * ONE_ETH, ONE_ETH]
@@ -38,6 +39,7 @@ const ROUTE = {
   token: TOKEN,
   depositSubsidy: SUBSIDY,
   intent: SipaIntent.AddPasskey,
+  rowKey: FACTORY,
 }
 
 function fakeClient(
@@ -68,6 +70,7 @@ function fakeClient(
         case "balanceOf":
           return balance
         case "implementationFor":
+        case "IMPLEMENTATION":
           return implementation
         default:
           throw new Error(`unexpected read ${functionName}`)
@@ -130,7 +133,11 @@ describe("readBlessedImplementations", () => {
   it("lists the current implementation first, then every earlier blessing of the intent, once", async () => {
     const fake = fakeClient({ logs })
 
-    const blessed = await readBlessedImplementations(client(fake), FACTORY, SipaIntent.AddPasskey)
+    const blessed = await readBlessedImplementations(
+      client(fake),
+      INTENT_SET,
+      SipaIntent.AddPasskey,
+    )
 
     expect(blessed).toEqual([IMPL, OLD_IMPL])
     expect(fake.getContractEvents).toHaveBeenCalledWith({
@@ -146,7 +153,7 @@ describe("readBlessedImplementations", () => {
   it("reads the whole history first, and the given window when the RPC refuses it", async () => {
     const fake = fakeClient({ logs, implementation: ZERO })
     expect(
-      await readBlessedImplementations(client(fake), FACTORY, SipaIntent.AddPasskey, 40n),
+      await readBlessedImplementations(client(fake), INTENT_SET, SipaIntent.AddPasskey, 40n),
     ).toEqual([OLD_IMPL, IMPL])
     expect(fake.getContractEvents.mock.calls.map((c) => c[0])).toMatchObject([
       { fromBlock: 0n, toBlock: 100n },
@@ -156,12 +163,24 @@ describe("readBlessedImplementations", () => {
       new Error("query returned more than 10000 results"),
     )
     expect(
-      await readBlessedImplementations(client(fake), FACTORY, SipaIntent.AddPasskey, 40n),
+      await readBlessedImplementations(client(fake), INTENT_SET, SipaIntent.AddPasskey, 40n),
     ).toEqual([OLD_IMPL, IMPL])
     expect(fake.getContractEvents.mock.calls.slice(1).map((c) => c[0])).toMatchObject([
       { fromBlock: 0n, toBlock: 100n },
       { fromBlock: 40n, toBlock: 100n },
     ])
+  })
+
+  it("names a per-type factory's one implementation", async () => {
+    const fake = fakeClient({ logs })
+    expect(
+      await readBlessedImplementations(
+        client(fake),
+        { addPasskeySIPAFactory: FACTORY },
+        SipaIntent.AddPasskey,
+      ),
+    ).toEqual([IMPL])
+    expect(fake.getContractEvents).not.toHaveBeenCalled()
   })
 
   // Through a real client: what viem builds from the RPC error decides the verdict.
@@ -180,8 +199,10 @@ describe("readBlessedImplementations", () => {
           { retryCount: 0 },
         ),
       })
-    const read = (failure: unknown, intent = SipaIntent.AddPasskey) =>
-      readBlessedImplementations(over(failure), FACTORY, intent)
+    const read = (
+      failure: unknown,
+      intent: Parameters<typeof readBlessedImplementations>[2] = SipaIntent.AddPasskey,
+    ) => readBlessedImplementations(over(failure), INTENT_SET, intent)
     const PANIC_OVERFLOW = `0x4e487b71${"00".repeat(31)}11`
 
     it("reads the bare revert of the implementation pointer as no implementation", async () => {

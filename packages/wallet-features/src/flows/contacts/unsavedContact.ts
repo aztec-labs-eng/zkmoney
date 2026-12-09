@@ -1,10 +1,11 @@
 import {
   loadRecords,
   normalizeTag,
-  TagValidationError,
+  toFailure,
   WalletError,
   type Contact,
   type Contacts,
+  type Failure,
   type Transaction,
   type Page,
   type ReadonlyStore,
@@ -63,7 +64,7 @@ export async function lookUpUnsavedContact(
     const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)
     return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
   } catch (e) {
-    if (e instanceof TagValidationError) return null
+    if (e instanceof WalletError && e.code === "name.invalid") return null
     throw e
   }
 }
@@ -76,12 +77,12 @@ export async function addContact(
   email?: string,
   verified?: boolean,
   tag?: string,
-): Promise<{ success: boolean; errors?: string }> {
+): Promise<{ success: true } | { success: false; failure: Failure }> {
   try {
     await contacts.addEntry({ name, address, email, verified, tag })
     return { success: true }
   } catch (e) {
-    return { success: false, errors: e instanceof Error ? e.message : String(e) }
+    return { success: false, failure: toFailure(e, "contact.unsaved") }
   }
 }
 
@@ -102,6 +103,6 @@ export async function saveUnsavedContact(
   // A row the wallet added is approved by the add below.
   if (entries.some((e) => e.tag === tag && !e.autoAdded)) return "added"
   const saved = await addContact(contacts, tag, contact.address, undefined, undefined, tag)
-  if (!saved.success) throw new WalletError("unknown", saved.errors)
+  if (!saved.success) throw new WalletError(saved.failure.code, saved.failure.detail)
   return "added"
 }

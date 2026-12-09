@@ -15,8 +15,10 @@ import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import {
   type ClaimSponsorContext,
+  type PreauthorizedIntents,
   authorizeSponsoredBatch,
   chainInfoFields,
+  preauthorizedBatch,
   registerSponsorFpc,
 } from "../claimFpc/claimSponsor.js"
 import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
@@ -28,7 +30,7 @@ import {
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ObsidionWallet, TxHashCallback } from "../../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
@@ -40,6 +42,24 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
+
+/** A sponsored transfer as its intent fixes it; `meta` comes from the send's display fields. */
+function sponsoredTransferOp(
+  from: AztecAddress,
+  to: AztecAddress,
+  amount: bigint,
+  authwitNonce: Fr,
+  display: Parameters<typeof buildTransferMetaForSend>[0],
+): Operation {
+  return {
+    kind: "transfer",
+    from,
+    to,
+    amount,
+    authwitNonce,
+    meta: buildTransferMetaForSend(display),
+  }
+}
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
@@ -95,7 +115,8 @@ export type VerifyTransferClaimsResult =
  */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private bridgeContract?: OxideTokenContract
+  /** The token contract: its load, in flight or done. A failed load is not kept. */
+  private bridgeContract?: Promise<OxideTokenContract>
   private relayerUrl?: string
   private relayerHeaders?: Record<string, string>
   private relayerSenderAddress?: AztecAddress
@@ -118,26 +139,8 @@ export class TokenService extends ServiceContractBase {
     relayerUrl?: string,
     relayerHeaders?: Record<string, string>,
   ): Promise<TokenService> {
-    const holderAccount = (await wallet.getAccounts()).some((acc) =>
-      acc.item.equals(account.getAddress()),
-    )
-
-    if (!holderAccount) {
-      throw new Error("Account not found in wallet")
-    }
-
     const service = new TokenService(wallet, account, teeSigner)
-    await service.ensureContractsRegistered()
-
     if (contractAddress) {
-      // Another asset's token, or a retired deployment's, can be new to this PXE.
-      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
-        service.contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          contractAddress,
-          wallet,
-        ),
-      )
       service.contractAddress = contractAddress
     } else {
       // Try to resolve existing address
@@ -150,6 +153,31 @@ export class TokenService extends ServiceContractBase {
         if (error instanceof OxideTupleUnresolvedError) throw error
         // Token not deployed yet — that's OK for deploy scenarios
       }
+    }
+    // The first balance read needs the token contract, whose load starts on the node, so it runs
+    // while the PXE work below waits its turn behind the PXE's sync. A failed start leaves that
+    // read to retry.
+    if (service.contractAddress) void bestEffort("unknown", service.requireBridgeContract())
+
+    const holderAccount = (await wallet.getAccounts()).some((acc) =>
+      acc.item.equals(account.getAddress()),
+    )
+
+    if (!holderAccount) {
+      throw new Error("Account not found in wallet")
+    }
+
+    await service.ensureContractsRegistered()
+
+    if (contractAddress) {
+      // Another asset's token, or a retired deployment's, can be new to this PXE.
+      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
+        service.contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          contractAddress,
+          wallet,
+        ),
+      )
     }
 
     service.relayerUrl = relayerUrl
@@ -243,15 +271,29 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
+  /** The token contract, loaded once. */
+  private loadBridgeContract(): Promise<OxideTokenContract> {
+    if (!this.bridgeContract) {
+      const load = this.getContract(this.requireTokenAddress()).then(
+        (contract) => contract as OxideTokenContract,
+      )
+      this.bridgeContract = load
+      load.catch(() => {
+        if (this.bridgeContract === load) this.bridgeContract = undefined
+      })
+    }
+    return this.bridgeContract
+  }
+
   /** The token contract, with its immutables stored: every token function, `sync_state` included, reads them. */
   private async requireBridgeContract(): Promise<OxideTokenContract> {
-    if (!this.bridgeContract) {
-      const address = this.requireTokenAddress()
-      const contract = await this.getContract(address)
-      this.bridgeContract = contract as OxideTokenContract
-    }
-    await this.wallet.ensureTokenImmutablesStored(this.contractService, this.bridgeContract.address)
-    return this.bridgeContract
+    const contract = await this.loadBridgeContract()
+    await this.wallet.ensureTokenImmutablesStored(
+      this.contractService,
+      contract.address,
+      contract.artifact,
+    )
+    return contract
   }
 
   /** The token contract, with its immutables stored so its private functions can run. */
@@ -750,6 +792,10 @@ export class TokenService extends ServiceContractBase {
       onTxHash?: TxHashCallback
       /** Stops the send up to its passkey prompt. */
       signal?: AbortSignal
+      /** The transfer's authwit nonce; a fresh one when absent. */
+      authwitNonce?: Fr
+      /** An earlier signature covers the transfer's intent: the send asks for none. */
+      preauthorized?: PreauthorizedIntents
     }>,
   ): Promise<{
     txHash: string
@@ -785,31 +831,39 @@ export class TokenService extends ServiceContractBase {
 
     // The fresh nonce salts the authwit hash, so repeat sends of the same amount to the same
     // recipient never collide on the authwit nullifier.
-    const authwitNonce = Fr.random()
-    const transferOp: Operation = {
-      kind: "transfer",
-      from: user,
-      to: recipient,
-      amount: rawAmount,
-      authwitNonce,
-      meta: buildTransferMetaForSend(options ?? {}),
-    }
-    const transferInteraction = buildTokenOperationCall(tokenContract, transferOp, [])
+    const transferOp = sponsoredTransferOp(
+      user,
+      recipient,
+      rawAmount,
+      options?.authwitNonce ?? Fr.random(),
+      options ?? {},
+    )
     const intentHash = await computeAuthWitMessageHash(
-      { caller: sponsor.fpcAddress, action: transferInteraction },
+      {
+        caller: sponsor.fpcAddress,
+        action: buildTokenOperationCall(tokenContract, transferOp, []),
+      },
       { chainId, version },
     )
     options?.signal?.throwIfAborted()
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
-      userAccount.getAuthProvider(),
-      [intentHash],
-      { chainId, version },
-      options?.signal,
-    )
+    const authorized = options?.preauthorized
+      ? await preauthorizedBatch(
+          this.wallet,
+          this.contractService,
+          user,
+          intentHash,
+          options.preauthorized,
+        )
+      : await authorizeSponsoredBatch(
+          this.wallet,
+          this.contractService,
+          sponsor,
+          user,
+          userAccount.getAuthProvider(),
+          [intentHash],
+          { chainId, version },
+          options?.signal,
+        )
 
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
@@ -859,6 +913,27 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * The intent a sponsored transfer of `amount` from `from` to `recipient` under `authwitNonce`
+   * carries, as `sendTokenSponsored` computes it for a send with no meta: what an earlier signature
+   * has to cover for that send to ask for none.
+   */
+  public async sponsoredTransferIntent(
+    from: AztecAddress,
+    recipient: AztecAddress,
+    amount: bigint,
+    sponsor: Pick<ClaimSponsorContext, "fpcAddress">,
+    authwitNonce: Fr,
+  ): Promise<Fr> {
+    await this.ensureContractsRegistered()
+    const tokenContract = await this.getTokenContract()
+    const op = sponsoredTransferOp(from, recipient, amount, authwitNonce, {})
+    return computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: buildTokenOperationCall(tokenContract, op, []) },
+      await chainInfoFields(this.wallet),
+    )
+  }
+
+  /**
    * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
@@ -882,6 +957,10 @@ export class TokenService extends ServiceContractBase {
       /** See {@link exitToL1Private}. */
       proverTip?: bigint
       onTxHash?: TxHashCallback
+      /** Intents of later sends the burn's one signature also covers, at most three. */
+      alsoAuthorize?: Fr[]
+      /** Hears the list the signature covers, the burn's own intent first, before the burn is sent. */
+      onAuthorized?: (batch: { intents: Fr[]; witness: AuthWitness }) => Promise<void>
     }>,
   ): Promise<{
     txHash: string
@@ -919,9 +998,13 @@ export class TokenService extends ServiceContractBase {
       sponsor,
       user,
       userAccount.getAuthProvider(),
-      [intentHash],
+      [intentHash, ...(options.alsoAuthorize ?? [])],
       chainInfo,
     )
+    await options.onAuthorized?.({
+      intents: authorized.intentHashes,
+      witness: authorized.combinedAuthWitness,
+    })
 
     const op = await buildSponsoredTeeOperation(
       {
@@ -1053,12 +1136,13 @@ export class TokenService extends ServiceContractBase {
       deployer,
     )
 
-    this.bridgeContract = OxideTokenContract.at(token.address, artifact, this.wallet)
+    const contract = OxideTokenContract.at(token.address, artifact, this.wallet)
+    this.bridgeContract = Promise.resolve(contract)
     this.contractAddress = token.address
     const { name, symbol, decimals } = immutables
     this.tokenInfo = { address: token.address.toString(), name, symbol, decimals }
     await this.contractService.setContractAddress(this.contractName, token.address)
-    return this.bridgeContract
+    return contract
   }
 
   // ============================================================

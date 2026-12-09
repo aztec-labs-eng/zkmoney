@@ -1,27 +1,29 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import {
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  PhoneRequiredError,
+  laptopRefused,
   markPasskeyWritten,
+  noPrf,
+  phoneRequired,
   recordRequestHeld,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
 import {
   classifyCreateFailure,
+  reopenChoiceFor,
   retryChoiceFor,
   type CreateAttempt,
+  type CreateRefusal,
 } from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 }
 
@@ -80,20 +82,25 @@ describe("a refusal card", () => {
     else delete (navigator as { credentials?: unknown }).credentials
   })
   const noKey = (manager: "1password" | "gpm") =>
-    markPasskeyWritten(new NoPrfError({ localManagers: ["gpm", "1password"], manager }))
+    markPasskeyWritten(noPrf({ localManagers: ["gpm", "1password"], manager }))
 
   it("leads with the phone for an Apple answer refused here, with what the sheet attempted", () => {
-    const err = markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"]))
+    const err = markPasskeyWritten(laptopRefused("apple", ["gpm"]))
     const { failure } = classify(err, onComputer)
     expect(failure).toMatchObject({
       kind: "refusal",
       toCreate: false,
-      refusal: { appleRefusedHere: true, choice: "computer", leftover: true },
+      refusal: {
+        code: "passkey.laptopRefused",
+        data: { kind: "apple" },
+        choice: "computer",
+        leftover: true,
+      },
     })
   })
 
   it("advises Chrome only where the sheet said Chrome could keep the passkey", () => {
-    const err = new PhoneRequiredError({ providerName: "Windows Hello", ceremony: "create" })
+    const err = phoneRequired({ providerName: "Windows Hello", ceremony: "create" })
     const tip = { ...onComputer, creation: { ...WINDOWS, chromeTip: "gpm" as const } }
     expect(classify(err, tip).failure).toMatchObject({ refusal: { chromeAdvice: true } })
     expect(classify(err, onComputer).failure).not.toMatchObject({ refusal: { chromeAdvice: true } })
@@ -130,5 +137,31 @@ describe("a refusal card", () => {
     })
     expect(portable.failure).toMatchObject({ kind: "refusal", toCreate: true })
     expect(classify(err, onComputer).failure).toMatchObject({ kind: "error" })
+  })
+})
+
+describe("the picker a refusal opens again", () => {
+  const deviceBound = {
+    name: "passkey.deviceBound",
+    message: "this computer's manager can't back the passkey up",
+    choice: "computer",
+    route: "this-device",
+    reach: "unknown",
+  } as CreateRefusal
+  it.each([
+    ["1Password, where its extension can answer", { extensionAdvice: "use" }, "1password"],
+    ["the phone, where one can take over this computer's refusal", {}, "phone"],
+    [
+      "the sheet's own pick, where this computer reaches no phone",
+      { reach: "no-hybrid" },
+      undefined,
+    ],
+    [
+      "the sheet's own pick, after the phone's route",
+      { choice: "phone", route: "phone" },
+      undefined,
+    ],
+  ] as const)("is %s", (_, over, choice) => {
+    expect(reopenChoiceFor({ ...deviceBound, ...over })).toBe(choice)
   })
 })

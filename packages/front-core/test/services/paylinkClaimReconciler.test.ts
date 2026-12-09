@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
+import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 import {
+  checkSpentViaPaylinkService,
   demotePaylinkClaim,
   markPaylinkMigrated,
   sweepLinks,
@@ -56,7 +58,11 @@ const sweep = (
   operations: Operations = createOperations({ db: storage.db, now: () => Date.now() }),
   signal?: AbortSignal,
 ) =>
-  sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
+  sweepLinks(
+    { now: () => Date.now(), checkSpent, links: storage.paylinks, operations, transfers: storage },
+    NET,
+    signal,
+  )
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {
@@ -337,5 +343,27 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
     expect(creator.refundKind).toBeUndefined()
     expect(creator.isRefunded).toBeUndefined()
     expect(creator.paylink).toBe("https://x/#frag")
+  })
+})
+
+describe("checkSpentViaPaylinkService", () => {
+  it("leaves out a link whose spent check fails, logging it with the link's hash", async () => {
+    const parse = vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue({} as PaylinkParams)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const isPaylinkClaimed = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("rpc down"))
+      .mockResolvedValueOnce(true)
+    const check = checkSpentViaPaylinkService({ isPaylinkClaimed })
+
+    const spent = await check([row({ txHash: "0xfail" }), row({ txHash: "0xok" })])
+
+    expect(spent).toEqual(new Map([["0xok", true]]))
+    expect(warn).toHaveBeenCalledWith(
+      "[paylink.statusUnread]",
+      expect.objectContaining({ code: "paylink.statusUnread", detail: "0xfail" }),
+    )
+    warn.mockRestore()
+    parse.mockRestore()
   })
 })

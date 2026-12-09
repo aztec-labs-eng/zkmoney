@@ -56,7 +56,6 @@ const RECORD: RegistrationIntent = {
     resolverOperator: "0x00000000000000000000000000000000000000e0",
   },
   fee: 1n,
-  beneficiary: "0x00000000000000000000000000000000000000b5",
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"00".repeat(32)}`,
 }

@@ -114,15 +114,24 @@ describe("scanRefundableDeposits", () => {
 
   it("never reads a gap as empty: a failed window, an unread balance or a stray deposit throws", async () => {
     observe({ [A]: seen([]) })
-    await expect(scanRefundableDeposits(TARGET, [source(A, 1), source(B, 2)])).rejects.toThrow(
-      `${B} was not observed`,
-    )
+    await expect(
+      scanRefundableDeposits(TARGET, [source(A, 1), source(B, 2)]),
+    ).rejects.toMatchObject({
+      code: "scan.incomplete",
+      detail: `${B} was not observed`,
+    })
 
     observe({ [A]: { ...seen([]), balances: undefined } as never })
-    await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toThrow("balance")
+    await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toMatchObject({
+      code: "scan.incomplete",
+      detail: expect.stringContaining("balance"),
+    })
 
     observe({ [A]: seen([]) }, [{ commitment: source(A, 1).recipientCommitment }])
-    await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toThrow("did not derive")
+    await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toMatchObject({
+      code: "scan.incomplete",
+      detail: expect.stringContaining("did not derive"),
+    })
   })
 
   it("finds a commitment-only source's sweeps without reading a balance at its placeholder", async () => {

@@ -3,6 +3,7 @@
  * executor pays it out of the burned amount, and the record is the only place the sheet can learn
  * what the recipient is left with, since nothing reads it back off chain.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
@@ -156,6 +157,7 @@ const deps = () => {
 }
 
 const rescanDeps = () => ({
+  now: Date.now,
   store: withdrawals(),
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
@@ -241,9 +243,27 @@ describe("submitSponsoredWithdrawal", () => {
     expect(ops.live.get().has(record.operationId!)).toBe(false)
   })
 
+  it("logs a mined burn whose record is gone, and leaves it to the chain", async () => {
+    const d = deps()
+    const warn = vi.spyOn(console, "warn")
+    d.tokenService.exitToL1PrivateSponsored = (async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[3] as WalletSendOptions, L2_TX, () => {})
+      for (const r of await withdrawals().all()) await withdrawals().remove(r.localId)
+      return { txHash: L2_TX, blockNumber: 42, amount: parseUnits("120", 18) }
+    }) as never
+
+    const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ code: "withdraw.recordMissing", detail: record.localId }),
+    )
+    expect(operationRecord(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    warn.mockRestore()
+  })
+
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
-      if (stage === "proving") throw new Error("Cancelled")
+      if (stage === "proving") throw new WalletError("aborted", "Cancelled")
     }
     await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, D120, cancel)).rejects.toThrow(
       /Cancelled/,
@@ -296,9 +316,7 @@ describe("submitSponsoredWithdrawal", () => {
       parseUnits(String(LIMIT), 18) + 1n,
       vi.fn(),
     )
-    await expect(run).rejects.toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "withdraw.overPublicLimit" })
     expect(screen).not.toHaveBeenCalled()
     expect(over.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
@@ -607,7 +625,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("refuses a swap without a simulated tip, before any record exists", async () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH"),
-    ).rejects.toThrow(/Swap fee unavailable/)
+    ).rejects.toMatchObject({ code: "withdraw.swapFeeUnavailable" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
@@ -617,7 +635,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
-    ).rejects.toThrow(/Unlock your wallet/)
+    ).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )

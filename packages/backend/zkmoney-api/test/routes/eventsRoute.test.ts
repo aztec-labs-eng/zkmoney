@@ -161,9 +161,10 @@ describe("POST /events", () => {
         props: {
           duration_ms: 1234.6, // rounded server-side
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           unknown_key: "anything", // key not in the schema
+          email_locked: false, // an older build's key, no longer in the schema
           stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
           reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
           action: "smuggledtag", // allowlisted key, out-of-enum value
@@ -180,7 +181,7 @@ describe("POST /events", () => {
         properties: {
           duration_ms: 1235,
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           platform: "web",
           app_version: "dev",
@@ -408,6 +409,49 @@ describe("POST /events", () => {
           distinctId: "anonymous",
           properties: { section: "faq", ...envelope },
         },
+      ])
+
+      // The docs site's pings: identifier-free, closed props. A search's words and a page off the
+      // list stay in Postgres.
+      capture.mockClear()
+      query.mockClear()
+      const docs = { platform: "docs-web", app_version: "1" }
+      await post2({
+        event: "docs_page_viewed",
+        ...docs,
+        props: { doc: "limits", from_doc: "search", from_search: true },
+      })
+      await post2({ event: "docs_page_viewed", ...docs, props: { doc: "/docs/0xabc" } })
+      await post2({ event: "docs_page_depth", ...docs, props: { doc: "limits", depth: "75" } })
+      await post2({
+        event: "docs_searched",
+        ...docs,
+        props: { doc: "limits", found: false, query: "seed phrase" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "docs_page_viewed",
+          distinctId: "anonymous",
+          properties: { doc: "limits", from_doc: "search", from_search: true, ...docs },
+        },
+        { event: "docs_page_viewed", distinctId: "anonymous", properties: docs },
+        {
+          event: "docs_page_depth",
+          distinctId: "anonymous",
+          properties: { doc: "limits", depth: "75", ...docs },
+        },
+        {
+          event: "docs_searched",
+          distinctId: "anonymous",
+          properties: { doc: "limits", found: false, ...docs },
+        },
+      ])
+      // The search's words are stored, without the user agent the other rows keep.
+      const [depthRow, searchRow] = query.mock.calls.slice(2) as unknown as [string, unknown[]][]
+      expect(depthRow![1][4]).toEqual(expect.any(String))
+      expect(searchRow![1].slice(4)).toEqual([
+        null,
+        '{"doc":"limits","found":false,"query":"seed phrase"}',
       ])
 
       // The in-app browser card: shown and tapped forward every value of their closed props; a
@@ -996,7 +1040,14 @@ describe("POST /events", () => {
     it("forwards every outcome, provider, refusal reason and Windows release a backup event sends", async () => {
       const outcomes = ["succeeded", "cancelled", "refused", "failed"]
       const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
-      const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
+      const reasons = [
+        "provider",
+        "no-prf",
+        "key-no-prf",
+        "unverified",
+        "other-credential",
+        "same-manager",
+      ]
       const sent = [
         ...outcomes.map((outcome) => ({ outcome })),
         ...providers.map((provider) => ({ provider })),
@@ -1043,6 +1094,7 @@ describe("POST /events", () => {
         "savings",
         "withdrawal",
         "link",
+        "upgrade",
         "migration",
         "balance",
         "pieces",
@@ -1050,12 +1102,6 @@ describe("POST /events", () => {
         "uses",
       ]
       const sent: Record<string, Record<string, unknown[]>> = {
-        backup_nudge_shown: {
-          surface: ["home", "settings"],
-          kind: ["one_key", "one_device", "resume", "adding", "finish", "move_funds"],
-          threshold: ["100", "1k", "10k", "100k+"],
-        },
-        backup_nudge_exit: { control: ["open", "not_now"] },
         backup_sheet_opened: {
           from: ["home_card", "settings_card", "settings_row", "activity"],
           screen: [
@@ -1073,7 +1119,8 @@ describe("POST /events", () => {
             "unreadable",
           ],
         },
-        backup_add_tapped: {
+        backup_add_tapped: {},
+        backup_add_checked: {
           entry: ["ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"],
           block,
           blocks: ["1", "2", "3+"],
@@ -1129,7 +1176,7 @@ describe("POST /events", () => {
         },
         backup_failure_answered: {
           sheet: ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"],
-          control: ["retry", "phone", "back", "cancel", "keys", "check", "report"],
+          control: ["retry", "phone", "back", "cancel", "keys", "check", "report", "close"],
         },
         backup_leave_prompted: { kind: ["leave", "cancel"], answer: ["stay", "confirm"], phase },
         backup_block_action: {
@@ -1403,7 +1450,7 @@ describe("POST /events", () => {
         name: "a wallet release version",
         body: { platform: "web", session_id: sid, app_version: "1.4.0-rc.2" },
         stored: [sid, "web", "1.4.0-rc.2"],
-        forwarded: { platform: "web" },
+        forwarded: { platform: "web", app_version: "1.4.0-rc.2" },
       },
       {
         name: "a wallet dev build",
@@ -1613,6 +1660,9 @@ describe("POST /events", () => {
         ["the campaign platform", { platform: "campaign-web" }],
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
+        ["the iOS app", { platform: "ios", session_id: sid }],
+        ["the Android app", { platform: "android" }],
+        ["a platform outside the set", { platform: "iOS" }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
         for (const [event, props, stored] of [
           ["handoff_received", received, received],
@@ -1635,11 +1685,11 @@ describe("POST /events", () => {
             "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
           )
           const platform = (envelope as { platform?: unknown }).platform
-          const kept = platform === "web-signup"
+          const kept = ["web-signup", "ios", "android"].includes(platform as string)
           expect(params).toEqual([
             event,
             null,
-            kept ? "web-signup" : null,
+            kept ? platform : null,
             kept ? sha : null,
             null,
             JSON.stringify(stored),
@@ -1673,6 +1723,32 @@ describe("POST /events", () => {
           JSON.stringify(received),
           clock,
         ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("keeps the mobile app's platform and its semver build version on the daily wallet ping", async () => {
+        for (const [platform, app_version, stored] of [
+          ["ios", "0.0.1", ["ios", "0.0.1"]],
+          ["ios", "0.0.1+202611271002", ["ios", "0.0.1+202611271002"]],
+          ["android", "0.0.1+29409840", ["android", "0.0.1+29409840"]],
+          ["android", "1.2.3-beta.4", ["android", "1.2.3-beta.4"]],
+          ["ios", "v0.0.1", ["ios", null]],
+          ["android", "0.0.1+abc", ["android", null]],
+          ["ios", "0.0.1+", ["ios", null]],
+          ["mobile", "0.0.1", [null, null]],
+        ] as const) {
+          query.mockClear()
+          const res = await postHandoff({ event: "wallet_opened", platform, app_version })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([
+            "wallet_opened",
+            null,
+            ...stored,
+            null,
+            JSON.stringify({}),
+            clock,
+          ])
+        }
         expect(capture).not.toHaveBeenCalled()
       })
 

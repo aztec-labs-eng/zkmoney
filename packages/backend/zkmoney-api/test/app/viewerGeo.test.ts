@@ -129,9 +129,17 @@ describe("eligible events", () => {
     const row = { event: "send_submitted", ...wallet }
     expect(isConsentedWalletEvent(row)).toBe(true)
     expect(isConsentedWalletEvent({ ...row, app_version: sha })).toBe(true)
+    for (const app of [
+      { platform: "ios", app_version: "0.0.1+202611271002" },
+      { platform: "android", app_version: "0.0.1+29409840" },
+    ]) {
+      expect(isConsentedWalletEvent({ ...row, ...app }), JSON.stringify(app)).toBe(true)
+    }
     for (const change of [
       { event: "campaign_landing_view" },
       { platform: "web-signup" },
+      { platform: "iOS" },
+      { platform: "mobile" },
       { platform: null },
       { session_id: null },
       { session_id: "0x" + "ab".repeat(20) },
@@ -153,6 +161,16 @@ describe("POST /events with the proxy's geography header", () => {
     expect(stored()).toEqual({ viewport: "lg" })
     const sent = await exported()
     expect(sent.map((e) => geoOf(e.properties))).toEqual([US_CA, {}])
+  })
+
+  it.each([
+    ["iOS", "ios", "0.0.1+202611271002"],
+    ["Android", "android", "0.0.1+29409840"],
+  ])("adds geography to the %s app's consented events", async (_, platform, app_version) => {
+    await post({ event: "send_submitted", session_id: sid, platform, app_version }, "US-CA")
+    expect(stored()).toEqual(US_CA)
+    const [sent] = await exported()
+    expect(sent.properties).toMatchObject({ platform, app_version: "0.0.1", ...US_CA })
   })
 
   it.each([

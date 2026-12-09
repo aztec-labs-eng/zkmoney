@@ -45,8 +45,6 @@ export function stepDetail({
 }: BackupProgress): string | undefined {
   if (relanding) return relandingCopy.line
   switch (stage) {
-    case "publish":
-      return "Publishing your deposit address. You can close this tab."
     case "landing":
       return "Your funding is on its way."
     case "funded":
@@ -110,22 +108,11 @@ export const moveCopy = {
   },
   /** A link too close to its expiry to cancel is reclaimed once it expires. */
   linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
-  /** Home's line while the move waits for the user. */
-  home: "Your backup passkey is almost ready",
-  homeDetail: "Approve moving your balance to finish.",
-  resume: "Resume in Settings",
 }
 
 export const entryCopy = {
   checking: "Checking…",
   unreadable: "Could not check, try again",
-}
-
-/** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
-export const linkWaitsCopy = {
-  title: "Finish adding your backup passkey",
-  message:
-    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
 /** The add's figures, on the Fund step and the funding's Activity sheet. */
@@ -144,13 +131,6 @@ export const holdCopy = {
   value: "{amount}, returned when active",
 } as const
 
-// Proposed: new copy for a Savings move held while an add has yet to switch the account.
-export const savingsWaitsCopy = {
-  title: "Finish adding your backup passkey",
-  message:
-    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
-}
-
 export const fundCopy = {
   destination: "Your new account",
   receive: "You'll receive",
@@ -165,7 +145,8 @@ export const fundCopy = {
   // Proposed: the chosen speed's ETA, worded as the speed picker words it.
   /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
   takesValue: "Up to 40 minutes",
-  afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
+  afterSend:
+    "Once sent, the funding cannot be cancelled. You can close zk.money while it lands, then open it again to finish.",
   fund: "Fund and continue",
 }
 
@@ -231,11 +212,4 @@ export const attentionLine: Record<Exclude<BackupRotationAttention, "stranded">,
   route: "The network is not paying for this right now.",
   corrupt: "This attempt's record is damaged.",
   move: "Part of your balance could not be moved yet. It stays yours on your previous account.",
-}
-
-/** Why sponsored spends wait while a rotation moves the balance: the move pays with the same note. */
-export const balanceMovingCopy = {
-  title: "Moving your balance",
-  message:
-    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
 }

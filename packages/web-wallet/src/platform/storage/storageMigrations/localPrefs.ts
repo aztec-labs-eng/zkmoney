@@ -2,6 +2,7 @@
  * Storage migration: the preferences older builds kept in `localStorage`, carried into device state
  * by its load. Remove when no supported build keeps them in `localStorage`.
  */
+import { bestEffortSync } from "@obsidion/core/errors"
 import type { Write } from "@obsidion/front-core"
 
 /**
@@ -25,9 +26,5 @@ export function carryLocalPrefs(
 }
 
 function olderValue(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
+  return bestEffortSync("storage.unavailable", () => localStorage.getItem(key), null)
 }

@@ -48,6 +48,7 @@ function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSou
         recipients: upgrades.recipients(),
         loaded: upgrades.loaded(),
       }),
+      // eslint-disable-next-line local/listener-set -- ZKM-1625
       subscribe: (listener) => upgrades.onChanged(listener),
     },
     NO_UPGRADES,
@@ -150,9 +151,11 @@ export function feedBase(
       moves,
       movesReplayed,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
+      oldVersionWithdrawalsUnread: oldVersionWithdrawals.failed,
       processing,
       // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
+      rotationsFailed: rotations.failed,
       catchingUp: catching,
       now,
     }),

@@ -70,7 +70,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     eth_accounts: () => chain.devAddresses(),
     eth_requestAccounts: () => chain.devAddresses(),
     eth_blockNumber: () => hex(chain.head.header.number),
-    eth_gasPrice: () => hex(chain.head.header.calcNextBaseFee() + 1_000_000_000n),
+    eth_gasPrice: () => hex(chain.nextBlockBaseFee() + 1_000_000_000n),
     eth_maxPriorityFeePerGas: () => hex(1_000_000_000n),
     eth_blobBaseFee: () => hex(1n),
     eth_feeHistory: ([count, newest]) => {
@@ -81,7 +81,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
         oldestBlock: hex(first),
         baseFeePerGas: [
           ...blocks.map((b) => hex(b.header.baseFeePerGas ?? 0n)),
-          hex(chain.head.header.calcNextBaseFee()),
+          hex(chain.nextBlockBaseFee()),
         ],
         gasUsedRatio: blocks.map((b) => Number(b.header.gasUsed) / Number(b.header.gasLimit)),
         reward: blocks.map(() => [hex(1_000_000_000n)]),
@@ -214,6 +214,10 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     evm_setNextBlockTimestamp: ([timestamp]) =>
       chain.setNextBlockTimestamp(Number(BigInt(timestamp as string))),
     evm_increaseTime: ([seconds]) => hex(chain.increaseTime(Number(BigInt(seconds as string)))),
+    anvil_setNextBlockBaseFeePerGas: ([fee]) => {
+      chain.setNextBlockBaseFee(BigInt(fee as string))
+      return null
+    },
   }
   for (const [anvil, hardhat] of [
     ["anvil_setBalance", "hardhat_setBalance"],
@@ -225,6 +229,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     ["anvil_mine", "hardhat_mine"],
     ["anvil_setAutomine", "evm_setAutomine"],
     ["anvil_dropTransaction", "hardhat_dropTransaction"],
+    ["anvil_setNextBlockBaseFeePerGas", "hardhat_setNextBlockBaseFeePerGas"],
   ])
     handlers[hardhat] = handlers[anvil]
 

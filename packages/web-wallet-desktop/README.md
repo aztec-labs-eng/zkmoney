@@ -4,33 +4,26 @@ An Electron launcher that lets a user run the zk.money web wallet entirely on th
 with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. The user-facing docs live with the
-download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
-(published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
-(published at `/docs/how-it-works`). Edits there go live on the next page deploy.
+docs site, in `packages/docs/content/`: `download.md` links the installers (published at
+`docs.zk.money/docs/download`), `desktop.md` is the user guide (`/docs/desktop`) and
+`how-it-works.md` explains the origin trick (`/docs/how-it-works`). Edits there go live on the next
+page deploy.
 
 ## How it works
 
 Electron here is a packager and process manager only — there is no BrowserWindow. On launch the app:
 
-1. Generates a per-install self-signed TLS certificate for the configured hostname (in-process via
-   `selfsigned`, stored under the app's user-data dir) and computes its SPKI SHA-256 fingerprint.
+1. Generates a per-install self-signed TLS certificate for the local hostnames. The launcher stores it in the app's user data directory and computes its SPKI SHA-256 fingerprint.
 2. Serves the bundled wallet build (`web/`) from an HTTPS server bound to `127.0.0.1` on a random
-   port, with the same headers/rewrites the Vercel deployment applies: COOP+COEP on every response
+   port, with the wallet hosting headers and routes: COOP+COEP on every response
    (`crossOriginIsolated` → SharedArrayBuffer → threaded bb.js proving), the `/svc/enclave` reverse
    proxy (the oxide TEE origin is bare-IP `http://`, which an HTTPS page can't fetch directly), and
    the SPA fallback — with `/assets/*` and extensioned paths excluded, because index.html served
    where `sqlite3.wasm` was expected hangs the PXE boot.
-3. Launches the user's installed Chrome in a dedicated profile with
-   `--host-resolver-rules=MAP <hostname>:443 127.0.0.1:<port>` and
-   `--ignore-certificate-errors-spki-list=<fingerprint>`, so Chrome renders the local bundle at the
-   real production origin.
+3. Launches Chrome in a dedicated profile. The launcher uses `--host-resolver-rules` to resolve the wallet hostname and, in production, the passkey hostname to the loopback server. It passes `--ignore-certificate-errors-spki-list=<fingerprint>` to trust the local certificate.
 4. Shuts the server down when Chrome exits.
 
-The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `auth.zk.money` credentials using the public related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
-is required — Electron's own Chromium has no iCloud Keychain / Google Password Manager passkey
-integration. The X-OAuth onboarding callback also works unchanged: account-service's registered
-redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
-launched profile.
+The page hostname is independent of the passkey RP. Production serves the wallet at `https://wallet.zk.money` and the related-origins document at `https://auth.zk.money/.well-known/webauthn`. The local document authorizes only the wallet origin. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix. Local development uses `localhost` for both. Real Chrome is required for iCloud Keychain and Google Password Manager passkey integration. The X-OAuth callback works because the account service's registered redirect URI is `<origin>/auth/x/callback` and that origin resolves to the local server inside the dedicated profile.
 
 ## Build & run
 
@@ -52,12 +45,11 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same values deploy-new-version.yml bakes (account-service is optional); the two RPC URLs
+# e.g. testnet — the same values deploy-new-version.yml bakes; the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
-  VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_ENVIRONMENT=staging \
   DESKTOP_PAGE_HOSTNAME=wallet.staging.zk.money \
   npm run build:web
@@ -88,7 +80,7 @@ different one would present an empty wallet. Shipped tier builds are immune: the
 sets `localPort: 0` (any free port), which is why this failure is absent from the user guide. Any
 real hostname gets the MAP rule so the production origin resolves to the local server (the port
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
-target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
+target is the Oxide TEE load balancer.
 
 Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
@@ -105,7 +97,7 @@ degrade in these ways:
 
 - **Ethereum RPC, Aztec node (plus its API key), and enclave URLs — the wallet's own endpoint editor.**
   The wallet keeps them in this Chrome profile's storage, exactly as on the web
-  (`docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
+  (`internal-docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
   here too: Settings, the pill and card link before sign-in, and "Change endpoints" on a boot error.
   The launcher neither stores nor injects them; endpoint keys an earlier release saved in
   `endpoints.json` are ignored and dropped on the next save, so users re-enter them once. None of
@@ -204,7 +196,7 @@ degrade in these ways:
   one saved in the wallet, and the wallet's boot error names an unreachable one and offers the
   editor.
 
-Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
+Account-service has deliberately no override: it only gates onboarding (name
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
 and new registrations don't.
 
@@ -236,19 +228,19 @@ earlier approval can still send after a refusal or supersede, so its reported ha
 `window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
 without it.
 
-To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md).
 
 ## Security notes
 
 User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
-`desktop-download-web/content/desktop.md`. The developer-relevant ones:
+`packages/docs/content/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
   origin. `--host-resolver-rules` / `--ignore-certificate-errors-spki-list` / `--test-type` are
   Chrome testing mechanisms; this needs a dedicated security review before consumer distribution.
-- **The basic-auth gate does not apply locally** — it's Vercel edge middleware, intentionally absent
-  from the static bundle.
+- **Basic auth on web deployments** runs at the CloudFront edge. The desktop bundle uses its
+  local HTTPS server.
 - **Signing**: unsigned builds need right-click → Open past Gatekeeper (macOS) or a SmartScreen
   click-through (Windows). Release builds sign + notarize macOS automatically when the signing
   secrets are configured — see Releasing below. A local `dist:mac` signs only if the keychain holds
@@ -266,8 +258,7 @@ electron-updater's `latest*.yml` metadata, and the docs site's own `content/desk
 `content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
 pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
 down with the rest of zk.money.
-Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
-`WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+In `obsidion-wallet`, **Deploy Production Release** calls this workflow after a successful `vX.Y.Z` production deployment, using the same tagged commit and `production` GitHub environment. The installer version is `X.Y.Z`. Bootstrap tags skip desktop. **Currently disabled**: the caller and manual runs skip desktop until the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. A branch `workflow_dispatch` selects `prod` or `staging` and uploads artifacts without creating a release. The legacy `zkmoney-public` mirror retains its standalone `release-desktop.yml` workflow on `desktop-v*` tags until that repository is retired.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks
@@ -283,10 +274,7 @@ explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot 
 **Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
 `releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
 staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
-updaters never see it — testers install it from the release page itself. A hyphenated tag
-(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
-publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
-pre-release.
+updaters never see it — testers install it from the release page itself. A manual dispatch from a hyphenated `v` tag (`v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the pre-release.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):
@@ -330,19 +318,13 @@ downloadable).
    secrets used by `deploy-new-version.yml` exist (the desktop bundle bakes the same tier). Signing
    is optional and independently switchable — the macOS and Windows secret tables above; unsigned
    releases still ship.
-2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish
-   (pre-release for the staging channel, full release for prod). That's the whole pipeline.
+2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
-**The download page is optional and can come later.** Users can be pointed straight at the GitHub
-releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain
-are a separate one-time setup documented in `packages/desktop-download-web/README.md` ("Deploy" →
-one-time setup); until then its deploy workflow skips PR previews with a notice and nothing blocks.
-A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
-on the Vercel project — no AWS) and not set up yet.
+Users can get installers from the GitHub releases page or the docs' [download page](https://docs.zk.money/docs/download).
+See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.
 
-One maintenance note: the download-verification commands live in two places —
-`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
-and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
+One maintenance note: the download page's links name the release's artifacts, so renaming one
+means updating `packages/docs/content/download.md` in the same PR.
 
 ## Follow-ups
 

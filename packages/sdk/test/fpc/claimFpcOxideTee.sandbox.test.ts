@@ -615,7 +615,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         user,
         userTokenService,
         contractService,
-        registryContract.address,
         teeSigner,
       )
       const creatorBalance = async () =>
@@ -971,7 +970,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         user,
         userTokenService,
         contractService,
-        undefined,
         teeSigner,
       )
       const params = await paylinkService.createSponsoredPaylink(

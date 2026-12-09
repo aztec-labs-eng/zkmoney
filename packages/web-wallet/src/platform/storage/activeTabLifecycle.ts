@@ -12,17 +12,17 @@
  * the new tab could see the old one write.
  */
 
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
+import {
+  clockPasses,
+  memoryStore,
+  within,
+  type Page,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
+import { noEventWait } from "../noEventWait"
 
 export const ACTIVE_TAB_LOCK = "webwallet.active-tab"
-
-/** A browser realm without Web Locks: the passkey policy admits none, so the wallet refuses it. */
-export class WebLocksUnavailableError extends Error {
-  constructor() {
-    super("Web Locks are unavailable in this browser")
-    this.name = "WebLocksUnavailableError"
-  }
-}
 
 /** Between attempts to open a database another tab still holds. */
 export const BUSY_RETRY_MS = 100
@@ -45,6 +45,8 @@ export interface OpenedStorage {
 
 export interface ActiveTabDeps<T extends OpenedStorage> {
   locks: TabLocks | undefined
+  /** The page's clock, which times the hint to close the other tab. */
+  clock: Pick<Page, "now" | "seconds">
   /** Opens this tab's databases; rejects with a busy error while another tab holds one. */
   open(): Promise<T>
   isBusy(error: unknown): boolean
@@ -80,7 +82,8 @@ interface Attempt<T> {
   blocked: boolean
   /** This attempt has waited long enough to say so. */
   overdue: boolean
-  timers: Set<ReturnType<typeof setTimeout>>
+  /** Ends the attempt's waits: the retry of a busy database and the hint to close the other tab. */
+  waits: AbortController
   releaseActive?: () => void
   /** The latest opening, settling to the databases or to nothing. */
   opening?: Promise<T | undefined>
@@ -107,8 +110,8 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   takeOver = (): void => {
     const state = this.current.get()
     if (state.kind !== "inactive" || state.claiming) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
+      throw new WalletError(
+        "invariant",
         `Cannot take over while ${state.kind === "inactive" ? "claiming" : state.kind}`,
       )
     }
@@ -123,10 +126,20 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   private claim({ steal }: { steal: boolean }): void {
     const locks = this.deps.locks
     if (typeof locks?.request !== "function") {
-      this.set({ kind: "failed", error: new WebLocksUnavailableError() })
+      // The passkey policy admits no browser realm without Web Locks, so the wallet refuses it.
+      this.set({
+        kind: "failed",
+        error: new WalletError("tab.locksUnavailable", "Web Locks are unavailable in this browser"),
+      })
       return
     }
-    const attempt: Attempt<T> = { live: true, blocked: false, overdue: false, timers: new Set() }
+    const attempt: Attempt<T> = {
+      live: true,
+      blocked: false,
+      overdue: false,
+      waits: new AbortController(),
+    }
+    const { now, seconds } = this.deps.clock
     let held = false
     locks
       .request(ACTIVE_TAB_LOCK, steal ? { steal: true } : { ifAvailable: true }, (lock) => {
@@ -135,10 +148,13 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
         return new Promise<void>((release) => {
           attempt.releaseActive = release
           this.set({ kind: "opening", takeover: steal, stalled: false })
-          this.after(attempt, STALLED_AFTER_MS, () => {
-            attempt.overdue = true
-            this.updateStalled(attempt)
-          })
+          void clockPasses(seconds, now() + STALLED_AFTER_MS, attempt.waits.signal).then(
+            (passed) => {
+              if (!passed) return
+              attempt.overdue = true
+              this.updateStalled(attempt)
+            },
+          )
           void this.boot(attempt)
         })
       })
@@ -166,7 +182,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
       this.deps.activate()
       await this.deps.prepare(opened)
       if (!attempt.live) return
-      this.clearTimers(attempt)
+      attempt.waits.abort()
       this.set({ kind: "ready", opened })
     } catch (error) {
       this.fail(attempt, error)
@@ -174,15 +190,18 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   }
 
   /**
-   * The databases offer no way to check whether another tab still holds them, nor to wait until
-   * they are free, so this tries to open them and, while one is busy, waits and tries again. Any
-   * other error ends the attempt.
+   * The databases offer no way to check whether another tab still holds them. kv-store's OPFS pool
+   * lock is a Web Lock that `deviceLocks.hold` could wait on, but kv-store keeps the lock's name
+   * private and the repository may not copy it. So this tries to open them and, while one is busy,
+   * waits and tries again. Any other error ends the attempt.
    */
   private async openWhenFree(attempt: Attempt<T>): Promise<T | undefined> {
     while (attempt.live) {
       const opening = this.deps.open()
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      attempt.opening = opening.catch(() => undefined)
+      // The catch below hears its failure.
+      attempt.opening = Promise.allSettled([opening]).then(([settled]) =>
+        settled.status === "fulfilled" ? settled.value : undefined,
+      )
       try {
         const opened = await opening
         attempt.blocked = false
@@ -193,7 +212,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
       }
       attempt.blocked = true
       this.updateStalled(attempt)
-      await new Promise<void>((resolve) => this.after(attempt, BUSY_RETRY_MS, resolve))
+      await noEventWait(BUSY_RETRY_MS, attempt.waits.signal)
     }
     return undefined
   }
@@ -223,15 +242,17 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   private displace(attempt: Attempt<T>): void {
     this.end(attempt)
     this.set({ kind: "displaced" })
-    const grace = new Promise<false>((resolve) => setTimeout(() => resolve(false), CLOSE_GRACE_MS))
-    void Promise.race([this.close(attempt), grace]).then(() => this.deps.reload())
+    void bestEffort(
+      "timeout",
+      within(this.close(attempt), "closing the databases", { ms: CLOSE_GRACE_MS }),
+    ).then(() => this.deps.reload())
   }
 
   /** Nothing this page runs may act as the active tab or open the databases again. */
   private end(attempt: Attempt<T>): void {
     attempt.live = false
     this.deps.revoke()
-    this.clearTimers(attempt)
+    attempt.waits.abort()
   }
 
   /**
@@ -239,26 +260,13 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
    * False when a database failed to close and may still hold its files.
    */
   private close(attempt: Attempt<T>): Promise<boolean> {
-    attempt.closing ??= (attempt.opening ?? Promise.resolve(undefined))
-      .then((opened) => opened?.close())
-      .then(
-        () => true,
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        () => false,
-      )
+    attempt.closing ??= bestEffort(
+      "storage.unavailable",
+      (attempt.opening ?? Promise.resolve(undefined)).then(async (opened) => {
+        await opened?.close()
+        return true
+      }),
+    ).then((closed) => closed ?? false)
     return attempt.closing
-  }
-
-  private after(attempt: Attempt<T>, ms: number, fn: () => void): void {
-    const timer = setTimeout(() => {
-      attempt.timers.delete(timer)
-      fn()
-    }, ms)
-    attempt.timers.add(timer)
-  }
-
-  private clearTimers(attempt: Attempt<T>): void {
-    for (const timer of attempt.timers) clearTimeout(timer)
-    attempt.timers.clear()
   }
 }

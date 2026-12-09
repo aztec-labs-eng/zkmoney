@@ -21,6 +21,8 @@ const OLD_WALLET_KEYS = [
   "rollup.7.obsidion.sid.@obsidion/pending-registration/records",
   "rollup.8.webwallet.storageId",
   "rollup.8.obsidion-google-callback-alive:abc",
+  "rollup.7.obsidion-google-callback:abc",
+  "rollup.7.obsidion-google-callback-alive:abc",
   "zkm_wallet_imported.7",
   "wagmi.store",
   // Reservations no build reads.
@@ -29,8 +31,8 @@ const OLD_WALLET_KEYS = [
 ]
 
 /**
- * What must survive: device keys, the older preferences and payment holds device state carries,
- * third-party keys and the active partition's relay entries.
+ * What must survive: device keys, the older preferences and payment holds device state carries, and
+ * third-party keys.
  */
 const KEPT_KEYS = [
   ...DEVICE_STORAGE_KEYS,
@@ -40,8 +42,6 @@ const KEPT_KEYS = [
   "rollup.analytics.setting",
   "rollup.7.other-library.state",
   "rollup",
-  "rollup.7.obsidion-google-callback:abc",
-  "rollup.7.obsidion-google-callback-alive:abc",
 ]
 
 const bootInput = () => ({
@@ -69,7 +69,7 @@ describe("device keys and old wallet keys", () => {
     vi.stubGlobal("localStorage", undefined)
     expect(deviceStorage.getItem("zkm_bid")).toBeNull()
     expect(() => deviceStorage.setItem("zkm_bid", "1")).not.toThrow()
-    expect(() => removeOldWalletKeys("7")).not.toThrow()
+    expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
   // Checked by the compiler; never run.
@@ -82,31 +82,19 @@ describe("device keys and old wallet keys", () => {
   void misuse
 
   describe("removeOldWalletKeys", () => {
-    /** Each key holds "v"; a relay result holds the time it was written. */
-    const seed = (keys: readonly string[], createdAt = Date.now()) => {
-      for (const key of keys)
-        localStorage.setItem(key, key.includes("callback:") ? JSON.stringify({ createdAt }) : "v")
+    const seed = (keys: readonly string[]) => {
+      for (const key of keys) localStorage.setItem(key, "v")
     }
 
-    it("deletes every old wallet key and keeps device, third-party and live relay keys", () => {
+    it("deletes every old wallet key and keeps device and third-party keys", () => {
       seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
-      removeOldWalletKeys("7")
+      removeOldWalletKeys()
       expect(Object.keys(localStorage).sort()).toEqual([...KEPT_KEYS].sort())
-    })
-
-    it("removes a relay result past its sign-in timeout or unreadable, with its beacon", () => {
-      const live = ["rollup.7.obsidion-google-callback-alive:beacon-only"]
-      seed(live)
-      seed(["rollup.7.obsidion-google-callback:old"], Date.now() - 6 * 60_000)
-      localStorage.setItem("rollup.7.obsidion-google-callback-alive:old", "0")
-      localStorage.setItem("rollup.7.obsidion-google-callback:bad", "{")
-      removeOldWalletKeys("7")
-      expect(Object.keys(localStorage)).toEqual(live)
     })
 
     it("with names, removes only those keys, at the top level and in every partition", () => {
       seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
-      removeOldWalletKeys("7", ["webwallet.msk", "webwallet.storageId"])
+      removeOldWalletKeys(["webwallet.msk", "webwallet.storageId"])
       const gone = [
         "webwallet.msk",
         "webwallet.storageId",
@@ -125,7 +113,7 @@ describe("device keys and old wallet keys", () => {
         if (key === "webwallet.msk") throw new Error("SecurityError")
         remove.call(this, key)
       })
-      expect(() => removeOldWalletKeys("7")).toThrow("SecurityError")
+      expect(() => removeOldWalletKeys()).toThrow("SecurityError")
       expect(Object.keys(localStorage)).toEqual(["webwallet.msk"])
     })
   })

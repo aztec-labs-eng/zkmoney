@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Alias-friendly key name. Becomes alias/<name>. Conventionally <project>-<tier>-<purpose>, e.g. obsidion-staging-ens-gateway-signer."
+  description = "Alias-friendly key name. Becomes alias/<name>. Conventionally <project>-<tier>-<purpose>, e.g. obsidion-staging-account-service-domain-owner."
   type        = string
 }
 
@@ -40,4 +40,10 @@ variable "byok" {
 variable "tags" {
   type    = map(string)
   default = {}
+}
+
+variable "denied_signing_principal_arns" {
+  description = "Principal ARN patterns denied signing with this key, disabling it, scheduling its deletion, and changes that authorize signing."
+  type        = list(string)
+  default     = []
 }

@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads Oxide's
-// bridge seeds from the checkout, and every contract it deploys from the forge output.
+// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads every
+// contract it deploys from the forge output. Only the tests read Oxide's checkout.
 export const repoRoot = path.resolve(root, '../../..');
 export const oxideRoot = path.join(repoRoot, 'vendor/oxide');
 export const l1Artifacts = path.join(repoRoot, 'packages/l1-contracts/solidity/out');
@@ -28,26 +28,18 @@ export function requireValue(condition: unknown, message: string): asserts condi
   if (!condition) throw new Error(message);
 }
 
-// The count and the total duration of the subprocesses of this process, by program and subcommand. The key has no
-// later argument, because an argument can be an RPC URL or a key.
-export const subprocesses: Record<string, { count: number; ms: number }> = {};
-
 // `toStderr` shows the child's output without mixing it into this command's stdout, which callers may capture.
 export function run(
   command: string,
   args: string[],
   options: { cwd?: string; inherit?: boolean; toStderr?: boolean; allowFailure?: boolean; maxBuffer?: number } = {},
 ): SpawnSyncReturns<string> {
-  const started = Date.now();
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
     encoding: 'utf8',
     stdio: options.toStderr ? ['inherit', 2, 2] : options.inherit ? 'inherit' : 'pipe',
     maxBuffer: options.maxBuffer ?? 1024 * 1024,
   });
-  const total = (subprocesses[`${command} ${args[0] ?? ''}`.trim()] ??= { count: 0, ms: 0 });
-  total.count += 1;
-  total.ms += Date.now() - started;
   if (!options.allowFailure && (result.error || result.status !== 0)) {
     throw new Error(
       `${command} ${args[0] ?? ''} failed: ${result.error?.message ?? result.stderr?.trim() ?? result.status}`,

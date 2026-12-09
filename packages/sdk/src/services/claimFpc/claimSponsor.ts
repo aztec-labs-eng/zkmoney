@@ -79,23 +79,40 @@ export async function loadClaimFpcPolicy(
   contractService: ContractService,
   railName: string,
 ): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
+  const { rails, fpcAddress } = await loadClaimFpcRails(contractService)
+  return { rail: railByName(rails, railName), fpcAddress }
+}
+
+/**
+ * The fee-per-gas the current ClaimFPC sponsors at, from the same parse that prices its batches: a
+ * profile whose manifest every batch would refuse has no fee either.
+ */
+export async function loadClaimFpcMaxFeePerGas(contractService: ContractService): Promise<bigint> {
+  const { rails } = await loadClaimFpcRails(contractService)
+  return rails[0]!.policy.maxFeePerGas
+}
+
+/** The current ClaimFPC's address and its parsed rails, parsed once per published manifest. */
+async function loadClaimFpcRails(
+  contractService: ContractService,
+): Promise<{ rails: ClaimFpcRailPolicy[]; fpcAddress: AztecAddress | undefined }> {
   const { meta, address: fpcAddress } = await contractService.getContractRecord(
     DEFAULT_CONTRACTS.claimFpc,
   )
   const manifest = meta?.policyManifest
   if (!manifest || typeof manifest !== "object") {
-    return { rail: railByName(await parseClaimFpcPolicyManifest(manifest), railName), fpcAddress }
+    return { rails: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
   }
 
   const cached = railsCache.get(manifest)
-  if (cached) return { rail: railByName(await cached, railName), fpcAddress }
+  if (cached) return { rails: await cached, fpcAddress }
 
   const rails = parseClaimFpcPolicyManifest(manifest).catch((error) => {
     railsCache.delete(manifest)
     throw error
   })
   railsCache.set(manifest, rails)
-  return { rail: railByName(await rails, railName), fpcAddress }
+  return { rails: await rails, fpcAddress }
 }
 
 /**
@@ -166,6 +183,61 @@ export async function authorizeSponsoredBatch(
   )
   const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
+}
+
+/**
+ * Intents one earlier signature covers: the list it signed, which the batch's capsule carries, and
+ * the signature itself while no transaction has written that list's intents note yet.
+ */
+export interface PreauthorizedIntents {
+  intents: Fr[]
+  witness?: AuthWitness
+}
+
+/** The send's intent is not in the list an earlier signature covers. */
+export class PreauthorizationMismatchError extends Error {
+  constructor() {
+    super("the send's intent is not one the earlier signature authorized")
+    this.name = "PreauthorizationMismatchError"
+  }
+}
+
+/**
+ * One signature over `intents` for `user`'s `authorize_intents`, made now for a later batch to
+ * write or consume. It is a passkey prompt on the web.
+ */
+export async function signIntents(
+  authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
+  user: AztecAddress,
+  chainInfo: ChainInfo,
+  intents: Fr[],
+  signal?: AbortSignal,
+): Promise<AuthWitness> {
+  return authProvider.createAuthWit(await computeIntentsOnlyAuthWitHash(user, chainInfo, intents), {
+    signal,
+  })
+}
+
+/**
+ * The authorization of a batch whose intent `own` an earlier signature covers, with no prompt: the
+ * covered list for the capsule, and the account call with the stored signature while the list's
+ * note is still to be written.
+ */
+export async function preauthorizedBatch(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  user: AztecAddress,
+  own: Fr,
+  pre: PreauthorizedIntents,
+): Promise<{
+  accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
+  intentHashes: Fr[]
+  combinedAuthWitness?: AuthWitness
+}> {
+  if (!pre.intents.some((intent) => intent.equals(own))) throw new PreauthorizationMismatchError()
+  if (!pre.witness) return { intentHashes: pre.intents }
+  const accountCall = await buildAccountBatchCall(wallet, contractService, user, pre.intents)
+  return { accountCall, intentHashes: pre.intents, combinedAuthWitness: pre.witness }
 }
 
 /**

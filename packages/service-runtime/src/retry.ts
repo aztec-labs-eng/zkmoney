@@ -33,8 +33,7 @@ const DEFAULT_MAX_DELAY_MS = 60_000
 
 /**
  * Total delay retryWithBackoff sleeps across a full run — one delay between each consecutive pair
- * of attempts. Callers derive time budgets from this (settleRetry's safety bound; jwk-cron's
- * stated operational window rides the no-options total).
+ * of attempts. Callers derive time budgets from this (settleRetry's safety bound).
  */
 export function backoffTotalMs(
   options: Pick<RetryOptions, "maxAttempts" | "baseDelayMs" | "maxDelayMs"> = {},

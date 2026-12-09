@@ -1,21 +1,6 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
-import {
-  FPCPaymentType,
-  DEFAULT_CONTRACTS,
-  SponsorFPCContract,
-  getSponsoredFPCInstance,
-  ClaimFPCContract,
-  type ContractService,
-  ObsidionFeeJuicePaymentMethod,
-  PasswordFPCContract,
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
-} from "@obsidion/sdk"
-import type { Network } from "@obsidion/core/constants"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getSponsoredFPCInstance, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
 // `aztec start --local-network`).
 import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
@@ -26,263 +11,17 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 // match the deployment target.
 import TestnetSponsorFPCArtifactJson from "../../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { assertClaimFpcPin, requireClaimFpcPin } from "../claimFpcPin.js"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import assert from "assert"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
 )
 
-// TEST
-const PLACEHOLDER_MAX_FEE = 1000000000000000000000n // 1e21
-
-/**
- * Registered FPC contract details
- */
-export interface RegisteredFPC {
-  /** FPC contract address */
-  address: AztecAddress
-  /** Asset (token) this FPC accepts */
-  assetAddress: AztecAddress
-  /** Payment type */
-  paymentType: FPCPaymentType
-  /** Contract instance */
-  instance: ContractInstanceWithAddress
-  /** Contract artifact */
-  artifact: ContractArtifact
-}
-
-/**
- * Deployer for Fee Payment Contracts (FPCs)
- * Handles deployment, registration, and lookup of FPC contracts
- *
- * This class is intended for backend/admin use only.
- * Client apps should use ObsidionWallet.createSponsoredFeePaymentMethod() or
- * ObsidionWallet.createFeePaymentMethod() instead.
- */
+/** Registers a sponsored FPC on the wallet's PXE and returns a payment method that pays through it. */
 export class FPCDeployer {
-  private sponsoredFPCAddress: AztecAddress | null = null
-
-  constructor(private wallet: ObsidionWalletBackend, private contractService?: ContractService) {}
-
-  /**
-   * Deploy a Sponsored FPC contract
-   * This FPC pays fees in fee juice without requiring user payment
-   *
-   * @param deployerAddress - Address deploying the contract
-   * @param deployOptions - Optional deployment options
-   * @returns Deployed Sponsored FPC contract details
-   */
-  async deploySponsoredFPC(
-    deployerAddress: AztecAddress,
-    deployOptions?: SendInteractionOptions,
-  ): Promise<RegisteredFPC> {
-    assert(this.contractService, "Contract service is required")
-    // Use hardcoded artifact from Aztec's noir-contracts.js (standard contract)
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-
-    // Deploy the Sponsored FPC contract
-    const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
-
-    const { contract } = await deployment.send(deployOptions || { from: deployerAddress })
-    this.sponsoredFPCAddress = contract.address
-
-    // Get the contract instance
-    const instance = await this.wallet.node.getContract(this.sponsoredFPCAddress)
-    if (!instance) {
-      throw new Error(
-        `Failed to get contract instance for Sponsored FPC at ${this.sponsoredFPCAddress.toString()}`,
-      )
-    }
-
-    // Register with PXE
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract(instance)
-    await this.wallet.pxe.registerContractClass(artifact)
-
-    // Register with contract service for persistent storage
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.sponsorFPC,
-      this.sponsoredFPCAddress,
-    )
-
-    // Return the Sponsored FPC details
-    return {
-      address: this.sponsoredFPCAddress,
-      assetAddress: AztecAddress.ZERO, // Sponsored FPC doesn't accept any asset
-      paymentType: FPCPaymentType.SPONSOR_FPC,
-      instance,
-      artifact,
-    }
-  }
-
-  public async getSponsoredFPCAddress(): Promise<AztecAddress> {
-    if (!this.sponsoredFPCAddress) {
-      throw new Error("Sponsored FPC address not found")
-    }
-    return this.sponsoredFPCAddress
-  }
-
-  async deployPasswordFPC(
-    deployerAddress: AztecAddress,
-    password: string,
-    deployOptions?: SendInteractionOptions,
-    maxFeeCap: bigint = PLACEHOLDER_MAX_FEE,
-  ): Promise<RegisteredFPC> {
-    assert(this.contractService, "Contract service is required")
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
-
-    // `maxFeeCap` is a generous per-tx ceiling: it must clear the inflated gas limits of the
-    // wallet's fee-estimation pass, so it is a
-    // sanity ceiling rather than a tight drain bound. Drain protection rests on password secrecy.
-    const deployment = await PasswordFPCContract.deploy(
-      this.wallet,
-      artifact,
-      password,
-      maxFeeCap,
-    ).send(deployOptions || { from: deployerAddress })
-    const fpcAddress = deployment.contract.address
-
-    console.log(`PasswordFPC deployed at: ${fpcAddress.toString()}`)
-
-    const instance = await this.wallet.node.getContract(fpcAddress)
-    if (!instance) {
-      throw new Error(`Failed to get contract instance for PasswordFPC at ${fpcAddress.toString()}`)
-    }
-
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract(instance)
-    await this.wallet.pxe.registerContractClass(artifact)
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.passwordFPC, fpcAddress)
-
-    return {
-      address: fpcAddress,
-      assetAddress: AztecAddress.ZERO, // Password FPC doesn't accept any asset
-      paymentType: FPCPaymentType.PASSWORD_FPC,
-      instance,
-      artifact,
-    }
-  }
-
-  /**
-   * Deploy + configure ClaimFPC — campaign sponsorship.
-   *
-   * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
-   * our config exists): a universal deploy at oxide's salt whose only initializer arg is the
-   * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
-   * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
-   * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means oxide seeding a
-   * new salt for a fresh address.
-   *
-   * `oxideTuple` is required: it carries the salt and address pair, and defaulting it would silently
-   * deploy against a fallback constant.
-   */
-  async deployClaimFPC(
-    deployerAddress: AztecAddress,
-    password: string,
-    config: unknown,
-    network: Network,
-    oxideTuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
-    deployOptions?: SendInteractionOptions,
-  ): Promise<RegisteredFPC> {
-    assert(this.contractService, "Contract service is required")
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
-
-    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
-    // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
-    // or password that drifted from what oxide seeded.
-    const pin = requireClaimFpcPin(network, oxideTuple)
-    const salt = Fr.fromHexString(pin.salt)
-
-    const passwordHash = await claimFpcPasswordHash(password)
-    const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
-    const fpcAddress = counterfactual.address
-    assertClaimFpcPin(network, pin, fpcAddress.toString())
-
-    const sendOptions = deployOptions || { from: deployerAddress }
-
-    let instance = await this.wallet.node.getContract(fpcAddress)
-    if (instance) {
-      console.log(`ClaimFPC already live at: ${fpcAddress.toString()}`)
-    } else {
-      await ClaimFPCContract.deploy(this.wallet, artifact, passwordHash, {
-        salt,
-        universalDeploy: true,
-      }).send(sendOptions)
-      console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
-      instance = await this.wallet.node.getContract(fpcAddress)
-      if (!instance) {
-        throw new Error(`Failed to get contract instance for ClaimFPC at ${fpcAddress.toString()}`)
-      }
-    }
-
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract(instance)
-
-    const fpc = ClaimFPCContract.at(fpcAddress, artifact, this.wallet)
-    const configured = (await fpc.methods.is_configured().simulate({ from: deployerAddress }))
-      .result as boolean
-    if (!configured) {
-      await fpc.methods.configure(password, config as never).send(sendOptions)
-      console.log(`ClaimFPC configured`)
-    } else {
-      this.assertClaimFpcConfigMatches(
-        config as Record<string, unknown>,
-        (await fpc.methods.get_config().simulate({ from: deployerAddress })).result as Record<
-          string,
-          unknown
-        >,
-        fpcAddress,
-      )
-      console.log(`ClaimFPC already configured`)
-    }
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.claimFpc, fpcAddress)
-
-    return {
-      address: fpcAddress,
-      // ClaimFPC sponsors outright; it never takes a token in exchange for fees.
-      assetAddress: AztecAddress.ZERO,
-      paymentType: FPCPaymentType.SPONSOR_FPC,
-      instance,
-      artifact,
-    }
-  }
-
-  /**
-   * `configure` is one-shot, so a live configured instance whose config differs from the intended
-   * one cannot be fixed in place — the salt (or password) must move. Silently keeping the stale
-   * config would record a fresh configHash beside an instance that does not carry it.
-   */
-  private assertClaimFpcConfigMatches(
-    intended: Record<string, unknown>,
-    onchain: Record<string, unknown>,
-    fpcAddress: AztecAddress,
-  ): void {
-    const normalize = (value: unknown): bigint => {
-      if (typeof value === "bigint") return value
-      if (typeof value === "number") return BigInt(value)
-      const asObject = value as { toBigInt?: () => bigint; toString: () => string }
-      if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
-      return BigInt(asObject.toString())
-    }
-    const drifted = Object.keys(intended).filter(
-      (key) => normalize(intended[key]) !== normalize(onchain[key]),
-    )
-    if (drifted.length > 0) {
-      throw new Error(
-        `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
-          `(${drifted.join(", ")}) — configure is one-shot, so this needs a fresh instance: ask oxide ` +
-          `to seed a new ClaimFPC salt`,
-      )
-    }
-  }
+  constructor(private wallet: ObsidionWalletBackend) {}
 
   /**
    * Register Aztec's existing Sponsored FPC and get its payment method.
@@ -296,22 +35,14 @@ export class FPCDeployer {
    *
    * @param overrideAddress - Explicit FPC address to register. In practice
    *   this is an FPC we deployed ourselves (from the registry) whose class
-   *   id matches our repo-pinned `sponsor_fpc` artifact.
-   * @param options.useTestnetArtifact - Force registerContract to use our
-   *   repo-pinned sponsor_fpc artifact. Default `true` (i.e., treat override
-   *   as our own deployed FPC). Set to `false` only when bootstrapping against
-   *   Aztec team's canonical published FPC (no longer needed in our deploy
-   *   flow — admin self-bootstrap via bridged fee juice makes this obsolete).
+   *   id matches our repo-pinned `sponsor_fpc` artifact, so it is registered
+   *   with that artifact; without one, Aztec's canonical artifact is used.
    * @returns SponsoredFeePaymentMethod for our deployed Sponsored FPC
    */
-  async registerAndGetExistingSponsoredFPC(
-    overrideAddress?: string,
-    options?: { useTestnetArtifact?: boolean },
-  ): Promise<FeePaymentMethod> {
+  async registerAndGetExistingSponsoredFPC(overrideAddress?: string): Promise<FeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
 
-    const useTestnetArtifact = options?.useTestnetArtifact ?? !!overrideAddress
-    const artifact = useTestnetArtifact
+    const artifact = overrideAddress
       ? TestnetSponsorFPCContractArtifact
       : LocalSponsorFPCContractArtifact
 

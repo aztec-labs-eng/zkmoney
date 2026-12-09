@@ -8,6 +8,7 @@
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { PaylinkTransaction } from "../../../types/transactions"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { WalletError } from "../../../engine/errors"
 
 export type PendingPaylinkMigrationStatus = "waiting" | "claimable" | "resolved"
 
@@ -50,8 +51,8 @@ export class PendingPaylinkMigrationStore {
   static get(storage?: IStorageAdapter): PendingPaylinkMigrationStore {
     if (!PendingPaylinkMigrationStore.instance) {
       if (!storage) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        throw new WalletError(
+          "invariant",
           "First call to PendingPaylinkMigrationStore.get() requires a storage adapter",
         )
       }

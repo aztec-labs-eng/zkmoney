@@ -80,8 +80,15 @@ const loadTeeSigner = (l1RpcUrl: string, contractService: ContractService) =>
   createOxideTeeSignerSource({
     l1RpcUrl,
     l1Chain: sepolia,
-    oxideClient: () => contractService.getOxideClient(),
-  }).load()
+    tuple: {
+      read: async () => {
+        const tuple = await contractService.oxideTuple()
+        if (!tuple) throw new Error("No oxide tuple for this network")
+        return tuple
+      },
+    },
+    outOfDate: { get: () => ({ status: "pending" }), refresh: () => {} },
+  }).load(new AbortController().signal)
 
 describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () => {
   let creator: TestnetSetupResult
@@ -144,7 +151,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       creator.account,
       creatorToken,
       contractService,
-      undefined,
       creator.teeSigner,
     )
     claimerPaylink = new PaylinkService(
@@ -152,7 +158,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       claimer.account,
       claimerToken,
       contractService,
-      undefined,
       claimer.teeSigner,
     )
   }, TEN_MINUTES)

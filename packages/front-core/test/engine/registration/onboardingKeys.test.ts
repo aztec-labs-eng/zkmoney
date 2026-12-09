@@ -14,14 +14,11 @@ const provider = (byte: number) =>
 const accountOf = (authProvider: AlphaAuthProvider) =>
   ({ getAuthProvider: () => authProvider } as unknown as ObsidionAccount)
 
-class SessionChanged extends Error {}
-
 /** A session whose auth holds `provider`'s keys, or none while locked. */
 const sessionWith = (authProvider?: AlphaAuthProvider) => ({
   auth: {
     sessionKeys: async () => authProvider && { secretKey: new Fr(7n), authProvider },
   },
-  page: { platform: { errors: { sessionChanged: () => new SessionChanged() } } },
 })
 
 describe("sessionOwnsAccount", () => {
@@ -52,7 +49,7 @@ describe("collectOnboardingKeys", () => {
   it("refuses an account the session left with the front's own error", async () => {
     await expect(
       collectOnboardingKeys(sessionWith(own), accountOf(provider(3))),
-    ).rejects.toBeInstanceOf(SessionChanged)
+    ).rejects.toMatchObject({ code: "account.sessionChanged" })
   })
 
   it("refuses a locked session", async () => {

@@ -28,10 +28,11 @@ export const PaylinkEventSchema = z.object({
   stage: z.enum(["created", "link_opened", "claimed", "refunded"]),
   flavor: z.enum(["direct", "email", "zk"]),
   amount_bucket: z.enum(PAYLINK_AMOUNT_BUCKETS),
-  // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
+  // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver. The mobile app adds
+  // its digits-only build number as build metadata.
   app_version: z
     .string()
-    .regex(/^[0-9A-Za-z._-]{1,64}$/)
+    .regex(/^[0-9A-Za-z._-]{1,64}(?:\+\d{1,16})?$/)
     .optional(),
 })
 

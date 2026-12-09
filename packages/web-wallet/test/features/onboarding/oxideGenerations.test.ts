@@ -13,7 +13,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 import {
-  OxideIdentityUnavailableError,
   requireVerifiedIdentity,
   resolveOxideIdentity,
   loadOxideGenerations,
@@ -115,7 +114,7 @@ describe("loadOxideGenerations", () => {
     it("is refused, not offered a name claim, when the retired read fails", async () => {
       // Its account may sit under a factory only a retired rollup lists.
       h.retired.mockRejectedValue(new Error("manifest fetch failed"))
-      expect(await signIn()).toThrow(OxideIdentityUnavailableError)
+      expect(await signIn()).toThrow(expect.objectContaining({ code: "identity.unavailable" }))
     })
 
     it("reads as a new user when the retired read succeeds", async () => {

@@ -11,5 +11,6 @@ export default defineConfig({
     testTimeout: 30_000,
     include: ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, "**/*.pg.test.ts"],
+    globalSetup: ["test/crsSetup.ts"],
   },
 })

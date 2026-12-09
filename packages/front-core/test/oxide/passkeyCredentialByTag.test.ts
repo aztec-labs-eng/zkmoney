@@ -14,10 +14,8 @@ import {
   readPasskeyCredentialsByTag,
   type InstalledPasskey,
 } from "../../src/oxide/passkeyCredentialByTag"
-import {
-  TagValidationError,
-  type RegistryTagResolution,
-} from "../../src/core/services/RegistryTagResolver"
+import type { RegistryTagResolution } from "../../src/core/services/RegistryTagResolver"
+import { WalletError } from "../../src/engine/errors"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const L2 = `0x${"11".repeat(32)}`
@@ -210,7 +208,7 @@ describe("readPasskeyCredentialsByTag", () => {
     expect(
       await readPasskeyCredentialsByTag("alice", reader({ resolve: { status: "staleRollup" } })),
     ).toEqual({ kind: "staleRollup" })
-    const deps = reader({ resolve: new TagValidationError("Invalid tag: !!") })
+    const deps = reader({ resolve: new WalletError("name.invalid", "Invalid tag: !!") })
     expect(await readPasskeyCredentialsByTag("!!", deps)).toEqual({ kind: "notFound" })
     expect(deps.readAuthKeys).not.toHaveBeenCalled()
   })

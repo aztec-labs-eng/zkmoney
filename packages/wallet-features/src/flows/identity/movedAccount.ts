@@ -84,14 +84,18 @@ type Storage = WalletPlatform["storage"]
 
 /** Leaves the reloaded page the account the wallet moved to; a tab without storage shows no line. */
 export function markMovedAccount(storage: Storage, address: string): void {
-  bestEffortSync(() => storage.tabStash.set(MARK, address), undefined)
+  bestEffortSync("storage.unavailable", () => storage.tabStash.set(MARK, address), undefined)
 }
 
 /** The account the mark names; undefined without one, or without storage. */
 export function movedAccountMark(storage: Storage): string | undefined {
-  return bestEffortSync(() => storage.tabStash.get(MARK) ?? undefined, undefined)
+  return bestEffortSync(
+    "storage.unavailable",
+    () => storage.tabStash.get(MARK) ?? undefined,
+    undefined,
+  )
 }
 
 export function clearMovedAccountMark(storage: Storage): void {
-  bestEffortSync(() => storage.tabStash.remove(MARK), undefined)
+  bestEffortSync("storage.unavailable", () => storage.tabStash.remove(MARK), undefined)
 }

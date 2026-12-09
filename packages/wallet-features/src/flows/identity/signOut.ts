@@ -38,7 +38,7 @@ export async function signOut(page: SignOutPage, options: SignOutOptions = {}): 
   const { session } = page.platform
   page.auth.lockOut()
   await page.sessionLock(async () => {
-    if (!options.localOnly) await session.clearSessionEverywhere(page.config.profileRollupVersion)
+    if (!options.localOnly) await session.clearSessionEverywhere()
     await page.database.write(async (w) => {
       stageIdentity(w, session.activeNamespace(page.device).prefix, null)
       session.stageSignedOutKeys(w, options.keepPointers === true)

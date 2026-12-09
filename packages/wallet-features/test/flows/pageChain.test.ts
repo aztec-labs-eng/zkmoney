@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
+import { OxideSipaIntent } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
@@ -105,7 +106,12 @@ function testPageChain(
   return createPageChain(
     pageConfig,
     { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
-    openPageChain(pageConfig, { ...deps, client }, undefined, primed),
+    openPageChain(
+      pageConfig,
+      { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
+      undefined,
+      primed,
+    ),
   )
 }
 
@@ -235,6 +241,7 @@ describe("createPageChain", () => {
     }
     const every = {
       oxideTuple: reads.oxideTuple,
+      outOfDate: reads.outOfDate,
       oxideDeployment: reads.oxideDeployment,
       feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
       deploymentTable: reads.deploymentTable,
@@ -247,7 +254,14 @@ describe("createPageChain", () => {
       oxideEnv: reads.oxideEnv,
       tokenImmutables: reads.tokenImmutables(PORTAL),
       tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
-      sipaPortalTerms: reads.sipaPortalTerms({ forwardingTable: PORTAL, intent: 0 }, undefined),
+      sipaPortalTerms: reads.sipaPortalTerms(
+        {
+          forwardingTable: PORTAL,
+          rowKey: OxideSipaIntent.Deposit,
+          intent: OxideSipaIntent.Deposit,
+        },
+        undefined,
+      ),
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,

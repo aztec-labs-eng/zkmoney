@@ -2,6 +2,7 @@ import { WebAuthnAlphaAuthProvider, type AlphaAuthProvider } from "@obsidion/sdk
 import { toWebAuthnAuthArg } from "./oxideWebAuthn"
 import type { AccountPasskey } from "./accountSignature"
 import { bytesToHex } from "viem"
+import { WalletError } from "../engine/errors"
 
 export async function oxideAccountPasskey(
   provider: AlphaAuthProvider,
@@ -16,8 +17,10 @@ export async function oxideAccountPasskey(
       const challengeIndex = clientDataJSON.indexOf('"challenge":')
       const typeIndex = clientDataJSON.indexOf('"type":')
       if (challengeIndex < 0 || typeIndex < 0)
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error("Passkey response is missing its challenge or type")
+        throw new WalletError(
+          "passkey.responseMalformed",
+          "Passkey response is missing its challenge or type",
+        )
       return toWebAuthnAuthArg({
         signature: bytesToHex(result.signature),
         webauthn: {

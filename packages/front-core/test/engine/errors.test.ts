@@ -32,7 +32,7 @@ describe("bestEffort", () => {
 
 describe("bestEffortSync", () => {
   it("returns the work's value", () => {
-    expect(bestEffortSync(() => 3, 0)).toBe(3)
+    expect(bestEffortSync("unknown", () => 3, 0)).toBe(3)
   })
 
   it("logs a throw and returns the fallback", () => {
@@ -41,8 +41,8 @@ describe("bestEffortSync", () => {
     const fail = (): number => {
       throw err
     }
-    expect(bestEffortSync(fail, 7)).toBe(7)
-    expect(warn).toHaveBeenCalledWith("[bestEffort]", err)
+    expect(bestEffortSync("tx.failed", fail, 7)).toBe(7)
+    expect(warn).toHaveBeenCalledWith("[tx.failed]", err)
     warn.mockRestore()
   })
 })

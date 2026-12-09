@@ -3,11 +3,7 @@
 // checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { goldenTicketBurn, loadRegistrationTerms, stashClaimLink } from "@obsidion/front-core"
-import {
-  NameTakenError,
-  claimWith,
-  type ClaimRequest,
-} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
@@ -67,7 +63,7 @@ describe("ticket redemption after the registration preflight", () => {
 
   it("spends nothing when the tag belongs to another account", async () => {
     harness.h.registeredOwner.mockResolvedValue(NEW)
-    await expect(register()).rejects.toBeInstanceOf(NameTakenError)
+    await expect(register()).rejects.toMatchObject({ code: "name.registered" })
     nothingSpent()
   })
 

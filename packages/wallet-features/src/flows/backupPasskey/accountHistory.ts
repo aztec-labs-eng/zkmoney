@@ -1,6 +1,7 @@
 import {
   isDust,
   type BackupRotationRecord,
+  type PreviousMove,
   type SavedRotations,
 } from "@obsidion/front-core/headless"
 import type {
@@ -165,10 +166,18 @@ function checkStatus(
   return found(undefined, state.run && movedSome(state.run) ? "continue" : "move")
 }
 
-/** Whether a move stopped early with funds left that this session can go on moving. */
-export function selectMoveUnfinished(history: AccountHistory): boolean {
-  if (history.kind !== "rotation" || history.status.kind !== "found") return false
-  return history.status.rows !== undefined && history.status.action !== undefined
+/**
+ * The bell's view of the earlier address's move; none while nothing is left to move or moving, and
+ * `unread` while the rotations are unread or a check runs, which clears what the last one found.
+ */
+export function previousMoveOf(history: AccountHistory): PreviousMove | undefined | "unread" {
+  if (history.kind !== "rotation") return undefined
+  const { status, earlier: address } = history
+  if (status.kind === "setupUnread" || status.kind === "checking") return "unread"
+  if (status.kind === "moving") return { address, state: "moving" }
+  if (status.kind === "found" && status.action) return { address, state: "left" }
+  if (status.kind === "moved") return { address, state: "moved" }
+  return undefined
 }
 
 /** What the Settings row shows: no event, one, or one whose check found funds. */

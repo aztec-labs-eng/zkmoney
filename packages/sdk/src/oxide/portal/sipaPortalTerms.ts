@@ -6,14 +6,15 @@
 import type { Address, PublicClient } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
-import type { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import type { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
 /** The forwarding-table row a sweep routes through. */
 export interface SipaRoute {
   forwardingTable: Address
   /** The token the sweep settles in: the row's key. */
   token: Address
-  intent: SipaIntent
+  /** What the table keys the SIPA's rows by: its factory, or its intent on the intent factory's table. */
+  rowKey: Address | SipaIntent
 }
 
 export interface SipaPortalTerms {
@@ -31,26 +32,30 @@ export async function readSipaPortalTerms(
   client: PublicClient,
   route: SipaRoute,
 ): Promise<SipaPortalTerms> {
+  const { portal, depositFee } = await readSipaRouteFee(client, route)
+  const txAmountCap = await client.readContract({
+    address: portal,
+    abi: OxidePortalAbi,
+    functionName: "TX_AMOUNT_CAP",
+  })
+  return { portal, token: route.token, depositFee, txAmountCap }
+}
+
+/** The row's portal and the fee every sweep on it pays: the row alone, without the portal's cap. */
+export async function readSipaRouteFee(
+  client: PublicClient,
+  route: SipaRoute,
+): Promise<Pick<SipaPortalTerms, "portal" | "depositFee">> {
   const row = await readForwardingTableRow(
     client as never,
     route.forwardingTable,
     route.token,
-    route.intent,
+    route.rowKey,
   )
   if (!row) {
     throw new Error(
       `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
     )
   }
-  const txAmountCap = await client.readContract({
-    address: row.portal,
-    abi: OxidePortalAbi,
-    functionName: "TX_AMOUNT_CAP",
-  })
-  return {
-    portal: row.portal,
-    token: route.token,
-    depositFee: row.sweepTip + row.beneficiaryFee,
-    txAmountCap,
-  }
+  return { portal: row.portal, depositFee: row.sweepTip + row.beneficiaryFee }
 }

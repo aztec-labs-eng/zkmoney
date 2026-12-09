@@ -53,8 +53,8 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
   // (a bigint's decimal digits are still valid hex chars!) would silently
   // derive a DIFFERENT key. Fail loud instead.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`,
     )
   }
@@ -108,8 +108,10 @@ export function selfSipaResolverKeys(masterSecret: FieldLike): SipaSelfResolverK
  */
 export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce: Hex): Fr {
   if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex")
+    throw new WalletError(
+      "invariant",
+      "deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex",
+    )
   }
   return new Fr(
     deriveScalar(

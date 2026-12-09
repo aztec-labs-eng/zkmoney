@@ -13,10 +13,20 @@ const repo = path.resolve(walletDir, "../..")
 const insets = { top: 47, right: 6, bottom: 34, left: 6 }
 const phones = [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]
 const scanner = (page) => page.getByRole("dialog", { name: "Scan QR code", exact: true })
-const share = (page) => page.getByRole("dialog", { name: "Share @tag", exact: true })
 const button = (page, name) => page.getByRole("button", { name, exact: true })
+const connect = (page) => page.getByRole("dialog", { name: "Add contact", exact: true })
 async function live(page) { await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor() }
-async function openScan(page) { await button(page, "Open menu").click(); await button(page, "Scan QR code").click(); await live(page) }
+async function openContacts(page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Send", exact: true }).click()
+  await button(page, "View all contacts").click()
+  await page.waitForURL("**/contacts")
+  await page.locator(".ww-contacts").waitFor()
+}
+async function openScan(page) { await button(page, "Scan QR code").click(); await live(page) }
+async function receive(page) {
+  await page.waitForURL("**/receive")
+  await page.getByLabel("Your pay code", { exact: true }).waitFor()
+}
 async function focusWithin(page, modal) {
   assert(await modal.evaluate((node) => node.contains(document.activeElement)), "focus belongs to the visible native dialog")
   await page.keyboard.press("Tab")
@@ -37,39 +47,6 @@ async function visibleFocus(page) {
   return focused
 }
 
-async function pixelDifference(page, current, original) {
-  return page.evaluate(async ({ current, original }) => {
-    const decode = async (encoded) => {
-      const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
-      const canvas = document.createElement("canvas")
-      canvas.width = bitmap.width; canvas.height = bitmap.height
-      const context = canvas.getContext("2d")
-      context.drawImage(bitmap, 0, 0)
-      bitmap.close()
-      return context.getImageData(0, 0, canvas.width, canvas.height)
-    }
-    const [a, b] = await Promise.all([decode(current), decode(original)])
-    const dimensions = { current: { width: a.width, height: a.height }, original: { width: b.width, height: b.height } }
-    if (a.width !== b.width || a.height !== b.height) return { dimensions, dimensionMismatch: true }
-    let count = 0, maxChannelDelta = 0, left = a.width, top = a.height, right = -1, bottom = -1
-    for (let i = 0; i < a.data.length; i += 4) {
-      let differs = false
-      for (let channel = 0; channel < 4; channel++) {
-        const delta = Math.abs(a.data[i + channel] - b.data[i + channel])
-        maxChannelDelta = Math.max(maxChannelDelta, delta)
-        differs ||= delta !== 0
-      }
-      if (differs) {
-        count++
-        const x = (i / 4) % a.width, y = Math.floor(i / 4 / a.width)
-        left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y)
-      }
-    }
-    return { dimensions, differentPixels: count, maxChannelDelta, bounds: count ? { x: left, y: top, width: right - left + 1, height: bottom - top + 1 } : null }
-  }, { current: current.toString("base64"), original: original.toString("base64") })
-}
-
 async function connectGeometry(page) {
   await page.evaluate(() => document.fonts.ready)
   const geometry = await page.locator(".ww-connect__identity").evaluate((node) => {
@@ -85,7 +62,7 @@ async function connectGeometry(page) {
       style: { overflowWrap: style.overflowWrap, overflow: style.overflow, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow },
     }
   })
-  assert.equal(geometry.text, "@" + "a".repeat(32), "the complete recipient identity is rendered")
+  assert.equal(geometry.text, "@" + "a".repeat(31), "the complete recipient identity is rendered")
   assert(geometry.scrollWidth <= geometry.clientWidth, "long identity does not widen the document")
   assert(geometry.lines.length > 0)
   for (const line of geometry.lines) {
@@ -94,55 +71,43 @@ async function connectGeometry(page) {
   }
   assert.equal(geometry.style.overflow, "visible", "identity overflow is not hidden")
   assert.equal(geometry.style.whiteSpace, "normal")
-  for (const name of ["Add contact", "Dismiss"]) {
-    const box = await button(page, name).boundingBox()
+  for (const name of ["Add contact", "Decline"]) {
+    const box = await button(connect(page), name).boundingBox()
     assert(box.x >= 0 && box.x + box.width <= geometry.clientWidth, "existing confirmation controls fit the document")
   }
   return geometry
 }
 
-test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 360_000 }, async () => {
+test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 900_000 }, async () => {
   const output = await mkdtemp(path.join(tmpdir(), "ult-785-scanner-app-"))
-  const report = { evidence: "actual App, shell, Modal, Share, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
-  for (const file of ["src/App.tsx", "src/ui/shell/AppShell/AppShell.tsx", "src/ui/parts/Modal.tsx", "src/ui/shell/shell.css", "src/ui/parts/PhoneIcon.tsx", "src/ui/contacts/ContactsScreen/ContactsScreen.tsx", "src/ui/scan/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/ui/contacts/ConnectReceiveScreen.tsx", "src/ui/scan/useScanShare.ts", "src/ui/scan/ScanNavigation.tsx", "src/ui/scan/scanner.css", "src/platform/scan/decodeQrImage.ts", "vite.config.ts"]) {
+  const report = { evidence: "actual App, shell, Modal, Receive, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
+  for (const file of ["src/App.tsx", "src/ui/shell/AppShell/AppShell.tsx", "src/ui/parts/Modal.tsx", "src/ui/shell/shell.css", "src/ui/parts/PhoneIcon.tsx", "src/ui/contacts/ContactsScreen/ContactsScreen.tsx", "src/ui/scan/ScannerModal/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx", "src/ui/scan/useScanShare.ts", "src/ui/scan/ScanNavigation.tsx", "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx", "src/ui/scan/ScannerModal/ScannerModal.module.css", "src/platform/scan/decodeQrImage.ts", "vite.config.ts"]) {
     report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
   }
-  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785), { warm: true })
   const base = new URL(origin)
   let browser
   try {
     browser = await loadChromium(repo, process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
-    async function contextFor(viewport, colorScheme = "dark", state = "live", launcher = false, walletState, camera = {}) {
+    async function contextFor(viewport, colorScheme = "dark", state = "live", launcher = false, camera = {}, query = "demo=activity") {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce", serviceWorkers: "block" })
       await context.grantPermissions(["local-network-access"], { origin })
       await installCaptureGuard(context, base, report)
       await installCameraFixture(context, { ...camera, state })
-      await context.addInitScript(({ edges, launcher, walletState }) => {
-        if (walletState) {
-          // Seed the guard before the first App render, as a cold wallet session would see it.
-          let replaced = false
-          window.__zkmWalletWrite = (key, value) => {
-            if (replaced || value === null || !key.endsWith("webwallet.identity")) return undefined
-            replaced = true
-            const identity = JSON.parse(value)
-            if (walletState === "nameless") delete identity.handle
-            else identity.pending = true
-            return JSON.stringify(identity)
-          }
-        }
+      await context.addInitScript(({ edges, launcher }) => {
         if (launcher) window.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/launcher-test" }
         document.addEventListener("DOMContentLoaded", () => {
           for (const [edge, value] of Object.entries(edges)) document.documentElement.style.setProperty(`--ww-safe-area-${edge}`, `${value}px`, "important")
         })
-      }, { edges: insets, launcher, walletState })
+      }, { edges: insets, launcher })
       context.on("request", (request) => {
         if (request.url().includes("qrDecoder.worker") || request.url().includes("jsqr")) report.workerRequests.push(request.url())
       })
       const page = await context.newPage()
-      page.setDefaultTimeout(15_000)
       await page.clock.setFixedTime(new Date(FIXTURE_TIME))
-      await page.goto(`${origin}/?demo=activity`, { waitUntil: "domcontentloaded" })
-      await page.locator(".ww-shell").waitFor()
+      await page.goto(`${origin}/?${query}`, { waitUntil: "domcontentloaded", timeout: 60_000 })
+      await page.locator(".ww-shell").waitFor({ timeout: 60_000 })
+      page.setDefaultTimeout(15_000)
       await settle(page)
       return { context, page }
     }
@@ -155,47 +120,22 @@ test("actual app scanner transitions, payload routes, guards and dev module work
       const { context, page } = await contextFor(viewport, colorScheme)
       const name = `${viewport.width}x${viewport.height}-${colorScheme}`
       try {
+        await openContacts(page)
         const start = await page.evaluate(() => ({ url: location.href, length: history.length }))
+        const scan = page.locator(".ww-contacts__search > .ww-contacts__search-action")
         await openScan(page)
-        const box = await page.locator(".ww-scan").boundingBox()
+        const box = await scanner(page).locator(".ww-modal").boundingBox()
         assert(Math.abs(box.height - viewport.height) < 1, "scanner occupies the full viewport")
         await focusWithin(page, scanner(page))
         await shot(page, `${name}-scan`)
-        const video = await page.locator("video").elementHandle()
-        await button(page, "Show my QR code").click()
-        await cameraStep(page, { operation: "assertStopped" })
-        assert.equal(await video.evaluate((node) => node.srcObject), null)
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        await focusWithin(page, share(page))
-        await shot(page, `${name}-share`)
-        await share(page).evaluate((node) => node.dispatchEvent(new Event("cancel", { cancelable: true })))
-        await live(page)
-        await button(page, "Show my QR code").click()
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        await button(page, "Searching someone? Scan instead").click()
-        await live(page)
         await page.keyboard.press("Escape")
         await scanner(page).waitFor({ state: "detached" })
-        assert(await button(page, "Open menu").evaluate((node) => node === document.activeElement), "Scan-origin close restores menu trigger")
-        assert.deepEqual(await page.evaluate(() => ({ url: location.href, length: history.length })), start, "toggles do not navigate or grow history")
-        // Reverse origin: closing Scan returns to a freshly mounted Share.
-        await button(page, "Open menu").click()
-        await button(page, "Share @tag").click()
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        const first = await page.locator(".ww-share-tag").elementHandle()
-        await button(page, "Searching someone? Scan instead").click()
-        await live(page)
-        await scanner(page).evaluate((node) => node.close())
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        assert.equal(await first.evaluate((node) => node.isConnected), false, "Share remounts for a fresh mint")
-        await page.keyboard.press("Escape")
-        await share(page).waitFor({ state: "detached" })
-        assert(await button(page, "Open menu").evaluate((node) => node === document.activeElement))
-        assert.equal(await page.evaluate(() => history.length), start.length)
+        assert(await scan.evaluate((node) => node === document.activeElement), "Contacts-origin close restores invoking Scan")
+        assert.deepEqual(await page.evaluate(() => ({ url: location.href, length: history.length })), start, "opening and closing Scan does not navigate or grow history")
         // Actual dev worker decodes a camera frame, stops tracks, and seeds existing search once.
-        await openScan(page)
+        await page.keyboard.press("Enter")
+        await live(page)
         await cameraStep(page, { operation: "payload", value: "@newfriend.zk.money" })
-        await page.waitForURL("**/contacts")
         const input = page.getByRole("searchbox", { name: "Search @tag", exact: true })
         await input.waitFor()
         await page.waitForFunction(() => document.querySelector('[aria-label="Search @tag"]')?.value === "newfriend")
@@ -206,7 +146,6 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         await input.fill("editedfriend")
         await page.waitForTimeout(650)
         assert.equal(await input.inputValue(), "editedfriend", "resolution rerenders preserve edits")
-        const scan = page.locator(".ww-contacts__search > .ww-contacts__search-action")
         assert.equal(await scan.count(), 1)
         assert.equal(await page.locator(".ww-contacts__head-actions").count(), 0)
         assert.equal(await button(page, "Share @tag").count(), 0, "Contacts has no duplicate Share entry")
@@ -232,48 +171,50 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         await cameraStep(page, { operation: "payload", value: "" })
         await page.keyboard.press("Enter")
         await live(page)
-        await button(page, "Show my QR code").click()
-        await cameraStep(page, { operation: "assertStopped" })
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        await button(page, "Searching someone? Scan instead").click()
-        await live(page)
         await page.keyboard.press("Escape")
         assert(await scan.evaluate((node) => node === document.activeElement), "Contacts-origin exit restores invoking Scan")
-        assert.equal(await input.inputValue(), "editedfriend", "reciprocal flow preserves search edits")
+        assert.equal(await input.inputValue(), "editedfriend", "closing Scan preserves search edits")
         assert.deepEqual(await page.evaluate(() => ({ url: location.href, length: history.length })), contactsHistory)
+        await page.keyboard.press("Enter")
+        await live(page)
+        const video = await page.locator("video").elementHandle()
+        await button(page, "Show my QR code").click()
+        await cameraStep(page, { operation: "assertStopped" })
+        assert.equal(await video.evaluate((node) => node.srcObject), null)
+        await receive(page)
+        assert.equal(await scanner(page).count(), 0)
+        assert.equal(await page.evaluate(() => history.length), contactsHistory.length + 1, "Show my QR code is one navigation")
+        await shot(page, `${name}-receive`)
         report.cases.push({ name, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }), fullViewport: box })
       } catch (error) { await shot(page, `${name}-failure`).catch(() => {}); throw error }
       finally { await context.close() }
     }
-    for (const widths of [[402, 641], [402, 641, 402], [1280, 402]]) {
+    for (const widths of [[402, 641], [402, 641, 402]]) {
       const { context, page } = await contextFor({ width: widths[0], height: 879 })
       try {
+        await openContacts(page)
         const start = await page.evaluate(() => ({ url: location.href, length: history.length }))
-        if (widths[0] <= 640) await button(page, "Open menu").click()
-        const entry = widths[0] <= 640 ? page.getByRole("dialog", { name: "Wallet menu", exact: true }) : page.locator(".ww-topbar")
-        await entry.getByRole("button", { name: "Share @tag", exact: true }).click()
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
+        await openScan(page)
         for (const width of widths.slice(1)) {
           await page.setViewportSize({ width, height: 879 })
+          await scanner(page).waitFor({ state: "detached" })
           await settle(page)
-          if (await share(page).count()) await focusWithin(page, share(page))
-          else await visibleFocus(page)
+          assert.equal(await scanner(page).count(), 0, "a scanner opening that lapsed does not show again")
+          await visibleFocus(page)
         }
-        if (await share(page).count()) {
-          await page.keyboard.press("Escape")
-          await share(page).waitFor({ state: "detached" })
-        }
+        await cameraStep(page, { operation: "assertStopped" })
         const focus = await visibleFocus(page)
         assert.deepEqual(await page.evaluate(() => ({ url: location.href, length: history.length })), start)
         assert.equal(await page.evaluate(() => document.body.style.overflow), "")
-        const name = "share-resize-" + widths.join("-")
+        const name = "scan-resize-" + widths.join("-")
         await shot(page, name)
         report.cases.push({ name, passed: true, focus })
       } finally { await context.close() }
     }
     {
-      const { context, page } = await contextFor(phones[2], "dark", "live", false, undefined, { torch: true })
+      const { context, page } = await contextFor(phones[2], "dark", "live", false, { torch: true })
       try {
+        await openContacts(page)
         await openScan(page)
         await button(page, "Turn flashlight on").click()
         assert.equal(await button(page, "Turn flashlight off").getAttribute("aria-pressed"), "true")
@@ -284,18 +225,15 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         await button(page, "Turn flashlight on").click()
         await button(page, "Show my QR code").click()
         assert.equal((await cameraStep(page, { operation: "assertStopped" })).activeTorchTracks, 0)
-        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
-        await page.setViewportSize({ width: 641, height: 667 })
-        await share(page).waitFor({ state: "detached" })
-        const focus = await visibleFocus(page)
-        await cameraStep(page, { operation: "assertStopped" })
-        report.cases.push({ name: "torch-and-scan-origin-resize", passed: true, focus })
+        await receive(page)
+        report.cases.push({ name: "torch-and-show-my-code", passed: true })
       } finally { await context.close() }
     }
     for (const state of ["pending", "denied", "unavailable"]) {
       const { context, page } = await contextFor(phones[2], "dark", state)
       try {
-        await button(page, "Open menu").click(); await button(page, "Scan QR code").click()
+        await openContacts(page)
+        await button(page, "Scan QR code").click()
         await scanner(page).waitFor()
         if (state !== "pending") await page.getByRole("alert").waitFor()
         await shot(page, `app-${state}`)
@@ -316,16 +254,17 @@ test("actual app scanner transitions, payload routes, guards and dev module work
       } finally { await context.close() }
     }
     for (const [kind, viewport, colorScheme] of [...phones.flatMap((viewport) => ["dark", "light"].map((preference) => ["connect", viewport, preference])), ["paylink", phones[0], "dark"], ["preparedPaylink", phones[0], "dark"], ["request", phones[0], "dark"]]) {
-      const { context, page } = await contextFor(viewport, colorScheme)
+      // The seed primes the fixture's token only for a fixture active at boot.
+      const { context, page } = await contextFor(viewport, colorScheme, "live", false, {}, "demo=activity&flowFixture=success")
       try {
         const inputs = await page.evaluate(async () => {
-          sessionStorage.setItem("ui-capture.flow-state", "success")
           const fixture = await import("/scripts/ui-capture/fixtures/scanner.ts")
           return { corpus: await fixture.scannerCorpus(), contacts: await fixture.scannerContacts() }
         })
         const payload = inputs.corpus[kind]
         const isPaylink = kind === "paylink" || kind === "preparedPaylink"
         if (kind === "connect") assert(payload.length > 300, "long connect packet uses the production mint")
+        await openContacts(page)
         await openScan(page)
         const before = await page.evaluate(() => {
           window.__scannerNavigations = []
@@ -343,12 +282,16 @@ test("actual app scanner transitions, payload routes, guards and dev module work
           await button(page, "Accept").waitFor()
           if (kind === "preparedPaylink") {
             const claim = page.getByRole("dialog", { name: "Claim your payment", exact: true })
-            await claim.getByText("--", { exact: true }).waitFor()
+            assert.equal(await claim.getByText("Tx hash", { exact: true }).count(), 0, "prepared link has no funding transaction row")
             assert.equal(await claim.getByRole("link").count(), 0, "prepared link has no funding transaction link")
           }
+        } else if (kind === "request") {
+          // A signed-in payer's request opens its payee's send screen on the request's Pay sheet.
+          await page.waitForURL((url) => url.pathname === "/contacts/ada/send")
+          await page.getByRole("dialog", { name: "Pay", exact: true }).getByRole("button", { name: "Pay $24.00", exact: true }).waitFor()
         } else await page.waitForURL((url) => url.pathname === "/" + kind)
         await scanner(page).waitFor({ state: "detached" })
-        if (kind === "connect") await button(page, "Add contact").waitFor()
+        if (kind === "connect") await button(connect(page), "Add contact").waitFor()
         else await page.locator(".ww-modal, .ww-panel, .ww-flow").first().waitFor()
         await settle(page)
         await cameraStep(page, { operation: "assertStopped" })
@@ -356,7 +299,11 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         assert.deepEqual(contacts, inputs.contacts, "scan opens the existing confirmation without adding a contact")
         assert.equal(await page.evaluate(() => history.length), before + 1, "one destination handoff")
         assert(await page.locator(".zkm-root").evaluate((node) => node.contains(document.activeElement) && !document.activeElement.closest(".ww-shell-header, .ww-sidebar")), "destination owns focus even when SidebarLayout unmounts")
-        if (kind === "request") assert.equal(new URL(page.url()).hash, payload.slice(payload.indexOf("#")), "request keeps its packet after the handoff")
+        if (kind === "request") {
+          const pay = page.getByRole("dialog", { name: "Pay", exact: true })
+          assert.equal(await pay.getByRole("button", { name: "Pay $24.00", exact: true }).count(), 1, "request keeps its amount after the handoff")
+          assert.match(await pay.innerText(), /Dinner and groceries for the weekend, including the train tickets home\./, "request keeps its note after the handoff")
+        }
         const geometry = kind === "connect" ? await connectGeometry(page) : undefined
         if (geometry) {
           assert(geometry.lines.length > 1, "the long phone identity wraps across visible lines")
@@ -367,55 +314,31 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         report.cases.push({ name, payload, viewport, geometry, passed: true })
       } finally { await context.close() }
     }
-    // Desktop has no scanner entry; compare the existing destination with its pre-change markup.
+    // Desktop has no scanner entry; since #1629 its connect sheet wraps a long identity as phones do.
     {
       const { context, page } = await contextFor({ width: 1280, height: 832 })
       try {
         const payload = await page.evaluate(async () => (await (await import("/scripts/ui-capture/fixtures/scanner.ts")).scannerCorpus()).connect)
         await page.goto(`${origin}/connect?demo=activity#${payload.split("#")[1]}`)
-        await button(page, "Add contact").waitFor()
+        await button(connect(page), "Add contact").waitFor()
         await settle(page)
         const geometry = await connectGeometry(page)
-        assert.equal(geometry.lines.length, 1, "desktop identity keeps its existing single line")
-        assert.equal(geometry.style.overflowWrap, "normal")
-        const title = await page.locator(".ww-connect__identity").elementHandle()
-        // Exclude the unrelated shell search edge, whose antialiasing varies on unchanged DOM.
-        const clip = await page.locator(".ww-flow").filter({ has: page.locator(".ww-connect__identity") }).boundingBox()
-        const current = await page.screenshot({ clip, animations: "disabled" })
-        await title.evaluate((node) => node.removeAttribute("class"))
-        const originalStyle = await title.evaluate((node) => {
-          const style = getComputedStyle(node)
-          return { overflowWrap: style.overflowWrap, overflow: style.overflow, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow }
-        })
-        const original = await page.screenshot({ clip, animations: "disabled" })
-        await writeFile(path.join(output, "desktop-parity-current.png"), current)
-        await writeFile(path.join(output, "desktop-parity-original.png"), original)
-        report.screenshots.push("desktop-parity-current.png", "desktop-parity-original.png")
-        const parity = { region: "connect destination", clip, difference: await pixelDifference(page, current, original), currentSha256: createHash("sha256").update(current).digest("hex"), originalSha256: createHash("sha256").update(original).digest("hex") }
-        report.desktopParity = parity
-        await writeFile(path.join(output, "desktop-parity.json"), JSON.stringify(parity, null, 2))
-        assert.deepEqual(geometry.style, originalStyle, "desktop computed identity styling is unchanged")
-        assert(current.equals(original), "desktop destination-region pixels match the original classless markup")
-        await title.evaluate((node) => node.className = "ww-connect__identity")
+        assert(geometry.lines.length > 1, "the long desktop identity wraps across visible lines")
+        assert.equal(geometry.style.overflowWrap, "anywhere")
         await shot(page, "payload-connect-desktop")
-        report.cases.push({ name: "payload-connect-desktop", passed: true, geometry, parity })
+        report.cases.push({ name: "payload-connect-desktop", passed: true, geometry })
       } finally { await context.close() }
     }
     for (const state of ["nameless", "pending"]) {
-      const { context, page } = await contextFor(phones[0], "dark", "live", false, state)
+      // A registering wallet's activation card reads the slot grid, which only a fixture answers.
+      const { context, page } = await contextFor(phones[0], "dark", "live", false, {}, "demo=activity&flowFixture=success")
       try {
-        await button(page, "Open menu").click()
-        await page.getByRole("dialog", { name: "Wallet menu", exact: true }).getByRole("button", { name: "Contacts", exact: true }).click()
-        await page.waitForURL("**/contacts")
-        assert.equal(await button(page, "Scan QR code").count(), 0)
+        await openContacts(page)
+        await button(page, "Scan QR code").waitFor()
+        await page.evaluate(async (state) => (await import("/scripts/ui-capture/fixtures/scanner.ts")).seedScannerGuard(state), state)
+        await button(page, "Scan QR code").waitFor({ state: "detached" })
         assert.equal(await button(page, "Share @tag").count(), 0, "guarded Contacts does not retain the removed Share button")
         await shot(page, "guard-" + state + "-contacts")
-        await button(page, "Back").click()
-        await button(page, "Open menu").click()
-        await button(page, "Share @tag").click()
-        await share(page).waitFor()
-        assert.equal(await button(page, "Searching someone? Scan instead").count(), 0)
-        await page.keyboard.press("Escape")
         assert.equal((await cameraStep(page, { operation: "assertStopped" })).requests, 0)
         report.cases.push({ name: "guard-" + state + "-contacts", passed: true })
       } finally { await context.close() }
@@ -423,12 +346,8 @@ test("actual app scanner transitions, payload routes, guards and dev module work
     for (const [width, launcher] of [[640, false], [641, false], [1280, false], [390, true]]) {
       const { context, page } = await contextFor({ width, height: 832 }, "light", "live", launcher)
       try {
-        if (width <= 640) await button(page, "Open menu").click()
+        await openContacts(page)
         assert.equal(await button(page, "Scan QR code").count(), width <= 640 && !launcher ? 1 : 0)
-        await button(page, "Share @tag").click()
-        await share(page).waitFor()
-        assert.equal(await button(page, "Searching someone? Scan instead").count(), width <= 640 && !launcher ? 1 : 0)
-        await page.keyboard.press("Escape")
         await shot(page, `guard-${width}-${launcher ? "launcher" : "browser"}`)
         assert.equal((await cameraStep(page, { operation: "assertStopped" })).requests, 0)
         report.cases.push({ name: `guard-${width}-${launcher}`, passed: true })

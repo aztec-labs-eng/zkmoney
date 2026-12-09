@@ -41,6 +41,7 @@ describe("macCopyMayBeWrong", () => {
     expect(macCopyMayBeWrong(answer(GPM_AAGUID), mac)).toBe(false)
     expect(macCopyMayBeWrong(answer(APPLE_ICLOUD_AAGUID.toUpperCase()), mac)).toBe(true)
     expect(macCopyMayBeWrong(answer(ZERO_AAGUID), mac)).toBe(true)
+    expect(macCopyMayBeWrong(answer("f24a8e70-d0d3-f82c-2937-32523cc4de5a"), mac)).toBe(true)
   })
 })
 

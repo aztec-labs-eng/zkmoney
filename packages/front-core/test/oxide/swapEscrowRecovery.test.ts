@@ -185,14 +185,16 @@ describe("runSwapEscrowExecute", () => {
     const { deps: base } = await makeDeps()
     const record = { ...(base as { record: object }).record, swapRecoveryCommitment: undefined }
     const { deps, channel } = await makeDeps({ record })
-    await expect(runSwapEscrowExecute(deps)).rejects.toThrow(/weren't stored/)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({
+      code: "withdraw.escrowUnstored",
+    })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("leaves the record alone when the transaction reverts", async () => {
     const { deps, store, channel } = await makeDeps()
     channel.waitForReceipt.mockResolvedValue(false)
-    await expect(runSwapEscrowExecute(deps)).rejects.toThrow(/reverted/)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "tx.failed" })
     expect((await store.get(L2TX))?.phase).toBe("recoverable")
   })
 })
@@ -252,9 +254,10 @@ describe("runSwapEscrowRecovery", () => {
     ["salt", { ...RECOVERY, salt: new Fr(0x5a18n) }],
   ])("fails closed on a %s that does not open the committed recovery", async (_, recovery) => {
     const { deps, channel, reader, signAccount } = await makeDeps({ recovery })
-    await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(
-      "This wallet's account is not the recovery account of this withdrawal's escrow",
-    )
+    await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({
+      code: "escrow.recoveryAccountMismatch",
+      data: { owner: "withdrawal" },
+    })
     expect(reader.tokenBalance).not.toHaveBeenCalled()
     expect(signAccount).not.toHaveBeenCalled()
     expect(channel.sendTransaction).not.toHaveBeenCalled()
@@ -281,7 +284,7 @@ describe("runSwapEscrowRecovery", () => {
   it("leaves the record alone when the transaction reverts", async () => {
     const { deps, store, channel } = await makeDeps()
     channel.waitForReceipt.mockResolvedValue(false)
-    await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(/reverted/)
+    await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({ code: "tx.failed" })
     expect((await store.get(L2TX))?.phase).toBe("recoverable")
   })
 })

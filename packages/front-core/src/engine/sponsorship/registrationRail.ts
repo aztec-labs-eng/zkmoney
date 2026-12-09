@@ -29,6 +29,7 @@ import type { RegistrationPage } from "../registration/registrationFacts"
 import type { VerifiedOxideIdentity } from "../../oxide/oxideIdentityGeneration"
 import type { Hex } from "viem"
 import { rollupScanFloor } from "../../oxide/deploymentScanRange"
+import { WalletError } from "../errors"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
@@ -61,12 +62,13 @@ export type RegistrationPending =
 export type RegistrationGate = { gate: ClaimFpcGateWitness } | RegistrationPending
 
 /** Thrown when a sponsored batch needs a subscribe the registration message cannot yet gate. */
-export class RegistrationPendingError extends Error {
-  constructor(readonly state: RegistrationPending) {
-    super("your registration has not reached the network yet")
-    this.name = "RegistrationPendingError"
-  }
-}
+export const registrationPendingError = (state: RegistrationPending) =>
+  new WalletError("registration.pending", "your registration has not reached the network yet", {
+    data:
+      state.pending === "import"
+        ? { pending: state.pending, messageHash: state.messageHash.toString() }
+        : { pending: state.pending },
+  })
 
 export async function registrationGateWitness(
   deps: RegistrationRailDeps,

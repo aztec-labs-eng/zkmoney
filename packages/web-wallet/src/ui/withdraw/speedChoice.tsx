@@ -8,12 +8,10 @@ import type {
   SpeedOutcome,
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
 /** Why Faster is refused where the tip rides on top of the amount. */
 export const BALANCE_TIP_BLOCKED_COPY = "Your balance can't cover the tip"
-export const LIMIT_TIP_BLOCKED_COPY = `The tip would put this over the ${formatPublicLimit()} limit`
 
 /** The Speed row: checking while the first quote is out, then the choice; nothing without an offer. */
 export function SpeedRow({

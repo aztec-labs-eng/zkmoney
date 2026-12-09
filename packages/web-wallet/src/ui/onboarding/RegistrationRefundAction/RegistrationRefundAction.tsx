@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   type PendingRegistrationRecord,
   type SipaDeposit,
@@ -7,21 +7,26 @@ import {
   type OnboardingKeys,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import {
+  isGateCancelled,
+  openCeremonyGate,
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
-import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
+import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { askedTotal } from "../../../app/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -44,19 +49,20 @@ export function RegistrationRefundAction({
 }) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const { gate, state, cancel } = useCeremonyGate(session)
+  const ceremony = useScreenFlow(session, (latest) => openCeremonyGate(latest))
+  const { gate, cancel } = ceremony
+  const state = useStore(ceremony.state)
   const recovered = useRegistrationRefunded(session, record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
     tokenDecimalsForNetwork(session.page.config.network),
   )
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => cancel, [cancel])
+  useScreenFlow({ cancel }, (latest) => openScreenAttempt(latest))
   const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [refusal, setRefusal] = useState<RefusalState>()
+  const [refusal, setRefusal] = useState<RouteRefusal>()
   const run = async () => {
     if (busy) return
     setBusy(true)
@@ -77,7 +83,8 @@ export function RegistrationRefundAction({
       else setDeposit(await session.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
-      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: errorMessage(err) })
+      if (err instanceof WalletError && isPasskeyRefusal(err.code))
+        setRefusal({ code: err.code, data: err.data, cause: err })
       else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)

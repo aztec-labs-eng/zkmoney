@@ -10,7 +10,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",
@@ -38,7 +38,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",

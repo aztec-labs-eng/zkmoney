@@ -38,14 +38,11 @@ describe("warmBoot", () => {
     await vi.waitFor(() => expect(h.getHardcodedArtifact).toHaveBeenCalledWith("paylinkDirect"))
   })
 
-  it.each(["/pay/brisk-otter", "/auth/google/callback"])(
-    "leaves bb.js for later on %s, whose PXE may never boot",
-    async (path) => {
-      await warmBoot(path)
-      expect(h.warmSyncBackend).not.toHaveBeenCalled()
-      expect(h.originWasFresh).toHaveBeenCalledTimes(1)
-    },
-  )
+  it("leaves bb.js for later on a pay page, whose PXE may never boot", async () => {
+    await warmBoot("/pay/brisk-otter")
+    expect(h.warmSyncBackend).not.toHaveBeenCalled()
+    expect(h.originWasFresh).toHaveBeenCalledTimes(1)
+  })
 
   const locks = (held: string[]) =>
     vi.stubGlobal("navigator", {

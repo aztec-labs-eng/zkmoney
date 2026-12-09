@@ -1,6 +1,6 @@
 # targets/ — non-secret deployment-target metadata
 
-One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
+One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../internal-docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
 
 | Field          | Meaning                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
@@ -14,6 +14,7 @@ One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` an
 | `ssmPrefix`    | The target's SSM namespace root. Non-secret published facts live under `<ssmPrefix>/facts/…` (written by `iac/zkmoney-app`, see `ssm-facts.tf`); service secrets live under `<ssmPrefix>/<service>/…`. Facts consumers get IAM on the facts subtree only, never the whole prefix. It is the tier's root, so `devnext` has `/obsidion/dev`. |
 | `domain`       | DNS suffix the tier's hosts live under. `deployctl` builds the wallet, CDN, paylink, account-service and zkmoney-api URLs from it. |
 | `zkmoneyApi`   | Whether the tier runs zkmoney-api, so whether it has an `api.<domain>` URL. |
+| `claimFpcMaxFeePerGas` | Optional. The fee-per-gas, as a decimal string, that the target's ClaimFPC sponsors at, in both gas dimensions. The contracts deploy bakes it into the ClaimFPC's one-shot `configure`; without it the deploy uses `CLAIM_FPC_MAX_FEE_PER_GAS` from `@obsidion/core`. A new value on a configured ClaimFPC fails the deploy, so it ships with a new salt in the bridge's ClaimFPC seed (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`). The node refuses a sponsored tx while the ClaimFPC holds less than its declared gas times this fee, so fund the ClaimFPC to match. |
 | `shared`       | The profile's `shared` block apart from `l1ChainId`: the XMTP environment (`xmtpEnv`) and the rollup version the profile is scoped to (`rollupVersion`). The Oxide periphery takes its rollup from the bridge factory seed it deploys, never from here. |
 | `assets`       | Optional. The assets the wallet holds beside DAI, each `{symbol, portal}` with its portal in the tier's oxide manifest. The deploy's profile lists DAI at its pinned deployment, then these, each pinned to the cut its manifest entry names. |
 | `portals`      | Optional. The profile version's `portals`: `main`, the portals Main may sit on, and `savings`, each `{id, portal, base, conversion}`. Every portal and base must be a bridge of the deployment the deploy pins, or the compose fails. Moves record a savings `id`, so it never changes, and its entry stays while anyone may hold its shares. |
@@ -36,8 +37,9 @@ The settings of the target's Oxide periphery, which were Oxide's profile for the
 | `sharedSeeds` | Required, `true` or `false`: whether a hashed unit ID reads the seed of its seed name (`src/lib/seed_name.ts`). The deploy workflow selects seeds by it and fails without it. |
 | `allowUnprofitableRelayer` | Optional. Relayers may execute operations that pay less than their gas cost. The deployer and `iac/oxide-periphery/services.tf` read it. |
 | `allowAccountsAdoption` | Optional. An accounts seed may adopt contracts that an earlier pipeline deployed. |
-| `nightly` | Optional. Oxide's nightly plan for the environment: its `branch` and `features`. No wallet code reads it. |
+| `nightly` | Optional. The target's nightly deployment (`nightly-dev.yml`): the `features` of its app. `plan_nightly_ids` reads it and requires `sharedSeeds` ([nightly-dev.md](../internal-docs/oxide-periphery/nightly-dev.md)). |
 | `l1ObserverTokenSymbols` | Optional. The tokens that get the observer's balance alarms, every token when absent. `iac/oxide-periphery/services.tf` reads it. |
+| `globalMetricsEnabled` | Optional, `true` or `false`. The target's OTel collector also forwards metrics to the global Aztec collector (`https://otel.aztec-labs.com`); absent or `false`, the target is CloudWatch-only. Set it only once `<ssmPrefix>/oxide-periphery/<target>/secrets/global-otel-api-key` exists, because the collector doesn't start without that token. `iac/oxide-periphery/services.tf` reads it. |
 
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these
 roles, so it is not a target the tooling can act on. GitHub Actions resolves those roles from

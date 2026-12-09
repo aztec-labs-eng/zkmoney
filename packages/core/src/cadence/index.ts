@@ -15,9 +15,15 @@ export interface Pace {
   gateMs(ms: number): number
   /** The interval for a third-party loop with its own timer, which no wake reaches: never 0. */
   foreignMs(ms: number): number
-  /** One poll's wait: ends after {@link Pace.gateMs}(`ms`), on a wake, or when `signal` aborts. */
-  wait(ms: number, signal?: AbortSignal): Promise<void>
-  /** How many wakes have come: an {@link Pace.after} given it as `since` runs at once if one came after. */
+  /**
+   * One poll's wait: ends after {@link Pace.gateMs}(`ms`), on a wake, or when `signal` aborts, and
+   * at once if a wake came after the {@link Pace.mark} `since` (one that came while the caller read).
+   */
+  wait(ms: number, signal?: AbortSignal, since?: number): Promise<void>
+  /**
+   * How many wakes have come: a {@link Pace.wait} or an {@link Pace.after} given it as `since` ends
+   * at once if one came after.
+   */
   mark(): number
   /**
    * Runs `fn` once after {@link Pace.gateMs}(`ms`), or at once on a wake, or at once if a wake came
@@ -64,9 +70,9 @@ export function createPace(opts: PaceOptions = {}): Pace & { waiting(): string[]
     return maxMs === undefined ? ms : Math.min(ms, maxMs)
   }
 
-  const wait = (ms: number, signal?: AbortSignal) =>
+  const wait = (ms: number, signal?: AbortSignal, since?: number) =>
     new Promise<void>((resolve) => {
-      if (signal?.aborted) return resolve()
+      if (signal?.aborted || (since !== undefined && since !== wakes)) return resolve()
       const done = () => {
         clearTimeout(timer)
         sleepers.delete(done)
@@ -90,8 +96,7 @@ export function createPace(opts: PaceOptions = {}): Pace & { waiting(): string[]
     mark: () => wakes,
     after(ms, fn, since) {
       const cancelled = new AbortController()
-      const missed = since !== undefined && since !== wakes
-      void (missed ? Promise.resolve() : wait(ms, cancelled.signal)).then(() => {
+      void wait(ms, cancelled.signal, since).then(() => {
         if (!cancelled.signal.aborted) fn()
       })
       return () => cancelled.abort()

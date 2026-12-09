@@ -3,7 +3,15 @@
  * finds the address's record, seeding a registration's or a previous version's where none is kept,
  * and reads what the address still holds of the token.
  */
-import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
+import {
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  erc20Abi,
+  formatUnits,
+  type Address,
+  type BaseError,
+  type Hex,
+} from "viem"
 import {
   claimRefusalReason,
   healRegistrationDeposits,
@@ -18,8 +26,7 @@ import {
   type SipaFundingToken,
   type openSipaKeys,
 } from "@obsidion/front-core/headless"
-import { WalletError } from "@obsidion/core/errors"
-import { EmptyDepositError } from "../../deposit/depositReadErrors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
 /** What opens the account's chain on a retired tuple, for the previous version's lookups. */
@@ -120,28 +127,34 @@ export async function readStrandedToken(
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
-    .catch(() => {
-      throw new WalletError("recovery.notErc20")
+    .catch((err: unknown) => {
+      const answered = !!(err as Partial<BaseError>).walk?.(
+        (e) =>
+          e instanceof ContractFunctionZeroDataError || e instanceof ContractFunctionRevertedError,
+      )
+      throw new WalletError(answered ? "recovery.notErc20" : "recovery.tokenUnread", undefined, {
+        cause: err,
+      })
     })
   if (balance === 0n) {
     const frozen = previousVersion
       ? await findFrozenDeposit(session, record, previousVersion)
       : null
     if (frozen) return { record, frozen }
-    throw new EmptyDepositError()
+    throw new WalletError("recovery.depositEmpty")
   }
   const [symbol, decimals] = await Promise.all([
-    client
-      .readContract({ ...erc20, functionName: "symbol" })
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      .catch(() => copy.stranded.unknownSymbol),
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
+    bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "symbol" })),
+    bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "decimals" })),
   ])
   // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,
-    token: { address: token, symbol, decimals: decimals ?? 18 },
+    token: {
+      address: token,
+      symbol: symbol ?? copy.stranded.unknownSymbol,
+      decimals: decimals ?? 18,
+    },
     balance: decimals === undefined ? copy.stranded.unknownBalance : formatUnits(balance, decimals),
   }
 }

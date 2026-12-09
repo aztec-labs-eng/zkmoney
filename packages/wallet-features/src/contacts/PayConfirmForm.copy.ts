@@ -1,0 +1,15 @@
+export default {
+  pay: "Pay {amount}",
+  confirm: { send: "Confirm & send", request: "Confirm & request" },
+  to: "To",
+  fee: "Fee",
+  free: "Free",
+  privacy: "Privacy",
+  private: "Private",
+  savesContact: "@{tag} will be added to your contacts.",
+  type: "Type",
+  amount: "Amount",
+  note: "Note",
+  overspent: "Balance not enough",
+  connecting: "Connecting…",
+} as const

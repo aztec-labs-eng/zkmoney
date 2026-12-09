@@ -71,7 +71,7 @@ function statusOf(body: AcrossDepositStatus): BridgeInStatus {
   switch (body.status) {
     case "filled":
       if (!body.fillTx)
-        throw new WalletError("invariant", "Across reports a fill with no transaction")
+        throw new WalletError("bridge.statusMalformed", "Across reports a fill with no transaction")
       return { status: "filled", fillTxHash: body.fillTx }
     case "refunded":
       return {
@@ -489,7 +489,10 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
       | undefined
     if (!body) return undefined
     if (!body.depositTxHash)
-      throw new WalletError("invariant", "Across reports a deposit with no origin transaction")
+      throw new WalletError(
+        "bridge.statusMalformed",
+        "Across reports a deposit with no origin transaction",
+      )
     return { originTxHash: body.depositTxHash, status: statusOf(body) }
   }
 

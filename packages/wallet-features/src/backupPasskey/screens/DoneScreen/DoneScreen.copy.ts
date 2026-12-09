@@ -5,7 +5,6 @@ export default {
   signUp: "Sign-up passkey",
   backup: "Backup passkey",
   other: "Passkey",
-  separator: " · ",
   // A listed key with no name or manager on record.
   unnamed: "Passkey",
   // The new backup, before the key read lists it.

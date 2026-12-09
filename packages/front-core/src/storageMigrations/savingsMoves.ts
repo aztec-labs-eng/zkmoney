@@ -8,7 +8,7 @@
  * finds its moves. Remove when no supported build older than the one that writes `acct/moves` v1
  * remains and the rollup migration (ZKM-1625) reads no retired database.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Database } from "../engine/store/database"
@@ -177,13 +177,18 @@ export function savedMoveRecord(
   burn: SavedBurn | undefined,
   sky: SkyHoldingRef,
 ): MoveRecord | SkippedMove {
-  try {
-    return placedMoveRecord(move, burn, sky)
-  } catch (cause) {
-    // The decode boundary: one move's bad figure never stops the rest.
-    logger.warn(`[savingsMoves] saved move ${move.withdrawalLocalId} does not convert:`, cause)
-    return "malformed"
-  }
+  // The decode boundary: one move's bad figure never stops the rest.
+  return bestEffortSync<MoveRecord | SkippedMove>(
+    "unknown",
+    () => {
+      try {
+        return placedMoveRecord(move, burn, sky)
+      } catch (error) {
+        throw new WalletError("unknown", move.withdrawalLocalId, { cause: error })
+      }
+    },
+    "malformed",
+  )
 }
 
 function placedMoveRecord(

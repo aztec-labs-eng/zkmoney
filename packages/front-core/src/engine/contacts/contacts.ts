@@ -752,9 +752,9 @@ function absorbDeletedL1Collisions(
  * name collision, it returns the existing entry unchanged when a row collides by address, tag or
  * normalized name, and otherwise adds the entry. It returns `entry` itself when it added it.
  *
- * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would surface
- * as "Invalid QR code" with no add, or, on the receiver side, defer the connect-back so the driver
- * presents it again every poll. A collision is a no-op so the handshake loop ends.
+ * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would fail
+ * the scan as `contact.unsaved` with no add, or, on the receiver side, defer the connect-back so
+ * the driver presents it again every poll. A collision is a no-op so the handshake loop ends.
  *
  * A pending handshake row upgrades to a real L2 row when a later scan or connect-back brings the
  * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;

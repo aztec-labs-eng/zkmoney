@@ -24,8 +24,6 @@ export function signUpSheetOptions(input: {
   reopened?: SheetReopen
   /** The device's `localRefusals`. */
   refusals: number
-  /** Whether the front lets the account add a backup passkey once it is in. */
-  backupAddable: boolean
   /** The sheet can hand the sign-up to the phone by a link. */
   phoneLink: boolean
 }): SignUpOptions {

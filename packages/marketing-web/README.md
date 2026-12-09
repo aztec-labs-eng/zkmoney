@@ -29,13 +29,13 @@ pnpm typecheck  # tsc --noEmit
 
 Every word on the page except the zk.money wordmark lives in `src/copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
 
-Claims on the page are restricted to what the product docs in `packages/desktop-download-web/content` state: self-custody, the privacy boundary at the Ethereum edge, the passkey providers and the no-recovery rule, the Savings rate being variable, the launch per-transaction limit, and the deposit and withdrawal assets. Keep it that way: a feature that only exists behind a flag or on one network does not belong here until the docs describe it.
+Claims on the page are restricted to what the product docs in `packages/docs/content` state: self-custody, the privacy boundary at the Ethereum edge, the passkey providers and the no-recovery rule, the Savings rate being variable, the launch per-transaction limit, and the deposit and withdrawal assets. Keep it that way: a feature that only exists behind a flag or on one network does not belong here until the docs describe it.
 
 ## Hosting
 
-The apex distribution serves `dist/` from an S3 bucket (`iac/apex`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
+The apex distribution serves `dist/` from an S3 bucket (`iac/websites`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/s`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
 
-Deploy with the `Deploy Marketing Web` workflow (`.github/workflows/deploy-marketing-web.yml`), which builds and runs `.github/scripts/marketing-web-publish.sh <target>`. A push to `main` that touches the site deploys staging; prod is a manual dispatch. By hand:
+The `Deploy Websites` workflow (`.github/workflows/deploy-websites.yml`) publishes it with `.github/scripts/marketing-web-publish.sh <target>`: a push to `main` publishes staging, and prod is an approved manual dispatch. By hand:
 
 ```shell
 pnpm --filter @obsidion/marketing-web build
@@ -43,19 +43,6 @@ AWS_PROFILE=zkmoney-staging .github/scripts/marketing-web-publish.sh staging
 ```
 
 Hashed `assets/` are cached for a year; everything else, `index.html` included, revalidates on every load.
-
-### PR previews
-
-A same-repository PR into `main` that touches this package gets a preview at `https://staging.zk.money/previews/marketing-pr-<n>/index.html`, linked in a PR comment. `ci-marketing-web-preview.yml` builds it with `--base=/previews/marketing-pr-<n>/`, `deploy-marketing-web-preview.yml` publishes it, and `cleanup-marketing-web-preview.yml` deletes it when the PR closes. The URL needs `index.html`: the bucket serves no folder index. The logo links to the staging site, not the preview. By hand:
-
-```shell
-export AWS_PROFILE=zkmoney-staging
-# publish
-pnpm --filter @obsidion/marketing-web build --base=/previews/marketing-pr-<n>/
-.github/scripts/marketing-web-publish.sh staging marketing-pr-<n>
-# delete
-aws s3 rm --recursive "s3://$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
-```
 
 ## Analytics
 

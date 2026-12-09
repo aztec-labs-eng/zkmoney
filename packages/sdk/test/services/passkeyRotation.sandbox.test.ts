@@ -29,13 +29,12 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountAbi,
-  SIPAFactoryAbi,
 } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
-  blessSIPAImplementation,
+  defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployOperationExecutor,
 } from "@obsidion/l1-contracts/deploy/index.js"
@@ -52,7 +51,6 @@ import {
   getAuthKeys,
   type R1PublicKeyArg,
 } from "@obsidion/l1-contracts/account.js"
-import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
 import {
   setUserRecord,
   type UserRecordArg,
@@ -70,7 +68,9 @@ import {
   createWalletClient,
   decodeEventLog,
   decodeFunctionData,
+  decodeFunctionResult,
   encodeAbiParameters,
+  encodeFunctionData,
   erc20Abi,
   hexToBytes,
   http,
@@ -88,7 +88,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { quoteBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
+import { simulateBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,
@@ -106,11 +106,7 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import {
-  readBlessedImplementations,
-  readSweepRouteLiveness,
-  readAddPasskeySIPAImplementation,
-} from "../../src/services/sipa/sipaIntents.js"
+import { readSweepRouteLiveness } from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
 import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"
@@ -129,6 +125,8 @@ const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
+/** A deployment lists add-passkey at a zero ceiling, so its subsidy pays nothing; this one meters it. */
+const ADD_PASSKEY_SWEEP_GAS_CEILING = 820_000n
 /** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
@@ -138,6 +136,8 @@ const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED 
  * other sandbox files run against the same chain at the same time.
  */
 const QUOTE_GAS_PRICE = parseGwei("5")
+/** The subsidy's ETH/USD answer, 8 decimals. */
+const ETH_USD = 3000_00000000n
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -204,6 +204,7 @@ const liveness = () =>
     token: l1.testToken,
     depositSubsidy,
     intent: SipaIntent.AddPasskey,
+    rowKey: l1.addPasskeySIPAFactory,
   })
 
 interface NamedAccount {
@@ -475,8 +476,8 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/** The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
-const quoteClient = () =>
+/** The chain as the sweep simulation sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
+const sweepClient = () =>
   ({
     ...publicClient,
     getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
@@ -493,14 +494,13 @@ const quoteClient = () =>
       } as never),
   } as unknown as PublicClient)
 
-const quote = (rotation: Rotation) =>
-  quoteBackupSweep(quoteClient(), {
+const simulate = (rotation: Rotation) =>
+  simulateBackupSweep(sweepClient(), {
     operation: rotation.operation,
     executor: operationExecutor,
     sender: relayer,
     sipa: rotation.prepared.rotation.sipa,
     token: l1.testToken,
-    depositSubsidy,
     funding: rotation.held,
   })
 
@@ -580,7 +580,7 @@ beforeAll(async () => {
 
   const feed = await deployL1Contract(extended, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
     8,
-    3000_00000000n,
+    ETH_USD,
   ])
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   depositSubsidy = (
@@ -590,15 +590,21 @@ beforeAll(async () => {
       EthAddress.fromString(l1.tokenPortal),
       EthAddress.fromString(operationExecutor),
       feed.address,
-      EthAddress.fromString(l1.sipaFactory),
+      [
+        ...defaultSweepGasCeilings({
+          depositSIPAFactory: l1.depositSIPAFactory,
+          registrationSIPAFactory: l1.registrationSIPAFactory,
+        }),
+        { sipaFactory: l1.addPasskeySIPAFactory, gas: ADD_PASSKEY_SWEEP_GAS_CEILING },
+      ],
     )
   ).toString() as Address
   tuple = {
     rollupVersion,
     metadataRegistry: l1.accountMetadataRegistry,
-    factory: l1.sipaFactory,
+    generation: l1.generation,
     forwardingTable: l1.forwardingTable,
-    namePortal: l1.namePortal!,
+    namePortal: l1.namePortal,
     portal: l1.tokenPortal,
     token: l1.testToken,
     depositSubsidy,
@@ -673,7 +679,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "quotes the sweep unprofitable on the tip alone: an empty subsidy pays nothing",
+    "runs the sweep paying the tip alone: an empty subsidy pays nothing",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -683,12 +689,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      const tipOnly = await quote(one)
-      console.log(
-        `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
-      )
-      expect(tipOnly.payout).toBe(TIP)
-      expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
+      expect(await simulate(one)).toBe(TIP)
     },
     TIMEOUT,
   )
@@ -745,7 +746,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a funded subsidy quotes the sweep profitable and pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
+    "a funded subsidy pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
     async () => {
       const rotation = await rotationFor(await namedAccount())
       const { sipa } = rotation.prepared.rotation
@@ -771,42 +772,43 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited })
         expect(await reimbursement()).toBeGreaterThan(0n)
-        const subsidized = await quote(rotation)
-        console.log(
-          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-        )
-        expect(subsidized.payout).toBeGreaterThan(TIP)
-        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
+        expect(await simulate(rotation)).toBeGreaterThan(TIP)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
         const paid = subsidyBefore - (await tokenBalance(depositSubsidy))
-        const read = (functionName: string, args: unknown[] = []) =>
+        const read = <T>(functionName: string, args: unknown[] = []) =>
           publicClient.readContract({
             address: depositSubsidy,
             abi: DepositSubsidyAbi,
             functionName,
             args,
             blockNumber: receipt.blockNumber,
-          } as never) as Promise<bigint>
-        const [ceiling, allowance] = await Promise.all([
-          read("$sweepGasCeilings", [SipaIntent.AddPasskey]),
-          read("SWEEP_GAS_DEPLOY_ALLOWANCE"),
+          } as never) as Promise<T>
+        const [[, ceiling], allowance] = await Promise.all([
+          read<readonly [boolean, bigint]>("$sweepGasCeilings", [l1.addPasskeySIPAFactory]),
+          read<bigint>("SWEEP_GAS_DEPLOY_ALLOWANCE"),
         ])
         // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
         // so it is the gas cost alone.
-        const quoteFor = async (gas: bigint) =>
-          (
-            await publicClient.simulateContract({
-              address: depositSubsidy,
+        const quoteFor = async (gas: bigint) => {
+          const { data } = await publicClient.call({
+            to: depositSubsidy,
+            data: encodeFunctionData({
               abi: DepositSubsidyAbi,
               functionName: "quoteSubsidy",
               args: [TIP, gas],
-              account: relayer,
-              gasPrice: receipt.effectiveGasPrice,
-              blockNumber: receipt.blockNumber,
-            })
-          ).result
+            }),
+            account: relayer,
+            gasPrice: receipt.effectiveGasPrice,
+            blockNumber: receipt.blockNumber,
+          })
+          return decodeFunctionResult({
+            abi: DepositSubsidyAbi,
+            functionName: "quoteSubsidy",
+            data: data!,
+          })
+        }
         console.log(
           `[rotation] meter: used=${receipt.gasUsed} ceiling=${ceiling + allowance} paid=${paid}`,
         )
@@ -1194,102 +1196,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(await sweepRevert(short.operation)).toBe("SIPA__SweepBelowCharges")
       expect(await tokenBalance(short.prepared.rotation.sipa)).toBe(TIP / 2n)
       expect(await fundability(short)).toBe("fundable")
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "a newer blessing keeps earlier rotations verified and marks unfunded ones superseded; their clone sweeps once deployed by hand",
-    async () => {
-      const previous = l1.addPasskeySIPAImplementation
-      // Prepared on the implementation about to be superseded, not yet funded.
-      const stale = await rotationFor(await namedAccount())
-      const next = await deployAddPasskeySIPA(relayerWallet, publicClient, {
-        accountFactory: l1.accountFactory!,
-        nameRegistry: l1.nameRegistry,
-        namePortal: l1.namePortal!,
-      })
-      await blessSIPAImplementation(relayerWallet, publicClient, l1.sipaFactory, next)
-
-      expect(same(await readAddPasskeySIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
-        true,
-      )
-      const blessed = await readBlessedImplementations(
-        publicClient,
-        l1.sipaFactory,
-        SipaIntent.AddPasskey,
-        deployBlock,
-      )
-      expect(blessed.map((a) => a.toLowerCase())).toEqual([
-        next.toLowerCase(),
-        previous.toLowerCase(),
-      ])
-      expect((await verify(one)).verdict).toBe("verified")
-
-      const fresh = await rotationFor(await namedAccount())
-      expect(same(fresh.prepared.implementation, next)).toBe(true)
-      expect((await verify(fresh)).verdict).toBe("verified")
-
-      expect((await verify(stale)).verdict).toBe("verified")
-      expect(await fundability(stale)).toBe("superseded")
-      // Funded anyway: the subsidy deploys the current implementation's clone and finds it empty.
-      await mintTestTokens(
-        relayerWallet,
-        publicClient,
-        l1.testToken,
-        stale.prepared.rotation.sipa,
-        stale.held,
-      )
-      expect(await sweepRevert(stale.operation)).toBe("SIPA__EmptyBalance")
-
-      // Recovery: deploy the clone the rotation was prepared on, then sweep it in place.
-      const { deployArgs, sipa } = stale.prepared.rotation
-      const deployed = await relayerWallet.writeContract({
-        address: l1.sipaFactory,
-        abi: SIPAFactoryAbi,
-        functionName: "deploySIPA",
-        args: [
-          deployArgs.implementation,
-          deployArgs.intentHash,
-          deployArgs.recoveryCommitment,
-          deployArgs.rollupVersion,
-          deployArgs.resweepable,
-          deployArgs.forwardingTable,
-        ],
-        account: relayerWallet.account!,
-        chain: foundry,
-      })
-      await publicClient.waitForTransactionReceipt({ hash: deployed })
-      const { args } = decodeFunctionData({
-        abi: DepositSubsidyAbi,
-        data: toHex(stale.operation.calldata),
-      })
-      const [, , , , token, payee, intentData, proofs] = args as unknown as [
-        Address,
-        number,
-        Hex,
-        boolean,
-        Address,
-        Address,
-        Hex,
-        Hex,
-      ]
-      const swept = await relayerWallet.writeContract({
-        address: depositSubsidy,
-        abi: DepositSubsidyAbi,
-        functionName: "sweepForSubsidy",
-        args: [sipa, token, payee, intentData, proofs],
-        gas: FORCED_GAS,
-        account: relayerWallet.account!,
-        chain: foundry,
-      })
-      const receipt = await publicClient.waitForTransactionReceipt({ hash: swept })
-      expect(receipt.status).toBe("success")
-      expect(await getAuthKeys(publicClient, stale.account.owner)).toHaveLength(2)
-      expect(await tokenBalance(sipa)).toBe(0n)
-      expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([stale.credited])
-      await settle()
-      expect(await fundability(stale)).toBe("applied")
     },
     TIMEOUT,
   )

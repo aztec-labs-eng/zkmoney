@@ -5,7 +5,6 @@ export default {
   unverified: "Unverified recipient. Check the address before you donate.",
   donate: "Donate",
   donateAmount: "Donate {amount}",
-  zero: "$0",
   raised: "raised with zk.money",
   count: { one: "1 donation · Private by default", many: "{count} donations · Private by default" },
   totalUnavailable: "Total not available right now",

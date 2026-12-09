@@ -6,6 +6,12 @@ const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1"
+/** Chrome on an iPad in desktop mode: Safari's Mac string with CriOS and a frozen Version token. */
+const IPAD_CHROME_DESKTOP =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154 Version/11.1.1 Safari/605.1.15"
+/** Safari on an iPad in mobile mode names the iPad, so bb.js picks the iPhone settings itself. */
+const IPAD_MOBILE =
+  "Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1"
 
 function onDevice(userAgent: string, maxTouchPoints?: number) {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
@@ -36,8 +42,23 @@ describe("barretenbergWasm", () => {
   })
 
   it.each([
+    ["Safari", MAC],
+    ["Chrome", IPAD_CHROME_DESKTOP],
+  ])(
+    "gives an iPad's %s in desktop mode the settings bb.js gives an iPhone",
+    async (_, userAgent) => {
+      onDevice(IPHONE, 5)
+      const iphone = await bbSettings()
+      onDevice(userAgent, 5)
+      expect(barretenbergWasm()).toEqual(iphone)
+    },
+  )
+
+  it.each([
     ["an iPhone", IPHONE, 5],
+    ["an iPad in mobile mode", IPAD_MOBILE, 5],
     ["a Mac", MAC, 0],
+    ["a Mac whose page reads no touch points", MAC, undefined],
   ])("gives %s no memory or SRS settings", (_device, userAgent, touchPoints) => {
     onDevice(userAgent, touchPoints)
     expect(barretenbergWasm()).toEqual({})

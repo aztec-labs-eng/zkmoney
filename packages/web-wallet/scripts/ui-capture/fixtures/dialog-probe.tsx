@@ -2,7 +2,7 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Modal } from "../../../src/ui/parts/Modal"
-import { createDialogLayers, DialogLayersContext } from "../../../src/ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext } from "../../../src/app/dialogLayers"
 import { accountContacts } from "@obsidion/front-core"
 import { captureSession } from "./control"
 
@@ -25,6 +25,8 @@ function Probe() {
 }
 export function mountDialogProbe() {
   const host = document.createElement("div")
+  // Above the shell's fixed header and tab bar: the end of the body lies under a phone's tab bar.
+  host.style.cssText = "position: fixed; inset: 40% 0 auto; z-index: 30"
   document.body.append(host)
   createRoot(host).render(
     <DialogLayersContext.Provider value={createDialogLayers()}><Probe /></DialogLayersContext.Provider>,

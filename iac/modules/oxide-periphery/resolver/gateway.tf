@@ -29,7 +29,6 @@ resource "aws_lambda_function" "gateway" {
       OXIDE_RESOLVER_PROXY_KIND             = "cloudfront"
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS  = var.gateway.name_registry_address
       OXIDE_RESOLVER_ADDRESS                = var.gateway.resolver_address
-      OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS   = var.gateway.sipa_factory_address
       OXIDE_RESOLVER_DEPOSIT_TOKENS         = join(",", var.gateway.deposit_token_addresses)
       OXIDE_RESOLVER_DB_SCHEMA              = var.db_schema
       OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR = tostring(var.requests_per_hour)
@@ -70,7 +69,7 @@ resource "terraform_data" "input_guardrails" {
     }
     precondition {
       condition = alltrue([
-        for address in [var.gateway.name_registry_address, var.gateway.resolver_address, var.gateway.sipa_factory_address] :
+        for address in [var.gateway.name_registry_address, var.gateway.resolver_address] :
         can(regex("^0x[0-9a-fA-F]{40}$", address))
       ])
       error_message = "L1 addresses must be 20-byte hex."

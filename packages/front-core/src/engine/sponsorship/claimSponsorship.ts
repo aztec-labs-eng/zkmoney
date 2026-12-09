@@ -15,7 +15,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
-  UnverifiedOxideIdentityError,
   requireVerifiedIdentity,
   resolveOxideIdentity,
   type IdentityGeneration,
@@ -54,7 +53,7 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { buildClaimSubscribeWitness } from "../registration/registrationAdapters"
 import {
   registrationGateWitness,
-  RegistrationPendingError,
+  registrationPendingError,
   type RegistrationPending,
 } from "./registrationRail"
 import { loadOxideGenerations } from "../page/oxideGenerations"
@@ -396,8 +395,8 @@ async function verifiedIdentityFor(
   try {
     return requireVerifiedIdentity(outcome)
   } catch (err) {
-    if (err instanceof UnverifiedOxideIdentityError)
-      throw new WalletError("account.outdated", err.message, { cause: err })
+    if (err instanceof WalletError && err.code === "identity.unverified")
+      throw new WalletError("account.outdated", err.detail, { cause: err })
     throw err
   }
 }
@@ -509,7 +508,7 @@ async function registrationSponsor(
     if ("gate" in found) return { ...sponsor.sponsor, subscribe: { gate: found.gate } }
     waiting ??= found
   }
-  throw new RegistrationPendingError(waiting ?? { pending: "message" })
+  throw registrationPendingError(waiting ?? { pending: "message" })
 }
 
 /**

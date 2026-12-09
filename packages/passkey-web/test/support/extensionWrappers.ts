@@ -55,6 +55,21 @@ export const PROTON_PASS_CREATE =
 export const PROTON_PASS_GET =
   'e=>h(async(t,r)=>{var n;let o;if(!(null==e?void 0:e.publicKey)||!N.getState().connected)return t(E(e));if(null==(n=e.signal)?void 0:n.aborted)return r(new c(e.signal.reason,"AbortError"));let i=await N.sendMessage({type:d.PASSKEY_GET,payload:{request:JSON.stringify(l(e.publicKey))}},{timeout:e.publicKey.timeout,signal:e.signal});if("error"===i.type)return P({data:i,onReject:r,onFallback:()=>t(E(e))});if(!i.intercept)return T.debug("[WebAuthn] Intercept cancelled for `get`"),t(E(e));let s=Object.setPrototypeOf({clientDataJSON:new a((o=i.response.credential).response.client_data_json).buffer,authenticatorData:new a(o.response.authenticator_data).buffer,signature:new a(o.response.signature).buffer,userHandle:o.response.user_handle?new a(o.response.user_handle).buffer:null},AuthenticatorAssertionResponse.prototype);t(C(_(i.response.credential,s,C)))})'
 
+/**
+ * How 1Password 8.12.46's page script (`webauthn-listeners.js`, read from its Firefox package on
+ * 2026-12-03) hooks `create` and `get`: a locked accessor that answers with its own method once its
+ * settings say it saves or fills passkeys, and until then files an assigned value under `"_" + name`.
+ * Run in the page's realm as `(ONEPASSWORD_HOOK)(container, name, method, protect)`.
+ */
+export const ONEPASSWORD_HOOK = `function (t, r, n, o) {
+  Object.defineProperty(t, r, {
+    configurable: false,
+    enumerable: true,
+    get() { return o() ? n : this["_" + r] ?? n },
+    set(i) { if (o()) return; this["_" + r] = i },
+  })
+}`
+
 /** Real natives with the methods' own names: they print as `function create() { [native code] }`. */
 export const NATIVE_CREATE: unknown = Object.create
 export const NATIVE_GET: unknown = Reflect.get

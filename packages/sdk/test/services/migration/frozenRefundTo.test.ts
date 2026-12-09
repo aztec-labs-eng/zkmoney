@@ -53,7 +53,11 @@ function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async ()
       refunded: async () => false,
     },
     destinationAsset: addr("01"),
-    destination: { portal: addr("de"), factory: addr("f0"), rollupVersion: 5n },
+    destination: {
+      portal: addr("de"),
+      generation: { depositSIPAFactory: addr("f0") },
+      rollupVersion: 5n,
+    },
     registered: { user: AztecAddress.ZERO, policy: {} },
     client: { call },
     wallet: { sendTx },

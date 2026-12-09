@@ -44,14 +44,6 @@ export interface ExpectedUserOp {
   recipient: Hex
 }
 
-/** The session's passkey is installed on the account but is not its first one. */
-export class RootPasskeyRequiredError extends Error {
-  constructor() {
-    super("Use your first passkey to approve this change")
-    this.name = "RootPasskeyRequiredError"
-  }
-}
-
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
   BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy)
@@ -102,7 +94,7 @@ export async function signAccountUserOp(
   const keys = await getAuthKeys(deps.client, expected.owner)
   if (keys.length === 0) throw new RootKeyNotInstalledError(expected.owner)
   const index = keys.findIndex(({ key }) => sameKey(key, deps.passkey.key))
-  if (index !== 0) throw new RootPasskeyRequiredError()
+  if (index !== 0) throw new WalletError("account.firstPasskeyRequired")
   const userOpHash = rotationUserOpHash(deps.client, rotation.intent, expected)
   if (!same(userOpHash, rotation.userOpHash)) throw mismatch("the operation hash")
   const signature = encodeR1UserOpSignature(
@@ -110,8 +102,7 @@ export async function signAccountUserOp(
     lowS(await deps.passkey.sign(userOpHash)),
   )
   if (!verifyWebAuthnUserOpSignature(signature, keys[index]!.key, userOpHash).valid) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("The passkey's assertion did not verify")
+    throw new WalletError("account.assertionUnverified")
   }
   return signature
 }

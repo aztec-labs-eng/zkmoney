@@ -8,6 +8,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  createClock,
   depositAmounts,
   isNativeEth,
   sipaDepositTransition,
@@ -366,6 +367,7 @@ describe("desktopBridgeChannel", () => {
     const stages: L1ExitStage[] = []
     const channel = desktopBridgeChannel({
       pace,
+      clock: { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) },
       destination: TYPED,
       chainId: 11155111,
       publicClient: { waitForTransactionReceipt } as never,

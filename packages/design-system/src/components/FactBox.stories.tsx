@@ -46,6 +46,24 @@ export const CostAndTime: Story = {
   },
 }
 
+/** B8: what moves to the new account, its parts open under the row; the chevron folds them. */
+export const MovingBreakdown: Story = {
+  args: {
+    facts: [
+      {
+        label: "Moving",
+        value: "$1,800.00",
+        breakdown: [
+          { label: "Main Account", value: "$1,240.00" },
+          { label: "Savings", value: "$560.00" },
+          { label: "1 paylink, cancelled", value: "Moves too" },
+        ],
+      },
+      { label: "Fee", value: "$0.84" },
+    ],
+  },
+}
+
 export const ChargedNothing: Story = {
   args: { facts: [{ label: "Charged", value: "Nothing" }] },
 }

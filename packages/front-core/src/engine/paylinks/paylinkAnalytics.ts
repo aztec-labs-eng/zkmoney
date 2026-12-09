@@ -4,6 +4,7 @@
  * these, through the platform's telemetry.
  */
 
+import { WalletError } from "../errors"
 import { amountBucket, type AmountRange } from "../page/amountBucket"
 
 const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v3\0"
@@ -27,13 +28,10 @@ export async function paylinkPh(input: {
   secret: { toBuffer(): Uint8Array }
 }): Promise<string> {
   const addr = input.rollupAddress.toLowerCase()
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
+  if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new WalletError("invariant", "malformed rollup address")
   const keyBytes = input.secret.toBuffer()
-  if (keyBytes.length !== SECRET_BYTES) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("paylink secret must be a 32-byte field")
-  }
+  if (keyBytes.length !== SECRET_BYTES)
+    throw new WalletError("invariant", "paylink secret must be a 32-byte field")
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
   const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + SECRET_BYTES)
   bytes.set(prefix)

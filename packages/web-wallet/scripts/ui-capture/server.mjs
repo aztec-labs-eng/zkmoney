@@ -8,9 +8,42 @@ export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
+/** The index of every mock view, as links. */
+export const VIEWS_PATH = "/__views"
+const VIEWS_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Mock views</title>
+  </head>
+  <body>
+    <script type="module" src="/scripts/ui-capture/fixtures/views.ts"></script>
+  </body>
+</html>`
+
 const ENTRIES = ["src/boot.tsx", "src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"]
 
-export async function startCaptureServer(port) {
+/**
+ * Transforms every module the entries reach, through static and dynamic imports, before the server is handed out.
+ * A fresh server otherwise compiles the app during its first page, which on a busy machine outlasts a step's timeout.
+ * It costs more than that first page, so only a suite whose first page has a short timeout asks for it.
+ * WebAssembly is fetched as an asset, never transformed.
+ */
+async function warmModuleGraph(client) {
+  const seen = new Set()
+  const visit = async (url) => {
+    if (seen.has(url) || url.endsWith(".wasm")) return
+    seen.add(url)
+    await client.transformRequest(url)
+    const module = await client.moduleGraph.getModuleByUrl(url)
+    await Promise.all([...(module?.importedModules ?? [])].map((imported) => visit(imported.url)))
+  }
+  await Promise.all(ENTRIES.map((entry) => visit(`/${entry}`)))
+}
+
+export async function startCaptureServer(port, { warm = false } = {}) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
     if (key.startsWith("VITE_") || key.startsWith("BASIC_AUTH_")) delete process.env[key]
@@ -52,7 +85,10 @@ export async function startCaptureServer(port) {
       configureServer(vite) {
         vite.middlewares.use((req, res, next) => {
           const pathname = new URL(req.url, origin).pathname
-          if (pathname === `/__ui-capture/profiles/${profile.profileId}.json`) {
+          if (pathname === VIEWS_PATH) {
+            res.setHeader("Content-Type", "text/html")
+            void vite.transformIndexHtml(VIEWS_PATH, VIEWS_HTML).then((html) => res.end(html), next)
+          } else if (pathname === `/__ui-capture/profiles/${profile.profileId}.json`) {
             res.setHeader("Content-Type", "application/json")
             res.end(JSON.stringify(captureProfile))
           } else if (pathname === `/__ui-capture/features/${profile.profileId}.json`) {
@@ -72,6 +108,7 @@ export async function startCaptureServer(port) {
   })
   try {
     await server.listen()
+    if (warm) await warmModuleGraph(server.environments.client)
     return { server, origin }
   } catch (error) {
     await server.close()

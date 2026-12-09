@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { DepositSIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createResolverWindow,
@@ -36,7 +36,7 @@ const CHAIN_DAY = 20_400
 const TUPLE = {
   rollupVersion: "7",
   portal: "0x00000000000000000000000000000000000000a0",
-  sipaFactory: FACTORY,
+  depositSIPAFactory: FACTORY,
   forwardingTable: "0x00000000000000000000000000000000000000fb",
   accountFactory: "0x00000000000000000000000000000000000000ac",
   sipaRecoveryProtocol: "account",
@@ -56,9 +56,9 @@ const KEYS = {
 function fakeL1(predicted: Address) {
   const answer = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to.toLowerCase() === FACTORY) {
-      const { functionName } = decodeFunctionData({ abi: SIPAFactoryAbi, data })
-      const result = functionName === "implementationFor" ? IMPLEMENTATION : predicted
-      return encodeFunctionResult({ abi: SIPAFactoryAbi, functionName, result } as never)
+      const { functionName } = decodeFunctionData({ abi: DepositSIPAFactoryAbi, data })
+      const result = functionName === "IMPLEMENTATION" ? IMPLEMENTATION : predicted
+      return encodeFunctionResult({ abi: DepositSIPAFactoryAbi, functionName, result } as never)
     }
     const { functionName } = decodeFunctionData({ abi: erc20Abi, data })
     const result = functionName === "symbol" ? "DAI" : 18

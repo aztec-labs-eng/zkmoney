@@ -7,8 +7,8 @@ import { rowTimestamp, shortAddr } from "../../src/ui/parts/format"
 describe("rowTimestamp", () => {
   it("joins the date label and the time label", () => {
     const at = Date.UTC(2026, 1, 3, 11, 15)
-    const stamp = rowTimestamp(at)
-    expect(stamp.startsWith(formatDateLabel(at))).toBe(true)
+    const stamp = rowTimestamp(at, at)
+    expect(stamp.startsWith(formatDateLabel(at, at))).toBe(true)
     expect(stamp.endsWith(formatTimeLabel(at))).toBe(true)
   })
 })

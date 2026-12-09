@@ -6,7 +6,7 @@
 import { expect, it } from "vitest"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
 import {
   feeTokenBridge,
@@ -14,6 +14,7 @@ import {
   oxideManifestGroups,
   pinnedOxideDeployment,
 } from "@obsidion/core/oxide"
+import { sipaRowKey, type TypedIntent } from "../../src/services/sipa/sipaGeneration.js"
 
 const ZERO = /^0x0{40}$/i
 
@@ -34,11 +35,14 @@ it("lists one row for each bridge of the newest deployment, in one table", async
     chain: foundry,
     transport: http(process.env.L1_RPC_URL ?? "http://localhost:8545"),
   })
-  const rowOf = (token: string, intent: SipaIntent) =>
-    readForwardingTableRow(client as never, table as Address, token as Address, intent)
-  const rows = await Promise.all(
-    bridges.map((bridge) => rowOf(bridge.underlying, SipaIntent.Deposit)),
-  )
+  const rowOf = (bridge: (typeof bridges)[number], intent: TypedIntent) =>
+    readForwardingTableRow(
+      client as never,
+      table as Address,
+      bridge.underlying as Address,
+      sipaRowKey(bridge.tuple, intent),
+    )
+  const rows = await Promise.all(bridges.map((bridge) => rowOf(bridge, SipaIntent.Deposit)))
   rows.forEach((row, i) => {
     expect(row?.portal.toLowerCase()).toBe(bridges[i]!.portal.toLowerCase())
     expect(row?.sweepTip).toBeGreaterThan(0n)
@@ -51,9 +55,9 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   // Names register in the fee token alone.
   const feeBridge = feeTokenBridge(deployment)
   expect(feeBridge).toBeDefined()
-  expect(await rowOf(feeBridge!.underlying, SipaIntent.Registration)).toBeDefined()
+  expect(await rowOf(feeBridge!, SipaIntent.Registration)).toBeDefined()
   for (const bridge of bridges.filter((b) => b !== feeBridge)) {
-    expect(await rowOf(bridge.underlying, SipaIntent.Registration)).toBeUndefined()
+    expect(await rowOf(bridge, SipaIntent.Registration)).toBeUndefined()
   }
 
   // A feature binds bridges of its own deployment.

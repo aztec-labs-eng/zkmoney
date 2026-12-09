@@ -32,10 +32,11 @@ export const bridgeVariableSuffixes = [
   'Underlying',
   'PlainWithdrawalExecutor',
   'FpcFunder',
+  'FpcBeneficiary',
 ] as const;
 
 // The root supplies these shared inputs. A seed must not set them.
-export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup'] as const;
+export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup', 'registry'] as const;
 
 export function featureModuleDirectory(project: string): string {
   return path.join(root, 'etherplan/modules/features', project);
@@ -147,11 +148,8 @@ export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables'])
     migrationSubsidyConfigVariables.map(name => {
       const value = variables[name];
       requireValue(value !== undefined, `the migration feature seed sets no ${name}`);
-      requireValue(
-        typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) < 2n ** 128n,
-        `feature variable ${name} must be a decimal string that fits uint128`,
-      );
-      return [name, value];
+      requireUintDecimal(variables, name, 128);
+      return [name, value as string];
     }),
   );
 }
@@ -161,7 +159,7 @@ export function readFeatureSeedFile(environment: unknown, featureId: unknown): F
   return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
 }
 
-// A feature seed file. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+// A feature seed file. A role names a bridge key, such as a row of an app, not a bridge ID.
 export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
   const file = record(value, 'feature seed');
   const keys = record(file.bridges, 'feature bridges');
@@ -187,4 +185,13 @@ export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string
     return [role, bridges[key]!];
   });
   return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });
+}
+
+function requireUintDecimal(variables: FeatureSeed['variables'], name: string, bits: number): bigint {
+  const raw = variables[name];
+  requireValue(
+    typeof raw === 'string' && /^(0|[1-9][0-9]*)$/.test(raw) && BigInt(raw) < 2n ** BigInt(bits),
+    `feature variable ${name} must be a decimal string that fits uint${bits}`,
+  );
+  return BigInt(raw);
 }

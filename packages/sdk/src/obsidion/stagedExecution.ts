@@ -4,7 +4,7 @@ import {
   PRIVATE_LOG_SIZE_IN_FIELDS,
 } from "@aztec-labs/constants"
 import { Gas } from "@aztec-labs/stdlib/gas"
-import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import type { ExecutionPayload, TxProvingResult } from "@aztec-labs/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
 import type { Hex } from "viem"
 
@@ -31,11 +31,13 @@ import type { Hex } from "viem"
  *     finalized payload),
  *   - gas limits: set to the simulation-derived estimate plus the
  *     finalizer-declared {@link FinalizedPayload.gasDelta},
- *   - enforcement: after proving, the wallet checks the proven tx's metered
- *     gas against the limits it set ({@link assertProvenGasWithinLimits})
- *     BEFORE submitting (the private kernel tail independently asserts the
- *     same bound in-circuit), so an under-declared delta fails locally with
- *     an actionable error instead of an opaque node rejection.
+ *   - enforcement: after proving and BEFORE submitting, the wallet runs the
+ *     finalizer's {@link FinalizedPayload.verifyProven}, then checks the
+ *     proven tx's metered gas against the limits it set
+ *     ({@link assertProvenGasWithinLimits}; the private kernel tail
+ *     independently asserts the same bound in-circuit), so an under-declared
+ *     delta fails locally with an actionable error instead of an opaque node
+ *     rejection.
  *
  * The delta is declared as `Gas`, not as side-effect counts the wallet would
  * price itself: only PRIVATE additions have gas derivable from countable
@@ -102,6 +104,12 @@ export interface FinalizedPayload {
    * `encodeFinalizationData` encodes it. `sendTx` hands them to `onTxHash`.
    */
   finalizationRequests?: Hex[]
+  /**
+   * Checks the proven tx before `sendTx` submits it; a throw stops the send with nothing submitted.
+   * Proving executes again, so it can read PXE state that changed after the simulation the
+   * finalizer saw, such as a deposit recorded in between.
+   */
+  verifyProven?: (provenTx: TxProvingResult) => Promise<void>
 }
 
 /**

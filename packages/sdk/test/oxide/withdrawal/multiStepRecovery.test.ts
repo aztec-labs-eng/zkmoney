@@ -5,7 +5,7 @@ import { decodeFunctionData, getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   buildMultiStepRecoverCall,
-  readMultiStepRecovery,
+  readMultiStepRecoveries,
 } from "../../../src/oxide/withdrawal/multiStepRecovery.js"
 
 const EXECUTOR = getAddress(`0x${"e5".repeat(20)}`)
@@ -68,13 +68,15 @@ describe("buildMultiStepRecoverCall", () => {
     expect(args).toEqual([PORTAL, release, SALT, ACCOUNT, "0x5167", RECIPIENT, 99n])
   })
 
-  it("reads the executor's recovery of one withdrawal in a block range, or none", async () => {
+  it("reads each of the executor's recoveries of one withdrawal in a block range, or none", async () => {
     const asked: unknown[] = []
     const log = {
       transactionHash: `0x${"7a".repeat(32)}`,
       blockNumber: 12n,
+      logIndex: 4,
       args: { withdrawalId: WITHDRAWAL, recipient: RECIPIENT, amount: 97n },
     }
+    const forged = { ...log, logIndex: 6, args: { ...log.args, recipient: ACCOUNT } }
     const client = (logs: unknown[]) => ({
       getContractEvents: async (query: unknown) => {
         asked.push(query)
@@ -83,14 +85,18 @@ describe("buildMultiStepRecoverCall", () => {
     })
     const range = { executor: EXECUTOR, withdrawalId: WITHDRAWAL, from: 10n, to: 14n }
     const read = (logs: unknown[]) =>
-      readMultiStepRecovery(client(logs) as Parameters<typeof readMultiStepRecovery>[0], range)
-    expect(await read([log])).toEqual({
+      readMultiStepRecoveries(client(logs) as Parameters<typeof readMultiStepRecoveries>[0], range)
+    const recovery = {
       txHash: log.transactionHash,
       recipient: RECIPIENT,
       amount: 97n,
       blockNumber: 12n,
-    })
-    expect(await read([])).toBeUndefined()
+    }
+    expect(await read([log, forged])).toEqual([
+      { ...recovery, logIndex: 4 },
+      { ...recovery, recipient: ACCOUNT, logIndex: 6 },
+    ])
+    expect(await read([])).toEqual([])
     expect(asked[0]).toMatchObject({
       address: EXECUTOR,
       eventName: "Recovered",

@@ -8,6 +8,51 @@
       "deposit": "278000",
       "registration": "855000",
       "add_passkey": "0"
+    },
+    "sweepFees": {
+      "deposit": {
+        "dai": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "150000000000000000"
+        },
+        "susds": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "134000000000000000"
+        },
+        "steakusdc": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "144000000000000000"
+        }
+      },
+      "registration": {
+        "dai": {
+          "sweepTip": "500000000000000000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "add_passkey": {
+        "dai": {
+          "sweepTip": "350000000000000000",
+          "beneficiaryFee": "0"
+        }
+      }
+    },
+    "depositConfigs": {
+      "dai": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "12000000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "steakusdc": {
+        "targetRelayerProfit": "160000000000000000",
+        "maxSubsidyPerOperation": "12000000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "susds": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "12000000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      }
     }
   }
 }

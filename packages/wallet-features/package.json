@@ -31,6 +31,7 @@
     "@react-native/metro-babel-transformer": "0.88.1",
     "@types/node": "^22.19.6",
     "@types/react": "^19.1.0",
+    "encoding": "0.1.14",
     "eslint": "^9.36.0",
     "hermes-compiler": "260318099.0.5",
     "metro": "0.87.3",

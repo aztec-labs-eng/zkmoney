@@ -20,7 +20,6 @@ import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@obsidion/s
 import type { Address, PublicClient } from "viem"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../migration/sourceSipaSources"
-import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** What the lookup reads of the session: the account, its deposit records and its key. */
 export type PreviousVersionSession = Pick<
@@ -42,8 +41,7 @@ export async function findPreviousVersionDeposit(
 ): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
   const { sipaDeposits, wallet, account, auth, identity } = session
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!account) throw new Error(copy.signInToLookUp)
+  if (!account) throw new WalletError("recovery.signedOut")
   const { storage } = session.page.platform
   const record =
     (await storage.account.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(

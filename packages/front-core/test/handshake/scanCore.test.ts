@@ -2,19 +2,15 @@ import { describe, expect, it, vi } from "vitest"
 import { createContacts } from "../../src/engine/contacts/contacts"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { WalletError } from "../../src/engine/errors"
 import {
   runQRHandshakeScan,
-  withReentrancyGuard,
   buildScannedContact,
   navigateIdFor,
   isSupportedConnectVersion,
   matchesRegistry,
-  ERR_INVALID,
-  ERR_TAG_MISMATCH,
-  ERR_SCAN_IN_FLIGHT,
   type HandshakeInlinePacket,
   type QRHandshakeScanDeps,
-  type ReentrancyGuard,
 } from "../../src/index.js"
 
 /**
@@ -195,7 +191,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -207,7 +203,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -340,7 +336,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
   it("error: a tampered / garbage packet → decode throws → Invalid QR, no add, no connect-back", async () => {
     const decodeInline = vi.fn(() => {
-      throw new Error("Invalid handshake packet")
+      throw new WalletError("connect.invalid", "Invalid handshake packet")
     })
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       decodeInline: decodeInline as unknown as QRHandshakeScanDeps["decodeInline"],
@@ -349,7 +345,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -366,7 +362,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -380,8 +376,22 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("error: a failed contact-book write → its own code, not Invalid QR, and no connect-back", async () => {
+    const { deps, sendConnectBack } = makeDeps({
+      addOrMergeContact: async () => {
+        throw new Error("contact book closed")
+      },
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
@@ -463,44 +473,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     if (result.kind === "handshake-pending") {
       expect(result.contact.addressKind).toBe("pending-handshake")
     }
-  })
-})
-
-describe("withReentrancyGuard (synchronous same-tick double-fire guard)", () => {
-  it("two concurrent scans in the same tick → only ONE handshake runs", async () => {
-    const { deps, decodeInline, addOrMergeContact, sendConnectBack } = makeDeps()
-    const guard: ReentrancyGuard = { inFlight: false }
-
-    const body = () => runQRHandshakeScan(CONNECT_LINK, deps)
-
-    const [a, b] = await Promise.all([
-      withReentrancyGuard(guard, body),
-      withReentrancyGuard(guard, body),
-    ])
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(1)
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
-    expect(sendConnectBack).toHaveBeenCalledTimes(1)
-
-    const kinds = [a.kind, b.kind].sort()
-    expect(kinds).toEqual(["error", "handshake"])
-    const shorted = [a, b].find((r) => r.kind === "error")!
-    expect(shorted).toEqual({ kind: "error", message: ERR_SCAN_IN_FLIGHT })
-
-    expect(guard.inFlight).toBe(false)
-  })
-
-  it("sequential scans (guard reset between) both run", async () => {
-    const { deps, decodeInline } = makeDeps()
-    const guard: ReentrancyGuard = { inFlight: false }
-    const body = () => runQRHandshakeScan(CONNECT_LINK, deps)
-
-    await withReentrancyGuard(guard, body)
-    await withReentrancyGuard(guard, body)
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(2)
   })
 })
 

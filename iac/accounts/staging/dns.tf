@@ -12,26 +12,3 @@ resource "aws_route53_zone" "service" {
     prevent_destroy = true
   }
 }
-
-# One locals map per record type, keys zone-relative (same shape as iac/accounts/prod/dns.tf).
-
-######### CNAME records ###############
-
-locals {
-  cname_records = {
-    # Wallet download page (desktop-download-web Vercel project, project-specific target). A specific
-    # record beats the *.staging.zk.money preview wildcard the app tier writes.
-    "download" = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
-    # Product docs, served by the same project on its own host.
-    "docs" = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
-  }
-}
-
-resource "aws_route53_record" "cname" {
-  for_each = local.cname_records
-  zone_id  = aws_route53_zone.service.zone_id
-  name     = each.key
-  type     = "CNAME"
-  ttl      = each.value.ttl
-  records  = each.value.records
-}

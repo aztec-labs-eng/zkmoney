@@ -1,4 +1,5 @@
 import type { Query, QueryFactory } from "../../../engine/runtime/query"
+import { WalletError } from "../../../engine/errors"
 import { PREDICATE_CHAINS } from "./predicateChains"
 
 const PREDICATE_BASE_URL = "https://api.predicate.io"
@@ -8,7 +9,10 @@ const DEFAULT_TIMEOUT_MS = 5_000
 const BLOCKED_TTL_MS = 60_000
 
 export interface PredicateScreeningConfig {
-  /** Predicate `x-api-key`. Omit when `baseUrl` points at a proxy that injects the key server-side. */
+  /**
+   * Predicate `x-api-key`. Omit when `baseUrl` points at a proxy that injects the key server-side.
+   * A keyless request is `text/plain`, so that proxy must send Predicate JSON.
+   */
   apiKey?: string
   /** Managed policy id (`x-managed-policy-…`) sent as `verification_hash`; defines what counts as blocked. */
   verificationHash: string
@@ -65,10 +69,11 @@ export class PredicateScreeningService implements AddressScreener {
   async screen(address: string, chainId?: number): Promise<ScreeningVerdict> {
     const response = await fetch(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(this.config.apiKey ? { "x-api-key": this.config.apiKey } : {}),
-      },
+      // Without a key the request goes to the /svc proxy, which sends Predicate JSON. As text/plain
+      // it needs no preflight, so the mobile app's page can make it from its own origin.
+      headers: this.config.apiKey
+        ? { "Content-Type": "application/json", "x-api-key": this.config.apiKey }
+        : { "Content-Type": "text/plain" },
       body: JSON.stringify({
         verification_hash: this.config.verificationHash,
         from: address,
@@ -77,8 +82,10 @@ export class PredicateScreeningService implements AddressScreener {
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!response.ok) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`Predicate attestation returned ${response.status}`)
+      throw new WalletError(
+        "screening.unavailable",
+        `Predicate attestation returned ${response.status}`,
+      )
     }
     const body = (await response.json()) as PredicateAttestationResponse
     return body.is_compliant ? { compliant: true } : { compliant: false, reason: body.reason }

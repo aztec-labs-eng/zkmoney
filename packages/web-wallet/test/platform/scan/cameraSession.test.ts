@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { CameraSession, type CameraState } from "../../../src/platform/scan/cameraSession"
 
 function deferred<T>() {
@@ -29,6 +29,24 @@ function fixture() {
   const video = document.createElement("video")
   video.play = vi.fn(async () => {})
   video.pause = vi.fn()
+  const waiting = new Map<number, VideoFrameRequestCallback>()
+  let handles = 0
+  video.requestVideoFrameCallback = (callback) => {
+    waiting.set(++handles, callback)
+    return handles
+  }
+  video.cancelVideoFrameCallback = (handle) => void waiting.delete(handle)
+  let presentedAt = 0
+  /** Presents a camera frame every `everyMs` for `ms`, letting each decode settle. */
+  const present = async (ms: number, everyMs = 33) => {
+    for (const end = presentedAt + ms; presentedAt < end; presentedAt += everyMs) {
+      const callbacks = [...waiting.values()]
+      waiting.clear()
+      const metadata = { presentationTime: presentedAt } as VideoFrameCallbackMetadata
+      for (const callback of callbacks) callback(presentedAt, metadata)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
   const mediaDevices = {
     getUserMedia: vi.fn(async () => stream),
     enumerateDevices: vi.fn(async (): Promise<MediaDeviceInfo[]> => []),
@@ -56,10 +74,9 @@ function fixture() {
     onPayload,
     createDecoder,
     events,
+    present,
   }
 }
-
-afterEach(() => vi.useRealTimers())
 
 describe("CameraSession", () => {
   it("stops a stream returned after unanswered permission was dismissed", async () => {
@@ -110,7 +127,6 @@ describe("CameraSession", () => {
   )
 
   it("prefers rear video, never requests audio, and emits one stopped-stream handoff", async () => {
-    vi.useFakeTimers()
     const f = fixture()
     f.decoder.decode.mockResolvedValue("@alice")
     let stoppedAtHandoff = 0
@@ -119,7 +135,7 @@ describe("CameraSession", () => {
     })
     const camera = new CameraSession(f.options)
     await camera.start()
-    await vi.advanceTimersByTimeAsync(2_000)
+    await f.present(2_000)
     expect(f.mediaDevices.getUserMedia).toHaveBeenCalledWith(
       expect.objectContaining({
         audio: false,
@@ -162,41 +178,49 @@ describe("CameraSession", () => {
   })
 
   it("has one frame in flight and discards a decoded result after stop", async () => {
-    vi.useFakeTimers()
     const f = fixture()
     const frame = deferred<string | null>()
     f.decoder.decode.mockReturnValue(frame.promise)
     const camera = new CameraSession(f.options)
     await camera.start()
-    await vi.advanceTimersByTimeAsync(1_000)
+    await f.present(1_000)
     expect(f.decoder.decode).toHaveBeenCalledOnce()
     camera.stop()
     frame.resolve("@alice")
-    await vi.advanceTimersByTimeAsync(1_000)
+    await f.present(1_000)
     expect(f.onPayload).not.toHaveBeenCalled()
     expect(f.decoder.destroy).toHaveBeenCalled()
   })
 
   it("continues after an empty frame and releases the stream on a decoder failure", async () => {
-    vi.useFakeTimers()
     const f = fixture()
     f.decoder.decode.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("worker failed"))
     await new CameraSession(f.options).start()
-    await vi.advanceTimersByTimeAsync(500)
+    await f.present(500)
     expect(f.decoder.decode).toHaveBeenCalledTimes(2)
     expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "decode-error" }))
     expect(f.track.stop).toHaveBeenCalledOnce()
   })
 
   it("surfaces an ended track and does not keep decoding", async () => {
-    vi.useFakeTimers()
     const f = fixture()
     await new CameraSession(f.options).start()
+    await f.present(1)
     f.events.dispatchEvent(new Event("ended"))
-    await vi.advanceTimersByTimeAsync(500)
+    await f.present(500)
     expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "unavailable" }))
     expect(f.track.stop).toHaveBeenCalledOnce()
     expect(f.decoder.decode).toHaveBeenCalledOnce()
+  })
+
+  it("decodes a frame only once its time is 200 ms past the last decoded one", async () => {
+    const f = fixture()
+    const camera = new CameraSession(f.options)
+    await camera.start()
+    await f.present(1_000)
+    // Frames every 33 ms from 0: the decodes take those at 0, 231, 462, 693 and 924.
+    expect(f.decoder.decode).toHaveBeenCalledTimes(5)
+    camera.stop()
   })
 
   it("offers only distinct labeled alternative cameras and uses exact device selection", async () => {
@@ -230,7 +254,6 @@ describe("CameraSession", () => {
     expect(f.track.applyConstraints).toHaveBeenCalledOnce()
   })
   it("keeps decoding and hides the torch when turning it on fails", async () => {
-    vi.useFakeTimers()
     const f = fixture()
     const camera = new CameraSession(f.options)
     await camera.start()
@@ -241,7 +264,7 @@ describe("CameraSession", () => {
     )
     expect(f.track.stop).not.toHaveBeenCalled()
     expect(f.video.srcObject).toBe(f.stream)
-    await vi.advanceTimersByTimeAsync(500)
+    await f.present(500)
     expect(f.decoder.decode.mock.calls.length).toBeGreaterThan(1)
     camera.stop()
   })

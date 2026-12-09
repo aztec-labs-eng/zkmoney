@@ -8,7 +8,9 @@ function environment(target: ResolvedTarget, destination: string): void {
   const l1 = values["common/L1_RPC_URL"]
   if (!node || !l1) throw new Error("Playground settings are missing; prepare the deployment first")
   const browserL1Rpc =
-    process.env.VITE_L1_RPC_URL?.trim() || process.env.WEB_WALLET_L1_RPC_URL?.trim() || target.l1RpcUrl
+    process.env.VITE_L1_RPC_URL?.trim() ||
+    process.env.WEB_WALLET_L1_RPC_URL?.trim() ||
+    target.l1RpcUrl
   const variables = {
     NODE_URL: node,
     VITE_NODE_URL: node,
@@ -16,12 +18,12 @@ function environment(target: ResolvedTarget, destination: string): void {
     VITE_L1_RPC_URL: browserL1Rpc,
     WEB_WALLET_NODE_URL: node,
     WEB_WALLET_L1_RPC_URL: browserL1Rpc,
-    VITE_GOOGLE_CLIENT_ID: values["deploy/GOOGLE_CLIENT_ID"] ?? "",
     V5_ARCHIVE_NODE_URL: values["web-wallet/V5_ARCHIVE_NODE_URL"] ?? target.v5ArchiveNodeUrl ?? "",
     VITE_V5_ARCHIVE_NODE_API_KEY: values["web-wallet/V5_ARCHIVE_NODE_API_KEY"] ?? "",
   }
   for (const value of Object.values(variables)) {
-    if (/[\r\n]/.test(value)) throw new Error("Playground build settings must be single-line values")
+    if (/[\r\n]/.test(value))
+      throw new Error("Playground build settings must be single-line values")
   }
   appendFileSync(
     destination,

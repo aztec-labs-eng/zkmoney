@@ -7,6 +7,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
+import { buildPaymentRequestPaidAnotherWay } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type {
   AccountlessResolveResult,
@@ -16,14 +17,12 @@ import {
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
-  type LandingPage,
+  type AccountlessLandingDeps,
   type LinkRequest,
+  type RequestReports,
 } from "../../../src/flows/requests/requestLandingFlow"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  requesterMismatch,
-} from "../../../src/requests/accountlessRequestErrors"
+import type { RequestReport } from "../../../src/flows/requests/requestReports"
+import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
 
 const ROLLUP = "0xrollup"
 const L2_TOKEN = `0x${"1b".repeat(32)}`
@@ -60,11 +59,12 @@ function landingPage(status: RegistryTagResolution["status"] = "resolved") {
     chain,
     now: () => NOW,
     loaders: {},
-  } as unknown as LandingPage & { loaders: object }
+    platform: {},
+  } as unknown as AccountlessLandingDeps["page"]
 }
 
 /** An accountless landing whose each payee resolve is held until the test answers or fails it. */
-function accountless(packet = packetFor(), standing = false) {
+function accountless(packet = packetFor(), standing = false, reports?: RequestReports) {
   const resolves: { answer(r: AccountlessResolveResult): void; fail(e: unknown): void }[] = []
   const resolveRequest = (() =>
     new Promise((answer, fail) =>
@@ -78,6 +78,7 @@ function accountless(packet = packetFor(), standing = false) {
     publicClient: () => ({} as PublicClient),
     acceptedTokens: async () => [],
     resolveRequest,
+    ...(reports && { reports }),
   })
   return { flow, resolves }
 }
@@ -161,12 +162,15 @@ describe("an accountless payer's landing", () => {
     ],
     [
       "a token whose decimals differ from the link's",
-      new RequestDecimalsMismatchError(6, 18),
+      new WalletError(
+        "request.decimalsMismatch",
+        "Request link declares 6 decimals; the token has 18",
+      ),
       { kind: "problem", problem: "wrongToken" },
     ],
     [
       "a payee still on a retired rollup",
-      new RequesterNotUpgradedError("alice"),
+      new WalletError("contact.notUpgraded", undefined, { data: { tag: "alice" } }),
       { kind: "problem", problem: "notUpgraded" },
     ],
     ["a registry refusal", FINAL, { kind: "error", final: FINAL }],
@@ -221,6 +225,65 @@ describe("an accountless payer's landing", () => {
   })
 })
 
+describe("an accountless payer who paid another way", () => {
+  it("tells the requester the link's request and the way, then shows it paid", async () => {
+    const reported: { report: RequestReport; method: number; answer(): void }[] = []
+    const { flow } = accountless(packetFor(), false, {
+      paidAnotherWay: (report, method) =>
+        new Promise((answer) => reported.push({ report, method, answer: () => answer() })),
+    })
+    flow.start(new AbortController().signal)
+    flow.payMethod(2)
+    flow.sent()
+    flow.sent()
+    expect(reported.map(({ report, method }) => ({ report, method }))).toEqual([
+      {
+        report: { requestId: packetFor().requestId, requesterTag: "alice", networkId: ROLLUP },
+        method: 2,
+      },
+    ])
+    flow.back()
+    expect(flow.way.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
+    reported[0]!.answer()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent" })
+  })
+
+  it("reports a Receive code's payment on the page's own network, since the code names none", async () => {
+    const { flow } = accountless(packetFor({ networkId: "", compact: true }), false, {
+      paidAnotherWay: async ({ requestId, networkId }, method) =>
+        void buildPaymentRequestPaidAnotherWay({ requestId, networkId, method }),
+    })
+    flow.start(new AbortController().signal)
+    flow.payMethod(2)
+    flow.sent()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent" })
+  })
+
+  it("keeps the payer on the way's page when the report fails, to send it again", async () => {
+    let refuse = true
+    const { flow } = accountless(packetFor(), false, {
+      paidAnotherWay: async () => {
+        if (refuse) throw new WalletError("contact.cannotReceive", "alice")
+      },
+    })
+    flow.start(new AbortController().signal)
+    flow.payMethod(2)
+    flow.sent()
+    await settle()
+    expect(flow.way.get()).toMatchObject({
+      step: "method",
+      method: 2,
+      report: { kind: "failed", error: expect.objectContaining({ code: "contact.cannotReceive" }) },
+    })
+    refuse = false
+    flow.sent()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent" })
+  })
+})
+
 describe("a signed-in payer's landing", () => {
   it("hands a link that passes its checks to the send screen", async () => {
     const { flow, handedOff } = signedIn()
@@ -232,7 +295,7 @@ describe("a signed-in payer's landing", () => {
         request: {
           id: packetFor().requestId,
           tag: "alice",
-          amount: 1,
+          amount: "1",
           source: "link",
           requesterPin: packetFor().requesterAddress,
           note: packetFor().note,

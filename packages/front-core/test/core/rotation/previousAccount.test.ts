@@ -1,6 +1,10 @@
 import type { RecoveryMetadata } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { isDust, previousRootKey } from "../../../src/core/rotation/previousAccount"
+import {
+  identityRootKey,
+  isDust,
+  previousRootKey,
+} from "../../../src/core/rotation/previousAccount"
 
 const A = "a1".repeat(64)
 const B = "b2".repeat(64)
@@ -26,6 +30,15 @@ const backup = (over: Partial<RecoveryMetadata> = {}): RecoveryMetadata => ({
   backup: { account: OWNER, envelope: ENVELOPE },
   passkeySet: [A, B],
   ...over,
+})
+
+describe("identityRootKey", () => {
+  it("names the root from a one-key record and from either record of the set", () => {
+    expect(identityRootKey({ pubkey: `0x${A.toUpperCase()}`, isMskRoot: true })).toBe(A)
+    expect(identityRootKey(root())).toBe(A)
+    expect(identityRootKey(backup())).toBe(A)
+    expect(identityRootKey(backup({ passkeySet: [B, C] }))).toBe(C)
+  })
 })
 
 describe("previousRootKey", () => {

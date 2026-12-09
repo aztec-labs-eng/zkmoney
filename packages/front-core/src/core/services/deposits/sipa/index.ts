@@ -10,6 +10,7 @@ export {
   type SipaAddressInputs,
   computeSIPAAddress,
   computeAccountSIPAAddress,
+  computeIntentSIPAAddress,
 } from "./sipaAddress"
 export {
   buildRecoverErc20Digest,

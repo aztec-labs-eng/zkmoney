@@ -2,6 +2,11 @@ import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { createQrDecoder, type QrDecoder } from "./qrDecoder"
 import { MAX_QR_FRAME_SIDE } from "./qrFrame"
 
+/** The frame time between two decodes, in ms. */
+const DECODE_EVERY_MS = 200
+
+type FrameReader = (video: HTMLVideoElement) => ImageData | null
+
 export type CameraState =
   | { kind: "requesting" }
   | {
@@ -21,7 +26,7 @@ interface CameraOptions {
   onPayload: (text: string) => void
   deviceId?: string
   createDecoder?: () => QrDecoder
-  readFrame?: (video: HTMLVideoElement) => ImageData | null
+  readFrame?: FrameReader
 }
 
 function frameReader() {
@@ -44,7 +49,7 @@ export class CameraSession {
   private started = false
   private stream?: MediaStream
   private decoder?: QrDecoder
-  private timer?: ReturnType<typeof setTimeout>
+  private frame?: number
   private active?: Extract<CameraState, { kind: "active" }>
   private changingTorch = false
 
@@ -115,7 +120,7 @@ export class CameraSession {
       )
       try {
         this.decoder = (this.options.createDecoder ?? createQrDecoder)()
-        void this.scan(this.options.readFrame ?? frameReader())
+        this.nextFrame(this.options.readFrame ?? frameReader(), -Infinity)
       } catch {
         this.decodeFailed()
       }
@@ -162,7 +167,19 @@ export class CameraSession {
     })
   }
 
-  private async scan(readFrame: (video: HTMLVideoElement) => ImageData | null): Promise<void> {
+  /**
+   * Waits for the camera's next frame and decodes it once its presentation time is
+   * `DECODE_EVERY_MS` past `decodedAt`, the last decoded frame's.
+   */
+  private nextFrame(readFrame: FrameReader, decodedAt: number): void {
+    if (this.stopped) return
+    this.frame = this.options.video.requestVideoFrameCallback((_, { presentationTime }) => {
+      if (presentationTime - decodedAt < DECODE_EVERY_MS) this.nextFrame(readFrame, decodedAt)
+      else void this.scan(readFrame, presentationTime)
+    })
+  }
+
+  private async scan(readFrame: FrameReader, presentationTime: number): Promise<void> {
     if (this.stopped) return
     try {
       const frame = readFrame(this.options.video)
@@ -177,7 +194,7 @@ export class CameraSession {
       this.decodeFailed()
       return
     }
-    if (!this.stopped) this.timer = setTimeout(() => void this.scan(readFrame), 200)
+    this.nextFrame(readFrame, presentationTime)
   }
 
   async setTorch(enabled: boolean): Promise<boolean> {
@@ -212,7 +229,7 @@ export class CameraSession {
 
   stop(): void {
     this.stopped = true
-    clearTimeout(this.timer)
+    if (this.frame !== undefined) this.options.video.cancelVideoFrameCallback(this.frame)
     this.decoder?.destroy()
     this.stream?.getTracks().forEach((track) => {
       track.removeEventListener("ended", this.onEnded)

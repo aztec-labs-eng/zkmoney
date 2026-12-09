@@ -5,7 +5,6 @@ import {
   assertPaylinkTerms,
   buildPaylinkNoteView,
   packPaylinkData,
-  PAYLINK_TERMS_REFUSAL,
   paylinkSenderHash,
   paylinkTerms,
   unpackPaylinkData,
@@ -115,6 +114,6 @@ describe("paylinkTerms", () => {
     ).resolves.toBeUndefined()
     await expect(
       assertPaylinkTerms({ terms }, { ...note, data: packPaylinkData(1n, 10n, 100n) }),
-    ).rejects.toThrow(PAYLINK_TERMS_REFUSAL)
+    ).rejects.toMatchObject({ code: "paylink.termsMismatch" })
   })
 })

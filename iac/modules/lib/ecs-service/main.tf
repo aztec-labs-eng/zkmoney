@@ -130,9 +130,8 @@ resource "aws_ecs_task_definition" "this" {
       }
     }
 
-    # startPeriod sized for slow boots (PXE init, registry fetch,
-    # bridge-relayer's recoverIncompleteJobs). Kept aligned with
-    # health_check_grace_period_seconds below.
+    # startPeriod sized for slow boots (PXE init, registry fetch). Kept
+    # aligned with health_check_grace_period_seconds below.
     healthCheck = {
       command     = ["CMD-SHELL", "wget -qO- http://localhost:${var.container_port}${var.healthcheck_path} || exit 1"]
       interval    = 30
@@ -273,9 +272,9 @@ resource "aws_ecs_service" "this" {
   deployment_maximum_percent         = 200
   deployment_minimum_healthy_percent = 100
 
-  # Sized for slow-boot services (PXE init, registry fetch, bridge-relayer
-  # recoverIncompleteJobs). Container startPeriod (default 120s) + ALB
-  # healthy_threshold (2) × interval (30s) = ~180s worst case, fits comfortably.
+  # Sized for slow-boot services (PXE init, registry fetch). Container
+  # startPeriod (default 120s) + ALB healthy_threshold (2) × interval (30s)
+  # = ~180s worst case, fits comfortably.
   health_check_grace_period_seconds = var.health_check_grace_period_seconds
 
   enable_execute_command = true

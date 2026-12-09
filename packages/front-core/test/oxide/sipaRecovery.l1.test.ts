@@ -25,13 +25,9 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
   deployContract,
+  deployDepositSIPAFactory,
   deployMockLegacyDepositPool,
-  deployMockPortal,
-  deployNameRegistry,
-  deploySIPAFactory,
-  deploySIPAImplementations,
   deployForwardingTable,
-  DEFAULT_FORWARDING_TABLE_INTENTS,
   deployOxideAccountFactory,
 } from "@obsidion/l1-contracts/deploy/index.js"
 import {
@@ -40,20 +36,26 @@ import {
   getAuthKeys,
 } from "@obsidion/l1-contracts/account.js"
 import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
-import { predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
+import { predictSIPA, readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
 import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { startL1Sim } from "@obsidion/l1-sim"
-import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
+import { buildDepositIntent, deriveRecoveryAddress, predictSipaAddress } from "@obsidion/sdk"
 import {
   runSipaRecovery,
   sipaDeployArgCandidates,
+  type EncodedSipaDeploy,
+  type SipaRecoverCandidate,
   type SipaRecoveryDeps,
 } from "../../src/oxide/sipaRecovery"
 import { signAccountDigest } from "../../src/oxide/accountSignature"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import {
+  createSipaDeposits,
+  type SipaDeposit,
+  type SipaOrigin,
+} from "../../src/engine/deposits/sipaDeposits"
 
 /** A real store holding `record` as the recovery screen finds it. */
 async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<SipaDeposit>) {
@@ -123,21 +125,15 @@ beforeAll(async () => {
     18,
   ])
   accountFactory = await deployOxideAccountFactory(wallet, client)
-  // Recovery never reaches the portal; the mock only gives the table a portal to route to.
-  const portal = await deployMockPortal(wallet, client, token, rollupVersion)
-  const nameRegistry = await deployNameRegistry(wallet, client, deployer.address, deployer.address)
-  factory = await deploySIPAFactory(wallet, client, deployer.address)
+  // Recovery never sweeps, so the table the factory pins lists no row.
   forwardingTable = await deployForwardingTable(wallet, client, {
     owner: deployer.address,
     rollupVersion,
     beneficiary: deployer.address,
-    rows: [{ token, portal, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+    rows: [],
   })
-  ;({ depositSIPAImplementation: implementation } = await deploySIPAImplementations(
-    wallet,
-    client,
-    { sipaFactory: factory, forwardingTable, nameRegistry },
-  ))
+  factory = await deployDepositSIPAFactory(wallet, client, forwardingTable)
+  implementation = await readSIPAImplementation(client, factory)
 }, 120_000)
 afterAll(async () => {
   await stop?.()
@@ -169,24 +165,40 @@ const sendTransaction = (to: Address, data: Hex) =>
   wallet.sendTransaction({ account: deployer, chain: foundry, to, data })
 const waitForReceipt = async (hash: Hex) =>
   (await client.waitForTransactionReceipt({ hash })).status === "success"
+const predict = (candidate: SipaRecoverCandidate | EncodedSipaDeploy) => {
+  if ("deployCall" in candidate) throw new Error("Unexpected encoded deploy")
+  return predictSipaAddress(client, candidate.sipaFactory, candidate.args)
+}
 
-it("recovers a saved account deposit with both contracts initially undeployed, then recovers a later deposit", async () => {
-  const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
-  const intentHash = keccak256(toBytes("current-recovery"))
+/** A per-type deposit factory's SIPA whose recovery `account` commits to. */
+async function accountDeposit(label: string, account: Address) {
+  const intentHash = keccak256(toBytes(label))
   const recoveryCommitment = deriveRecoveryCommitment(
     salt,
     EthAddress.fromString(account),
   ).toString() as Hex
-  const sipa = await predictSIPA(
-    client,
-    factory,
-    implementation,
+  const sipa = await predictSIPA(client, factory, {
     intentHash,
     recoveryCommitment,
-    rollupVersion,
-    true,
+    resweepable: true,
+  })
+  const origin: SipaOrigin = {
+    protocol: "factory",
+    sipaFactory: factory,
+    implementation,
+    intentHash,
+    resweepable: true,
+    recoveryCommitment,
+    recoveryAccount: account,
+    accountFactory,
     forwardingTable,
-  )
+  }
+  return { sipa, origin }
+}
+
+it("recovers a saved account deposit with both contracts initially undeployed, then recovers a later deposit", async () => {
+  const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
+  const { sipa, origin } = await accountDeposit("current-recovery", account)
   const record = JSON.parse(
     JSON.stringify({
       sipaAddress: sipa,
@@ -194,18 +206,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
       recoveryAddress: "",
       recipientHash: new Fr(1n).toString(),
       tokenAddress: token,
-      origin: {
-        protocol: "account",
-        sipaFactory: factory,
-        implementation,
-        intentHash,
-        rollupVersion: String(rollupVersion),
-        resweepable: true,
-        recoveryCommitment,
-        recoveryAccount: account,
-        accountFactory,
-        forwardingTable,
-      },
+      origin,
     }),
   )
   expect(await readDeployed(sipa)).toBe(false)
@@ -233,23 +234,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
             readAuthKeys: (address) => getAuthKeys(client, address),
           },
         }),
-      deployment: {
-        readDeployed,
-        candidates: sipaDeployArgCandidates(record, []),
-        predict: (candidate) =>
-          candidate.protocol === "account"
-            ? predictSIPA(
-                client,
-                candidate.sipaFactory,
-                candidate.args.implementation,
-                candidate.args.intentHash,
-                candidate.args.recoveryCommitment,
-                candidate.args.rollupVersion,
-                candidate.args.resweepable,
-                candidate.args.forwardingTable,
-              )
-            : predictLegacySIPA(client, candidate.sipaFactory, candidate.args),
-      },
+      deployment: { readDeployed, candidates: sipaDeployArgCandidates(record, []), predict },
       sendTransaction,
       waitForReceipt,
       store,
@@ -265,33 +250,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
 
 it("recovers ETH and a token sent to an undeployed account deposit in one transaction", async () => {
   const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
-  const intentHash = keccak256(toBytes("eth-recovery"))
-  const recoveryCommitment = deriveRecoveryCommitment(
-    salt,
-    EthAddress.fromString(account),
-  ).toString() as Hex
-  const sipa = await predictSIPA(
-    client,
-    factory,
-    implementation,
-    intentHash,
-    recoveryCommitment,
-    rollupVersion,
-    true,
-    forwardingTable,
-  )
-  const origin = {
-    protocol: "account" as const,
-    sipaFactory: factory,
-    implementation,
-    intentHash,
-    rollupVersion: String(rollupVersion),
-    resweepable: true,
-    recoveryCommitment,
-    recoveryAccount: account,
-    accountFactory,
-    forwardingTable,
-  }
+  const { sipa, origin } = await accountDeposit("eth-recovery", account)
   const record = {
     sipaAddress: sipa,
     messageSecret: salt.toString(),
@@ -330,17 +289,7 @@ it("recovers ETH and a token sent to an undeployed account deposit in one transa
     deployment: {
       readDeployed,
       candidates: sipaDeployArgCandidates({ recipientHash: "", recoveryAddress: "", origin }, []),
-      predict: (candidate) =>
-        predictSIPA(
-          client,
-          candidate.sipaFactory,
-          candidate.args.implementation,
-          candidate.args.intentHash,
-          (candidate.args as { recoveryCommitment: Hex }).recoveryCommitment,
-          candidate.args.rollupVersion,
-          candidate.args.resweepable,
-          (candidate.args as { forwardingTable: Address }).forwardingTable,
-        ),
+      predict,
     },
     sendTransaction,
     waitForReceipt,

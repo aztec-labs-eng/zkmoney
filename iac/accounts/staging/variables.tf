@@ -11,7 +11,14 @@ variable "aws_region" {
 variable "github_repo" {
   description = "owner/name."
   type        = string
-  default     = "aztec-labs-eng/obsidion-wallet"
+  default     = "aztec-labs-eng/zkmoney"
+}
+
+variable "github_sub_claim_prefix" {
+  description = "GitHub OIDC subject prefix after the repository rename; verify against the repository OIDC customization API before applying."
+  type        = string
+  default     = "repo:aztec-labs-eng@278675722/zkmoney@880588873"
+  nullable    = false
 }
 
 variable "oidc_provider_arn" {

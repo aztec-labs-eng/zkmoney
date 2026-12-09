@@ -11,6 +11,6 @@ export default defineConfig({
     testTimeout: 30_000,
     include: ["test/**/*.pg.test.ts"],
     fileParallelism: false,
-    globalSetup: ["test/globalSetup.ts"],
+    globalSetup: ["test/crsSetup.ts", "test/globalSetup.ts"],
   },
 })

@@ -1,18 +1,16 @@
-import { useEffect, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  assetUsd,
   bestEffort,
-  holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
-  type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -21,11 +19,10 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -50,26 +47,22 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
-import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import { ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"
-import {
-  sharesBurnLimitProblem,
-  sharesBurnMax,
-  withdrawalLimitProblem,
-  withdrawalMaxAtomic,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { apyPercent } from "../EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
+import type { MovePriceRequest } from "@obsidion/wallet-features/flows/savings/movePrice"
 import {
-  holdingRow,
-  type HoldingRowView,
-  moveInLine,
-  moveLine,
-  moveLines,
-  type SavingsPosition,
-} from "@obsidion/front-core"
+  savingsMoveDirection,
+  savingsMoveDraft,
+  savingsMoveProblems,
+  type SavingsMoveInput,
+  type SavingsMoveProblem,
+} from "@obsidion/wallet-features/flows/savings/moveRules"
+import { holdingRow, type HoldingRowView, moveLine, moveLines } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveNowEta } from "@obsidion/front-core"
@@ -93,43 +86,6 @@ function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): str
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
-/** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */
-interface SheetQuote {
-  /** What the source burns: DAI moving in, shares moving out. */
-  amount: bigint
-  value: bigint
-  net: bigint
-  fee: bigint
-  quote: MoveQuote
-}
-
-/** `assetDecimals`: the vault's asset's, which the quote's vault side is in. */
-export function sheetQuote(
-  direction: SavingsDirection,
-  amount: bigint,
-  quote: MoveQuote,
-  assetDecimals: number,
-): SheetQuote {
-  const usd = (assets: bigint) => assetUsd(assets, { assetDecimals })
-  const value = direction === "in" ? amount : usd(quote.expectedOut)
-  const net = direction === "in" ? usd(quote.conversionOut) : quote.conversionOut
-  return { amount, value, net, fee: value - net, quote }
-}
-
-/**
- * A swap's quote as the sheet shows it: `value`, the shares' worth, leaves; what the destination
- * takes in, in its asset of `assetDecimals`, lands.
- */
-export function vaultSwapSheetQuote(
-  amount: bigint,
-  value: bigint,
-  quote: MoveQuote,
-  assetDecimals: number,
-): SheetQuote {
-  const net = assetUsd(quote.conversionOut, { assetDecimals })
-  return { amount, value, net, fee: value - net, quote }
-}
-
 const NO_TARGETS: readonly string[] = []
 
 /** The "Move to" picker's id for Main Account; a holding id never takes it. */
@@ -140,19 +96,26 @@ const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
-/** The tips a quote refused for exceeding the burn, in the burn's units. */
-const tipsOf = (err: unknown): bigint | undefined =>
-  err instanceof WalletError && err.code === "move.tipsExceedAmount" && err.data?.tips
-    ? BigInt(err.data.tips)
-    : undefined
+/** Why a move has no price: the fee its tips would take, in dollars, or that the fee is unavailable. */
+const priceProblem = (fee: bigint | undefined): string =>
+  fee === undefined ? quoteCopy.feeUnavailable : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
 
-/** The shares worth `value` dollars, at the position's dollar value; every share for all of it. */
-export function sharesFor(
-  position: Pick<SavingsPosition, "shares" | "value">,
-  value: bigint,
-): bigint {
-  if (position.value === 0n || value >= position.value) return position.shares
-  return (value * position.shares) / position.value
+/** The amount step's line for a move's first problem; a limit shows as its own notice. */
+function problemLine(problem: SavingsMoveProblem): { text: string; testId?: string } | undefined {
+  switch (problem.kind) {
+    case "noTerms":
+      return { text: copy.noTerms, testId: "move-no-terms" }
+    case "overVault":
+      return { text: copy.overVault, testId: "move-other-vault" }
+    case "overspent":
+      return { text: copy.overspent }
+    case "feeOverspent":
+      return { text: fmt(copy.feeOverspent, { amount: usdAtomic(problem.amount) }) }
+    case "limit":
+      return undefined
+    case "price":
+      return { text: priceProblem(problem.fee) }
+  }
 }
 
 /**
@@ -177,9 +140,7 @@ export function MoveFundsSheet({
   const session = useSession()
   const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
-  // Lines the profile no longer lists only let their shares leave.
-  const exitOnly = !moveInLine(savings) && savings.lines.length > 0
-  const direction: SavingsDirection = exitOnly ? "out" : initialDirection
+  const direction = savingsMoveDirection(savings, initialDirection)
   const [chosen, setChosen] = useState(holdingId)
   const [amount, setAmount] = useState(initialAmount)
   const parsed = parseAmount(amount)
@@ -192,7 +153,6 @@ export function MoveFundsSheet({
   const row = picked && holdingRow(picked, holdingCopy)
   const through = moveLines(savings, direction)
   const choices = through.map((figures) => holdingRow(figures, holdingCopy))
-  const position = picked?.position ?? null
   // The vaults a move out of the line can swap into, as the engine offers them.
   const targets = useStore(session.vaultSwapTargets, (all) =>
     direction === "out" && line ? all.get(line.id) ?? NO_TARGETS : NO_TARGETS,
@@ -203,13 +163,6 @@ export function MoveFundsSheet({
   const intoRow = intoFigures && holdingRow(intoFigures, holdingCopy)
   // The vault whose terms the move accepts: the one a move in or a switch puts funds into.
   const termsRow = direction === "in" ? row : intoRow
-  // A vault without words for its provider's terms takes no funds.
-  const unworded = termsRow !== undefined && termsRow.words === undefined
-  const assetDecimals = intoFigures
-    ? intoFigures.price?.assetDecimals
-    : position?.assetDecimals ?? picked?.price?.assetDecimals
-  // What the shares are worth, in dollars like the typed figure.
-  const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
@@ -219,12 +172,8 @@ export function MoveFundsSheet({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
-  const [priced, setPriced] = useState<{
-    key: string
-    quote?: SheetQuote
-    error?: string
-  } | null>(null)
-  const [quoting, setQuoting] = useState(false)
+  /** The move the rail refused at a changed quote, and its burn to price again as it stands. */
+  const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
   // Funds going into a vault need its terms accepted here, each time; a move out is the user's own
@@ -244,6 +193,7 @@ export function MoveFundsSheet({
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
+  const now = useStore(session.page.wallClock)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol
@@ -253,171 +203,67 @@ export function MoveFundsSheet({
       : intoSymbol !== undefined
       ? fmt(copy.vaultName, { symbol: intoSymbol })
       : copy.main
-  const available = direction === "in" ? wallet.main?.atomic ?? 0n : worth ?? 0n
-  const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
-  const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
-  // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
-  const maxValue =
-    direction === "in"
-      ? withdrawalMaxAtomic(available, txAmountCap) ?? 0n
-      : position && worth !== undefined && maxShares !== undefined && position.shares > 0n
-      ? (worth * maxShares) / position.shares
-      : available
+  const moveInput: SavingsMoveInput = {
+    direction,
+    savings,
+    picked,
+    into: intoFigures,
+    main: wallet.readThisSession ? wallet.main?.atomic ?? 0n : undefined,
+    mainCap: txAmountCap,
+    sharesCap: savingsCap,
+    terms: termsRow,
+    amount: valueAtomic,
+    maxed,
+  }
+  const {
+    available,
+    max,
+    burn: burnAtomic,
+    feeOnTop,
+    priceable,
+    assetDecimals,
+    swapValue,
+  } = savingsMoveDraft(moveInput)
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
   // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
-  const maxAmount =
-    availableKnown && maxValue > 0n ? floorToCents(maxValue, DEFAULT_DECIMALS) : undefined
+  const maxAmount = max === undefined ? undefined : floorToCents(max, DEFAULT_DECIMALS)
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // What the burn removes: DAI moving in, shares moving out.
-  const burnAtomic =
-    maxed && maxAmount !== undefined
-      ? direction === "in"
-        ? maxValue
-        : maxShares
-      : valueAtomic === undefined
-      ? undefined
-      : direction === "in"
-      ? valueAtomic
-      : position && worth !== undefined
-      ? sharesFor({ shares: position.shares, value: worth }, valueAtomic)
-      : undefined
-  // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
-  const feeOnTop = direction === "in" && !maxed
-  const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
-  // A move out takes one vault's shares; past them, another vault that holds some may cover it.
-  const heldElsewhere =
-    direction === "out" && through.some((figures) => figures.line.id !== line?.id)
-  // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
-  // the shares moving out.
-  const limitProblem =
-    burnAtomic === undefined
-      ? undefined
-      : direction === "in"
-      ? withdrawalLimitProblem(burnAtomic, txAmountCap)
-      : sharesBurnLimitProblem(burnAtomic, savingsCap)
-  // The lines are in the key: a quote of one route never prices another.
-  const key =
-    burnAtomic === undefined
-      ? ""
-      : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (
-      !key ||
-      burnAtomic === undefined ||
-      burnAtomic <= 0n ||
-      overspent ||
-      unworded ||
-      assetDecimals === undefined
-    ) {
-      setPriced(null)
-      setQuoting(false)
-      return
-    }
-    const stale = new AbortController()
-    setQuoting(true)
-    const quoteOf = async (amount: bigint) => {
-      if (!line || !session.moveQuote) throw new WalletError("invariant", "a move without Savings")
-      if (intoFigures) {
-        if (!session.vaultSwapQuote || !picked?.price)
-          throw new WalletError("invariant", "a swap without its quote or its source's price")
-        const quote = await session
-          .vaultSwapQuote(line.id, intoFigures.line.id, amount)
-          .read(stale.signal)
-        return vaultSwapSheetQuote(amount, holdingUsd(amount, picked.price), quote, assetDecimals)
-      }
-      const quote = await session.moveQuote(line.id, direction, amount).read(stale.signal)
-      return sheetQuote(direction, amount, quote, assetDecimals)
-    }
-    const priceMove = async () => {
-      if (!feeOnTop) return quoteOf(burnAtomic)
-      // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
-      let gross = burnAtomic
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          const result = await quoteOf(gross)
-          if (result.net >= burnAtomic) return result
-          gross += burnAtomic - result.net
-        } catch (err) {
-          const tips = tipsOf(err)
-          if (tips === undefined) throw err
-          gross = burnAtomic + tips
-        }
-      }
-      throw new WalletError("savings.feeUnsettled")
-    }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const timer = setTimeout(() => {
-      priceMove()
-        .then(
-          (result) => {
-            if (!stale.signal.aborted) setPriced({ key, quote: result })
+  // The lines are in the request: a quote of one route never prices another.
+  const lineId = line?.id
+  const intoId = intoFigures?.line.id
+  const request = useMemo<MovePriceRequest | undefined>(
+    () =>
+      lineId === undefined || burnAtomic === undefined || !priceable || assetDecimals === undefined
+        ? undefined
+        : {
+            line: lineId,
+            direction,
+            burn: burnAtomic,
+            feeOnTop,
+            assetDecimals,
+            ...(intoId === undefined ? {} : { into: { line: intoId, value: swapValue } }),
           },
-          (err: unknown) =>
-            !stale.signal.aborted &&
-            setPriced({
-              key,
-              error: (() => {
-                const tips = tipsOf(err)
-                const fee =
-                  tips === undefined || direction === "in" || !position || worth === undefined
-                    ? tips
-                    : (tips * worth) / (position.shares || 1n)
-                return fee === undefined
-                  ? FEE_UNAVAILABLE_COPY
-                  : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
-              })(),
-            }),
-        )
-        .finally(() => !stale.signal.aborted && setQuoting(false))
-    }, QUOTE_DEBOUNCE_MS)
-    return () => {
-      stale.abort()
-      clearTimeout(timer)
-    }
-  }, [
-    key,
-    direction,
-    burnAtomic,
-    overspent,
-    unworded,
-    feeOnTop,
-    session,
-    line,
-    picked,
-    intoFigures,
-    position,
-    worth,
-    assetDecimals,
-  ])
-
-  const current = priced?.key === key ? priced : null
-  const quoted = current?.quote
-  // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
-  const feeOverspent =
-    feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
-  const grossLimitProblem =
-    feeOnTop && quoted !== undefined
-      ? withdrawalLimitProblem(quoted.amount, txAmountCap)
-      : undefined
+    [lineId, intoId, swapValue, direction, burnAtomic, feeOnTop, assetDecimals, priceable],
+  )
+  const price = useLookup(
+    requote && requote.request === request ? requote.again : request,
+    session.movePrice,
+    { delayMs: QUOTE_DEBOUNCE_MS },
+  )
+  const quoting = price.status === "waiting"
+  const quoted = price.status === "answered" ? price.value : undefined
+  const problems = savingsMoveProblems(moveInput, price)
   // One problem shows at a time, the first that applies.
-  const limitNotice =
-    unworded || overspent || feeOverspent ? undefined : limitProblem ?? grossLimitProblem
-  const shown = overspent
-    ? copy.overspent
-    : feeOverspent
-    ? fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })
-    : limitNotice
-    ? undefined
-    : amountError(amount) || current?.error
-  const problem: { text: string; testId?: string } | undefined = unworded
-    ? { text: copy.noTerms, testId: "move-no-terms" }
-    : overspent && heldElsewhere
-    ? { text: copy.overVault, testId: "move-other-vault" }
-    : shown
-    ? { text: shown }
-    : undefined
+  const first = problems[0]
+  const limitNotice = first?.kind === "limit" ? first.limit : undefined
+  const typedError = amountError(amount)
+  const problem = first ? problemLine(first) : typedError ? { text: typedError } : undefined
+  const refused = problems.find((p) => p.kind === "price")
+  const priceError = refused && priceProblem(refused.fee)
+  // The review names a shortfall before the fee or with it.
+  const overspent = problems.some(
+    (p) => p.kind === "overspent" || p.kind === "overVault" || p.kind === "feeOverspent",
+  )
   const rate = row?.rate
   const intoRate = intoRow?.rate
   const gain =
@@ -456,13 +302,9 @@ export function MoveFundsSheet({
   const savingsFact = vaultFact(row)
   const valid =
     line !== undefined &&
-    !unworded &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
-    !overspent &&
-    !feeOverspent &&
-    !limitProblem &&
-    !grossLimitProblem &&
+    problems.length === 0 &&
     quoted !== undefined &&
     !quoting
   const typedUsd = usdFigure(String(Number.isFinite(parsed) ? parsed : 0))
@@ -529,20 +371,20 @@ export function MoveFundsSheet({
           ? session.vaultSwapQuote?.(line.id, intoFigures.line.id, quoted.amount)
           : session.moveQuote?.(line.id, direction, quoted.amount)
         entry?.refresh()
-        const now = entry && (await bestEffort("unknown", entry.read()))
-        if (now && assetDecimals !== undefined) {
-          const next = intoFigures
-            ? vaultSwapSheetQuote(quoted.amount, quoted.value, now, assetDecimals)
-            : sheetQuote(direction, quoted.amount, now, assetDecimals)
-          setPriced({ key, quote: next })
-          setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+        if (request) {
+          const again = { ...request, requote: quoted.amount }
+          const next = await bestEffort("unknown", session.movePrice(again).read())
+          if (next) {
+            setRequote({ request, again })
+            setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+          }
         }
         setPhase("confirm")
         return
       }
-      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      actionFailed(analytics.fireEvent, "savings:move", e)
       if (left.current) return
-      showReportableError(e, "savings:move")
+      session.page.platform.errors.report(e, "savings:move")
       setPhase("confirm")
     }
   }
@@ -631,7 +473,7 @@ export function MoveFundsSheet({
               setMaxed(false)
               setAmount(text)
             },
-            note: `${copy.available} ${availableKnown ? usdAtomicFloor(available) : "—"}`,
+            note: `${copy.available} ${available === undefined ? "—" : usdAtomicFloor(available)}`,
             max: { onClick: () => setMaxed(true), disabled: !maxAmount },
             asset:
               choices.length > 1
@@ -650,7 +492,7 @@ export function MoveFundsSheet({
             approx: true,
             value: quoted ? floorToCents(quoted.net, DEFAULT_DECIMALS) : "",
             fee:
-              burnAtomic === undefined || current?.error !== undefined
+              burnAtomic === undefined || priceError !== undefined
                 ? "none"
                 : quoted
                 ? { figure: usdAtomic(quoted.fee) }
@@ -691,7 +533,7 @@ export function MoveFundsSheet({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{fmt(copy.amountFrom, { account: from })}</span>
               <span>
-                {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
+                {copy.available} <b>{available === undefined ? "—" : usdAtomicFloor(available)}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -797,11 +639,11 @@ export function MoveFundsSheet({
                 </DepositFact>
               )}
               <DepositFact label={copy.estimatedTime}>
-                <b>{moveEstimate(timing, Date.now())}</b>
+                <b>{moveEstimate(timing, now)}</b>
               </DepositFact>
             </div>
-            {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
-            {current?.error && <span className="ww-pay__error">{current.error}</span>}
+            {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
+            {priceError && <span className="ww-pay__error">{priceError}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {intoRow && <p className="ww-sheet__note">{copy.earnedRestarts}</p>}

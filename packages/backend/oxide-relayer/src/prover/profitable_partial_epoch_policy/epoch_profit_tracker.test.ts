@@ -4,7 +4,7 @@ import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import type { PriceOracle, TokenPrice } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle, TokenPrice } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { portalId } from '../types.js';
 import { EpochProfitTracker, type EpochProfitTrackerOptions } from './epoch_profit_tracker.js';
 import type { DiscoveredClaim,EarlySubmitPortalConfig } from './types.js';

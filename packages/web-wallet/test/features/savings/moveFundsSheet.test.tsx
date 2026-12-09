@@ -2,6 +2,7 @@
  * Guards the move sheet decides: no move past the balance, the fee or the limit, MAX leaves no
  * dust, and no move in before its quote and terms.
  */
+import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
 import type { Root } from "react-dom/client"
@@ -83,7 +84,7 @@ vi.mock("../../../src/ui/parts/hooks", () => ({
   }),
 }))
 const handOff = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/ui/operations/OperationHandOff", () => ({
+vi.mock("../../../src/ui/operations/OperationHandOff/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (
@@ -98,14 +99,8 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-const reported = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-import {
-  MoveFundsSheet,
-  sharesFor,
-  sheetQuote,
-  vaultSwapSheetQuote,
-} from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
@@ -217,7 +212,7 @@ beforeEach(() => {
   limits.dollars = 10n ** 30n
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
-  reported.mockReset()
+  vi.mocked(testErrors().report).mockClear()
   host = document.createElement("div")
   document.body.append(host)
   root = pageRoot(host)
@@ -762,16 +757,6 @@ describe("vaultSwapSheetQuote", () => {
   })
 })
 
-describe("sharesFor", () => {
-  it("prices dollars in shares at the position's rate, capping at every share", () => {
-    const position = { shares: 100n, value: 105n }
-    expect(sharesFor(position, 21n)).toBe(20n)
-    expect(sharesFor(position, 105n)).toBe(100n)
-    expect(sharesFor(position, 200n)).toBe(100n)
-    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
-  })
-})
-
 describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -882,7 +867,7 @@ describe("MoveFundsSheet, confirm step", () => {
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
     expect(button("Confirm move")).toBeTruthy()
-    expect(reported).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
   })
 
   it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
@@ -894,7 +879,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
-    expect(reported).toHaveBeenCalledTimes(1)
+    expect(testErrors().report).toHaveBeenCalledTimes(1)
   })
 
   it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
@@ -911,6 +896,52 @@ describe("MoveFundsSheet, confirm step", () => {
       await session.withdrawals.create({ ...SEED, operationId })
     })
     expect(button("Cancel")).toBeUndefined()
+  })
+
+  it("shows the fee taken again when the move refuses a changed quote, and prices from it after", async () => {
+    building = () => Promise.reject(new WalletError("move.quoteChanged"))
+    await review()
+    accept()
+    expect(host.textContent).toContain(usdAtomic(2n * ONE))
+    const quoted = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+      ...(await quoted(direction, amount)),
+      net: amount - 3n * ONE,
+      fee: 3n * ONE,
+    }))
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(testErrors().report).not.toHaveBeenCalled()
+    expect(button("Confirm move")).toBeTruthy()
+    expect(host.textContent).toContain(usdAtomic(3n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(2n * ONE))
+
+    act(() => root.render(<></>))
+    await review()
+    expect(host.textContent).toContain(usdAtomic(3n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(2n * ONE))
+  })
+
+  it("prices a refused move again at the burn it confirmed, each time it is refused", async () => {
+    building = () => Promise.reject(new WalletError("move.quoteChanged"))
+    await review()
+    accept()
+    const quoted = state.quote.getMockImplementation()!
+    const feeOf = (fee: bigint) =>
+      state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+        ...(await quoted(direction, amount)),
+        net: amount - fee,
+        fee,
+      }))
+    feeOf(3n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(9n * ONE))
+    feeOf(4n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(4n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(3n * ONE))
   })
 
   it("forgets the acceptance when the sheet is closed and opened again", async () => {

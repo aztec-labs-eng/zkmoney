@@ -7,10 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
-import {
-  RegistryTagResolver,
-  TagValidationError,
-} from "../../src/core/services/RegistryTagResolver"
+import { RegistryTagResolver } from "../../src/core/services/RegistryTagResolver"
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
@@ -147,11 +144,11 @@ describe("RegistryTagResolver.resolveTag", () => {
   it("rejects invalid / non-ASCII input before hashing or reading the Registry", async () => {
     const { client, calls } = stubClient({ account: ZERO })
 
-    await expect(resolver(client).resolveTag("", 4n)).rejects.toBeInstanceOf(TagValidationError)
-    await expect(resolver(client).resolveTag("bad tag!", 4n)).rejects.toBeInstanceOf(
-      TagValidationError,
-    )
-    await expect(resolver(client).resolveTag("café", 4n)).rejects.toBeInstanceOf(TagValidationError)
+    for (const tag of ["", "bad tag!", "café"]) {
+      await expect(resolver(client).resolveTag(tag, 4n)).rejects.toMatchObject({
+        code: "name.invalid",
+      })
+    }
     expect(calls).toHaveLength(0)
   })
 
@@ -168,7 +165,9 @@ describe("RegistryTagResolver.resolveTag", () => {
     const { client, calls } = stubClient({ account: ZERO })
 
     for (const tag of ["honk_the_g00se", "xn--foo"]) {
-      await expect(resolver(client).resolveTag(tag, 4n)).rejects.toBeInstanceOf(TagValidationError)
+      await expect(resolver(client).resolveTag(tag, 4n)).rejects.toMatchObject({
+        code: "name.invalid",
+      })
     }
     expect(calls).toHaveLength(0)
   })

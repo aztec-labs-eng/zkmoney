@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
 import { portalBindings } from '../bridge/prepare_bridge_inputs.js';
+import { rootPortalOwner } from '../deployment/prepare_root_inputs.js';
 
 const owner = '0x5ee9e77baa272deeb932edd917ede5457195b1a0';
 const ownerChecksummed = '0x5ee9E77BAA272dEEb932EDd917EDE5457195B1a0';
@@ -81,5 +82,24 @@ test('the root takes the Portal owner in lowercase and the Portal in EIP-55, wha
     assert.equal(deployment.portalOwner, owner);
     assert.equal(deployment.bridges.dai!.portal, portalChecksummed);
     assert.equal(portalBindings(deployment.bridges).dai!.portal, portalChecksummed);
+  }
+});
+
+// Oxide's root took the Portal owner from its bridge factory, which recorded the PORTAL_OWNER param as written:
+// lowercase on v6-dev and v6-staging, EIP-55 on v6-prod.
+test("the root takes the Portal owner in the case of PORTAL_OWNER, and only for the bridges file's owner", () => {
+  const previous = process.env.PORTAL_OWNER;
+  try {
+    for (const param of [owner, ownerChecksummed]) {
+      process.env.PORTAL_OWNER = param;
+      assert.equal(rootPortalOwner(parsed({ portalOwner: ownerChecksummed, portal }).portalOwner), param);
+    }
+    process.env.PORTAL_OWNER = `0x${'1'.repeat(40)}`;
+    assert.throws(() => rootPortalOwner(owner), /is not the bridges file's Portal owner/);
+    delete process.env.PORTAL_OWNER;
+    assert.throws(() => rootPortalOwner(owner), /PORTAL_OWNER/);
+  } finally {
+    if (previous === undefined) delete process.env.PORTAL_OWNER;
+    else process.env.PORTAL_OWNER = previous;
   }
 });

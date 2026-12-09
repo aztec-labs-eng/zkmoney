@@ -14,7 +14,7 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
 import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
@@ -24,6 +24,22 @@ const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
 const FORWARDING_TABLE = EthAddress.fromString("0x" + "fb".repeat(20))
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
+
+/** The intent factory's address of a SIPA committed to `recoveryCommitment`. */
+const intentAddress = (
+  implementation: EthAddress,
+  intentHash: Buffer,
+  recoveryCommitment: Fr,
+  resweepable: boolean,
+) =>
+  computeIntentSIPAAddress(SIPA_FACTORY.toString(), {
+    implementation: implementation.toString(),
+    intentHash: `0x${intentHash.toString("hex")}`,
+    recoveryCommitment: recoveryCommitment.toString(),
+    rollupVersion: 5n,
+    resweepable,
+    forwardingTable: FORWARDING_TABLE.toString(),
+  }).toLowerCase()
 
 const tuple = (over: Record<string, unknown> = {}) => ({
   version: "v5",
@@ -90,7 +106,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ rollupVersion: "" }) as never,
       }),
-    ).rejects.toThrow(/lacks sipaFactory/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/lacks a SIPA factory/),
+    })
   })
 
   it("fails closed on a tuple that publishes no deposit implementation", async () => {
@@ -101,7 +120,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: undefined }) as never,
       }),
-    ).rejects.toThrow(/no depositSIPAImplementation/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/no depositSIPAImplementation/),
+    })
   })
 
   it("fails closed on a zero deposit implementation", async () => {
@@ -112,7 +134,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: "0x" + "00".repeat(20) }) as never,
       }),
-    ).rejects.toThrow(/no depositSIPAImplementation/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/no depositSIPAImplementation/),
+    })
   })
 
   it("commits an account deployment's SIPAs to the owner's recovery account", async () => {
@@ -129,16 +154,13 @@ describe("deriveRefundableSipaSources", () => {
     })
 
     const recipientCommitment = await computeStealthRecipientHash(secret, RECIPIENT)
-    expect(sources.map((s) => s.sipaAddress)).toEqual([
-      computeAccountSIPAAddress({
-        sipaFactory: SIPA_FACTORY,
-        implementation: IMPLEMENTATION,
-        intentHash: keccak256(recipientCommitment.toBuffer()),
-        recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
-        rollupVersion: 5n,
-        resweepable: false,
-        forwardingTable: FORWARDING_TABLE,
-      }).toString(),
+    expect(sources.map((s) => s.sipaAddress.toLowerCase())).toEqual([
+      intentAddress(
+        IMPLEMENTATION,
+        keccak256(recipientCommitment.toBuffer()),
+        deriveRecoveryCommitment(secret, recoveryAccount),
+        false,
+      ),
     ])
     expect(vi.mocked(computeSIPAAddress)).not.toHaveBeenCalled()
   })
@@ -152,7 +174,10 @@ describe("deriveRefundableSipaSources", () => {
         tuple: tuple({ sipaRecoveryProtocol: "account", forwardingTable: undefined }) as never,
         recoveryAccount: "0x" + "cd".repeat(20),
       }),
-    ).rejects.toThrow(/publishes no forwardingTable/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/publishes no forwardingTable/),
+    })
   })
 
   it("fails closed on an account deployment without the recovery account", async () => {
@@ -163,7 +188,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,
       }),
-    ).rejects.toThrow(/recovery account/)
+    ).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/recovery account/),
+    })
   })
 
   describe("a SIPA announced with another intent", () => {
@@ -184,22 +212,21 @@ describe("deriveRefundableSipaSources", () => {
         recoveryAccount: recoveryAccount.toString(),
       })
     const address = (implementation: EthAddress, hash: Buffer, resweepable = false) =>
-      computeAccountSIPAAddress({
-        sipaFactory: SIPA_FACTORY,
+      intentAddress(
         implementation,
-        intentHash: hash,
-        recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
-        rollupVersion: 5n,
+        hash,
+        deriveRecoveryCommitment(secret, recoveryAccount),
         resweepable,
-        forwardingTable: FORWARDING_TABLE,
-      }).toString()
+      )
 
     it("derives a registration SIPA from the carried intent hash", async () => {
       const sources = await derive([
         { messageSecret: secret.toString(), resweepable: false, intentHash },
       ])
       const carried = Buffer.from(intentHash.slice(2), "hex")
-      expect(sources.map((s) => s.sipaAddress)).toEqual([address(registration, carried)])
+      expect(sources.map((s) => s.sipaAddress.toLowerCase())).toEqual([
+        address(registration, carried),
+      ])
     })
 
     it("reads a zero intent hash as a deposit", async () => {
@@ -207,7 +234,9 @@ describe("deriveRefundableSipaSources", () => {
       const sources = await derive([
         { messageSecret: secret.toString(), resweepable: false, intentHash: "0x0" },
       ])
-      expect(sources.map((s) => s.sipaAddress)).toEqual([address(IMPLEMENTATION, deposit)])
+      expect(sources.map((s) => s.sipaAddress.toLowerCase())).toEqual([
+        address(IMPLEMENTATION, deposit),
+      ])
     })
 
     it("keeps one salt's SIPAs apart when their intent or resweepability differs", async () => {
@@ -224,7 +253,10 @@ describe("deriveRefundableSipaSources", () => {
         derive([{ messageSecret: secret.toString(), resweepable: false, intentHash }], {
           registrationSIPAImplementation: "0x" + "00".repeat(20),
         }),
-      ).rejects.toThrow(/no registration SIPA/)
+      ).rejects.toMatchObject({
+        code: "config.invalid",
+        detail: expect.stringMatching(/no registration SIPA/),
+      })
     })
   })
 })

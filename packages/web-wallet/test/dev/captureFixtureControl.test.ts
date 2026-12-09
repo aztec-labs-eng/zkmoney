@@ -59,7 +59,7 @@ it("clears: the bucket is empty until a capacity Check again, then full and newe
       ? [state.snapshot.availableAtomic, state.fetchedAt]
       : [state.status]
   }
-  const [empty, blockedAt] = await read(store.refresh())
+  const [empty, blockedAt] = await read(store.retry())
   expect(empty).toBe(0n)
 
   const reason = document.createElement("div")

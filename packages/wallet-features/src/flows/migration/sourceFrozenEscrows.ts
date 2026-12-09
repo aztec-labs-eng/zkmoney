@@ -5,6 +5,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
@@ -29,6 +30,9 @@ import {
 } from "@obsidion/sdk"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 /** The reads and writes of the account's link rows. */
 export interface LinkRows {
   storedTransfers: typeof storedTransfers
@@ -49,7 +53,7 @@ export type LinkSession = Session & {
   sessionLock: <T>(fn: () => Promise<T>) => Promise<T>
   page: {
     config: Pick<PageChainConfig, "l1ChainId">
-    platform: Pick<WalletPlatform, "session" | "errors" | "storage">
+    platform: Pick<WalletPlatform, "session" | "storage">
   }
 }
 
@@ -108,7 +112,7 @@ export async function markRefundedSourceLinks(o: {
   })
   if (!refunded.length) return
   await o.own.sessionLock(async () => {
-    if (!platform.session.stillCommitted(o.own)) throw platform.errors.sessionChanged()
+    if (!platform.session.stillCommitted(o.own)) throw sessionChanged()
     const { paylinks } = o.own
     for (const txHash of refunded) await markPaylinkMigrated(txHash, paylinks)
   })
@@ -132,7 +136,7 @@ export async function sourceLinkRows(o: {
   const linkRows = o.linkRows ?? FRONT_CORE_ROWS
   const { platform } = o.own.page
   const checkSession = () => {
-    if (!platform.session.stillCommitted(o.own)) throw platform.errors.sessionChanged()
+    if (!platform.session.stillCommitted(o.own)) throw sessionChanged()
   }
   checkSession()
   const since = Date.parse(o.current.timestamp)

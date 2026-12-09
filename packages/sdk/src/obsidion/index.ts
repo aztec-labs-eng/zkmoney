@@ -26,6 +26,7 @@ export {
   type PayloadFinalizer,
 } from "./stagedExecution.js"
 export { FeeUnavailableError } from "./FeeUnavailableError.js"
+export { TxRejectedError } from "./TxRejectedError.js"
 export { serialTurns, type SendProgress, type SendTurns } from "./sendTurns.js"
 export {
   proveTxWithProgress,

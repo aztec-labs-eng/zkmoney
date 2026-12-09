@@ -11,13 +11,13 @@ const reached = (receipt: TxReceipt, status: TxStatus) =>
  * aztec.js's `waitForTx`, its receipt reads waiting on `pace` so an environment that owns the chain
  * can wake them; the options, the grace for DROPPED receipts and the errors are aztec.js's.
  * `interval`, `timeout` and `initialDelay` are in seconds. Why it is a copy, and the test that
- * holds it to aztec.js: docs/conventions/dependency-patches.md.
+ * holds it to aztec.js: internal-docs/conventions/dependency-patches.md.
  */
 export async function waitForTx(
   node: Pick<AztecNode, "getTxReceipt">,
   txHash: TxHash,
   opts: WaitOpts | undefined,
-  pace: Pick<Pace, "wait">,
+  pace: Pick<Pace, "wait" | "mark">,
 ): Promise<TxReceipt> {
   const ignoreDroppedFor =
     opts?.ignoreDroppedReceiptsFor ?? DefaultWaitOpts.ignoreDroppedReceiptsFor
@@ -29,11 +29,13 @@ export async function waitForTx(
   const startTime = Date.now()
   let receipt: TxReceipt
   for (;;) {
+    // Marked before the read: a wake that comes while the read is in flight ends the wait after it.
+    const since = pace.mark()
     receipt = await node.getTxReceipt(txHash)
     if (receipt.isDropped()) {
       if (!ignoreDroppedFor || (Date.now() - startTime) / 1000 > ignoreDroppedFor) break
     } else if (!receipt.isPending() && reached(receipt, waitForStatus)) break
-    await pace.wait(intervalMs)
+    await pace.wait(intervalMs, undefined, since)
     if (deadline !== undefined && Date.now() > deadline)
       throw new TimeoutError("Timeout awaiting isMined")
   }

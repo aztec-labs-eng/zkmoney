@@ -1,6 +1,6 @@
 /**
  * U2 — sim-side per-function extractor + first-party name allowlist
- * (docs/plans/2026-06-04-001).
+ * (internal-docs/plans/2026-06-04-001).
  *
  * Pins: witgen + aggregate-oracle mapping, the undefined-vs-[] contract,
  * aggregation by normalized name, the no-`oracleMs <= witgenMs` invariant, the
@@ -47,9 +47,7 @@ const EXPECTED_ALLOWLIST = [
   "PaylinkDirect:claim",
   "PaylinkDirect:refund",
   "PaylinkDirect:deposit",
-  "PaylinkEmail:claim",
   "PaylinkEmail:refund",
-  "PaylinkEmail:deposit",
   // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",

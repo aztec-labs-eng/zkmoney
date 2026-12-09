@@ -1,23 +1,13 @@
 import { useState, type ReactNode } from "react"
 import { GradientSpinner } from "@obsidion/web-ds"
+import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
+import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 
 /**
  * What the user waits on until the passkey ceremony ends and the flow hands off to the bell; a flow
  * that holds the page until its transaction is sent also waits on the proof.
  */
 export type PayWorkingBeat = "preparing" | "signing" | "proving"
-
-/** The warning every working beat shows, as its two lines. Nothing is sent while it shows. */
-export const WORKING_WARNING = [
-  "Keep this tab open until it's sent.",
-  "Closing it stops the transaction. Your funds stay where they are.",
-] as const
-
-const LABEL: Record<PayWorkingBeat, string> = {
-  preparing: "Preparing transaction…",
-  signing: "Confirm with passkey…",
-  proving: "Proving privately…",
-}
 
 /**
  * `onCancel` is offered only while the caller can still honor it — each flow checks its cancel flag
@@ -46,7 +36,9 @@ export function PayWorking({
   return (
     <div className="ww-pay__working">
       <GradientSpinner size={32} />
-      <span className="ww-pay__stage">{beat === "preparing" && label ? label : LABEL[beat]}</span>
+      <span className="ww-pay__stage">
+        {beat === "preparing" && label ? label : copy.beats[beat]}
+      </span>
       {hint}
       {heldCancel && (
         <button
@@ -56,14 +48,14 @@ export function PayWorking({
           disabled={!cancellable}
           style={cancellable ? undefined : { visibility: "hidden" }}
         >
-          Cancel
+          {copy.cancel}
         </button>
       )}
       {warn && (
         <span className="ww-pay__warn">
-          {WORKING_WARNING[0]}
+          {working.keepOpen}
           <br />
-          {WORKING_WARNING[1]}
+          {working.closing}
         </span>
       )}
     </div>

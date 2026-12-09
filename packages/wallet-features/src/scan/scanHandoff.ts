@@ -1,3 +1,5 @@
+import { bestEffort } from "@obsidion/core/errors"
+
 export type ScanDestination = { to: string; state?: { searchTag: string } }
 export type ScanErrorCode =
   | "empty"
@@ -17,7 +19,7 @@ export type ScanResult =
   | { kind: "destination"; destination: ScanDestination }
   | { kind: "error"; code: ScanErrorCode }
 
-interface HandoffOptions {
+export interface ScanHandoffInputs {
   resolve: (text: string) => Promise<ScanResult>
   stopCamera: () => void
   onDestination: (destination: ScanDestination) => void
@@ -25,33 +27,39 @@ interface HandoffOptions {
   onBusy: (busy: boolean) => void
 }
 
-/** One scanner opening accepts one destination, shared by frames and manual submission. */
-export function createScanHandoff(options: HandoffOptions) {
-  let disposed = false
+/**
+ * One scanner opening accepts one destination, shared by frames and manual submission. It takes
+ * submissions from `start` until `dispose` or the abort.
+ */
+export function createScanHandoff(latest: () => ScanHandoffInputs) {
+  let disposed = true
   let busy = false
   let handedOff = false
+  const dispose = () => {
+    disposed = true
+    latest().stopCamera()
+  }
   return {
+    start(signal: AbortSignal) {
+      disposed = false
+      signal.addEventListener("abort", dispose, { once: true })
+    },
     async submit(text: string): Promise<void> {
       if (disposed || busy || handedOff) return
       busy = true
-      options.stopCamera()
-      options.onBusy(true)
-      let result: ScanResult
-      try {
-        result = await options.resolve(text)
-      } catch {
-        result = { kind: "error", code: "unreadable" }
-      }
+      latest().stopCamera()
+      latest().onBusy(true)
+      const result: ScanResult = (await bestEffort(
+        "scan.unresolved",
+        (async () => latest().resolve(text))(),
+      )) ?? { kind: "error", code: "unreadable" }
       if (disposed) return
       busy = false
       if (result.kind === "destination") handedOff = true
-      options.onBusy(false)
-      if (result.kind === "error") options.onError(result.code)
-      else options.onDestination(result.destination)
+      latest().onBusy(false)
+      if (result.kind === "error") latest().onError(result.code)
+      else latest().onDestination(result.destination)
     },
-    dispose() {
-      disposed = true
-      options.stopCamera()
-    },
+    dispose,
   }
 }

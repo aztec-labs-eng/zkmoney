@@ -42,6 +42,8 @@ test('deployer selection follows the app policy on the pinned L2', () => {
   const kept = parseReleases(releases(entry('A', a, tokenA), entry('E', a.toUpperCase().replace('0X', '0x'), tokenA)));
   assert.deepEqual(kept.map(e => e.label), ['A', 'E']);
   assert.deepEqual(selectReleases(kept, pinnedRelease(kept, a), {}).selected.map(e => e.label), ['A']);
+  const zeroFunder = { ...entry('F', a, tokenA), fpcFunder: hex('0', 40) };
+  assert.deepEqual(parseReleases(releases(entry('A', a, tokenA), zeroFunder)).map(e => e.label), ['A', 'F']);
   assert.throws(() => parseReleases(releases(entry('A', a, tokenA), entry('B', a, tokenB))),
     /Portal 0x[0-9a-f]+ has another token in B than in A/);
   assert.throws(() => pinnedRelease(entries, hex('f', 40)), /available: A:/);

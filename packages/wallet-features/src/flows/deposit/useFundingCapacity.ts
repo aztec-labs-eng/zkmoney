@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from "react"
+import { useCallback, useMemo } from "react"
 import type {
   CapacityEligibility,
   Page,
@@ -18,11 +18,9 @@ import {
 import {
   depositCapacityStore,
   fundingEligibility,
+  UNREAD,
   type UnknownCapacityPolicy,
 } from "@obsidion/front-core/headless"
-
-const noSubscribe = () => () => {}
-const noState = () => undefined
 
 export interface FundingCapacity {
   view: FundingCapacityView
@@ -43,7 +41,7 @@ export function useFundingCapacity(
   {
     page,
   }: {
-    page: Pick<Page, "now"> & {
+    page: Pick<Page, "now" | "seconds"> & {
       capacity: PortalCapacityRegistry
       chain: { capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey> }
     }
@@ -68,10 +66,8 @@ export function useFundingCapacity(
   const keyFailed = keyState.status === "failed"
 
   const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
-  const state: PortalCapacityState | undefined = useSyncExternalStore(
-    store ? store.subscribe : noSubscribe,
-    store ? store.getState : noState,
-  )
+  useStore(store?.reads ?? UNREAD)
+  const state: PortalCapacityState | undefined = useStore(page.seconds, (at) => store?.state(at))
 
   const { amountAtomic, decimals, exactCredit } = input
   const required: RequiredCredit = useMemo(

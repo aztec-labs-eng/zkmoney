@@ -49,9 +49,9 @@ afterEach(() => {
   fallback.remove()
   vi.restoreAllMocks()
 })
-describe("Scan and Share origin ownership", () => {
+describe("scanner opening", () => {
   it("hands off once and ignores delayed Close without taking destination focus", () => {
-    run(() => flow.open("scan", opener))
+    run(() => flow.open(opener))
     const departed = id()
     options.onDestination = vi.fn(() => fallback.focus())
     render()
@@ -59,7 +59,6 @@ describe("Scan and Share origin ownership", () => {
     run(() => {
       flow.close(departed)
       flow.destination(departed, { to: "/connect#stale" })
-      flow.switchTo(departed, "share")
     })
     expect(flow.session).toBeNull()
     expect(options.onDestination).toHaveBeenCalledOnce()
@@ -77,7 +76,7 @@ describe("Scan and Share origin ownership", () => {
           }),
       )
       render()
-      run(() => flow.open("scan", opener))
+      run(() => flow.open(opener))
       const old = id()
       const pending = flow.resolve(old, "@bob")
       options = { ...options, [key]: key === "scanAvailable" ? false : "changed" }
@@ -87,6 +86,25 @@ describe("Scan and Share origin ownership", () => {
       expect((await pending).kind).toBe("error")
       run(() => flow.destination(old, { to: "/contacts" }))
       expect(options.onDestination).not.toHaveBeenCalled()
+    },
+  )
+  it("returns focus to the opener when its opening lapses", () => {
+    run(() => flow.open(opener))
+    options = { ...options, identityKey: "changed" }
+    render()
+    expect(flow.session).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+  it.each(["scanAvailable", "identityKey", "routeKey"] as const)(
+    "keeps a lapsed opening closed when its %s returns",
+    (key) => {
+      run(() => flow.open(opener))
+      const held = options
+      options = { ...options, [key]: key === "scanAvailable" ? false : "changed" }
+      render()
+      options = held
+      render()
+      expect(flow.session).toBeNull()
     },
   )
 })

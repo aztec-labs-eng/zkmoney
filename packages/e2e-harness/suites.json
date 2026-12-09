@@ -7,6 +7,36 @@
     "canary": true
   },
   {
+    "id": "onboarding-backup-signup",
+    "runner": "playwright",
+    "path": "onboarding/backup-signup.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-backup-recovery",
+    "runner": "playwright",
+    "path": "onboarding/backup-recovery.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-registration-restore",
+    "runner": "playwright",
+    "path": "onboarding/registration-restore.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-registration-entry",
+    "runner": "playwright",
+    "path": "onboarding/registration-entry.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-registration-restart",
+    "runner": "playwright",
+    "path": "onboarding/registration-restart.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
@@ -191,6 +221,13 @@
     "path": "test/sandbox/vaultSwap.relayer.test.ts",
     "phase": "expiry",
     "order": 5
+  },
+  {
+    "id": "paylink-swap-ticket-backup",
+    "runner": "playwright",
+    "path": "paylink-swap/ticket-backup-signup.spec.ts",
+    "phase": "expiry",
+    "order": 6
   },
   {
     "id": "migration",

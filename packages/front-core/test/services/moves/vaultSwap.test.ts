@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
-import { getAddress } from "viem"
+import { getAddress, type Address } from "viem"
 import { vaultSwapQuotes } from "../../../src/core/services/moves/moveQuotes"
 import {
   recoverableRails,
@@ -29,6 +29,7 @@ const A = VAULT_HOLDING.id
 const B = VAULT_B_HOLDING.id
 const AMOUNT = 1_000n * 10n ** 18n
 const TO = getAddress(`0x${"0d".repeat(20)}`)
+const STRANGER = getAddress(`0x${"5e".repeat(20)}`)
 const ALL = { from: 0n, to: 10_000n }
 const RUN = { redeemed: 1_040n, took: 1_040n, deposited: 990n }
 
@@ -41,12 +42,13 @@ const vaultSwapWorld = (opts: WorldOptions = {}) =>
   })
 
 /** What the relayer does for a swap: one tx from A's release to B's portal deposit. */
-async function runVaultSwap(world: MoveWorld, move: MoveRecord) {
+async function runVaultSwap(world: MoveWorld, move: MoveRecord, forged?: Address) {
   const withdrawalId = await world.withdrawalId(move)
   if (!withdrawalId) throw new Error(`move ${move.id} has no withdrawal id`)
   return world.l1.executorVaultSwap(move.recipientCommitment, {
     ...RUN,
     release: { portal: VAULT_PORTAL, withdrawalId },
+    forged,
   })
 }
 
@@ -90,13 +92,14 @@ describe("a swap between two vaults", () => {
     expect(await world.account.balance(VAULT_HOLDING.base)).toBe(0n)
   })
 
+  // The stranger who submits the release also forges a recovery of it with a portal of its own.
   it("claims a swap the relayer ran while the deployment did not serve B, once it serves B again", async () => {
     const world = await vaultSwapWorld()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")
     const served = world.ports.rails.get()
     const withoutB = await moveWorld({ l1: world.l1, account: world.account, rail: "executor" })
     world.ports.rails = { ...world.ports.rails, get: () => withoutB.ports.rails.get() }
-    await runVaultSwap(world, move)
+    await runVaultSwap(world, move, STRANGER)
     for (let i = 0n; i <= MOVE_SCAN_MARGIN; i++) await world.l1.mine()
     await world.settle()
     const held = await world.read(move.id)

@@ -150,7 +150,7 @@ async function shareRow(): Promise<{ share: string; asset: string; portal: strin
 
 /** Holds the sandbox relayer still, so the deposit waits at its address for a hand sweep. */
 function relayer(signal: "STOP" | "CONT") {
-  const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], {
+  const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], {
     encoding: "utf8",
   })
     .trim()

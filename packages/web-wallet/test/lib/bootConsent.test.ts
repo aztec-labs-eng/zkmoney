@@ -5,7 +5,7 @@ const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response())
 const { bindSavedConsent } = await import("../../src/lib/bootConsent")
 const { saveSetting } = await import("../../src/platform/storage/deviceKeys")
 const { closeWalletStore } = await import("../../src/platform/storage/walletStorage")
-const { reportBootFailure } = await import("../../src/ui/shell/PxeBoot")
+const { reportBootFailure } = await import("../../src/app/pxeBoot")
 const { testCore } = await import("../support/page")
 const deviceDb = testCore().database
 
@@ -22,10 +22,8 @@ describe("a boot failure after the wallet database closes", () => {
     const { analytics, device } = testCore()
     bindSavedConsent(analytics, device)
     await closeWalletStore()
-    reportBootFailure(analytics, new Error("boom"), {} as never, {
-      bootStartedAt: undefined,
-      attempts: 0,
-    })
+    const target = { bootStartedAt: undefined, attempts: 0 }
+    reportBootFailure(analytics, new Error("boom"), {} as never, target, () => Date.now(), vi.fn())
     expect(sent()).toEqual(events)
   })
 })

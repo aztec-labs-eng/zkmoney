@@ -1,5 +1,4 @@
 import { useAnalytics } from "../../../lib/analytics"
-import { useEffect } from "react"
 import { useLocation } from "react-router-dom"
 import {
   type InAppUpFront,
@@ -11,6 +10,7 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../parts/hooks"
+import { Opened } from "../../parts/useScreenFlow"
 import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
@@ -76,7 +76,7 @@ export function OpenInBrowser({
 }) {
   const analytics = useAnalytics()
   const { state } = useLocation()
-  const { signup } = useSession()
+  const { signup, page } = useSession()
   const way = wayOut(
     analytics.landing,
     path,
@@ -84,18 +84,8 @@ export function OpenInBrowser({
     signup.pageGrantToken(new URL(window.location.href)),
   )
   const linkDropped = currentAppDropsOpenLink()
-  const { copied, failed: copyFailed, copy } = useCopy()
+  const { copied, failed: copyFailed, copy } = useCopy(page)
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
-  // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (way.kind !== "none") analytics.landing.stamp()
-  }, [way.kind, analytics])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (counted) inAppCardShown(analytics, counted)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944 once per card and screen
-  }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {
     if (counted) inAppCardTapped(analytics, counted, "copy_link")
@@ -119,6 +109,15 @@ export function OpenInBrowser({
 
   return (
     <>
+      {/* Routing may have dropped the landing's stamp; the app's own menu opens the address bar. */}
+      {way.kind !== "none" && <Opened key={way.kind} fire={() => analytics.landing.stamp()} />}
+      {/* Counted once per card and screen. */}
+      {counted && (
+        <Opened
+          key={`${counted.when}:${counted.screen}`}
+          fire={() => inAppCardShown(analytics, counted)}
+        />
+      )}
       {way.kind !== "none" && (
         <div className={styles.escape} data-testid="open-in-browser" data-escape={way.kind}>
           {way.kind === "link" && linkDropped ? (

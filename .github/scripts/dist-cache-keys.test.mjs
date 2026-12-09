@@ -44,20 +44,6 @@ const assertKeyedOnTsconfigs = (key, packages) => {
   }
 }
 
-test("the sdk dist cache is keyed on the tsconfigs that compile it", () => {
-  const source = action("build-dist-chain")
-  const key = cacheKey(source)
-  const sdkKey = key.slice(key.indexOf("'sdk-build-"))
-  assertKeyedOnTsconfigs(sdkKey, cachedPackages(cachePaths(source), "sdk"))
-})
-
-test("the web dist cache is keyed on the tsconfigs that compile it", () => {
-  const source = action("build-dist-chain")
-  const key = cacheKey(source)
-  const webKey = key.slice(key.indexOf("'web-deps-"), key.indexOf("'sdk-build-"))
-  assertKeyedOnTsconfigs(webKey, cachedPackages(cachePaths(source), "web"))
-})
-
 test("the web wallet preview dist cache is keyed on the tsconfigs that compile it", () => {
   const source = action("setup-web-wallet-preview-deps")
   assertKeyedOnTsconfigs(cacheKey(source), cachedPackages(cachePaths(source), "web"))
@@ -72,19 +58,17 @@ test("the v5 generation is verified before it can be saved to the cache", () => 
 })
 
 // A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
-test("both dist caches restore every vendored oxide package the build compiles", () => {
+test("the web wallet preview dist cache restores every vendored oxide package the build compiles", () => {
   const build = readFileSync(`${repoRoot}packages/oxide-build/scripts/build-oxide-tee.mjs`, "utf8")
   const packages = [.../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g)].map(
     (match) => match[1],
   )
   assert.ok(packages.includes("oxide-client"), "the build's PACKAGES list was not found")
-  for (const name of ["build-dist-chain", "setup-web-wallet-preview-deps"]) {
-    const paths = cachePaths(action(name)).map((line) => line.trim())
-    for (const pkg of packages) {
-      assert.ok(
-        paths.includes(`vendor/oxide/yarn-project/${pkg}/dest`),
-        `${name} does not cache vendor/oxide/yarn-project/${pkg}/dest`,
-      )
-    }
+  const paths = cachePaths(action("setup-web-wallet-preview-deps")).map((line) => line.trim())
+  for (const pkg of packages) {
+    assert.ok(
+      paths.includes(`vendor/oxide/yarn-project/${pkg}/dest`),
+      `setup-web-wallet-preview-deps does not cache vendor/oxide/yarn-project/${pkg}/dest`,
+    )
   }
 })

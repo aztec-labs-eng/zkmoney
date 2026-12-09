@@ -3,9 +3,10 @@ resource "random_password" "origin_credential" {
   special = false
 }
 data "archive_file" "authorizer" {
-  type        = "zip"
-  source_file = "${path.module}/templates/origin-authorizer.mjs"
-  output_path = "${path.module}/.origin-authorizer.zip"
+  type             = "zip"
+  source_file      = "${path.module}/templates/origin-authorizer.mjs"
+  output_path      = "${path.module}/.origin-authorizer.zip"
+  output_file_mode = "0644"
 }
 resource "aws_lambda_function" "origin_authorizer" {
   function_name    = "${local.short}-origin-authorizer"

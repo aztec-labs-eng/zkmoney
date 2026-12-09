@@ -1,3 +1,4 @@
+// @vitest-environment node
 // A claim that restarts a refunded registration, or replaces one nothing reached, at the earned price.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
@@ -46,6 +47,8 @@ const old: PendingRegistrationRecord = {
   tag: "demo",
   nameHash: HASH,
   l2Address: L2,
+  r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+  credentialId: "Y3JlZC1pZC0wMDE",
   l1ChainId: 11155111,
   sipaAddress: OLD,
   fee: String(PAID.fee),

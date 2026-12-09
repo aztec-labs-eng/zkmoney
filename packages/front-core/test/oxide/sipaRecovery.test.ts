@@ -143,14 +143,14 @@ describe("runSipaRecovery", () => {
       toString: () => "0x9999999999999999999999999999999999999999",
     })
     const { deps, store, send } = makeDeps()
-    await expect(runSipaRecovery(deps)).rejects.toThrow(/does not match/)
+    await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "recovery.keysMismatch" })
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()
   })
 
   it("does not mark recovered when the transaction reverts", async () => {
     const { deps, store } = makeDeps({ waitForReceipt: vi.fn(async () => false) })
-    await expect(runSipaRecovery(deps)).rejects.toThrow(/reverted/)
+    await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "tx.failed" })
     expect(store.apply).not.toHaveBeenCalledWith(SIPA, expect.objectContaining({ confirmed: true }))
   })
 
@@ -198,7 +198,7 @@ describe("runSipaRecovery", () => {
         predict: vi.fn(async () => "0x9999999999999999999999999999999999999999"),
       },
     })
-    await expect(runSipaRecovery(deps)).rejects.toThrow(/has not been deployed/)
+    await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "recovery.deployUnknown" })
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()
   })

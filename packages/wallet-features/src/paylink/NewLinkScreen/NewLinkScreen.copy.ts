@@ -5,7 +5,6 @@ export default {
     fee: "Fee",
     free: "Free",
     expiry: "Expiry",
-    validation: "Validation",
     note: "Note",
     from: "From",
     recipient: "Recipient",
@@ -24,15 +23,6 @@ export default {
   day: "day",
   days: "days",
   showTag: "Show my tag",
-  protect: {
-    title: "Only the owner of this email can claim",
-    label: "Protect payment",
-    toggle: "Require email to claim",
-    placeholder: "recipient@example.com",
-    invalid: "Enter a valid email address",
-    google:
-      "This address needs a Google account: the recipient claims by signing in with Google as this exact email.",
-  },
   confirm: "Confirm",
   recipient: {
     checking: "Checking…",

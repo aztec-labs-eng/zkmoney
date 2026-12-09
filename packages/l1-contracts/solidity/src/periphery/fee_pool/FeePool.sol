@@ -92,6 +92,10 @@ contract FeePool is IFeePool, Ownable {
     emit Released(_spender);
   }
 
+  function isListed(address _spender) external view override returns (bool) {
+    return _isListed($spenders[_spender]);
+  }
+
   function available(address _spender) external view override returns (uint256) {
     Spender storage spender = $spenders[_spender];
     if (!_isLive(spender)) {

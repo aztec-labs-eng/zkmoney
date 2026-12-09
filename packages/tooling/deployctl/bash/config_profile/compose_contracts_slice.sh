@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Composes the contracts slice into the local profile version for <full-sha>: contracts and vkeys
-# from the envelope the deploy wrote at $MANIFEST_SLICE_PATH, and the oxide block from
+# Composes the contracts slice into the local profile version for <full-sha>: the contracts from
+# the envelope the deploy wrote at $MANIFEST_SLICE_PATH, and the oxide block from
 # $OXIDE_MANIFEST_URL plus $OXIDE_PORTAL, asserted against the envelope's own provenance so the
 # recorded portal can only come from the read the deploy bound itself to. Assets: DAI at that
 # deployment, then targets/<tier>.json's other assets, each pinned to its manifest entry's cut.
@@ -43,8 +43,7 @@ jq -se '
     and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
     and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
     and (.contracts.claimFpc.meta.configHash | type == "string" and length > 0)
-    and (.contracts.claimFpc.meta | has("policyManifest"))
-    and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}\\z")))
+    and (.contracts.claimFpc.meta | has("policyManifest")))
 ' "${SLICE_FILE}" >/dev/null 2>&1 ||
   { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }
 
@@ -113,5 +112,5 @@ doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}
   | .versions[$ver] += ({
     oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
     assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}
-    + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys} + $holdingKeys)')"
+    + {contracts: $envelope[0].contracts} + $holdingKeys)')"
 save_config_profile_version

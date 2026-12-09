@@ -35,9 +35,15 @@ export function WaitingBlock({
   card?: boolean
 }) {
   // "Last checked 8s ago" ticks once a second.
-  const sinceRead = useSecondsSince(useSession(), lastReadAt)
+  const session = useSession()
+  const sinceRead = useSecondsSince(session, lastReadAt)
   const pill = onCheck && (
-    <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />
+    <CheckAgainPill
+      clock={session.page}
+      checking={checking}
+      onClick={onCheck}
+      testId="deposit-check-again"
+    />
   )
   if (card)
     return (

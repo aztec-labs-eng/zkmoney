@@ -53,9 +53,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/oldVersionBalance", () 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
   "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 )
-const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/flows/migration/freezeWatch"
-)
 
 const DAI = `0x${"da".repeat(20)}`
 const passkey = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
@@ -77,7 +74,6 @@ const pageChain = Object.assign(
 )
 const platform = {
   session: { stillCommitted: () => true },
-  errors: { sessionChanged: () => new Error("the session changed") },
   storage: {
     account: new InMemoryStorageAdapter(),
     locks: {
@@ -250,6 +246,17 @@ describe("an unusable migration feature", () => {
     expect(refundRuntime).not.toHaveBeenCalled()
     expect(h.frozenSource).not.toHaveBeenCalled()
   })
+
+  it("logs the unusable feature with the source's portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
+    await expect(sourceFor()).rejects.toThrow()
+    expect(warn).toHaveBeenCalledWith(
+      "[migration.routeUnusable]",
+      expect.objectContaining({ code: "migration.routeUnusable", detail: "0xv5portal" }),
+    )
+    warn.mockRestore()
+  })
 })
 
 describe("a manifest that can't be read", () => {
@@ -271,11 +278,11 @@ describe("a manifest that can't be read", () => {
   it("fails as a manifest read, never as a reportable error, for the route and the fee bridge", async () => {
     h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
     h.deployment.mockRejectedValue(new Error("fetch failed"))
-    await expect(sourceFor()).rejects.toBeInstanceOf(ManifestUnavailableError)
+    await expect(sourceFor()).rejects.toMatchObject({ code: "config.unread" })
     h.feeBridge.mockRejectedValue(new Error("fetch failed"))
-    await expect(createWebMetadataMigration(params)).rejects.toBeInstanceOf(
-      ManifestUnavailableError,
-    )
+    await expect(createWebMetadataMigration(params)).rejects.toMatchObject({
+      code: "config.unread",
+    })
   })
 
   it("tries again quietly until it can be read, and stops on abort", async () => {

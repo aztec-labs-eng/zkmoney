@@ -111,7 +111,7 @@ export function ExternalWalletPayModal({
   const txAmountCap = useRowTxAmountCap(session, rowToken)
   const { page } = session
   const { config } = page
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
@@ -187,7 +187,8 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const eligibility = targetEligibility(capacity, required, Date.now())
+  const now = useStore(page.wallClock)
+  const eligibility = targetEligibility(capacity, required, now)
   const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",
@@ -209,15 +210,8 @@ export function ExternalWalletPayModal({
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
-  const flow = useScreenFlow(
-    {
-      over: !!over,
-      canFund,
-      connected: !!l1.account,
-      openPicker: l1.openPicker,
-      pickerShown: l1.pickerShown,
-    },
-    (latest) => openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
+  const flow = useScreenFlow({ over: !!over, canFund, connected: !!l1.account }, (latest) =>
+    openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
   )
   const pay = useStore(flow.state)
   const { opening, sent } = pay
@@ -270,18 +264,13 @@ export function ExternalWalletPayModal({
   // Another chain bridges in what lands as the request's token; a fixed amount is paid on the L1.
   const routes = bridge && bridgeIn && !bridgeMode && !fixed ? bridgeRoutes(bridge, [token]) : []
 
+  const figure = total || amountDisplay
   const summary = (
     <div className="ww-paylink-summary">
       <span className="ww-paylink-summary__label">
         {fmt(payCopy.summaryLabel, { tag: packet.requesterTag })}
       </span>
-      <span
-        className={`ww-paylink-summary__amount${
-          amountDisplay ? "" : " ww-paylink-summary__amount--open"
-        }`}
-      >
-        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : payCopy.anyAmount}
-      </span>
+      {figure && <span className="ww-paylink-summary__amount">{usdBalance(figure)}</span>}
       {total && (
         <span className="ww-paylink-summary__note" data-testid="request-fee">
           {fmt(payCopy.feeIncluded, { fee: tokenFigure(fee, token.symbol) })}

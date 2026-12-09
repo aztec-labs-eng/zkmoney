@@ -17,7 +17,7 @@ vi.mock("../../../wallet-features/src/flows/paylink/ticketContinuation", () => (
 }))
 
 const { notificationRoute } = await import(
-  "../../src/ui/shell/NotificationsPanel/NotificationsPanel"
+  "../../src/ui/shell/NotificationsPanel/notificationRoute"
 )
 /** The session the route reads; the mocked ticket check reads nothing of it. */
 const session = {} as never

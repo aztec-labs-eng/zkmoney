@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Address } from 'viem';
+import { type Address, getAddress } from 'viem';
 
 import {
   defaultToken,
   distinctAddresses,
+  distinctSIPAFactories,
   manifestChainId,
   parseManifest,
   portalAddresses,
@@ -11,14 +12,17 @@ import {
   readManifest,
   readPortalTokens,
   singleAddress,
+  sourcePortals,
 } from './deployment_manifest.js';
 import {
   ACCOUNT_FACTORY,
   DEPOSIT_SUBSIDY,
+  FPC_FUNDER,
   L2_TOKEN,
   MANIFEST_URL,
   NAME_REGISTRY,
   SIPA_FACTORY,
+  SOURCE_PORTAL,
   STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
@@ -26,6 +30,7 @@ import {
   deploymentOf,
   entry,
   manifestDocument,
+  migrationManifestOf,
   releasesDocument,
 } from './test_helpers.js';
 
@@ -54,6 +59,33 @@ describe('readManifest', () => {
 
     expect(manifest.deployments).toHaveLength(1);
     expect(manifest.deployments[0].nameRegistry).toBe(NAME_REGISTRY);
+  });
+
+  it('reads the SIPA factories of each type, and the ones that the revisions replaced', () => {
+    const revisions = [
+      { updatedAt: 'first', gitSha: 'sha-1', sipaFactory: OTHER },
+      { updatedAt: 'second', gitSha: 'sha-2', depositSIPAFactory: SIPA_FACTORY_B },
+    ];
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A, registrationSIPAFactory: EXECUTOR, revisions })]),
+    );
+    expect(manifest.deployments[0]).toMatchObject({
+      depositSIPAFactory: SIPA_FACTORY,
+      registrationSIPAFactory: EXECUTOR,
+      earlierSIPAFactories: [SIPA_FACTORY_B],
+    });
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY, EXECUTOR, SIPA_FACTORY_B]);
+  });
+
+  it('keeps an app entry without the SIPA factories of each type for its portal, and reads no `sipaFactory`', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A, depositSIPAFactory: undefined, sipaFactory: OTHER })]),
+    );
+    expect(manifest.deployments).toHaveLength(1);
+    expect(manifest.deployments[0]).toMatchObject({ portal: getAddress(PORTAL_A), depositSIPAFactory: undefined });
+    expect(distinctSIPAFactories(manifest)).toEqual([]);
   });
 
   it('rejects an HTTP error', async () => {
@@ -127,8 +159,8 @@ describe('parseManifest', () => {
     ],
     [
       'a zero contract address',
-      manifestDocument([entry({ sipaFactory: ZERO_ADDRESS })]),
-      `${MANIFEST_URL} deployments[0].bridges[0].sipaFactory is the zero address`,
+      manifestDocument([entry({ depositSIPAFactory: ZERO_ADDRESS })]),
+      `${MANIFEST_URL} deployments[0].bridges[0].depositSIPAFactory is the zero address`,
     ],
     [
       'a non-numeric chain ID',
@@ -162,14 +194,14 @@ describe('parseManifest', () => {
           portal: PORTAL_B,
           label: 'v2',
           nameRegistry: REGISTRY_B,
-          sipaFactory: SIPA_FACTORY_B,
+          depositSIPAFactory: SIPA_FACTORY_B,
           accountFactory: ACCOUNT_FACTORY_B,
         }),
       ]),
     );
 
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY, REGISTRY_B]);
-    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY, SIPA_FACTORY_B]);
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY, SIPA_FACTORY_B]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
@@ -249,7 +281,7 @@ describe('parseManifest', () => {
     ]);
     expect(manifest.deployments[1]).toMatchObject({
       chainId: '11155111',
-      sipaFactory: SIPA_FACTORY,
+      depositSIPAFactory: SIPA_FACTORY,
       nameRegistry: NAME_REGISTRY,
       l2Token: `0x${'22'.repeat(32)}`,
       depositSubsidy: subsidyB,
@@ -536,25 +568,28 @@ describe('parseManifest', () => {
     );
   });
 
-  it('accepts a bridge-only entry without the account and name contracts', () => {
+  it('accepts a bridge-only entry without the account and name contracts or an FPC funder', () => {
     const bridge = entry({ portal: PORTAL_B, label: 'v2' });
-    delete bridge.sipaFactory;
+    delete bridge.depositSIPAFactory;
     delete bridge.accountFactory;
     delete bridge.nameRegistry;
     delete bridge.depositSubsidy;
+    delete bridge.fpcFunder;
 
     const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A }), bridge]));
 
     expect(manifest.deployments[1]).toMatchObject({
-      sipaFactory: undefined,
+      depositSIPAFactory: undefined,
       accountFactory: undefined,
       nameRegistry: undefined,
       depositSubsidy: ZERO_ADDRESS,
+      fpcFunder: undefined,
     });
-    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY]);
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY]);
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY]);
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
+    expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([FPC_FUNDER]);
   });
 
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
@@ -639,6 +674,20 @@ describe('manifest handles', () => {
   });
 });
 
+describe('sourcePortals', () => {
+  it('lists each migration source portal once, under the label of its destination', () => {
+    const manifest = migrationManifestOf([SOURCE_PORTAL, SOURCE_PORTAL], { portal: PORTAL_A, label: 'v6' });
+
+    expect(sourcePortals(manifest)).toEqual([{ portal: SOURCE_PORTAL, label: 'v6' }]);
+  });
+
+  it('leaves out a source portal that is also a deployment of the manifest', () => {
+    const manifest = migrationManifestOf([PORTAL_A], { portal: PORTAL_A });
+
+    expect(sourcePortals(manifest)).toEqual([]);
+  });
+});
+
 describe('readPortalTokens', () => {
   const OTHER_TOKEN = '0x0000000000000000000000000000000000000031' as Address;
   const underlyingClient = (underlyings: Record<string, Address>) => ({
@@ -668,6 +717,15 @@ describe('readPortalTokens', () => {
     const tokens = await readPortalTokens(client as never, manifest);
 
     expect(portalToken(tokens, PORTAL_A)).toBe(TOKEN);
+  });
+
+  it('also reads the underlying token of a migration source portal', async () => {
+    const manifest = migrationManifestOf([SOURCE_PORTAL], { portal: PORTAL_A });
+    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN, [SOURCE_PORTAL.toLowerCase()]: OTHER_TOKEN });
+
+    const tokens = await readPortalTokens(client as never, manifest);
+
+    expect(portalToken(tokens, SOURCE_PORTAL)).toBe(OTHER_TOKEN);
   });
 
   it('rejects a lookup for a portal it did not read', () => {

@@ -1,7 +1,6 @@
 import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 
 import { AccountMetadataControllerAbi, RegistrationControllerAbi } from './artifacts.js';
-import type { R1InstallGas } from './r1_install.js';
 import { maybeWaitForReceipt } from '@oxide/l1-contracts/write_receipt.js';
 
 /** A controller's immutable registration fee: the whole fee a registration charges when no signed terms apply. */
@@ -11,6 +10,20 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
     abi: RegistrationControllerAbi,
     functionName: 'REGISTRATION_FEE',
   })) as bigint;
+}
+
+/** Whether a controller accepts registration sweeps from `sipaFactory`'s SIPAs: any other factory's revert. */
+export async function readIsRegistrationFactory(
+  publicClient: PublicClient,
+  controller: Address,
+  sipaFactory: Address,
+): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'isRegistrationFactory',
+    args: [sipaFactory],
+  })) as boolean;
 }
 
 export async function readRegistrationMin(publicClient: PublicClient, controller: Address): Promise<bigint> {
@@ -35,44 +48,19 @@ export async function readMetadataStateHash(
   });
 }
 
-/** The gas limits a deployed controller puts in the R1 install UserOp it sweeps. */
-export async function readR1InstallGas(publicClient: PublicClient, controller: Address): Promise<R1InstallGas> {
-  const read = async (
-    functionName: 'R1_INSTALL_VERIFICATION_GAS' | 'R1_INSTALL_CALL_GAS_BASE' | 'R1_INSTALL_CALL_GAS_PER_WORD',
-  ) =>
-    (await publicClient.readContract({ address: controller, abi: RegistrationControllerAbi, functionName })) as bigint;
-  const [verification, callBase, callPerWord] = await Promise.all([
-    read('R1_INSTALL_VERIFICATION_GAS'),
-    read('R1_INSTALL_CALL_GAS_BASE'),
-    read('R1_INSTALL_CALL_GAS_PER_WORD'),
-  ]);
-  return { verification, callBase, callPerWord };
-}
-
-export async function readIsBeneficiary(
-  publicClient: PublicClient,
-  controller: Address,
-  beneficiary: Address,
-): Promise<boolean> {
-  return (await publicClient.readContract({
-    address: controller,
-    abi: RegistrationControllerAbi,
-    functionName: 'isBeneficiary',
-    args: [beneficiary],
-  })) as boolean;
-}
-
-export async function addBeneficiary(
+/** Allows or removes a registration SIPA factory on the controller's whitelist (name registry owner gated). */
+export async function setRegistrationFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
   controller: Address,
-  beneficiary: Address,
+  sipaFactory: Address,
+  allowed: boolean,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: controller,
     abi: RegistrationControllerAbi,
-    functionName: 'addBeneficiary',
-    args: [beneficiary],
+    functionName: 'setRegistrationFactory',
+    args: [sipaFactory, allowed],
   } as any);
   await maybeWaitForReceipt(publicClient, hash, { waitForReceipt: true });
 }

@@ -107,11 +107,9 @@ describe("estimateFrozenSelfRefundCost", () => {
       readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
         functionName === "PRICE_FEED"
           ? "0x00000000000000000000000000000000000000fe"
-          : functionName === "latestRoundData"
-          ? [1n, 2000n * 10n ** 8n, 0n, 100n, 1n]
           : gas[functionName],
       ),
-      getBlock: vi.fn(async () => ({ timestamp: 100n })),
+      multicall: vi.fn(async () => [[1n, 2000n * 10n ** 8n, 0n, 100n, 1n], 8, 100n]),
       getGasPrice: vi.fn(async () => 10n ** 9n),
     }
     const cost = await estimateFrozenSelfRefundCost(

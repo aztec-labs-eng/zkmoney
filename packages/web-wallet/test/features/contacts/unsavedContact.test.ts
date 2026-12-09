@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   commit: vi.fn(),
 }))
 
-const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
+const { WalletError, createContacts, memoryBackend, openDatabase } = await import(
   "@obsidion/front-core"
 )
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
@@ -45,7 +45,7 @@ describe("lookUpUnsavedContact", () => {
     m.typeAhead.mockResolvedValue({ status: "notFound" })
     expect(await lookUpUnsavedContact(session, "nobody", OWN)).toBeNull()
 
-    m.typeAhead.mockRejectedValue(new TagValidationError("bad tag"))
+    m.typeAhead.mockRejectedValue(new WalletError("name.invalid", "bad tag"))
     expect(await lookUpUnsavedContact(session, "bad-tag", OWN)).toBeNull()
 
     m.typeAhead.mockClear()
@@ -164,5 +164,18 @@ describe("saveUnsavedContact", () => {
     m.commit.mockResolvedValue(resolved())
     backend.failing.commits = true
     await expect(saveUnsavedContact(session, contacts, grace)).rejects.toThrow()
+  })
+
+  it("throws a refused add as a code", async () => {
+    m.commit.mockResolvedValue(resolved())
+    const refusing = {
+      all: async () => [],
+      addEntry: async () => {
+        throw new Error("disk full")
+      },
+    }
+    await expect(saveUnsavedContact(session, refusing, grace)).rejects.toMatchObject({
+      code: "contact.unsaved",
+    })
   })
 })

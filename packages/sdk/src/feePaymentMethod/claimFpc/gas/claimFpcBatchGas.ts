@@ -34,7 +34,6 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
-  CLAIM_FPC_MAX_FEE_PER_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
@@ -68,17 +67,13 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
 
-export const CLAIM_FPC_MAX_FEES_PER_GAS = new GasFees(
-  CLAIM_FPC_MAX_FEE_PER_GAS,
-  CLAIM_FPC_MAX_FEE_PER_GAS,
-)
-
 /** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
   notify_sipa_recipient: "mSipaNotify",
   announce: "mLinkAnnounce",
+  post: "mNoticeboardPost",
   broadcast_l1_operation_2k: "mL1Operation",
   broadcast_l1_operation_4k: "mL1Operation4k",
   broadcast_l1_operation_pair_2k: "mL1OperationPair",
@@ -198,9 +193,13 @@ export function claimFpcDeclaredGas(
  * The `fee` to send a sponsored batch with: `{ fee: claimFpcSponsoredFee(policy, innerCalls) }`.
  *
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
- * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
- * ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays the base fee,
- * not its declared maximum.
+ * its declared limits, so declaring the whole budget does not raise what the FPC pays, while padding
+ * it would eat the ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays
+ * the base fee, not its declared maximum.
+ *
+ * The declaration still has a price. The node admits a sponsored tx only while the FPC holds declared
+ * gas x declared fee-per-gas for each of its pending txs. An FPC with a higher fee-per-gas needs a
+ * larger balance before it sponsors anything.
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
@@ -219,7 +218,7 @@ export function claimFpcSponsoredFee(
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
-      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
+      maxFeesPerGas: new GasFees(policy.maxFeePerGas, policy.maxFeePerGas),
     },
   }
 }

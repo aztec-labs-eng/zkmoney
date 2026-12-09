@@ -63,6 +63,13 @@ export interface MoveDeposit {
   at: number
 }
 
+/** Where a log sits on L1, in its tx: chain order is by block, then by the log's index in it. */
+export interface L1Log {
+  txHash: Hash
+  blockNumber: bigint
+  logIndex: number
+}
+
 /** A vault move's rail fields: the portal its route deposits into, which names the holding. */
 export interface MoveExecutorFields {
   rail: "executor"
@@ -104,8 +111,13 @@ interface MoveFields {
   phase: MovePhase
   startTime: number
   endTime?: number
-  /** When the burn's release paid the route's L1 target, read off L1 for a replayed move. */
+  /** When the burn's release paid the route's L1 target, read off L1. */
   releasedAt?: number
+  /**
+   * The release's log. Anyone can run a route's L1 target or deposit to its commitment, so only
+   * a run logged after the move's own release, and the deposit that run makes, are the move's.
+   */
+  releasedIn?: L1Log
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
   deposit?: MoveDeposit
   /**
@@ -118,6 +130,11 @@ interface MoveFields {
   failure?: Failure
   /** The burn's L2 tx, on a move rebuilt from the burn's recovery data. */
   replayedFrom?: string
+  /**
+   * An older build took the first run and deposit L1 showed after the burn as the move's, unbound
+   * to its release: the move's events are read again from `scanFrom`, and `rebound` applies them.
+   */
+  rebind?: true
 }
 
 /** One move: a burn to its rail's L1 target, then a deposit the account claims. */
@@ -162,7 +179,9 @@ export type MoveEvent =
   | { type: "burnMined" }
   | { type: "released"; txHash?: Hash; assets?: bigint }
   /** The burn's release, read off L1 before the route runs. */
-  | { type: "releaseSeen"; txHash: Hash; at: number }
+  | ({ type: "releaseSeen"; at: number } & L1Log)
+  /** A move to rebind takes the events L1 shows of it from its burn on, over what it held. */
+  | { type: "rebound"; events: readonly MoveEvent[] }
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
   | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
@@ -194,15 +213,33 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
     : {}),
 })
 
+/** Whether `a` and `b` are the same log. */
+export const sameLog = (a: L1Log, b: L1Log) =>
+  a.txHash === b.txHash && a.blockNumber === b.blockNumber && a.logIndex === b.logIndex
+
+/** `record` as its mined burn left it, before L1 showed anything of it, for a rebind to read. */
+export function unboundMove(record: MoveRecord): MoveRecord {
+  const { rebind, scannedTo, releasedAt, releasedIn, l1, deposit, assets, endTime, ...burned } =
+    record
+  return { ...burned, phase: "burned" }
+}
+
+/** `record` after each of `events` in turn, through the transition. A refused event is skipped. */
+export const applyMoveEvents = (record: MoveRecord, events: readonly MoveEvent[]): MoveRecord =>
+  events.reduce((move, event) => moveTransition(move, event) ?? move, record)
+
 /**
  * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
  * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
  * takes `migrated` over any other, since nothing on this rollup can finish it; it then takes only
- * `recovered`. Terminal phases take nothing. Only a move not yet released can fail or be recovered:
- * after the release its funds sit in the destination portal, and only their claim remains. Limits
- * apply in the order they were read. Only a move still burning can be dropped. The search cursor
- * only moves forward, and stops once the deposit is seen. A release is seen once, before the route
- * runs.
+ * `recovered`. Terminal phases take nothing, but a move to rebind takes `rebound` once in any
+ * phase, when the events reach its release: it becomes what they show when they show another
+ * deposit than the one it holds, and otherwise keeps what it held. Events short of the release
+ * leave it flagged. Only a move not yet released can fail or be recovered: after the release its
+ * funds sit in the destination portal, and only their claim remains. Limits apply in the order
+ * they were read. Only a move still burning can be dropped. The search cursor only moves forward,
+ * and stops once the deposit is seen. A release is seen before the route runs, and again only
+ * where a reorg moved it.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -213,6 +250,14 @@ export function moveTransition(
     return { ...event.record, quote: quoteFigures(event.record.quote), phase: "burning" }
   }
   if (event.type === "replayed") return record ? undefined : event.record
+  if (event.type === "rebound") {
+    if (!record?.rebind) return undefined
+    const read = applyMoveEvents(unboundMove(record), event.events)
+    // A read short of the release, as a lagging node's can be, shows nothing of the move yet.
+    if (!read.releasedIn) return undefined
+    const { rebind, ...held } = record
+    return read.deposit?.inboxIndex === held.deposit?.inboxIndex ? held : read
+  }
   if (event.type === "migrated") {
     if (record) return undefined
     const { quote, ...rest } = event.record
@@ -232,9 +277,19 @@ export function moveTransition(
         ...(event.txHash ? { l1: { ...record.l1, releaseTx: event.txHash } } : {}),
         ...(event.assets === undefined ? {} : { assets: event.assets }),
       }
-    case "releaseSeen":
-      if (!BEFORE_RELEASE.has(record.phase) || record.releasedAt !== undefined) return undefined
-      return { ...record, releasedAt: event.at, l1: { ...record.l1, releaseTx: event.txHash } }
+    case "releaseSeen": {
+      const { releasedIn } = record
+      if (!BEFORE_RELEASE.has(record.phase) || (releasedIn && sameLog(releasedIn, event))) {
+        return undefined
+      }
+      const { txHash, blockNumber, logIndex } = event
+      return {
+        ...record,
+        releasedAt: event.at,
+        releasedIn: { txHash, blockNumber, logIndex },
+        l1: { ...record.l1, releaseTx: txHash },
+      }
+    }
     case "scanned":
       if (record.phase === "depositSeen") return undefined
       if (record.scannedTo !== undefined && event.to <= record.scannedTo) return undefined

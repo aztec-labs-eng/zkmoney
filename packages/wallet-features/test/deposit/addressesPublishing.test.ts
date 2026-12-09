@@ -2,10 +2,7 @@
 /** The shown, unfunded deposit addresses whose broadcast still has to land. */
 import { describe, expect, it } from "vitest"
 import type { BroadcastJob } from "@obsidion/front-core/headless"
-import {
-  AddressesPublishingError,
-  addressesPublishing,
-} from "../../src/deposit/addressesPublishing"
+import { addressesPublishing } from "../../src/deposit/addressesPublishing"
 
 const job = (patch: Partial<BroadcastJob> = {}): BroadcastJob => ({
   address: `0x${"11".repeat(20)}`,
@@ -35,13 +32,5 @@ describe("addressesPublishing", () => {
 
   it("leaves out a broadcast that failed more than once, so it cannot hold the sheet", () => {
     expect(addressesPublishing([job({ failures: 1 }), job({ failures: 2 })])).toBe(1)
-  })
-})
-
-describe("AddressesPublishingError", () => {
-  it("is a named error", () => {
-    const error = new AddressesPublishingError()
-    expect(error).toBeInstanceOf(Error)
-    expect(error.name).toBe("AddressesPublishingError")
   })
 })

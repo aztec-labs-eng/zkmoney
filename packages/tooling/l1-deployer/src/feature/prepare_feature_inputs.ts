@@ -90,6 +90,14 @@ export function featureInputs(
   for (const [role, key] of Object.entries(file.bridges)) {
     const name = `${role}Underlying`;
     if (declared.has(name)) variables[name] = bridges[key]!.variables.underlyingAddress;
+    const fpc = `${role}FpcBeneficiary`;
+    if (declared.has(fpc)) {
+      requireValue(
+        bridges[key]!.variables.fpcBeneficiary,
+        `feature ${id} binds bridge ${key} as ${role}, which has no ClaimFPC`,
+      );
+      variables[fpc] = bridges[key]!.variables.fpcBeneficiary;
+    }
   }
   if (seed.project === 'migration') {
     requireValue(Object.keys(file.bridges).join(',') === 'destination', 'migration must bind the destination bridge');
@@ -132,7 +140,7 @@ export function featureInputs(
       seed,
       previous: current?.ref ?? null,
       pins,
-      configure: seed.project === 'migration' ? { owner: common.portalOwner, ...configure } : {},
+      configure,
     },
   };
 }

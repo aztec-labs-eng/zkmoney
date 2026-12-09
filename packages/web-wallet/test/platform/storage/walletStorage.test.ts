@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { leavePage } from "../../../src/platform/storage/pageExit"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
-  leavePage,
   openWalletStore,
   readFromOtherDatabases,
   removeFromOtherDatabases,
@@ -246,6 +246,31 @@ describe("readFromOtherDatabases", () => {
     expect(dbs.db("111").held).toBe(false)
   })
 
+  it("logs a database whose read fails with its name, and one held elsewhere not at all", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    dbs.db("111").state.set("k", "one")
+    dbs.db("222").state.set("k", "two")
+    await reopen()
+    const held = await dbs.open("222", true)
+    const open = dbs.open.bind(dbs)
+    dbs.open = async (version, persistent) => {
+      const db = await open(version, persistent)
+      return version === "111" ? { ...db, get: async () => Promise.reject(new Error("disk")) } : db
+    }
+    try {
+      expect(await readFromOtherDatabases("k")).toEqual([])
+    } finally {
+      delete (dbs as { open?: unknown }).open
+      await held.close()
+    }
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      "[storage.unavailable]",
+      expect.objectContaining({ code: "storage.unavailable", detail: "wallet_111" }),
+    )
+    warn.mockRestore()
+  })
+
   it("fails a strict read on a database held elsewhere or one whose read fails, and closes it", async () => {
     dbs.db("111").state.set("k", "one")
     dbs.db("222").state.set("k", "two")
@@ -395,7 +420,7 @@ describe("leavePage", () => {
     vi.useFakeTimers()
     const assign = vi.fn()
     vi.stubGlobal("location", { assign })
-    vi.spyOn(console, "error").mockImplementation(() => {})
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     let answer!: () => void
     dbs.onApply = () => new Promise<void>((resolve) => (answer = resolve))
     try {
@@ -406,7 +431,9 @@ describe("leavePage", () => {
       await vi.advanceTimersByTimeAsync(1)
       await leaving
       expect(assign).toHaveBeenCalledWith("/claim")
+      expect(warn).toHaveBeenCalledWith("[storage.unavailable]", expect.any(Error))
     } finally {
+      warn.mockRestore()
       answer()
       dbs.onApply = undefined
       await walletStorage.flush()

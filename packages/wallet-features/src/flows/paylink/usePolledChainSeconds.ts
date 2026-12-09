@@ -1,9 +1,9 @@
 import { useState } from "react"
 import {
+  chainSeconds,
   memoryStore,
-  serviceStatus,
   type ChainClock,
-  type Session,
+  type ChainTime,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
@@ -11,7 +11,7 @@ import { useStore } from "@obsidion/front-core/react"
 type ChainClockPage = { chainClock: ChainClock }
 
 /** A clock no surface watches, built per mount. */
-const unwatched = () => memoryStore<number | undefined>(undefined).readonly
+const unwatched = () => memoryStore<ChainTime | undefined>(undefined).readonly
 
 /**
  * Polled chain seconds for a mounted surface while `on`. `undefined` until the first read lands (and
@@ -19,11 +19,9 @@ const unwatched = () => memoryStore<number | undefined>(undefined).readonly
  * `Date.now()`.
  */
 export function usePolledChainSeconds(
-  session: Pick<Session, "page" | "wallet"> & { page: ChainClockPage },
+  session: { page: ChainClockPage },
   on = true,
 ): number | undefined {
-  const { page, wallet } = session
   const [idle] = useState(unwatched)
-  const built = useStore(wallet, serviceStatus) === "ready"
-  return useStore(on && built ? page.chainClock : idle)
+  return useStore(on ? session.page.chainClock : idle, chainSeconds)
 }

@@ -20,7 +20,7 @@ const UNTAGGED: Landing = {
 export function testAnalytics(): Analytics {
   const holder = globalThis as { [SUITE_ANALYTICS]?: Analytics }
   return (holder[SUITE_ANALYTICS] ??= createAnalytics(
-    typeof window === "undefined" ? UNTAGGED : captureLanding(),
+    typeof window === "undefined" ? UNTAGGED : captureLanding(Date.now()),
     testDemo(),
   ))
 }

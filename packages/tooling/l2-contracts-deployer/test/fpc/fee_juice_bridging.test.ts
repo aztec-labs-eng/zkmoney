@@ -2,9 +2,6 @@
 
 import { beforeAll, it, describe, expect } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { FPCPaymentType } from "@obsidion/sdk"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
@@ -21,7 +18,6 @@ describe("FeeJuiceBridgeHandler", () => {
   let wallet: ObsidionWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
   let fpcDeployer: FPCDeployer
-  let sponsoredFeePaymentMethod: FeePaymentMethod
 
   beforeAll(async () => {
     const harness = await setupFeesTestHarnessWithBridge()
@@ -30,7 +26,6 @@ describe("FeeJuiceBridgeHandler", () => {
     recipientAccount = harness.recipientAccount
     fpcDeployer = harness.fpcDeployer
     bridgeHandler = harness.bridgeHandler
-    sponsoredFeePaymentMethod = harness.sponsoredFeePaymentMethod
   })
 
   describe("L1 Balance checks", () => {
@@ -147,41 +142,5 @@ describe("FeeJuiceBridgeHandler", () => {
         depositContract.address.toString(),
       )
     }, 60000)
-  })
-
-  describe("Deploy our own Sponsored FPC", () => {
-    let ourSponsoredFPCAddress: AztecAddress
-
-    it("should deploy our own Sponsored FPC", async () => {
-      const sendOptions = {
-        from: deployerAccount.getAddress(),
-        fee: { paymentMethod: sponsoredFeePaymentMethod },
-      }
-
-      const ourFPC = await fpcDeployer.deploySponsoredFPC(deployerAccount.getAddress(), sendOptions)
-
-      ourSponsoredFPCAddress = ourFPC.address
-      expect(ourFPC.address).toBeDefined()
-      expect(ourFPC.paymentType).toBe(FPCPaymentType.SPONSOR_FPC)
-      console.log("Our Sponsored FPC:", ourFPC.address.toString())
-    }, 60000)
-
-    it("should bridge and claim fee juice to our Sponsored FPC", async () => {
-      await bridgeHandler.bridgeAndClaim(
-        FEE_JUICE_AMOUNT,
-        ourSponsoredFPCAddress,
-        deployerAccount.getAddress(),
-        true, // sandbox
-        undefined,
-        deployerAccount,
-      )
-
-      const balance = await bridgeHandler.getL2Balance(
-        ourSponsoredFPCAddress,
-        deployerAccount.getAddress(),
-      )
-      expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
-      console.log("Our Sponsored FPC balance:", balance.toString())
-    }, 180000)
   })
 })

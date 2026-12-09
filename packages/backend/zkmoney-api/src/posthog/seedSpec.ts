@@ -1,5 +1,5 @@
 /**
- * PostHog dashboards-as-code: every panel in docs/analytics/dashboards.md (wallet funnels) and its
+ * PostHog dashboards-as-code: every panel in internal-docs/analytics/dashboards.md (wallet funnels) and its
  * campaign companion (the ULT-773/ULT-777 waves), expressed as query-API insight definitions.
  * seed.ts upserts these into the shared project; editing this file and re-running the seed is the
  * supported way to change a seeded panel — UI edits to seeded panels are overwritten on the next
@@ -11,6 +11,11 @@
  * would collapse to a single user: their "funnels" are HogQL day-level count ratios instead —
  * counts, not people, matching the privacy design.
  */
+
+import {
+  PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_TELEMETRY_PLATFORMS,
+} from "@obsidion/core/passkeyTelemetry"
 
 export interface InsightSpec {
   name: string
@@ -101,6 +106,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "docs_page_viewed",
+  "docs_page_depth",
+  "docs_searched",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -179,10 +187,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_add",
   "backup_passkey_sign_in",
   "backup_rotation_unreadable",
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
+  "backup_add_checked",
   "backup_intro_answered",
   "backup_place_chosen",
   "backup_pay_submitted",
@@ -210,6 +217,11 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "code",
   "cta",
   "section",
+  "doc",
+  "from_doc",
+  "from_search",
+  "depth",
+  "found",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -273,6 +285,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "provider",
   "credential_created",
   "backup_eligible",
+  "reported_rk",
   "route",
   "prompts",
   "attempt",
@@ -281,6 +294,13 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "device_class",
   "os",
   "os_major",
+  "os_minor",
+  "max_touch_points",
+  "prf_requested",
+  "prf_first",
+  "prf_first_len",
+  "prf_second",
+  "prf_second_len",
   "browser",
   "browser_major",
   "when",
@@ -310,48 +330,10 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "geo_region",
 ])
 
-/** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
-export const KNOWN_VALUES: ReadonlySet<string> = new Set([
-  "web",
-  "web-signup",
-  "campaign-web",
-  "create",
-  "sign_in",
-  "approve_tx",
-  "succeeded",
-  "cancelled",
-  "refused",
-  "failed",
-  "abandoned",
-  "phone_unreachable",
-  "icloud_keychain",
-  "google_password_manager",
-  "chrome_profile",
-  "windows_hello",
-  "1password",
-  "bitwarden",
-  "nordpass",
-  "dashlane",
-  "proton_pass",
-  "samsung_pass",
-  "yubikey",
-  "not_reported",
-  "other",
-  "unknown",
-  "yes",
-  "no",
-  "prompt_closed",
-  "laptop",
-  "1",
-  "2+",
-  "same_device",
-  "phone_qr",
-  "security_key",
-  "under_1s",
-  "1_10s",
-  "10_60s",
-  "over_60s",
-  "backup",
+/** Every `passkey_ceremony` prop value and platform, which seeded HogQL may quote. */
+export const KNOWN_VALUES: ReadonlySet<string> = new Set<string>([
+  ...PASSKEY_TELEMETRY_PLATFORMS,
+  ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -369,6 +351,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
   "paylink",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -742,7 +725,8 @@ const ACQUISITION_ROWS = `
     and {filters}`
 
 /** Links someone shared: everything but a visit with no link. */
-const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_page')"
+const REFERRED_CHANNELS =
+  "('invite', 'paylink', 'ticket', 'request_link', 'split_link', 'pay_page')"
 
 const ACQUISITION: DashboardSpec = {
   name: "Acquisition",
@@ -773,13 +757,13 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink (with ticket, a payment link that paid for the account), request_link, split_link (a split bill's link), pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
-  countIf(channel = 'paylink') as paylink,
-  countIf(channel = 'ticket') as ticket,
+  countIf(channel in ('paylink', 'ticket')) as paylink,
   countIf(channel = 'request_link') as request_link,
+  countIf(channel = 'split_link') as split_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
   countIf(channel = 'site') as site,
@@ -791,7 +775,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
+          y: ["paylink", "request_link", "split_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -841,7 +825,7 @@ group by channel, source order by accounts desc, landings desc`,
     {
       name: "Referred share of accounts",
       description:
-        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link, split_link or pay_page.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -895,7 +879,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
     description:
-      "Wallet signup timings and failures (docs/analytics/dashboards.md §1). The signup steps carry no identifier and report whatever the analytics answer, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard. Failed actions and the passkey lookup are usage events, sent only with consent.",
+      "Wallet signup timings and failures (internal-docs/analytics/dashboards.md §1). The signup steps carry no identifier and report whatever the analytics answer, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard. Failed actions and the passkey lookup are usage events, sent only with consent.",
     insights: [
       {
         name: "Wallet entries by source",
@@ -1007,7 +991,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Signup funnel",
     description:
-      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
+      "Every signup's steps, from the Create wallet screen to the confirmed tag (internal-docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
     insights: [
       {
         name: "Signup steps by day",
@@ -1160,7 +1144,7 @@ group by day order by day desc`,
     name: "Registration deposit",
     formerNames: ["Registration deposit (deposit-to-skip)"],
     description:
-      "The deposit that registers a new account's tag (docs/analytics/dashboards.md §1b). Shown, funded, swept and lapsed are signup steps: every signup reports them once per registration, with no identifier and no address or amount, so they count events, not devices. Accepted terms and failed actions are usage events, sent only with consent.",
+      "The deposit that registers a new account's tag (internal-docs/analytics/dashboards.md §1b). Shown, funded, swept and lapsed are signup steps: every signup reports them once per registration, with no identifier and no address or amount, so they count events, not devices. Accepted terms and failed actions are usage events, sent only with consent.",
     insights: [
       {
         name: "Deposit intent at terms",
@@ -1215,7 +1199,7 @@ group by day order by day desc`,
   {
     name: "Send",
     description:
-      "Sending to a contact and paying a request (docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
+      "Sending to a contact and paying a request (internal-docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
     insights: [
       {
         name: "Contact-send funnel",
@@ -1319,7 +1303,7 @@ group by week order by week desc`,
   },
   {
     name: "Withdraw",
-    description: "Withdrawals to Ethereum (docs/analytics/dashboards.md §3).",
+    description: "Withdrawals to Ethereum (internal-docs/analytics/dashboards.md §3).",
     insights: [
       {
         name: "Withdraw funnel",
@@ -1432,7 +1416,7 @@ group by week order by week desc`,
   {
     name: "Deposit (SIPA)",
     description:
-      "Deposits to a SIPA address (docs/analytics/dashboards.md §4). The main funnel counts every plain deposit, wherever its address came from; registration deposits are on the Registration deposit dashboard. The resolve and publish events only time a derived address, used when the address pool is empty.",
+      "Deposits to a SIPA address (internal-docs/analytics/dashboards.md §4). The main funnel counts every plain deposit, wherever its address came from; registration deposits are on the Registration deposit dashboard. The resolve and publish events only time a derived address, used when the address pool is empty.",
     insights: [
       {
         name: "Deposit funnel",
@@ -1544,7 +1528,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (internal-docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1657,7 +1641,7 @@ group by week order by week desc`,
   {
     name: "Activation",
     description:
-      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics; Wallet page loads also adds the signup screens, which report without consent. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
+      "Whether a device reaches a deposit and a send, and how fast (internal-docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics; Wallet page loads also adds the signup screens, which report without consent. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
     insights: [
       {
         name: "Wallet page loads (lower bound)",
@@ -1784,7 +1768,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (internal-docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",
@@ -1825,7 +1809,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1848,7 +1832,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -1869,7 +1853,7 @@ order by week`,
     name: "Health",
     formerNames: ["Cross-cutting"],
     description:
-      "Health panels for every flow (docs/analytics/dashboards.md, Health). Pin them to the flow dashboards.",
+      "Health panels for every flow (internal-docs/analytics/dashboards.md, Health). Pin them to the flow dashboards.",
     insights: [
       {
         name: "Proving health",
@@ -1975,7 +1959,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -2234,7 +2218,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes.",
     insights: [
       {
         name: "Daily campaign signups by source",
@@ -2407,7 +2391,7 @@ group by day order by day desc`,
   {
     name: "Passkeys",
     description:
-      "Passkey results (passkey_ceremony; docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
+      "Passkey results (passkey_ceremony; internal-docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
     insights: [
       {
         name: "Passkey attempts",
@@ -2517,6 +2501,26 @@ order by week desc, front, creations desc`,
         ),
       },
       {
+        name: "iOS passkey results by version",
+        description:
+          "Diagnosis. Passkey actions on iOS by version (os_major.os_minor), touch points (more than 1 behind a Mac user agent is an iPad or an iPhone asking for the desktop site), outcome, reason, provider and PRF shape: which salts were asked for, and whether each returned. Groups under 5 actions are hidden. Rows from builds before these props show them empty. Default: last 30 days.",
+        query: hogql(
+          `
+select properties.os_major as os_major, properties.os_minor as os_minor,
+  properties.max_touch_points as touch_points, properties.outcome as outcome,
+  properties.reason as reason, properties.provider as provider,
+  properties.prf_requested as prf_requested, properties.prf_first as prf_first,
+  properties.prf_second as prf_second, count() as actions
+from events
+where event = 'passkey_ceremony' and properties.os = 'ios' and {filters}
+group by os_major, os_minor, touch_points, outcome, reason, provider, prf_requested, prf_first, prf_second
+having actions >= 5
+order by os_major desc, os_minor desc, actions desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
         name: "Refusals by reason and provider",
         description:
           "Provider policy. Refused passkey actions by reason (rows) and provider (columns), campaign and wallet. Provider is only known on creation, so sign-in, unlock and approval refusals count as unknown.",
@@ -2527,7 +2531,9 @@ select properties.reason as reason,
   countIf(properties.provider = 'icloud_keychain') as icloud_keychain,
   countIf(properties.provider = 'google_password_manager') as google_password_manager,
   countIf(properties.provider = 'chrome_profile') as chrome_profile,
+  countIf(properties.provider = 'chromium_profile') as chromium_profile,
   countIf(properties.provider = 'windows_hello') as windows_hello,
+  countIf(properties.provider = 'microsoft_password_manager') as microsoft_password_manager,
   countIf(properties.provider = '1password') as \`1password\`,
   countIf(properties.provider = 'bitwarden') as bitwarden,
   countIf(properties.provider = 'nordpass') as nordpass,
@@ -2535,6 +2541,8 @@ select properties.reason as reason,
   countIf(properties.provider = 'proton_pass') as proton_pass,
   countIf(properties.provider = 'samsung_pass') as samsung_pass,
   countIf(properties.provider = 'yubikey') as yubikey,
+  countIf(properties.provider = 'ledger') as ledger,
+  countIf(properties.provider = 'trezor') as trezor,
   countIf(properties.provider = 'not_reported') as not_reported,
   countIf(properties.provider = 'other') as other,
   countIf(properties.provider = 'unknown') as unknown
@@ -3074,7 +3082,7 @@ from (
   },
   {
     name: "Upgrade",
-    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
+    description: `The v5 to v6 upgrade in the wallet (internal-docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
@@ -3158,38 +3166,20 @@ from (
   {
     name: "Backup passkey",
     description:
-      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the card, the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+      "Adding a backup passkey in the wallet (internal-docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
     insights: [
-      {
-        name: "Backup prompt to protected",
-        description:
-          "From a backup card shown to the account protected, within 30 days, by the card's kind: the card opened, Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
-        query: funnel(
-          [
-            ev("backup_nudge_shown", { label: "Card shown" }),
-            ev("backup_nudge_exit", { label: "Card opened", filters: [where("control", "open")] }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_passkey_add", {
-              label: "Passkey added",
-              filters: [where("outcome", "succeeded")],
-            }),
-            ev("backup_pay_submitted", { label: "Paid" }),
-            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
-          ],
-          { breakdown: "kind", windowDays: 30 },
-        ),
-      },
       {
         name: "Backup sheet to protected",
         description:
-          "The same from the Passkeys sheet opening on its keys screen, card or not, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+          "From the Passkeys sheet opening on its keys screen to the account protected, within 30 days: Add tapped, Add found ready (its Continue tapped on Before you start), the passkey added, the payment sent and the change done.",
         query: funnel(
           [
             ev("backup_sheet_opened", {
               label: "Sheet opened",
               filters: [where("screen", "keys")],
             }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_add_tapped", { label: "Add tapped" }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3203,14 +3193,10 @@ from (
       {
         name: "Backup add, step by step",
         description:
-          "From Add tapped on a ready sheet to the change done, within 14 days, by where the passkey is saved (the add step's choice): the intro passed, the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
         query: funnel(
           [
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_intro_answered", {
-              label: "Intro passed",
-              filters: [where("action", "continue")],
-            }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3224,39 +3210,27 @@ from (
             }),
             ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
           ],
-          { breakdown: "choice", breakdownStep: 2 },
+          { breakdown: "choice", breakdownStep: 1 },
         ),
       },
       {
         name: "Backup unblocking",
         description:
-          "From Add tapped on a blocked or low-balance sheet to the passkey added, within 7 days, by what blocked it: a way out taken, Add tapped on a ready sheet, the passkey added.",
+          "From an add found blocked or short of balance to the passkey added, within 7 days, by what blocked it: a way out taken, an add found ready (its Continue tapped on Before you start), the passkey added.",
         query: funnel(
           [
-            ev("backup_add_tapped", {
+            ev("backup_add_checked", {
               label: "Blocked add",
               filters: [where("entry", "blocked", "low_balance")],
             }),
             ev("backup_block_action", { label: "Way out taken" }),
-            ev("backup_add_tapped", { label: "Ready add", filters: [where("entry", "ready")] }),
+            ev("backup_add_checked", { label: "Ready add", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
             }),
           ],
           { breakdown: "block", windowDays: 7 },
-        ),
-      },
-      {
-        name: "Backup card performance",
-        description:
-          "Backup cards shown and tapped, by kind (one_key, one_device, resume, adding, finish, move_funds) and the control tapped (open or not_now). Filter surface for Home or Settings.",
-        query: trends(
-          [
-            ev("backup_nudge_shown", { label: "Cards shown" }),
-            ev("backup_nudge_exit", { label: "Card taps" }),
-          ],
-          { breakdown: ["kind", "control"] },
         ),
       },
       {
@@ -3301,8 +3275,8 @@ order by choice`,
       {
         name: "Backup entry blocks",
         description:
-          "Add taps by the screen they were on (entry: ready, blocked, low_balance, unavailable, first_passkey, unreadable) and, on a blocked screen, what held the backup back (block).",
-        query: trends([ev("backup_add_tapped", { label: "Add taps" })], {
+          "What each Add tap found, once (entry: ready when Before you start's Continue is tapped; blocked, low_balance, unavailable, first_passkey or unreadable as that sheet opens) and, on a blocked sheet, what held the backup back (block). A tap that leaves Before you start without Continue, or closes the sheet while it loads, is not counted.",
+        query: trends([ev("backup_add_checked", { label: "Add checks" })], {
           breakdown: ["entry", "block"],
         }),
       },
@@ -3419,7 +3393,7 @@ group by day order by day`,
   {
     name: "Marketing site",
     description:
-      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+      "zk.money page views, outbound clicks, film opens and sections reached (internal-docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
     insights: [
       {
         name: "Page views by source",
@@ -3449,6 +3423,96 @@ group by day order by day`,
         query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
           breakdown: ["section"],
         }),
+      },
+    ],
+  },
+  {
+    name: "Docs site",
+    description:
+      "docs.zk.money page views, reading depth, exits and searches (internal-docs/analytics/dashboards.md, Docs site). No identifier and no consent prompt: every panel counts events, never people.",
+    insights: [
+      {
+        name: "Docs pages read",
+        description: "Page views by page. Views, not readers.",
+        query: trends([ev("docs_page_viewed", { label: "Page views" })], {
+          breakdown: ["doc"],
+        }),
+      },
+      {
+        name: "Docs entries and exits by page",
+        description:
+          "Per page: views, first views of a tab (entries) and views with no next page in the tab (exits). A high exit share is where readers leave. Exits are an estimate at the start of the range. Do not filter the dashboard by doc: every view then counts as an exit.",
+        query: hogql(
+          `
+select v.doc as doc,
+  v.views as views,
+  v.entries as entries,
+  greatest(v.views - ifNull(m.moved_on, 0), 0) as exits,
+  round(greatest(v.views - ifNull(m.moved_on, 0), 0) / v.views, 3) as exit_share
+from (
+  select properties.doc as doc, count() as views, countIf(properties.from_doc is null) as entries
+  from events
+  where event = 'docs_page_viewed' and {filters}
+  group by doc
+) v
+left join (
+  select properties.from_doc as doc, count() as moved_on
+  from events
+  where event = 'docs_page_viewed' and properties.from_doc is not null and {filters}
+  group by doc
+) m on m.doc = v.doc
+order by exits desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Docs reading depth",
+        description: "Page views that showed 25, 50, 75 and 100 percent of the page.",
+        query: trends([ev("docs_page_depth", { label: "Views that reached the depth" })], {
+          breakdown: ["depth"],
+        }),
+      },
+      {
+        name: "Docs pages read to the end",
+        description: "Page views that showed the end of the page, by page.",
+        query: trends(
+          [
+            ev("docs_page_depth", {
+              filters: [where("depth", "100")],
+              label: "Views that reached the end",
+            }),
+          ],
+          { breakdown: ["doc"] },
+        ),
+      },
+      {
+        name: "Docs searches by result",
+        description:
+          "Searches by whether the site search found anything. The words stay in the API's database.",
+        query: trends([ev("docs_searched", { label: "Searches" })], {
+          breakdown: ["found"],
+        }),
+      },
+      {
+        name: "Docs searches by page",
+        description: "Searches by the page the reader searched from.",
+        query: trends([ev("docs_searched", { label: "Searches" })], {
+          breakdown: ["doc"],
+        }),
+      },
+      {
+        name: "Docs pages opened from search",
+        description: "Page views opened from a search result, by page.",
+        query: trends(
+          [
+            ev("docs_page_viewed", {
+              filters: [where("from_search", true)],
+              label: "Views from search",
+            }),
+          ],
+          { breakdown: ["doc"] },
+        ),
       },
     ],
   },

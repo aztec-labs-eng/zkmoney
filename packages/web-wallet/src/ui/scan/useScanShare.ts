@@ -1,10 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import type { ScanDestination, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
-import {
-  scanShareShows,
-  type ScanShareOpening,
-  type ScanSurface,
-} from "@obsidion/wallet-features/scan/scanShare"
+import { scanShareShows, type ScanShareOpening } from "@obsidion/wallet-features/scan/scanShare"
 import { useDomEffect } from "../parts/useDomEffect"
 
 interface Session extends ScanShareOpening {
@@ -20,7 +16,7 @@ interface Options {
   onDestination: (destination: ScanDestination) => void
 }
 
-/** One origin per opening; switching surfaces replaces the view without adding route history. */
+/** The shell's one scanner opening, held while its route, identity and Scan availability hold. */
 export function useScanShare(options: Options) {
   const latest = useRef(options)
   latest.current = options
@@ -34,15 +30,16 @@ export function useScanShare(options: Options) {
     setSession(value)
   }, [])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (session && !visible) {
-      focusAfterClose.current = { opener: session.opener, routeKey: session.routeKey }
-      publish(null)
-    }
-  }, [session, visible, publish])
+  // A lapsed opening is dropped while rendering, so it can't show again when its inputs return.
+  if (session && !visible) setSession(null)
   useDomEffect(() => {
-    if (visible || !focusAfterClose.current) return
+    if (visible) return
+    const lapsed = current.current
+    if (lapsed) {
+      current.current = null
+      focusAfterClose.current = { opener: lapsed.opener, routeKey: lapsed.routeKey }
+    }
+    if (!focusAfterClose.current) return
     const request = focusAfterClose.current
     focusAfterClose.current = null
     if (request.routeKey !== latest.current.routeKey || document.querySelector("dialog[open]"))
@@ -53,23 +50,12 @@ export function useScanShare(options: Options) {
     target?.focus({ preventScroll: true })
   }, [visible])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(
-    () => () => {
-      current.current = null
-      focusAfterClose.current = null
-    },
-    [],
-  )
-
   const open = useCallback(
-    (surface: ScanSurface, opener: HTMLElement | null) => {
-      if (surface === "scan" && !latest.current.scanAvailable) return
+    (opener: HTMLElement | null) => {
+      if (!latest.current.scanAvailable) return
       focusAfterClose.current = null
       publish({
         id: ++sequence.current,
-        surface,
-        origin: surface,
         opener,
         routeKey: latest.current.routeKey,
         identityKey: latest.current.identityKey,
@@ -81,33 +67,24 @@ export function useScanShare(options: Options) {
     const value = current.current
     return value?.id === id && scanShareShows(value, latest.current) ? value : null
   }
-  const switchTo = (id: number, surface: ScanSurface) => {
-    const value = active(id)
-    if (!value || (surface === "scan" && !latest.current.scanAvailable)) return
-    publish({ ...value, id: ++sequence.current, surface })
-  }
   const close = (id: number) => {
     const value = active(id)
     if (!value) return
-    if (value.surface !== value.origin) {
-      switchTo(id, value.origin)
-      return
-    }
     focusAfterClose.current = { opener: value.opener, routeKey: value.routeKey }
     publish(null)
   }
   const resolve = async (id: number, payload: string): Promise<ScanResult> => {
-    if (!active(id) || !latest.current.scanAvailable) return { kind: "error", code: "locked" }
+    if (!active(id)) return { kind: "error", code: "locked" }
     const result = await latest.current.resolve(payload)
-    return active(id) && latest.current.scanAvailable ? result : { kind: "error", code: "closed" }
+    return active(id) ? result : { kind: "error", code: "closed" }
   }
   const destination = (id: number, value: ScanDestination) => {
-    if (!active(id) || !latest.current.scanAvailable) return
-    // Invalidate old close callbacks before navigation; a late Close never returns to the origin.
+    if (!active(id)) return
+    // Invalidate old close callbacks before navigation; a late Close never refocuses the opener.
     focusAfterClose.current = null
     publish(null)
     latest.current.onDestination(value)
   }
 
-  return { session: visible, open, switchTo, close, resolve, destination }
+  return { session: visible, open, close, resolve, destination }
 }

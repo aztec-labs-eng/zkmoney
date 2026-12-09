@@ -3,7 +3,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import type { IosSettings } from "../barretenberg"
 import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../noirProver"
-import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
+import { isPastUserAddress, pastUserInputs } from "./pastUserProof"
 
 export type PastUserProofRequest = (
   | { kind: "prove"; signature: Hex; owner: Hex; leavesUrl: string }
@@ -52,6 +52,9 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   log("inputs built", { merkle_root: inputs.merkle_root, owner: inputs.owner })
   const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
     wasm: initNoirWasm,
+    // A worker is its own realm with no Page, so its laps read the worker's own clock. For that
+    // reason the lint config exempts this file from local/wall-clock.
+    now: () => performance.now(),
     ios: data.ios,
   })
   log("proved", { publicInputs })
@@ -65,7 +68,7 @@ self.onmessage = async ({ data }: MessageEvent<PastUserProofRequest>) => {
     console.error(`[past-user] ${data.kind} failed`, err)
     self.postMessage({
       ok: false,
-      notPastUser: err instanceof NotPastUserError,
+      notPastUser: err instanceof WalletError && err.code === "pastUser.notListed",
       error: err instanceof Error ? err.message : String(err),
     } satisfies PastUserProofReply)
   }

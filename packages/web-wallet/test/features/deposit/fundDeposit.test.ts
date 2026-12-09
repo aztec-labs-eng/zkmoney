@@ -20,7 +20,7 @@ import {
   type FundDepositDeps,
   type FundDepositParams,
 } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
+import { WalletError } from "@obsidion/core/errors"
 import {
   isFundingRefusal,
   runFundingPreflight,
@@ -120,6 +120,29 @@ describe("fundDeposit record", () => {
   })
 })
 
+describe("fundDeposit balance check", () => {
+  it("requests no transfer the balance no longer covers, and carries the balance it read", async () => {
+    const short: L1TokenBalance = {
+      raw: 10n ** 18n,
+      value: 1,
+      display: "1 DAI",
+      symbol: "DAI",
+      decimals: 18,
+    }
+    const params = {
+      target: { address: SIPA, name: "river" },
+      amountDisplay: "2.5",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "DAI",
+      preflight: async () => {},
+    }
+    await expect(
+      fundDeposit(params as unknown as FundDepositParams, { ...deps, balance: async () => short }),
+    ).resolves.toEqual({ shortfall: short })
+    expect(writes).toEqual([])
+  })
+})
+
 describe("fundDeposit hold before the wallet prompt", () => {
   const params = (beforeSend: () => Promise<void>) => ({
     target: { address: SIPA, name: "river" },
@@ -145,12 +168,7 @@ describe("fundDeposit hold before the wallet prompt", () => {
       false,
     ],
     ["a desktop submission that failed", "desk-1", new Error("rpc"), true],
-    [
-      "a desktop send left unresolved",
-      "desk-1",
-      new DesktopSendUnresolvedError(new Error("lost")),
-      false,
-    ],
+    ["a desktop send left unresolved", "desk-1", new WalletError("desktop.sendUnresolved"), false],
   ])("ends on %s: %s", (_, submission, error, ends) => {
     expect(holdEnds(submission, error, testPlatform())).toBe(ends)
   })
@@ -209,6 +227,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
     createPortalCapacityStore(KEY, {
       read,
+      now: () => Date.now(),
       query: testQuery(),
     })
   const unreadable = () =>

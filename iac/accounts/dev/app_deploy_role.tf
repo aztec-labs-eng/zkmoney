@@ -11,9 +11,10 @@ resource "aws_iam_policy" "deploy_boundary" {
 module "deploy" {
   source = "../../modules/lib/github-oidc-role"
 
-  env       = "dev"
-  role_name = "github-actions-admin-dev"
-  repo      = var.github_repo
+  env              = "dev"
+  role_name        = "github-actions-admin-dev"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   allowed_refs = ["environment:dev"]
 

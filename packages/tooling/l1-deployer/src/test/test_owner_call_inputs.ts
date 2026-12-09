@@ -1,38 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { planForwardingRows } from '../forwarding_table/forwarding_table.js';
+import { planRegistrationFactories, registrationFactoryChain } from '../names/name_core.js';
 
-const token = `0x${'1'.repeat(40)}`;
-const portal = `0x${'2'.repeat(40)}`;
-const zero = `0x${'0'.repeat(40)}`;
-const deposit = { beneficiaryFee: '10', sweepTip: '2' };
-const registration = { beneficiaryFee: '0', sweepTip: '3' };
+const current = `0x${'1'.repeat(40)}`;
+const earlier = `0x${'2'.repeat(40)}`;
+const dropped = `0x${'3'.repeat(40)}`;
 
-test('forwarding owner calls distinguish new rows, appended intents and unchanged rows', () => {
-  const rows = { dai: { token, portal, intents: { deposit, registration } } };
-  const fresh = planForwardingRows(rows, {}).dai!;
-  assert.equal(fresh.create, true);
-  assert.equal(fresh.write, true);
-  assert.deepEqual(fresh.intents, [
-    [1, '10', '2'],
-    [2, '0', '3'],
-  ]);
-  const appended = planForwardingRows(rows, { dai: { portal, intents: { deposit } } }).dai!;
-  assert.equal(appended.create, false);
-  assert.deepEqual(appended.intents, [[2, '0', '3']]);
-  assert.equal(planForwardingRows(rows, rows).dai!.write, false);
+test('the whitelist chain starts with the current factory, then allows earlier ones and drops the dropped ones', () => {
+  const plan = planRegistrationFactories({
+    previous: [earlier, dropped],
+    registrationFactory: current,
+    droppedFactories: [dropped],
+  });
+  assert.deepEqual(plan, { whitelist: [current, earlier], dropped: [dropped] });
+  const chain = registrationFactoryChain(plan, current);
+  assert.deepEqual(chain.registrationFactories, {
+    current: { factory: null, allowed: true, previous: null },
+    f22222222222: { factory: earlier, allowed: true, previous: 'current' },
+    f33333333333: { factory: dropped, allowed: false, previous: 'f22222222222' },
+  });
+  assert.equal(chain.lastRegistrationFactory, 'f33333333333');
 });
 
-test('forwarding owner calls preserve append-only rows, fees and Portal identity', () => {
-  const current = { dai: { token, portal, intents: { deposit } } };
-  assert.throws(() => planForwardingRows({}, current), /drops rows/);
-  assert.throws(
-    () => planForwardingRows({ dai: { token, portal: zero, intents: { deposit } } }, current),
-    /moves from Portal/,
-  );
-  assert.throws(
-    () => planForwardingRows({ dai: { token, portal, intents: { deposit: registration } } }, current),
-    /changes or drops intent/,
-  );
+test('a plan without pinned factories still has the current link of the chain', () => {
+  const chain = registrationFactoryChain({ whitelist: [], dropped: [] }, undefined);
+  assert.deepEqual(chain.registrationFactories, { current: { factory: null, allowed: true, previous: null } });
+  assert.equal(chain.lastRegistrationFactory, 'current');
 });

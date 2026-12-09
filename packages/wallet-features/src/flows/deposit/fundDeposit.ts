@@ -4,6 +4,7 @@
  * the SIPA pipeline.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -21,7 +22,6 @@ import {
   type SipaDeposits,
   type DepositDisplayFacts,
   type DepositTokenOption,
-  InsufficientL1BalanceError,
   type L1TokenBalance,
   L1_RECEIPT_POLL_MS,
   requireTupleField,
@@ -127,10 +127,10 @@ export const browserSubmission = () => `${BROWSER}${crypto.randomUUID()}`
 export function holdEnds(
   submission: string,
   e: unknown,
-  platform: Pick<WalletPlatform, "l1" | "l1Wallet">,
+  platform: Pick<WalletPlatform, "l1Wallet">,
 ): boolean {
   if (submission.startsWith(BROWSER)) return platform.l1Wallet.isRejection(e)
-  return !platform.l1.isTransferUnresolved(e)
+  return !(e instanceof WalletError && e.code === "desktop.sendUnresolved")
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
@@ -155,12 +155,13 @@ export interface FundDepositDeps {
  * Transfers `amountDisplay` of the token from the connected L1 wallet to `target` (optionally
  * minting first on the sandbox faucet token). `from` pins the sending account to the app's
  * selection. Funds the address the caller is already showing: deriving one here would send to an
- * address the user never saw.
+ * address the user never saw. A wallet that holds less than the amount sends nothing: the call
+ * resolves with the balance it read as the `shortfall`.
  */
 export async function fundDeposit(
   params: FundDepositParams,
   deps: FundDepositDeps,
-): Promise<{ txHash: Hex; address: Address; name: string }> {
+): Promise<{ txHash: Hex; address: Address; name: string } | { shortfall: L1TokenBalance }> {
   const { config, publicClient } = deps
   const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)
   const onStage = params.onStage ?? (() => {})
@@ -195,15 +196,14 @@ export async function fundDeposit(
    * display row and nothing more. Reporting it as a failed deposit would be a lie.
    */
   const stampFunding = async (stamp: FundingStamp) => {
-    try {
-      // A wallet's own transfer: its receipt needs no read for a bridge fill.
-      await deps.deposits.apply(address, {
+    // A wallet's own transfer: its receipt needs no read for a bridge fill.
+    await bestEffort(
+      "storage.unavailable",
+      deps.deposits.apply(address, {
         type: "fundingSent",
         fields: { ...stamp, funding: "plain" },
-      })
-    } catch (err) {
-      console.warn("[fundDeposit] could not record the funding transaction locally", err)
-    }
+      }),
+    )
     // Funds wait on its broadcast now: it goes first among what is owed.
     deps.wakeBroadcasts()
   }
@@ -274,7 +274,7 @@ export async function fundDeposit(
 
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
   const balance = await deps.balance(account, token)
-  if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
+  if (balance.raw < amount) return { shortfall: balance }
   await params.preflight({ feeDisplay })
   await params.beforeSend?.()
 

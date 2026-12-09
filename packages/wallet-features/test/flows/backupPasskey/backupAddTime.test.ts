@@ -9,11 +9,16 @@ import {
   type BurnLanding,
   type WithdrawalSpeedupEstimate,
   SWAP_QUOTE_REFRESH_MS,
+  fixed,
   memoryStore,
   queries,
 } from "@obsidion/front-core/headless"
 import { createPace } from "@obsidion/core/cadence"
-import { backupAddReleases, fundingBlock } from "../../../src/flows/backupPasskey/backupAddTime"
+import {
+  backupAddReleases,
+  fundingBlock,
+  readBackupAddTakesMs,
+} from "../../../src/flows/backupPasskey/backupAddTime"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
@@ -39,11 +44,11 @@ function world(over: { tipped?: () => number; constantsFail?: boolean } = {}) {
       header: { globalVariables: { timestamp: BigInt(1_000 + n) } },
     }),
   }
-  const page = {
-    wallet: { ready: async () => ({ node }) },
-    speedupEstimator: { ready: async () => estimator },
-  } as unknown as ReturnType<Parameters<typeof backupAddReleases>[2]>
-  return backupAddReleases(testQuery(), durations, () => page)
+  const needs = {
+    wallet: fixed("wallet", { node }),
+    speedupEstimator: fixed("speedupEstimator", estimator),
+  } as unknown as Parameters<typeof backupAddReleases>[2]
+  return backupAddReleases(testQuery(), durations, needs)
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
@@ -94,6 +99,30 @@ describe("backupAddReleases", () => {
     entry.subscribe(() => {})
     await flush()
     expect(value(entry)).toBeUndefined()
+  })
+})
+
+describe("readBackupAddTakesMs", () => {
+  const node = {
+    getL1Constants: async () => ({ epochDuration: 32, slotDuration: 12 }),
+  } as unknown as Parameters<typeof readBackupAddTakesMs>[2]
+  const takes = (calibrate: () => Promise<{ fullProofSeconds: number } | undefined>) =>
+    readBackupAddTakesMs(
+      durations,
+      { speedupEstimator: { ready: async () => ({ calibrate }) } } as unknown as Parameters<
+        typeof readBackupAddTakesMs
+      >[1],
+      node,
+    )
+
+  it("bounds the add by the usual proof time once its calibration runs past 10 s", async () => {
+    const usual = await takes(async () => undefined)
+    let bound: number | undefined
+    void takes(() => new Promise(() => {})).then((ms) => (bound = ms))
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(bound).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(bound).toBe(usual)
   })
 })
 

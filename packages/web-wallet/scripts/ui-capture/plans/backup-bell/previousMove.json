@@ -1,0 +1,82 @@
+{
+  "scenario": "activity",
+  "viewport": "402x879,1280x832",
+  "path": "/?flowFixture=success&backupFixture=done&previousFixture=moving",
+  "ready": {
+    "testId": "wallet-balance"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Moving your money')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-previous-moving.png",
+      "state": "Bell while the earlier address's funds move"
+    },
+    {
+      "action": "goto",
+      "path": "/?flowFixture=success&backupFixture=done&previousFixture=left"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Finish moving your money')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-previous-left.png",
+      "state": "Bell with funds left at the earlier address: Finish moving your money"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Finish moving your money",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "settings-history-left.png",
+      "state": "The tap lands on Settings with Account history open at the move"
+    },
+    {
+      "action": "goto",
+      "path": "/?flowFixture=success&backupFixture=done&previousFixture=moved"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Money moved')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-previous-moved.png",
+      "state": "Bell once the earlier address's funds are moved"
+    }
+  ]
+}

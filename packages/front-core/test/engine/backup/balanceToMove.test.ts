@@ -5,11 +5,12 @@
 import { describe, expect, it } from "vitest"
 import {
   balanceToMove,
+  oneKeyToRead,
   type BackupRotationRecord,
   type MoveChunkRecord,
   type MoveRun,
 } from "../../../src/index.js"
-import { PLAN, rotationRecord } from "../../__test-helpers__/backupRotation"
+import { PLAN, rotationRecord, storedRotation } from "../../__test-helpers__/backupRotation"
 
 // Mixed case, so the address match is shown to ignore case.
 const TWO_KEY = "0xAbC0000000000000000000000000000000000022"
@@ -17,15 +18,16 @@ const MAIN = "0xMain"
 const SHARES = "0xShares"
 const ANCHOR = 50
 const HASH = `0x${"ab".repeat(32)}` as const
+/** A try whose hash is out. */
+const SENT = { operationId: "op-1", expiresAtMs: 99 }
 
 const chunk = (over: Partial<MoveChunkRecord> = {}): MoveChunkRecord => ({
   token: MAIN,
   amount: "100",
-  state: "planned",
   ...over,
 })
 const seen = (blockNumber: number, over: Partial<MoveChunkRecord> = {}) =>
-  chunk({ state: "included", txHash: HASH, inclusion: { blockNumber, blockHash: "0xb" }, ...over })
+  chunk({ ...SENT, inclusion: { blockNumber, blockHash: "0xb" }, ...over })
 const run = (chunks: MoveChunkRecord[], over: Partial<MoveRun> = {}): MoveRun => ({
   plannedAt: 1,
   m: chunks.length,
@@ -50,35 +52,27 @@ const owedOne = (chunks: MoveChunkRecord[], over: Partial<BackupRotationRecord> 
 describe("balanceToMove", () => {
   it.each([
     { name: "planned", c: chunk(), counts: true },
-    {
-      name: "claimed",
-      c: chunk({ state: "claimed", claim: { id: "c", session: "s" } }),
-      counts: true,
-    },
-    { name: "submitted", c: chunk({ state: "submitted", txHash: HASH }), counts: true },
+    { name: "claimed", c: chunk({ operationId: "op-1" }), counts: true },
+    { name: "submitted", c: chunk(SENT), counts: true },
     { name: "included above the anchor", c: seen(ANCHOR + 1), counts: true },
     { name: "included at the anchor", c: seen(ANCHOR), counts: false },
     { name: "included and reverted", c: seen(ANCHOR - 1, { effect: "reverted" }), counts: true },
-    { name: "mined above the anchor", c: seen(ANCHOR + 1, { state: "mined" }), counts: true },
-    { name: "mined below the anchor", c: seen(ANCHOR - 1, { state: "mined" }), counts: false },
-    {
-      name: "mined with no block saved",
-      c: chunk({ state: "mined", txHash: HASH }),
-      counts: false,
-    },
+    { name: "mined above the anchor", c: seen(ANCHOR + 1, { checkpointed: true }), counts: true },
+    { name: "mined below the anchor", c: seen(ANCHOR - 1, { checkpointed: true }), counts: false },
+    { name: "mined with no block saved", c: chunk({ ...SENT, checkpointed: true }), counts: false },
   ])("counts a chunk $name: $counts", ({ c, counts }) => {
     expect(owedOne([c, seen(1)])).toBe(counts ? 100n : 0n)
   })
 
   it("counts every chunk with a block while no balance read names one", () => {
-    const chunks = [seen(1), chunk({ state: "mined", txHash: HASH, amount: "7" })]
+    const chunks = [seen(1), chunk({ ...SENT, checkpointed: true, amount: "7" })]
     const moving = record({ move: { runs: [run(chunks)] } })
     expect(balanceToMove([moving], TWO_KEY, MAIN, undefined)).toBe(100n)
   })
 
   it("sums the latest run's chunks in the token asked for", () => {
     const chunks = [chunk(), chunk({ amount: "40" }), chunk({ token: SHARES, amount: "7" })]
-    const earlier = run([chunk({ amount: "999", state: "mined" })], { plannedAt: 0 })
+    const earlier = run([chunk({ amount: "999", ...SENT, checkpointed: true })], { plannedAt: 0 })
     const moving = record({ move: { runs: [earlier, run(chunks)] } })
     expect(owed([moving])).toBe(140n)
     expect(owed([moving], SHARES)).toBe(7n)
@@ -119,6 +113,46 @@ describe("balanceToMove", () => {
     expect(owed([record({ reroot })], SHARES)).toBe(9n)
     // The run's chunks are cut from a later read and replace the switch's.
     expect(owedOne([chunk()], { reroot })).toBe(100n)
+  })
+
+  it("counts Home's read of the one-key account over the switch's, until the first run is planned", () => {
+    const reroot = { switched: true, oneKeyBalances: [{ token: MAIN, amount: "500" }] }
+    const live = [
+      { token: MAIN, amount: "700" },
+      { token: SHARES, amount: "4" },
+    ]
+    expect(balanceToMove([record({ reroot })], TWO_KEY, MAIN, ANCHOR, live)).toBe(700n)
+    expect(balanceToMove([record({ reroot })], TWO_KEY, SHARES, ANCHOR, live)).toBe(4n)
+    const moving = record({ reroot, move: { runs: [run([chunk()])] } })
+    expect(balanceToMove([moving], TWO_KEY, MAIN, ANCHOR, live)).toBe(100n)
+  })
+
+  it("keeps the switch's figure for a token Home's read of the one-key account missed", () => {
+    const reroot = {
+      switched: true,
+      oneKeyBalances: [
+        { token: MAIN, amount: "5" },
+        { token: SHARES, amount: "3" },
+      ],
+    }
+    const toMove = (token: string, live: { token: string; amount: string }[]) =>
+      balanceToMove([record({ reroot })], TWO_KEY, token, ANCHOR, live)
+    const mainReadZero = [{ token: MAIN, amount: "0" }]
+    expect(toMove(MAIN, mainReadZero)).toBe(0n)
+    expect(toMove(SHARES, mainReadZero)).toBe(3n)
+    expect(toMove(MAIN, [])).toBe(5n)
+    expect(toMove(SHARES, [])).toBe(3n)
+  })
+
+  it("names the one-key account Home reads until the first run is planned", () => {
+    const rotation = storedRotation()
+    const oneKey = rotation.builtOver.l2Address
+    expect(oneKeyToRead([record({ rotation })], TWO_KEY.toLowerCase())).toBe(oneKey)
+    expect(oneKeyToRead([record({ rotation, move: { runs: [run([chunk()])] } })], TWO_KEY)).toBe(
+      undefined,
+    )
+    expect(oneKeyToRead([record({ rotation, phase: "done" })], TWO_KEY)).toBe(undefined)
+    expect(oneKeyToRead([record({ rotation })], undefined)).toBe(undefined)
   })
 
   it("keeps counting a run the user declined, and a move paused for their retry", () => {

@@ -6,6 +6,7 @@ import {
   RegistryTagResolver,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver"
+import { WalletError } from "../engine/errors"
 import { loadOxideManifestTuple } from "./loadOxideManifestTuple"
 
 export interface RegistryTagResolutionOpts {
@@ -50,8 +51,8 @@ async function buildResolver(
       expectedGitSha: opts.expectedGitSha,
     }))
   if (!tuple.registry || !tuple.accountMetadataRegistry || !tuple.ensDomain) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide manifest lacks the Registry surface " +
         "(registry / accountMetadataRegistry / ensDomain) — " +
         "forward tag resolution requires a dev.json-shaped deployment",
@@ -60,8 +61,8 @@ async function buildResolver(
   // rollupVersion scopes the resolved record to the live rollup (a record on a different rollup
   // surfaces as staleRollup), so a missing/blank value must fail hard rather than coerce to 0n.
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
         "forward tag resolution needs it to scope the record to the rollup",
     )
@@ -76,8 +77,8 @@ async function buildResolver(
 }
 
 /**
- * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `TagValidationError`
- * on invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
+ * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `name.invalid` on
+ * invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
  * a record on another rollup is `staleRollup` unless `retiredRollupVersions` lists it.
  */
 export async function resolveTagViaRegistry(

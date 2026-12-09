@@ -15,10 +15,8 @@ export default {
   drawFailed: "Couldn't pick a tag for you. Try again.",
   retryEnter: "Retry entering wallet",
   claimFailed: "The claim could not be completed. Activate account to try again.",
-  passkeyMismatch:
-    "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
   passkeyNotOffered:
-    "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+    "Couldn't find your passkey on this device. Use the device you signed up on, or check status here.",
   ticketPaused:
     "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet.",
   activate: "Activate account",
@@ -47,7 +45,6 @@ export default {
       "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit.",
     expired:
       "The deposit amount for @{tag} needs a refresh. Refresh it to get the current amount and deposit address.",
-    paused: "@{tag} is held for you. No deposit is needed right now.",
     sweeping: "Registering @{tag}. Waiting for the network to sweep the deposit.",
     paylink: "@{tag} is reserved. This payment funds the account — confirm to claim it.",
     awaiting:
@@ -64,6 +61,8 @@ export default {
   unsavedSignup:
     "The previous attempt did not finish saving this signup. No ticket was redeemed. Creating another passkey starts a new account; the previous passkey may remain in your password manager.",
   startOver: "Start over",
+  // Proposed copy, pending review: a refused passkey's way back to the picker.
+  chooseAnother: "Choose another",
   ticket: {
     amountUnread: "Couldn't check this payment's amount. Go back to the payment and try again.",
     uncovered: "This payment cannot cover the account deposit.",
@@ -73,6 +72,8 @@ export default {
     feeUnread: "Couldn't check the network fee.",
     tryAgain: "Try again",
   },
+  /** Over Activate's spinner: the passkey exists, and the account is what is being made. */
+  createAccount: "Create your account",
   busyLabel: {
     preparing: "Preparing deposit address…",
     confirming: "Confirming with your passkey…",
@@ -90,7 +91,6 @@ export default {
   draftTitle: "Create account for",
   existing: {
     label: "Existing deposit status",
-    address: "Original deposit address",
     detected: "Deposit detected:",
     processing: "Your deposit is being processed.",
   },

@@ -11,7 +11,6 @@ import {
   type IdentityView,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
   inSipaPool,
@@ -149,7 +148,9 @@ describe("the unpublished slot cap", () => {
         fundedAt: 2,
       })
     }
-    await expect(addresses.depositAddress("alice")).rejects.toBeInstanceOf(AddressesPublishingError)
+    await expect(addresses.depositAddress("alice")).rejects.toMatchObject({
+      code: "deposit.addressesPublishing",
+    })
     expect(getBlock).not.toHaveBeenCalled()
 
     await store.apply(unpublished(1).sipaAddress, { type: "broadcastLanded" })

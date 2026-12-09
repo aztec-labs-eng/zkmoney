@@ -1,5 +1,7 @@
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
+import { phoneInReach } from "../identity/ceremonyGate"
 import { onboardingErrors } from "./onboardingErrorCopy"
 
 /**
@@ -36,8 +38,8 @@ export type CreateRefusal<P extends CreateTypes = CreateTypes> = RouteRefusal & 
 type CreatePlatform = Pick<WalletPlatform, "passkey" | "errors" | "now">
 
 /** A sign-up saved on this computer, in a browser whose sheet said Chrome could keep it here. */
-const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undefined): boolean =>
-  err.name === "PhoneRequiredError" && attempted?.creation?.chromeTip === "gpm"
+const chromeAdviceFor = (err: WalletError, attempted: CreateAttempt | undefined): boolean =>
+  err.code === "passkey.phoneRequired" && attempted?.creation?.chromeTip === "gpm"
 
 /**
  * A Windows sign-up on this computer that 1Password answered without key material gets the
@@ -46,13 +48,13 @@ const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undef
  */
 function extensionAdviceFor(
   platform: CreatePlatform,
-  err: unknown,
+  err: WalletError,
   attempted: CreateAttempt | undefined,
 ): ExtensionAdvice | undefined {
   if (attempted?.route !== "this-device" || !attempted.creation?.local) return undefined
   const { os, managers } = attempted.creation
   if (os !== "windows" || !managers?.includes("1password")) return undefined
-  if (platform.passkey.noPrfManager(err) !== "1password") return undefined
+  if (err.code !== "passkey.noPrf" || err.data?.manager !== "1password") return undefined
   return platform.passkey.extension() === "1password" ? "use" : "install"
 }
 
@@ -61,6 +63,17 @@ export const retryChoiceFor = <P extends CreateTypes>(
   refusal: CreateRefusal<P>,
 ): P["choice"] | "1password" | undefined =>
   refusal.extensionAdvice === "use" && refusal.choice === "computer" ? "1password" : refusal.choice
+
+/**
+ * Where the picker opens again after a refusal: 1Password where its extension can answer, else the
+ * phone where one can take over from this computer, which stays a pick away.
+ */
+export const reopenChoiceFor = <P extends CreateTypes>(refusal: CreateRefusal<P>) =>
+  refusal.extensionAdvice === "use"
+    ? retryChoiceFor(refusal)
+    : phoneInReach(refusal)
+    ? ("phone" as const)
+    : undefined
 
 /** How a failed passkey step ends: its card, the sheet again, an error line, or nothing at all. */
 export type CreateFailure<P extends CreateTypes = CreateTypes> =
@@ -118,13 +131,12 @@ export function classifyCreateFailure<P extends CreateTypes>(
       restart: attempted.ticketAttemptId,
     })
   }
-  if (passkey.isRefusal(err)) {
-    const appleRefusedHere = passkey.appleRefusedHere(err)
+  if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
     const refusal: CreateRefusal<P> = {
-      name: err.name,
-      message: platform.errors.message(err),
+      code: err.code,
+      data: err.data,
+      cause: err,
       leftover,
-      ...(appleRefusedHere ? { appleRefusedHere } : {}),
       ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
       extensionAdvice: extensionAdviceFor(platform, err, attempted),
       ...attempted,
@@ -136,7 +148,7 @@ export function classifyCreateFailure<P extends CreateTypes>(
     const { name } = err as { name?: unknown }
     const refusal: CreateRefusal<P> = {
       name: typeof name === "string" ? name : "Error",
-      message: onboardingErrors(platform).passkeyErrorMessage(err),
+      words: onboardingErrors(platform).passkeyErrorMessage(err),
       cause: err,
       leftover,
       ...attempted,

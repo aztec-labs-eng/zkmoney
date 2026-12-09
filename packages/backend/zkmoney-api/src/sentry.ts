@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto"
 import { scrubErrorText } from "@obsidion/core/errors"
 import { APP_VERSION_PATTERN } from "./appVersion.js"
+import type { PasskeyReportDiagnostics } from "./routes/errorReports.js"
 import { FORWARDED_DISTINCT_ID } from "./routes/events.js"
 
 /** The US region only, so no other host can receive a report. */
@@ -39,6 +40,8 @@ export interface DeliveredReport {
   app_version?: string
   /** The report's device description, already held to its closed vocabulary. */
   env?: Record<string, string | number>
+  /** The passkey snapshot, already held to its schema. */
+  diagnostics?: PasskeyReportDiagnostics
 }
 
 export type ReportDelivery = (
@@ -52,6 +55,23 @@ const shaped = (shape: RegExp, value: string | undefined) =>
 /** A name the wallet's code wrote: its shape, and nothing a scrub rule would replace. */
 const named = (shape: RegExp, value: string | undefined) =>
   value && scrubErrorText(value) === value ? shaped(shape, value) : undefined
+
+/** The snapshot as a Sentry context: without the user agent, and with the browser's message scrubbed. */
+function passkeyContext(diagnostics: PasskeyReportDiagnostics) {
+  const { userAgent: _userAgent, ...device } = diagnostics.device
+  const { error } = diagnostics.outcome
+  return {
+    ...diagnostics,
+    device,
+    outcome: {
+      ...diagnostics.outcome,
+      error: error && {
+        name: error.name,
+        message: error.message === undefined ? undefined : scrubErrorText(error.message),
+      },
+    },
+  }
+}
 
 /** The event Sentry stores for a report. Every value is scrubbed text or matches a fixed shape. */
 function sentryEvent(report: DeliveredReport, environment: "staging" | "production") {
@@ -78,14 +98,16 @@ function sentryEvent(report: DeliveredReport, environment: "staging" | "producti
     sdk: { name: "zkmoney-api", version: "1", settings: { infer_ip: "never" } },
     user: sessionId ? { id: sessionId } : undefined,
     tags: {
-      title: scrubErrorText(report.title),
-      context: named(LABEL, report.context),
-      client: named(LABEL, report.platform),
+      "title": scrubErrorText(report.title),
+      "context": named(LABEL, report.context),
+      "client": named(LABEL, report.platform),
       // Under `env.`, clear of the `os` and `browser` tags Sentry derives itself.
       ...Object.fromEntries(
         Object.entries(report.env ?? {}).map(([key, value]) => [`env.${key}`, String(value)]),
       ),
+      "passkey.reference": report.diagnostics?.reference,
     },
+    contexts: report.diagnostics ? { passkey: passkeyContext(report.diagnostics) } : undefined,
     exception: {
       values: [
         {

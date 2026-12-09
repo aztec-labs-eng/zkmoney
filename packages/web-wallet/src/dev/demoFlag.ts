@@ -8,7 +8,7 @@
  * guarded here to `false` and drops the demo chunk entirely.
  */
 
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { createContext, useContext } from "react"
 import { tabStash } from "../platform/storage/tabStash"
 import scenarios from "./demoScenarios.json"
@@ -27,11 +27,11 @@ function isScenario(value: string | null): value is DemoScenario {
 
 /** The tab's stash; none where the browser refuses it. */
 function session(): typeof tabStash | undefined {
-  try {
-    return window.sessionStorage ? tabStash : undefined
-  } catch {
-    return undefined
-  }
+  return bestEffortSync(
+    "storage.unavailable",
+    () => (window.sessionStorage ? tabStash : undefined),
+    undefined,
+  )
 }
 
 function resolve(): DemoScenario | null {

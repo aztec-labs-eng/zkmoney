@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -236,6 +237,37 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     assertEq(dai.balanceOf(recoveryRecipient), AMOUNT - PROVER_TIP);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
     _assertNothingSticks();
+  }
+
+  /// The wallet tells a recovery from a forged `Recovered` by these logs: the payout of all the portal paid is the
+  /// only log between that payment and the release, and `Recovered` to the same address follows the release.
+  function test_RecoverLogsOnlyItsPayoutBetweenThePaymentAndTheRelease() external {
+    IOxidePortal.WithdrawArgs memory args =
+      _withdrawArgs(AMOUNT, PROVER_TIP, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer));
+    bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
+
+    vm.recordLogs();
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+
+    uint256 paid = AMOUNT - PROVER_TIP;
+    uint256 i;
+    while (logs[i].topics[0] != IERC20.Transfer.selector) i++;
+    _assertTransfer(logs[i], address(portal), address(executor), paid);
+    _assertTransfer(logs[i + 1], address(executor), recoveryRecipient, paid);
+    assertEq(logs[i + 2].emitter, address(portal));
+    assertEq(logs[i + 2].topics[0], OxidePortal.WithdrawalOrRefund.selector);
+    assertEq(logs[i + 3].emitter, address(executor));
+    assertEq(logs[i + 3].topics[0], MultiStepExecutor.Recovered.selector);
+    assertEq(logs[i + 3].topics[2], bytes32(uint256(uint160(recoveryRecipient))));
+  }
+
+  function _assertTransfer(Vm.Log memory _log, address _from, address _to, uint256 _value) internal view {
+    assertEq(_log.emitter, address(dai));
+    assertEq(_log.topics[0], IERC20.Transfer.selector);
+    assertEq(_log.topics[1], bytes32(uint256(uint160(_from))));
+    assertEq(_log.topics[2], bytes32(uint256(uint160(_to))));
+    assertEq(abi.decode(_log.data, (uint256)), _value);
   }
 
   function test_RecoverOnASecondPortalPaysItsAsset() external {

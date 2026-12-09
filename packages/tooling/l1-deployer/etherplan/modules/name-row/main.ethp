@@ -9,7 +9,7 @@ resource "external" "priceFeed" {
   code_hash = var.priceFeedCodeHash
 }
 
-# The constructor reads the token and the rollup version from the Portal. The subsidy starts with no ceilings, so it
+# The constructor reads the token from the Portal. The subsidy starts with no ceilings, so it lists no factory and
 # pays nothing until the ceiling calls run.
 
 resource "contract" "depositSubsidy" {
@@ -23,7 +23,6 @@ resource "contract" "depositSubsidy" {
     var.constructorPortal,
     var.operationExecutor,
     externals.priceFeed.address,
-    var.sipaFactory,
     [],
   ]
 }
@@ -33,9 +32,7 @@ resource "check" "depositSubsidyState" {
   owner = var.owner
   PORTAL = var.portal
   TOKEN = var.token
-  ROLLUP_VERSION = var.rollupVersion
   EXECUTOR = var.operationExecutor
-  SIPA_FACTORY = var.sipaFactory
   PRICE_FEED = externals.priceFeed.address
 }
 
@@ -54,13 +51,14 @@ resource "check" "setDepositConfigResult" {
   equals = var.depositConfig
 }
 
-# One call for each intent that has a ceiling.
+# One call for each SIPA factory. The subsidy accepts the SIPAs of a factory only when it lists it, so a ceiling of 0
+# lists the factory with no subsidy.
 
 module "ceiling" {
   source = "./ceiling"
   for_each = var.sweepGasCeilings
   depositSubsidy = contracts.depositSubsidy.address
-  intent = each.value.intent
+  factory = each.value.type == "deposit" ? var.depositSIPAFactory : each.value.type == "registration" ? var.registrationSIPAFactory : var.addPasskeySIPAFactory
   gas = each.value.gas
   previous = each.value.previous
 }
@@ -73,11 +71,5 @@ execution_assumptions = [
     location = "args[2]"
     reference = var.operationExecutor
     reason = "DepositSubsidy.sol: the constructor stores EXECUTOR."
-  },
-  {
-    consumer = contracts.depositSubsidy
-    location = "args[4]"
-    reference = var.sipaFactory
-    reason = "DepositSubsidy.sol: the constructor stores SIPA_FACTORY."
   },
 ]

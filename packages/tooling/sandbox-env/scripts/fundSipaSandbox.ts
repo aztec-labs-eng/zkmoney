@@ -17,7 +17,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { OxideSipaIntent, readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
+import { readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
@@ -160,8 +160,8 @@ async function main(): Promise<void> {
 
   const manifest = readSandboxManifest(manifestPath)
   const tuple = sandboxTuple(manifest, portal)
-  if (!tuple.depositSIPAImplementation) {
-    throw new Error("sandbox manifest is missing depositSIPAImplementation")
+  if (!tuple.depositSIPAFactory) {
+    throw new Error("sandbox manifest is missing depositSIPAFactory")
   }
 
   const account = privateKeyToAccount(privateKey)
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
     readDepositFee(publicClient as never, {
       forwardingTable: tuple.forwardingTable as Address,
       token,
-      intent: OxideSipaIntent.Deposit,
+      rowKey: tuple.depositSIPAFactory as Address,
     }),
     publicClient.readContract({
       address: token,

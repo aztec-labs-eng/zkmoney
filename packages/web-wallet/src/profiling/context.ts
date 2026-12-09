@@ -21,11 +21,17 @@ export interface SpanContext {
 
 const SPAN_KEY = "profiler:span"
 
+/** The part of a zone.js zone this file uses: a span zone keeps its span under `SPAN_KEY`. */
+interface SpanZone {
+  readonly parent: SpanZone | null
+  get(key: typeof SPAN_KEY): SpanContext | undefined
+  fork(spec: { name: string; properties: Record<typeof SPAN_KEY, SpanContext> }): SpanZone
+  run<T>(fn: () => T): T
+}
+
 /** Access zone.js through globalThis so bundlers don't tree-shake it away. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-function getZone(): any {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-  return (globalThis as any).Zone
+function getZone(): { current?: SpanZone } | undefined {
+  return (globalThis as { Zone?: { current?: SpanZone } }).Zone
 }
 
 /** True when zone.js has been loaded (async-context tracking active). */
@@ -50,7 +56,7 @@ export function currentSpan(): SpanContext | undefined {
 export function findAncestorSpan(skipCategories: ReadonlySet<Category>): SpanContext | undefined {
   const Zone = getZone()
   if (!Zone || !Zone.current) return undefined
-  let zone = Zone.current
+  let zone: SpanZone | null = Zone.current
   while (zone) {
     const span: SpanContext | undefined = zone.get(SPAN_KEY)
     if (span && !skipCategories.has(span.category)) return span
@@ -82,13 +88,12 @@ export function runInSpan<T>(span: SpanContext, fn: () => T): T {
  * in the root zone and processes items in place — lose it. Capturing the zone at enqueue time is
  * what rescues it.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-export function bindCurrentZone<F extends (...args: any[]) => any>(fn: F): F {
+export function bindCurrentZone<F extends (...args: never[]) => unknown>(fn: F): F {
   const Zone = getZone()
   if (!Zone || !Zone.current) return fn
   const captured = Zone.current
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-  const bound: any = (...args: any[]) => captured.run(() => fn(...args))
+  const bound: ((...args: Parameters<F>) => unknown) & { __zoneBound?: true } = (...args) =>
+    captured.run(() => fn(...args))
   bound.__zoneBound = true
   return bound as F
 }

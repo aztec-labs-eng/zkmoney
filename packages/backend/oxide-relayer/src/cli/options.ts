@@ -7,10 +7,7 @@ import { type Command, InvalidArgumentError, Option } from 'commander';
 
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1/flashbots_protect.js';
-import {
-  DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
-  DEFAULT_LOG_SCAN_WINDOW,
-} from '../l1_operations/l1_operation_relayer.js';
+import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
@@ -41,7 +38,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_STATE_BACKEND',
   'OXIDE_RELAYER_STATE_PATH',
   'OXIDE_RELAYER_SDN_URL',
-  'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
@@ -163,13 +159,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     defaultValue: OFAC_SDN_LIST_URL,
   },
   {
-    flags: '--log-scan-window <blocks>',
-    description: "blocks per L1 eth_getLogs call of the balance watcher's transfer scan",
-    env: 'OXIDE_RELAYER_LOG_SCAN_WINDOW',
-    defaultValue: Number(DEFAULT_LOG_SCAN_WINDOW),
-    parseVal: value => parsePositiveInteger(value, 'log scan window'),
-  },
-  {
     flags: '--disable-submission [value]',
     description: 'run all checks but skip each L1 tx send, and continue as if it was mined',
     env: 'DISABLE_SUBMISSION',
@@ -185,7 +174,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--fpc-funding-poll-interval-ms <ms>',
-    description: 'interval between FPC funder bounty checks',
+    description: 'interval between FPC funder checks',
     env: 'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
     defaultValue: DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS,
     parseVal: value => parsePositiveInteger(value, 'FPC funding poll interval'),
@@ -208,7 +197,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--l1-operations-payout-tokens <addresses>',
     description:
-      'comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the tokens of the served ' +
+      'comma-separated tokens that the relayer prices and that L1 operations can pay out in; default: the tokens of the served ' +
       'deployments and the tokens that their deposit sweeps pay out in',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   },

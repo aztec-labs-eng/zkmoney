@@ -14,6 +14,16 @@ import { installCameraFixture } from "./camera.mjs"
 import { startVideo, requireVideoTools } from "./video.mjs"
 import { externalOutputDir, outputDirectory, writeOutputFile } from "./output.mjs"
 
+/**
+ * How long a plan's first page may take to load: its navigation, then the shell that follows it.
+ * `index.html` loads only `src/boot.tsx`, and the shell appears once `boot.tsx` has dynamically
+ * imported the app's module graph, which a cold dev server compiles for that first page. A cold
+ * capture took 29 to 55 s to its first screenshot on a machine at a load average of 104 to 175,
+ * over the plans' 30 s default. 120 s leaves more than twice the slowest of those. Later
+ * navigations reuse the compiled modules and keep the plan's timeout.
+ */
+const FIRST_NAVIGATION_TIMEOUT_MS = 120_000
+
 const scenarioNames = Object.keys(JSON.parse(await readFile(new URL("../../src/dev/demoScenarios.json", import.meta.url), "utf8")))
 
 const HELP = `Capture the web wallet with local demo fixtures (no sandbox or personal skills).
@@ -159,8 +169,14 @@ async function main() {
           ? "/claim?demo=onboarding&mock=create&handle=demo"
           : `/?demo=${scenario}`)
         report.bootstrap = bootstrap
-        await page.goto(urlAtOrigin(base, bootstrap), { waitUntil: "domcontentloaded", timeout })
-        await page.locator(scenario === "onboarding" ? ".ww-invite" : ".ww-shell").waitFor({ state: "visible" })
+        await page.goto(urlAtOrigin(base, bootstrap), {
+          waitUntil: "domcontentloaded",
+          timeout: Math.max(timeout, FIRST_NAVIGATION_TIMEOUT_MS),
+        })
+        await page.locator(scenario === "onboarding" ? ".ww-invite" : ".ww-shell").waitFor({
+          state: "visible",
+          timeout: Math.max(timeout, FIRST_NAVIGATION_TIMEOUT_MS),
+        })
         const ready = args.ready ? { selector: args.ready } : plan.ready ?? { selector: scenario === "onboarding" ? '[role="dialog"]' : ".ww-shell" }
         const visit = async (target) => {
           if (target && page.url() !== urlAtOrigin(base, target)) {

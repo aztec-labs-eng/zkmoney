@@ -123,9 +123,11 @@ export function DonateScreen({
             <span className={styles.heroSub}>{copy.totalUnavailable}</span>
           ) : (
             <>
-              <span className={styles.total} data-loading={total.status !== "ready" || undefined}>
-                {total.status === "ready" ? usdWhole(total.value.total, decimals) : copy.zero}
-              </span>
+              {total.status === "ready" ? (
+                <span className={styles.total}>{usdWhole(total.value.total, decimals)}</span>
+              ) : (
+                <span className={styles.totalLoading} aria-hidden="true" />
+              )}
               <span className={styles.heroSub}>{copy.raised}</span>
               {count !== undefined && count > 0 && (
                 <span className={styles.count}>

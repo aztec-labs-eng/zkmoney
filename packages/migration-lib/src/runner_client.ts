@@ -40,20 +40,19 @@ export class RunnerCallError extends Error {
 }
 
 type Pending = { method: MethodName; resolve: (response: Response) => void; reject: (err: Error) => void };
+type Exit = { code: number | null; signal: NodeJS.Signals | null };
 
 export class RunnerClient {
   private nextId = 1;
   private pending?: Pending;
   private failure?: Error;
-  private readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 
   private constructor(
     private readonly child: ChildProcess,
     private readonly args: RunnerSpawnArgs,
     private readonly version: ProtocolVersion,
+    private readonly exited: Promise<Exit>,
   ) {
-    // `close` comes after the stdio streams end, so every response line is read before the runner counts as gone.
-    this.exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
     void this.exited.then(({ code, signal }) =>
       this.fail(new RunnerCallError(`${this.where()} exited with code ${code} and signal ${signal}`)),
     );
@@ -82,12 +81,16 @@ export class RunnerClient {
     });
     child.stdout!.pipe(log, { end: false });
     child.stderr!.pipe(log, { end: false });
-    child.once('close', () => log.end());
+    // `close` comes after the stdio streams end, so every response line is read before the runner counts as gone. The
+    // log's last writes can still be pending then, so the runner counts as gone only once the log is written.
+    const exited = new Promise<Exit>(resolve =>
+      child.once('close', (code, signal) => log.end(() => resolve({ code, signal }))),
+    );
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve);
       child.once('error', err => reject(new RunnerCallError(`Could not start runner ${args.label}: ${err.message}`)));
     });
-    return new RunnerClient(child, args, protocol);
+    return new RunnerClient(child, args, protocol, exited);
   }
 
   /** Sends one request and waits for its result. It rejects if the call does not complete within `timeoutMs`. */

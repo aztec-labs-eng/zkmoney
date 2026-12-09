@@ -1,0 +1,41 @@
+# One factory of the registration controller's whitelist. A registration SIPA sweeps through the controller that the
+# NameRegistry points at, and the controller accepts only the SIPAs of the factories that it allows. `previous` orders
+# the calls in a chain, so the NameRegistry repoint can wait for the last one.
+
+variable "controller" {
+  type = address
+}
+
+variable "factory" {
+  type = address
+}
+
+variable "allowed" {
+  type = bool
+}
+
+variable "previous" {
+  type = address
+}
+
+resource "call" "setRegistrationFactory" {
+  signer_role = "nameOwner"
+  target = var.controller
+  method = "setRegistrationFactory"
+  args = [var.factory, var.allowed]
+  owner_only = true
+  after = [var.previous]
+}
+
+resource "check" "setRegistrationFactoryResult" {
+  target = calls.setRegistrationFactory
+  getter = "isRegistrationFactory"
+  args = [var.factory]
+  before = !var.allowed
+  equals = var.allowed
+}
+
+output "done" {
+  value = var.controller
+  after = [calls.setRegistrationFactory]
+}

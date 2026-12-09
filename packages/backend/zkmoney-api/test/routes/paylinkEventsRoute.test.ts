@@ -70,6 +70,13 @@ describe("POST /paylink-events", () => {
     expect(params).toEqual([pid, "created", "direct", "<50", "1.2.3", 1])
   })
 
+  it("accepts the mobile app's release with its build number", async () => {
+    const res = await post({ ...valid, app_version: "0.0.1+29409840" })
+    expect(res.status).toBe(204)
+    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(params[4]).toBe("0.0.1+29409840")
+  })
+
   it("truncates time server-side and sends no client timestamp", async () => {
     await post(valid)
     const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
@@ -91,6 +98,7 @@ describe("POST /paylink-events", () => {
       { ...valid, paylink_ph: "zz".repeat(32) }, // non-hex
       { ...valid, paylink_ph: "a".repeat(63) }, // wrong length
       { ...valid, app_version: "1.2.3!!" }, // outside token grammar
+      { ...valid, app_version: "1.2.3+abc" }, // build metadata that is not digits
     ]) {
       const res = await post(body)
       expect(res.status).toBe(400)

@@ -38,7 +38,7 @@ function leave(boot: QueryEntry<PageBoot>): Promise<void> {
 }
 
 function stopPage(page: Page): void {
-  page.leaving.set(true)
+  page.leaving.set("leaving")
   stopSession(page.current)
 }
 

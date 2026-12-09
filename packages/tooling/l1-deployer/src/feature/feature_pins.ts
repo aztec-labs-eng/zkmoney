@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
-import { getContractAddress } from 'viem';
+import { type Hex, getContractAddress, keccak256 } from 'viem';
 
-import { address, bytes32, requireValue, run, stringField } from '../lib/commands.js';
+import { address, requireValue, run, stringField } from '../lib/commands.js';
 import { pinVariable } from './feature_seed.js';
 
 // The runtime pins of one contract that the feature project deploys with `creation_proof_mode = "pinned_runtime"`:
@@ -55,6 +55,8 @@ export async function withPinFork<T>(forkUrl: string | undefined, measure: (rpc:
 }
 
 // Read the existing FeaturePins format from an actual local deployment, including each constructor-created child.
+// A code hash is the hash of the code that eth_getCode returns. Once a fork mines a block, Anvil's eth_getProof gives the
+// empty-code hash for an account that the fork has not written, so `cast codehash` would pin a live contract to it.
 export function readFeaturePin(
   rpc: string,
   parent: Pick<FeaturePin, 'address' | 'salt' | 'initcodeHash'>,
@@ -62,8 +64,9 @@ export function readFeaturePin(
 ): FeaturePin {
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   const codeHash = (at: string) => {
-    requireValue(cast(['code', at]) !== '0x', `pin target ${at} has no code`);
-    return stringField(cast(['codehash', at]), `${at} code hash`, bytes32);
+    const code = cast(['code', at]) as Hex;
+    requireValue(code !== '0x', `pin target ${at} has no code`);
+    return keccak256(code);
   };
   return {
     ...parent,

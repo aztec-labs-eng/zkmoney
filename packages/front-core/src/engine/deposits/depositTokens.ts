@@ -10,7 +10,7 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
+import { readSipaPortalTerms, sipaIntentOf, sipaRowKey } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"
@@ -211,7 +211,7 @@ export async function loadDepositDisplayFacts(
     readSipaPortalTerms(l1PublicClient(config), {
       forwardingTable: deployment.forwardingTable as Address,
       token: settlesIn,
-      intent: sipaIntentOf(intent),
+      rowKey: sipaRowKey(pinned.tuple, sipaIntentOf(intent)),
     }),
     tokenMetadata({ chain }, settlesIn),
   ])

@@ -43,7 +43,7 @@ async function seedSession() {
   await writeDeviceKeys(deviceDb, {
     msk: JSON.stringify({ v: 1, storageId, credentialId: CRED, msk: msk.toString() }),
   })
-  await new WebPasskeyIdentityMap(deviceDb, "localhost").upsert({
+  await new WebPasskeyIdentityMap(deviceDb, "localhost", () => Date.now()).upsert({
     credentialId: CRED,
     l2Address: ADDR,
     pubkey: PUBKEY,

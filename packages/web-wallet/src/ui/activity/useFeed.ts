@@ -2,7 +2,9 @@ import { useMemo } from "react"
 import {
   balanceToMove,
   mergedRows,
+  oneKeyToRead,
   selectFeed,
+  UNREAD,
   type Feed,
   type FeedSources,
   type ReadonlyStore,
@@ -76,13 +78,17 @@ export function useFeed({
   const savingsTokens = useSavingsTokens(session)
   const savingsUnknown = savingsTokens === undefined
   const rotations = rotationView(session)
+  const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
+  const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
+    state.status === "ready" ? state.value : undefined,
+  )
   const moveMain = useStore(rotations, (set) =>
-    balanceToMove(set.records, address, mainToken, mainAnchor),
+    balanceToMove(set.records, address, mainToken, mainAnchor, oneKey),
   )
   const rotationRecords = useStore(rotations, (set) => set.records)
   const moveShares = useMemo(
-    () => selectBackupShares(lines, rotationRecords, address),
-    [lines, rotationRecords, address],
+    () => selectBackupShares(lines, rotationRecords, address, oneKey),
+    [lines, rotationRecords, address, oneKey],
   )
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings(
     session,

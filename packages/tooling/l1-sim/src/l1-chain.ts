@@ -202,6 +202,8 @@ export class L1Chain {
     nextTimestamp: null as number | null,
     interval: null as number | null,
   }
+  /** The base fee that the next block takes in place of the one EIP-1559 derives, as anvil's cheat code sets it. */
+  private nextBaseFee: bigint | null = null
 
   private constructor(private readonly opts: L1ChainOptions) {
     this.common = createCustomCommon({ chainId: opts.chainId ?? 31337 }, Mainnet, {
@@ -467,8 +469,7 @@ export class L1Chain {
   ): Promise<Hex> {
     const from = request.from.toLowerCase() as Hex
     const nonce = request.nonce ?? (await this.getNonce(from, this.store.head))
-    const head = this.head.header
-    const baseFee = head.calcNextBaseFee()
+    const baseFee = this.nextBlockBaseFee()
     const gasLimit = request.gas ?? (await this.estimateGas(request, this.store.head))
     const data = {
       type: 2,
@@ -556,6 +557,16 @@ export class L1Chain {
     this.clock.interval = seconds
   }
 
+  /** The next block takes `fee` as its base fee, and the blocks after it derive theirs from it under EIP-1559. */
+  setNextBlockBaseFee(fee: bigint): void {
+    this.nextBaseFee = fee
+  }
+
+  /** The base fee of the next block. */
+  nextBlockBaseFee(): bigint {
+    return this.nextBaseFee ?? this.head.header.calcNextBaseFee()
+  }
+
   private async mine(txs: TypedTransaction[]): Promise<Hex> {
     const parent = this.head
     const number = Number(parent.header.number) + 1
@@ -564,6 +575,7 @@ export class L1Chain {
       headerData: {
         number: BigInt(number),
         timestamp: this.nextTimestamp(),
+        baseFeePerGas: this.nextBlockBaseFee(),
         parentBeaconBlockRoot: ZERO32,
         coinbase: new Address(new Uint8Array(20)),
       },
@@ -578,6 +590,7 @@ export class L1Chain {
       throw rpcError(-32000, err instanceof Error ? err.message : String(err))
     }
     const { block } = await builder.build()
+    this.nextBaseFee = null
     this.store.seal(this.state.takePending())
     const blockHash = block.hash()
     const hashes: Hex[] = []
@@ -796,6 +809,8 @@ export class L1Chain {
   dump(): L1Snapshot {
     if (!isEmptyDiff(this.state.pending()))
       throw new Error("l1-sim: dump() would drop cheat-code writes no block has sealed; mine first")
+    if (this.nextBaseFee !== null)
+      throw new Error("l1-sim: dump() would drop the base fee set for the next block; mine first")
     if ([...this.waiting.values()].some((byNonce) => byNonce.size > 0))
       throw new Error("l1-sim: dump() would drop transactions waiting for an earlier nonce")
     return {

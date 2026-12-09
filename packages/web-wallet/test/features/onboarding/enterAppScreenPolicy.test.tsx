@@ -1,4 +1,5 @@
 /** Guards: the signup card's Continue, the committed card's exits, the reserved step's close. */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -6,6 +7,7 @@ import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -17,7 +19,6 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
   /** The payment link waiting in this browser, if any. */
-  showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
   accountServiceTestMode: false,
@@ -41,10 +42,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", async () => ({
   enterWithPasskey: h.enterWithPasskey,
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-    name = "PasskeySetUnreadError"
-  },
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
@@ -79,11 +76,6 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
 }))
 vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   decodeLink: vi.fn(),
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
 vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -243,9 +235,10 @@ async function openPage() {
     pxeBoot(
       {} as never,
       target,
-      async () => ({ wallet: true, node: {} } as never),
+      async () => ({ wallet: true, node: {}, syncAhead: () => {} } as never),
       page.tabState,
       page.analytics,
+      page.now,
     ),
   )
   page.wantWallet()
@@ -314,7 +307,7 @@ beforeEach(async () => {
   h.lookup.mockReset().mockResolvedValue({ kind: "notFound" })
   h.getOxideTuple.mockReset().mockResolvedValue({})
   h.recoverFromCache.mockReset().mockResolvedValue(undefined)
-  h.showReportableError.mockClear()
+  vi.mocked(testErrors().report).mockClear()
   h.fireEvent.mockClear()
   h.saveIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
@@ -365,12 +358,10 @@ describe("EnterAppScreen reservation", () => {
   const confirmStep = () => byTestId("confirm-tag")
 
   it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {
-    const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@obsidion/front-core")
     await render("/enter?choose=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    h.reservedNameHashes.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    h.reservedNameHashes.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
     // The account is committed: the way on is the signup it holds, never the screen.
@@ -406,5 +397,39 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-close")!.click())
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+})
+
+/** The confirm step's line when the typed tag can't be matched: the error's own words, or a retry. */
+describe("EnterAppScreen confirm step", () => {
+  const confirmResult = () => ({
+    entered: false,
+    reason: "confirm",
+    claim: {},
+    account: { getAddress: () => ({ toString: () => L2 }) },
+    held: () => true,
+  })
+  const unmatchedLine = async (thrown: unknown) => {
+    h.enterWithPasskey.mockResolvedValueOnce(confirmResult())
+    h.confirmTag.mockImplementationOnce(() => {
+      throw thrown
+    })
+    await render()
+    await click("confirm-tag-submit")
+    return byTestId("confirm-tag-error")?.textContent
+  }
+
+  it("leads with the error's own words where it has them", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { errorCopy } = await import("@obsidion/wallet-features/errorCatalog")
+    const { fmt } = await import("../../../src/lib/fmt")
+    const error = new WalletError("wallet.notReady")
+    expect(await unmatchedLine(error)).toBe(
+      fmt(copy.tagUnmatchedDetail, { message: errorCopy(error) ?? "" }),
+    )
+  })
+
+  it("asks for another try where the error has no words", async () => {
+    expect(await unmatchedLine(new Error("offline"))).toBe(copy.tagUnmatched)
   })
 })

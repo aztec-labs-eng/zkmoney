@@ -20,6 +20,7 @@
 
 import type { Address, PublicClient } from "viem"
 import { readUserByNameHash, readUserL2AddressAt } from "@obsidion/sdk"
+import { WalletError } from "../../engine/errors"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { composeWireNameHash } from "./wireDomain"
 
@@ -52,24 +53,13 @@ export type RegistryTagResolution =
   | { status: "notFound" }
   | { status: "staleRollup" }
 
-/**
- * Thrown for invalid / non-ASCII tags, rejected before any nameHash or RPC. A
- * validation throw is a permanent rejection, distinct from a transport throw —
- * callers that map throws to deferred-retry must catch this separately.
- */
-export class TagValidationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "TagValidationError"
-  }
-}
-
 export class RegistryTagResolver {
   constructor(private readonly config: RegistryTagResolverConfig) {}
 
   /**
    * `retiredRollupVersions` admits a record still bound to a rollup the profile has cut over from
-   * (sign-in only). It is read only for a record off the current rollup.
+   * (sign-in only). It is read only for a record off the current rollup. An invalid or non-ASCII
+   * tag throws `name.invalid` before any read: a permanent rejection, unlike a transport throw.
    */
   async resolveTag(
     tag: string,
@@ -77,7 +67,7 @@ export class RegistryTagResolver {
     retiredRollupVersions?: () => Promise<readonly string[]>,
   ): Promise<RegistryTagResolution> {
     const normalized = normalizeTag(tag)
-    if (normalized === null) throw new TagValidationError(`Invalid tag: ${tag}`)
+    if (normalized === null) throw new WalletError("name.invalid", `Invalid tag: ${tag}`)
 
     const nameHash = composeWireNameHash(normalized, this.config.ensDomain)
     const record = await readUserByNameHash(

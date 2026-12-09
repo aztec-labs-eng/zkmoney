@@ -1,5 +1,8 @@
-/** `not_upgraded`: the tag is registered on a rollup this network has cut over from. */
-export type InlineResolveStatus = "resolving" | "found" | "not_found" | "not_upgraded"
+/**
+ * `not_upgraded`: the tag is registered on a rollup this network has cut over from. `failed`: the
+ * Registry could not be read.
+ */
+export type InlineResolveStatus = "resolving" | "found" | "not_found" | "not_upgraded" | "failed"
 
 export interface InlineResolveResult {
   tag: string

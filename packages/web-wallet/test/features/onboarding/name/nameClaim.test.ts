@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
+import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
 import { openTestSession } from "../../../support/session"
 import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { askRules } from "../../../../src/app/askRules"
 import {
   earnedTerms,
@@ -163,7 +165,9 @@ describe("requireNameClaim against a terms-less cache", () => {
 /** The three 409s the service classes wait-and-retry, against everything else it can refuse with. */
 describe("requireNameClaim refusal handling", () => {
   const refusal = (status: number, reason: string) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason })
+    new WalletError("accountService.refused", "refused", {
+      data: { status: String(status), error: "refused", reason },
+    })
 
   const CLAIM = nameClaim({ signature: "0xbeef" })
 
@@ -177,7 +181,7 @@ describe("requireNameClaim refusal handling", () => {
     const onNotice = vi.fn()
 
     const pending = requireNameClaim(claimant(), RECORD, KEYS, { onNotice })
-    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.advanceTimersByTimeAsync(2_000)
 
     expect((await pending).signature).toBe("0xbeef")
     expect(mocks.signDomain).toHaveBeenCalledTimes(2)
@@ -191,10 +195,26 @@ describe("requireNameClaim refusal handling", () => {
 
     await expect(requireNameClaim(claimant(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
       code: "registration.claimUnrefreshed",
-      data: { reason: "refused" },
     })
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
     expect(onNotice).not.toHaveBeenCalled()
+  })
+
+  it("words a reservation it can't refresh from its code, with the error's text as detail only", async () => {
+    const offline = new Error("offline")
+    mocks.signDomain.mockRejectedValue(offline)
+
+    const failure = await requireNameClaim(claimant(), RECORD, KEYS).catch((e: unknown) => e)
+
+    expect(failure).toMatchObject({
+      code: "registration.claimUnrefreshed",
+      detail: offline.message,
+      cause: offline,
+    })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["registration.claimUnrefreshed"])
+    expect(words).not.toContain("{")
   })
 
   it("blames the hold, not the name, once the wait runs out", async () => {

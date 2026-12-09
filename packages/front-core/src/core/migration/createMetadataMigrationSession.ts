@@ -43,7 +43,7 @@ import {
   webAuthnAssertionCodec,
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
-import { logger } from "../../utils/logger"
+import { bestEffort, WalletError } from "../../engine/errors"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -144,14 +144,25 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
   if (
     separateAsset &&
-    ["chainId", "rollupVersion", "forwardingTable", "accountMetadataRegistry", "sipaFactory"].some(
+    [
+      "chainId",
+      "rollupVersion",
+      "forwardingTable",
+      "accountMetadataRegistry",
+      "sipaFactory",
+      "depositSIPAFactory",
+      "registrationSIPAFactory",
+      "addPasskeySIPAFactory",
+    ].some(
       (field) =>
         String(o.current[field as keyof OxideEnvTuple]).toLowerCase() !==
         String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
     )
   )
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Migration asset and registration must use the same destination deployment")
+    throw new WalletError(
+      "config.invalid",
+      "Migration asset and registration must use the same destination deployment",
+    )
   const depositDestination = separateAsset
     ? {
         ...destination,
@@ -184,16 +195,19 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const gate = new ApprovalGate()
   // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {
-    if (!o.holdings) return true
-    try {
-      const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
-      const amount = await service.holdings()
-      if (amount !== undefined) await o.holdings(amount, anchor)
-      return true
-    } catch (error) {
-      logger.warn("[upgrade] holdings read failed:", error)
-      return false
-    }
+    const store = o.holdings
+    if (!store) return true
+    return (
+      (await bestEffort(
+        "balance.unread",
+        (async () => {
+          const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
+          const amount = await service.holdings()
+          if (amount !== undefined) await store(amount, anchor)
+          return true
+        })(),
+      )) ?? false
+    )
   }
   const source = await o.source(
     {
@@ -245,8 +259,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!claim) throw new Error("No existing name claim is available for migration")
+      if (!claim)
+        throw new WalletError(
+          "migration.nameClaimMissing",
+          "No existing name claim is available for migration",
+        )
       return {
         kind: "nameClaim",
         ...(await bindingWitness(claim.nameHash)),

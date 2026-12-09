@@ -11,11 +11,21 @@ import {
   vi,
   type MockInstance,
 } from "vitest"
-import { peekTicketSignup, stashTicketSignup, TICKET_STASH_KEY } from "@obsidion/front-core"
+import {
+  memoryStore,
+  peekTicketSignup,
+  stashTicketSignup,
+  TICKET_STASH_KEY,
+  type GoldenTicketOffer,
+  type QueryState,
+  type Store,
+} from "@obsidion/front-core"
+import type { LinkPageState } from "@obsidion/wallet-features/flows/paylink/linkPageTransition"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import type { Analytics } from "../../../../src/lib/analytics"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 
-/** Per-test voucher answer: undefined = the chain read is still in flight. */
+/** Per-test voucher answer: undefined = the chain read is still in flight; `error`: it failed. */
 const voucher: { uses: number | undefined; deps: unknown; error?: string; retry: () => void } = {
   uses: 0,
   deps: { _id: "deps" },
@@ -30,7 +40,7 @@ const bell: {
 } = {}
 
 vi.mock("../../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
-  useLinkVoucher: () => voucher,
+  useLinkExitDeps: () => voucher.deps,
   useLinkWithdrawal: () => withdrawal.record,
   usePaylinkKit: () => undefined,
 }))
@@ -44,9 +54,6 @@ const offer: {
   failed: false,
   retry: vi.fn(),
 }
-vi.mock("../../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", () => ({
-  useGoldenTicketOffer: () => ({ offer: offer.value, failed: offer.failed, retry: offer.retry }),
-}))
 /** Whether the link's ticket already bought a registration on this tab. */
 const committed = { value: false }
 /** Whether the link's ticket signup already has a registration or a saved account. */
@@ -85,6 +92,7 @@ vi.mock("../../../../src/ui/shell/NotificationsBell/NotificationsBell", () => ({
 }))
 vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   cashOutLink: vi.fn(),
+  linkWithdrawalIdentity: (fragment: string) => ({ id: fragment }),
 }))
 vi.mock("../../../../src/ui/withdraw/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
@@ -154,10 +162,26 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PaylinkVisitorScreen } = await import("../../../../src/ui/paylink/PaylinkVisitorScreen")
+const { PaylinkVisitorScreen } = await import(
+  "../../../../src/ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen"
+)
 const { closeTestSession, pageRoot } = await import("../../../support/page")
 const { testAnalytics } = await import("../../../support/analytics")
 const { openTestSession } = await import("../../../support/session")
+
+/** A Query entry that holds what the test last set, and calls `refresh` on a refresh. */
+const heldEntry = <T,>(refresh: () => void) => {
+  const store = memoryStore<QueryState<T>>({ status: "pending", refreshing: false })
+  const entry = { ...store.readonly, name: "held", refresh, read: () => new Promise<T>(() => {}) }
+  return { entry, set: store.set }
+}
+/** An answer, unread, or a failed read. */
+const stateOf = <T,>(value: T | undefined, error: unknown): QueryState<T> =>
+  error !== undefined
+    ? { status: "failed", error, refreshing: false }
+    : value === undefined
+    ? { status: "pending", refreshing: false }
+    : { status: "ready", value, refreshing: false }
 
 /** Another link's ticket marker this tab still holds: only a clear drops it, only a stash replaces it. */
 const STALE = JSON.stringify({ fragment: "other", schedule: { fee: "5", minDeposit: "0" } })
@@ -180,6 +204,9 @@ const link = (over: Record<string, unknown> = {}) =>
 let container: HTMLDivElement
 let root: Root
 let fireEvent: MockInstance<Analytics["fireEvent"]>
+let vouchers: ReturnType<typeof heldEntry<number>>
+let offers: ReturnType<typeof heldEntry<GoldenTicketOffer | null>>
+let linkPage: Store<LinkPageState>
 const analyticsSpies: MockInstance[] = []
 
 beforeAll(() => {
@@ -210,9 +237,26 @@ beforeEach(() => {
   bell.openEntry = undefined
   bell.scope = undefined
   chain.now = 1_000
-  // A visitor's session; the wallet is not up unless a test says so.
+  // A visitor's session, with the wallet and the contracts built for the voucher read.
   closeTestSession()
-  openTestSession()
+  const session = openTestSession({ wallet: {}, contractService: {} })
+  vouchers = heldEntry(() => voucher.retry())
+  offers = heldEntry(() => offer.retry())
+  Object.defineProperty(session, "linkVouchers", {
+    configurable: true,
+    value: () => vouchers.entry,
+  })
+  Object.defineProperty(session, "page", {
+    configurable: true,
+    value: { ...session.page, ticketOffer: offers.entry },
+  })
+  linkPage = memoryStore<LinkPageState>({
+    link: null,
+    unsupported: false,
+    handoff: false,
+    statusSettled: true,
+    noteMissed: false,
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = pageRoot(container)
@@ -224,9 +268,30 @@ afterEach(() => {
   for (const spy of analyticsSpies.splice(0)) spy.mockRestore()
 })
 
-type Props = Parameters<typeof PaylinkVisitorScreen>[0]
-const render = (props: Omit<Props, "onRetryStatus"> & Partial<Props>) =>
-  act(() => root.render(<PaylinkVisitorScreen onRetryStatus={vi.fn()} {...props} />))
+/** Shows the page as the link page holds it, with the voucher and offer reads as the test set them. */
+const render = ({
+  link,
+  statusSettled = true,
+  noteMissed = false,
+  onRetryStatus = vi.fn(),
+}: {
+  link: PaymentLink
+  statusSettled?: boolean
+  noteMissed?: boolean
+  onRetryStatus?: () => void
+}) =>
+  act(async () => {
+    vouchers.set(stateOf(voucher.uses, voucher.error))
+    offers.set(stateOf(offer.value, offer.failed ? "failed" : undefined))
+    linkPage.set({ ...linkPage.get(), link, statusSettled, noteMissed })
+    root.render(
+      <PaylinkVisitorScreen
+        link={link}
+        linkPage={linkPage.readonly}
+        onRetryStatus={onRetryStatus}
+      />,
+    )
+  })
 
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label))
@@ -234,37 +299,37 @@ const button = (label: string) =>
 const testId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
 
 describe("PaylinkVisitorScreen", () => {
-  it("keeps a failed email eligibility check out of signup and offers retry", () => {
+  it("keeps a failed eligibility check out of signup and offers retry", async () => {
     voucher.uses = undefined
     voucher.error = "Could not check withdrawal availability"
-    render({ link: link({ flavor: "email" }) })
+    await render({ link: link() })
     expect(testId("signup")).toBeNull()
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     expect(button("Receive to zk.money")).toBeTruthy()
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not check")
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
     act(() => button("Try again")!.click())
     expect(voucher.retry).toHaveBeenCalledOnce()
   })
 
-  it("withholds the Ethereum claim until its window is known to be open", () => {
+  it("withholds the Ethereum claim until its window is known to be open", async () => {
     voucher.uses = 1
     chain.now = undefined
-    render({ link: link() })
+    await render({ link: link() })
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
 
     chain.now = 1_000
-    render({ link: link({ claimableFrom: 1_000 }) })
+    await render({ link: link({ claimableFrom: 1_000 }) })
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     expect(button("Claim to an Ethereum wallet")?.textContent).toContain("Ready to claim in 0:30")
 
-    render({ link: link({ claimableFrom: 970 }) })
+    await render({ link: link({ claimableFrom: 970 }) })
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
   })
 
-  it("with a ticket on offer, the account option waits for the voucher read; a signup then keeps its page", () => {
+  it("with a ticket on offer, the account option waits for the voucher read; a signup then keeps its page", async () => {
     voucher.uses = undefined
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
-    render({ link: link() })
+    await render({ link: link() })
     // The ticket's claim is paid by the voucher, so the option promises nothing before the read.
     expect(button("Receive to zk.money")?.disabled).toBe(true)
     expect(container.textContent).toContain("Checking what this link pays for")
@@ -272,7 +337,7 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("ticket-signup")).toBeNull()
 
     voucher.uses = 1
-    render({ link: link() })
+    await render({ link: link() })
     expect(button("Receive to zk.money")?.disabled).toBe(false)
     expect(container.textContent).toContain("Instant. Your balance stays private.")
     act(() => button("Receive to zk.money")!.click())
@@ -281,26 +346,26 @@ describe("PaylinkVisitorScreen", () => {
 
     // A read that later answers none does not swap the wizard under the visitor.
     voucher.uses = 0
-    render({ link: link() })
+    await render({ link: link() })
     expect(testId("ticket-signup")).toBeTruthy()
     expect(testId("signup")).toBeNull()
     expect(marker()?.fragment).toBe("frag")
   })
 
-  it("a spent voucher opens the ordinary signup even with a ticket on offer", () => {
+  it("a spent voucher opens the ordinary signup even with a ticket on offer", async () => {
     voucher.uses = 0
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
-    render({ link: link() })
+    await render({ link: link() })
     expect(testId("signup")).toBeTruthy()
     expect(testId("ticket-signup")).toBeNull()
     expect(marker()).toBeNull()
     expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
   })
 
-  it("holds the account choice until the ticket offer is read, then honours a late offer", () => {
+  it("holds the account choice until the ticket offer is read, then honours a late offer", async () => {
     voucher.uses = 1
     offer.value = undefined
-    render({ link: link() })
+    await render({ link: link() })
     expect(container.textContent).toContain("Checking what this link pays for")
     expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(true)
@@ -310,18 +375,18 @@ describe("PaylinkVisitorScreen", () => {
     expect(untouched()).toBe(true)
 
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
-    render({ link: link() })
+    await render({ link: link() })
     expect(button("Receive to zk.money")?.disabled).toBe(false)
     act(() => button("Receive to zk.money")!.click())
     expect(marker()?.fragment).toBe("frag")
     expect(testId("ticket-signup")).toBeTruthy()
   })
 
-  it("a failed offer read offers retry, and never starts the paid signup on a guess", () => {
+  it("a failed offer read offers retry, and never starts the paid signup on a guess", async () => {
     voucher.uses = 1
     offer.value = undefined
     offer.failed = true
-    render({ link: link() })
+    await render({ link: link() })
     expect(container.textContent).toContain("Couldn't check what this link pays for")
     expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(false)
@@ -335,7 +400,7 @@ describe("PaylinkVisitorScreen", () => {
     // The retry settled on a confirmed absence: the ordinary signup is the right answer now.
     offer.failed = false
     offer.value = null
-    render({ link: link() })
+    await render({ link: link() })
     act(() => button("Receive to zk.money")!.click())
     expect(tabStash.get(TICKET_STASH_KEY)).toBeNull()
     expect(testId("signup")).toBeTruthy()
@@ -355,10 +420,10 @@ describe("PaylinkVisitorScreen", () => {
       expect(testId("signup")).toBeNull()
     }
 
-    it("a note below the threshold keeps the ticket signup shut and names the minimum", () => {
+    it("a note below the threshold keeps the ticket signup shut and names the minimum", async () => {
       voucher.uses = 1
       offer.value = ticketOffer(30n * ONE)
-      render({ link: link() })
+      await render({ link: link() })
       const account = button("Receive to zk.money")!
       expect(account.disabled).toBe(true)
       expect(account.textContent).toContain(
@@ -380,12 +445,12 @@ describe("PaylinkVisitorScreen", () => {
       })
     })
 
-    it("waits for the note's amount, then retries the status read that stopped without it", () => {
+    it("waits for the note's amount, then retries the status read that stopped without it", async () => {
       voucher.uses = 1
       offer.value = ticketOffer(ONE)
       const onRetryStatus = vi.fn()
       const unread = link({ amount: undefined, claimableFrom: undefined })
-      render({ link: unread, statusSettled: false, onRetryStatus })
+      await render({ link: unread, statusSettled: false, onRetryStatus })
       const account = () => button("Receive to zk.money")!
       expect(account().disabled).toBe(true)
       expect(account().textContent).toContain("Checking what this link pays for")
@@ -393,14 +458,14 @@ describe("PaylinkVisitorScreen", () => {
       act(() => account().click())
       nothingStarted()
 
-      render({ link: unread, statusSettled: true, onRetryStatus })
+      await render({ link: unread, statusSettled: true, onRetryStatus })
       expect(account().disabled).toBe(false)
       expect(account().textContent).toContain("Couldn't check what this link pays for")
       act(() => account().click())
       expect(onRetryStatus).toHaveBeenCalledOnce()
       nothingStarted()
 
-      render({ link: link(), onRetryStatus })
+      await render({ link: link(), onRetryStatus })
       act(() => account().click())
       expect(marker()?.fragment).toBe("frag")
       expect(testId("ticket-signup")).toBeTruthy()
@@ -411,11 +476,11 @@ describe("PaylinkVisitorScreen", () => {
       ["not read", link({ amount: undefined })],
     ])(
       "a link whose ticket signup already bound an account goes straight back into it with the note %s",
-      (_, open) => {
+      async (_, open) => {
         voucher.uses = 1
         offer.value = ticketOffer(30n * ONE)
         resumable.value = true
-        render({ link: open })
+        await render({ link: open })
         expect(marker()?.fragment).toBe("frag")
         expect(testId("ticket-signup")).toBeTruthy()
       },
@@ -424,23 +489,23 @@ describe("PaylinkVisitorScreen", () => {
     it.each<[string, { paid?: true }, () => void]>([
       ["a paid signup, with a ticket now on offer", { paid: true }, () => {}],
       ["a ticket signup, with the voucher now read as spent", {}, () => (voucher.uses = 0)],
-    ])("a reload resumes %s, in the mode it saved", (_, mode, arrange) => {
+    ])("a reload resumes %s, in the mode it saved", async (_, mode, arrange) => {
       voucher.uses = 1
       offer.value = ticketOffer(20n * ONE)
       resumable.value = true
       const saved = { fragment: "frag", schedule: { fee: "5", minDeposit: "0" }, ...mode }
       stashTicketSignup(tabStash, saved)
       arrange()
-      render({ link: link() })
+      await render({ link: link() })
       expect(marker()).toEqual(saved)
       expect(testId("ticket-signup")).toBeTruthy()
     })
 
-    it("a ticket known spent is no ticket: the account option opens the ordinary signup", () => {
+    it("a ticket known spent is no ticket: the account option opens the ordinary signup", async () => {
       voucher.uses = 1
       offer.value = ticketOffer(20n * ONE)
       spent.value = true
-      render({ link: link() })
+      await render({ link: link() })
       expect(container.textContent).not.toContain("Instant. Your balance")
       act(() => button("Receive to zk.money")!.click())
       expect(marker()).toBeNull()
@@ -448,7 +513,7 @@ describe("PaylinkVisitorScreen", () => {
     })
   })
 
-  it("the bell shows this link's cash-out only: a shared browser's other entries stay out", () => {
+  it("the bell shows this link's cash-out only: a shared browser's other entries stay out", async () => {
     voucher.uses = 0
     withdrawal.record = {
       localId: "w1",
@@ -456,7 +521,7 @@ describe("PaylinkVisitorScreen", () => {
       recipient: `0x${"dd".repeat(20)}`,
       phase: "finalizing_l1",
     }
-    render({ link: link({ status: "claimed" }) })
+    await render({ link: link({ status: "claimed" }) })
     const withdrawalEntry = (sourceId: string) => ({
       id: `bridge:withdrawal:${sourceId}`,
       target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId },

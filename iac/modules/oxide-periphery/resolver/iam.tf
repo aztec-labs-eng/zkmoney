@@ -27,8 +27,9 @@ data "aws_iam_policy_document" "proxy_assume" {
 }
 
 resource "aws_iam_role" "gateway" {
-  name               = "${local.short}-gateway"
-  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+  name                 = "${local.short}-gateway"
+  assume_role_policy   = data.aws_iam_policy_document.lambda_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 resource "aws_iam_role_policy_attachment" "gateway_vpc" {
   role       = aws_iam_role.gateway.name
@@ -45,8 +46,9 @@ resource "aws_iam_role_policy" "gateway_secrets" {
 }
 
 resource "aws_iam_role" "origin_authorizer" {
-  name               = "${local.short}-origin-authorizer"
-  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+  name                 = "${local.short}-origin-authorizer"
+  assume_role_policy   = data.aws_iam_policy_document.lambda_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 resource "aws_iam_role_policy_attachment" "origin_authorizer_logs" {
   role       = aws_iam_role.origin_authorizer.name
@@ -54,8 +56,9 @@ resource "aws_iam_role_policy_attachment" "origin_authorizer_logs" {
 }
 
 resource "aws_iam_role" "db_proxy" {
-  name               = "${local.short}-db-proxy"
-  assume_role_policy = data.aws_iam_policy_document.proxy_assume.json
+  name                 = "${local.short}-db-proxy"
+  assume_role_policy   = data.aws_iam_policy_document.proxy_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 resource "aws_iam_role_policy" "db_proxy_secret" {
   name = "${local.name}-db-proxy-secret"

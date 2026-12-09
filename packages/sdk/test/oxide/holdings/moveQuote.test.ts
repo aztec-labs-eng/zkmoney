@@ -27,6 +27,7 @@ import {
   VAULT,
   vaultHolding,
 } from "./holdingFixtures.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
 const NOW = 1_800_000_000n
@@ -89,7 +90,7 @@ function fakeChain({
       case "latestRoundData":
         return [0n, ETH_USD, 0n, NOW, 0n]
       case "decimals":
-        return 18
+        return address === FEED ? 8 : 18
       case "asset":
         return USDS
       case "balanceOf": {
@@ -123,7 +124,7 @@ function fakeChain({
       },
     ]
   }
-  return {
+  return withMulticall({
     routes,
     getChainId: async () => 1,
     readContract,
@@ -134,7 +135,7 @@ function fakeChain({
       return block
     },
     estimateMaxPriorityFeePerGas: async () => PRIORITY_FEE,
-  } as unknown as PublicClient
+  }) as unknown as PublicClient
 }
 
 /** The wallet's tip for the release, paid in a token worth `usdPerToken`. */

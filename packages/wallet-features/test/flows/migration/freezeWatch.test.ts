@@ -25,6 +25,25 @@ describe("watchForFreeze", () => {
     expect(isFrozen).toHaveBeenCalledTimes(3)
   })
 
+  it("reports a freeze in the poll that reads it, while another portal's read keeps failing", async () => {
+    vi.useFakeTimers()
+    const isFrozen = vi.fn(async ({ portal }: { portal: string }) => {
+      if (portal === "0xa") throw new Error("reverts")
+      return true
+    })
+    const onFrozen = vi.fn()
+    watchForFreeze(
+      {} as never,
+      [tuple("0xa"), tuple("0xb")],
+      onFrozen,
+      createPace(),
+      1_000,
+      isFrozen,
+    )
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onFrozen).toHaveBeenCalledTimes(1)
+  })
+
   it("reports nothing after it is stopped", async () => {
     vi.useFakeTimers()
     const onFrozen = vi.fn()

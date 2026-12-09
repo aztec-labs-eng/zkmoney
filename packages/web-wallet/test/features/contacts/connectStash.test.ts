@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ERR_INVALID,
-  ERR_TAG_MISMATCH,
-  decodeInline,
-  encodeInline,
-  type Contact,
-} from "@obsidion/front-core"
+import { decodeInline, encodeInline, type Contact } from "@obsidion/front-core"
 import {
   CONNECT_STASH_KEY,
   captureConnectStash,
@@ -135,7 +129,7 @@ describe("previewConnect", () => {
       ...previewDeps(),
       verifyTag: async () => ({ l2Address: "0x" + "9".repeat(64) }),
     })
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
   })
 
   it("an unregistered tag proceeds unverified", async () => {
@@ -174,11 +168,11 @@ describe("previewConnect", () => {
   it("maps garbage payloads and packets to the invalid error", async () => {
     expect(await previewConnect("https://example.com/nope", previewDeps())).toEqual({
       kind: "error",
-      message: ERR_INVALID,
+      code: "connect.invalid",
     })
     expect(await previewConnect(stashToPayload({ hash: "#AAAA" }), previewDeps())).toEqual({
       kind: "error",
-      message: ERR_INVALID,
+      code: "connect.invalid",
     })
   })
 
@@ -258,7 +252,7 @@ describe("confirmConnect", () => {
       }),
     )
     await settle()
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sent).toEqual([])
   })
 
@@ -275,23 +269,31 @@ describe("confirmConnect", () => {
   })
 
   it.each([
-    ["an undeliverable", async () => ({ ok: false, reason: "recipient-not-reachable" })],
+    [
+      "an undeliverable",
+      async () => ({ ok: false, reason: "recipient-not-reachable" }),
+      /connect-?back undeliverable/i,
+    ],
     [
       "a throwing",
       async () => {
         throw new Error("network down")
       },
+      /^\[messaging\.failed\]$/,
     ],
-  ])("%s send still reports the contact as added, and is logged", async (_, sendConnectBack) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
-    const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
-    await settle()
-    expect(result.kind).toBe("added")
-    expect(contacts).toHaveLength(1)
-    expect(warn.mock.calls.some(([msg]) => /connect-?back/i.test(String(msg)))).toBe(true)
-    warn.mockRestore()
-  })
+  ])(
+    "%s send still reports the contact as added, and is logged",
+    async (_, sendConnectBack, logged) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+      const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
+      await settle()
+      expect(result.kind).toBe("added")
+      expect(contacts).toHaveLength(1)
+      expect(warn.mock.calls.some(([msg]) => logged.test(String(msg)))).toBe(true)
+      warn.mockRestore()
+    },
+  )
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(

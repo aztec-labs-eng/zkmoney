@@ -1,6 +1,6 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { Page, Session } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving } from "./useBackupRotations"
 
 /**
@@ -14,5 +14,7 @@ export function useBalanceMovingPause(
     session,
     useStore(session.identity, (s) => s.value?.address),
   )
-  return (run) => (moving ? session.page.platform.errors.notice(balanceMovingCopy) : run())
+  const { errors } = session.page.platform
+  return (run) =>
+    moving ? errors.report(new WalletError("backupPasskey.balanceMoving"), "action:wait") : run()
 }

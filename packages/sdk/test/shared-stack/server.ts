@@ -105,7 +105,7 @@ async function health() {
     ),
   )
   // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
-  await execFileAsync("pgrep", ["-f", "[o]xide-relayer/dest/bin/oxide-relayer.js"])
+  await execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"])
   const header = (await node.getBlockData("latest"))?.header
   if (!header) throw new Error("Node has no latest block")
   const timestamp = Number(header.globalVariables.timestamp)

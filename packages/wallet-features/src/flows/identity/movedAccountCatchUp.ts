@@ -25,6 +25,7 @@ import {
   type TransferScanDeps,
   type WalletIdentity,
   type WalletPlatform,
+  type Write,
 } from "@obsidion/front-core/headless"
 import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
 import {
@@ -37,6 +38,9 @@ import {
   type AdoptionAuth,
   type SignInDeps,
 } from "./passkeyAccount"
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 type ValueOf<S> = S extends Service<infer V> ? V : never
 type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
@@ -70,13 +74,13 @@ export interface CatchUpAuth
 
 /** What the catch-up reads and writes of its session; a front passes its own, with more. */
 export interface CatchUpSession
-  extends Pick<Session, "identity" | "backupRotations" | "accountRecord"> {
+  extends Pick<Session, "identity" | "backupRotations" | "accountRecord" | "rotationMarks"> {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
   page: Session["page"] &
     RegistrationPage &
     Pick<Page, "oxideGenerations" | "readAuthKeys"> & {
-      platform: Pick<WalletPlatform, "errors" | "storage" | "generations">
+      platform: Pick<WalletPlatform, "storage" | "generations">
     }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
@@ -97,9 +101,11 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   signInDeps: (session: S) => SignInDeps
   /** Saves `snapshot` to the signed-in account's record. */
   applySnapshot: (session: S, snapshot: ReturnType<typeof accountSaved>) => Promise<unknown>
+  /** `stage` writes in the identity's transaction, on the committed namespace's database. */
   saveIdentity: (
     page: S["page"],
     identity: WalletIdentity,
+    stage: (w: Write) => Promise<void>,
     stillOwns?: () => boolean,
   ) => Promise<void>
   /** Reloads the page into `address` when the session switched to it. */
@@ -248,9 +254,9 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   // Written only while this commit still owns the session.
   try {
     await committed.sessionLock(async () => {
-      if (!held()) throw page.platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
       await moveIdentity(session, deps, moved.address, held)
-      if (!held()) throw page.platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
     })
   } catch (err) {
     throw markCommitted(err)
@@ -259,7 +265,10 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   deps.reload(session, moved.address)
 }
 
-/** The identity row follows the account; a row naming the address already, or none, stays. */
+/**
+ * The identity row follows the account, with the rotation mark that keeps what the old address
+ * settled in the same write; a row naming the address already, or none, stays.
+ */
 async function moveIdentity<S extends CatchUpSession>(
   session: S,
   deps: Pick<CatchUpDeps<S>, "saveIdentity">,
@@ -268,7 +277,14 @@ async function moveIdentity<S extends CatchUpSession>(
 ): Promise<void> {
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
-  await deps.saveIdentity(session.page, { ...identity, address }, stillOwns)
+  const { rotationMarks } = session
+  await rotationMarks.ready
+  await deps.saveIdentity(
+    session.page,
+    { ...identity, address },
+    (w) => rotationMarks.moved(identity.address, address, w),
+    stillOwns,
+  )
 }
 
 /**
@@ -294,7 +310,7 @@ async function finishSwitch<S extends CatchUpSession>(
   const staleIdentity = before !== undefined && !sameAddress(before, address)
   if (passkeys === undefined && !staleSnapshot && !staleIdentity) return
   await session.sessionLock(async () => {
-    if (!owns()) throw session.page.platform.errors.sessionChanged()
+    if (!owns()) throw sessionChanged()
     if (passkeys) {
       await session.auth.recordRecoveryMetadata(
         recoveryRecord({ ...record, passkeys }, address, slot),
@@ -303,7 +319,7 @@ async function finishSwitch<S extends CatchUpSession>(
     }
     if (staleSnapshot) await deps.applySnapshot(session, snapshot)
     if (staleIdentity) await moveIdentity(session, deps, address, owns)
-    if (!owns()) throw session.page.platform.errors.sessionChanged()
+    if (!owns()) throw sessionChanged()
   })
   if (passkeys) markMovedAccount(session.page.platform.storage, address)
   deps.reload(session, address)

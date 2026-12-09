@@ -1,23 +1,23 @@
 /** The page's wallet request as a sheet renders it: the stall that offers a way back, and the refusal. */
-import { useEffect, useState } from "react"
-import { WALLET_PROMPT_STALL_MS } from "@obsidion/front-core"
+import { useState } from "react"
+import { memoryStore, WALLET_PROMPT_STALL_MS } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "./session"
 
-/** True once `waiting` has held for `ms` without a break. */
-export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_MS): boolean {
-  const [stalled, setStalled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (!waiting) {
-      setStalled(false)
-      return
-    }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const timer = setTimeout(() => setStalled(true), ms)
-    return () => clearTimeout(timer)
-  }, [waiting, ms])
-  return waiting && stalled
+/** Read while nothing waits, so the page's clock ticks only during a wait. */
+const NO_CLOCK = memoryStore(0).readonly
+
+/**
+ * True once `waiting` has held without a break for longer than WALLET_PROMPT_STALL_MS on the page's
+ * clock, which says so 30 to 31 s into the wait. The wait's first tick is kept until it ends.
+ */
+export function useWalletPromptStall(waiting: boolean): boolean {
+  const { page } = useSession()
+  const tick = useStore(waiting ? page.seconds : NO_CLOCK)
+  const [since, setSince] = useState<number>()
+  if (!waiting && since !== undefined) setSince(undefined)
+  if (waiting && since === undefined) setSince(tick)
+  return waiting && since !== undefined && tick - since > WALLET_PROMPT_STALL_MS
 }
 
 /** The page's wallet request as a sheet sees it. */
@@ -28,6 +28,7 @@ export function useWalletPrompt() {
     ...prompt,
     /** A request is begun and not yet answered. */
     open: open !== undefined,
-    openElsewhere: open?.abandoned ? prompt.openElsewhere() : undefined,
+    /** The wallet holds a request the sheet stopped waiting on, so a new one is refused. */
+    openElsewhere: open?.abandoned === true,
   }
 }

@@ -25,6 +25,23 @@ export const OldLinks: Story = {
   },
 }
 
+/** `tone="alert"`: something didn't work, as when a backup is refused at sign-up. */
+export const Alert: Story = {
+  args: {
+    tone: "alert",
+    title: "Your backup landed in Apple Passwords",
+    children: "That's where your sign-up passkey already is. Pick somewhere else.",
+  },
+}
+
+/** B6: a hint with no title, under the keys it names. */
+export const Untitled: Story = {
+  args: {
+    children:
+      "When your browser asks, pick your Apple Passwords passkey, not the new security key.",
+  },
+}
+
 export const QuickCleanup: Story = {
   args: {
     title: "Quick cleanup",

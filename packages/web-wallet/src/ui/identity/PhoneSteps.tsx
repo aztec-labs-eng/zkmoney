@@ -14,7 +14,6 @@ import {
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../parts/TipRow"
@@ -27,7 +26,7 @@ import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSh
 import { useAnalytics } from "../../lib/analytics"
 import { phoneHandoffShown } from "../../telemetry/phoneHandoffTelemetry"
 
-const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
+export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "computer": "fingerprint",
   "1password": "lock",
   "proton": "lock",
@@ -126,21 +125,15 @@ function WarningMark() {
 export function KeyWarningLine({
   warning,
   testId = "phone-steps-key-warning",
-  link = false,
 }: {
   warning: { label: string; note: string; models?: string }
   testId?: string
-  /** Drawn as a help link, beside another one in a picker card. */
-  link?: boolean
 }) {
   return (
     <TipRow
       testId={testId}
-      className={
-        link ? "ww-phone-steps__tiprow ww-phone-steps__tiprow--link" : "ww-phone-steps__tiprow"
-      }
-      {...(link && { labelClassName: "zkm-sheet-link" })}
-      mark={link ? null : <Icon name="info-circle" size={14} />}
+      className="ww-phone-steps__tiprow"
+      mark={<Icon name="info-circle" size={14} />}
       label={warning.label}
     >
       <strong>{warning.label}</strong>
@@ -223,6 +216,7 @@ export function PhoneSteps({
   busy,
   warning,
   tag,
+  title = SIGN_UP_SHEET_COPY.title,
 }: {
   /** The option picked, the managers behind it, and the warning the running sheet then shows. */
   onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
@@ -251,6 +245,8 @@ export function PhoneSteps({
   warning?: string
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
+  /** The heading, where the work under it is no longer the passkey. */
+  title?: string
 }) {
   const pickerLabel = useId()
   const analytics = useAnalytics()
@@ -263,7 +259,6 @@ export function PhoneSteps({
       preferred: openOn,
       reopened,
       refusals,
-      backupAddable: backupPasskeySettingsEnabled,
       phoneLink: phoneLink !== undefined,
     })
   }
@@ -282,7 +277,7 @@ export function PhoneSteps({
         <Icon name="key" size={28} color="#fff" />
       </span>
       <div className="ww-phone-steps__heading">
-        <p className="ww-phone-steps__hero-title">{SIGN_UP_SHEET_COPY.title}</p>
+        <p className="ww-phone-steps__hero-title">{title}</p>
         {pill}
       </div>
       {details}

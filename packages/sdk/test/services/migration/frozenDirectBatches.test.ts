@@ -19,7 +19,11 @@ function fixture() {
       runtime: { identity: "frozen", migration: route ?? undefined, build },
       owner: addr("0a"),
       destinationAsset: addr("55"),
-      destination: { portal: ROUTE.destinationPortal, factory: "0x01", rollupVersion: 5n },
+      destination: {
+        portal: ROUTE.destinationPortal,
+        generation: { depositSIPAFactory: "0x01" },
+        rollupVersion: 5n,
+      },
       registered: { user: AztecAddress.ZERO, policy: {} },
     } as never)
   return { make, build }

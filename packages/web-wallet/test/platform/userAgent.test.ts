@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The page's browser claims and phone reach: probed once, when a view first reads them. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
+import { phoneReach, userAgentClaims, userAgentInfoSoon } from "../../src/platform/userAgent"
 import { testQuery } from "../support/query"
 
 const MAC =
@@ -44,6 +44,53 @@ it("takes the string's claims after a bounded wait, and Client Hints' once they 
   answer({ platformVersion: "26.0.0" })
   await vi.advanceTimersByTimeAsync(0)
   expect(claims.get()).toMatchObject({ osVersionFromHints: true })
+})
+
+it("takes Client Hints for a prompt when they answer within the wait, and leaves no timer behind", async () => {
+  getHighEntropyValues.mockResolvedValueOnce({ platformVersion: "26.4.1" })
+  expect(await userAgentInfoSoon()).toMatchObject({
+    osVersionReported: "26.4.1",
+    osVersionFromHints: true,
+  })
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it("keeps the string's claims for a prompt when Client Hints settle late, however they settle", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  for (const late of ["resolve", "reject"] as const) {
+    let settle!: () => void
+    getHighEntropyValues.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          settle =
+            late === "resolve"
+              ? () => resolve({ platformVersion: "26.4.1" })
+              : () => reject(new Error("late"))
+        }),
+    )
+    const reading = userAgentInfoSoon()
+    await vi.advanceTimersByTimeAsync(1_000)
+    settle()
+    await vi.advanceTimersByTimeAsync(0)
+    const info = await reading
+    expect(info.osVersionReported).toBe("10.15.7")
+    expect(info.osVersionFromHints).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
+it("keeps the string's claims for a prompt when the Client Hints read throws, and leaves no timer behind", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.stubGlobal("navigator", {
+    userAgent: MAC,
+    get userAgentData() {
+      throw new Error("no hints")
+    },
+  })
+  const info = await userAgentInfoSoon()
+  expect(info).toMatchObject({ osFamily: "macos", osVersionReported: "10.15.7" })
+  expect(info.osVersionFromHints).toBeUndefined()
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 it("probes the phone reach once per page, and reads a failed probe as unknown", async () => {

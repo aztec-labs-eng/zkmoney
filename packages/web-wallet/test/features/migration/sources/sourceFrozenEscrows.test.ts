@@ -5,7 +5,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SessionChangedError } from "../../../../src/platform/auth/sessionErrors"
 import { stillCommitted } from "../../../../src/session/stillCommitted"
 
 const h = vi.hoisted(() => ({
@@ -70,7 +69,6 @@ const own = {
     config: { l1ChainId: 31337 },
     platform: {
       session: { stillCommitted },
-      errors: { sessionChanged: () => new SessionChangedError() },
       storage: {
         account: {
           readOtherDatabases: async <T>(read: (db: unknown[]) => T) => {
@@ -111,7 +109,7 @@ describe("sourceLinkRows", () => {
     h.onOtherRead = () => {
       h.storageId = "acct-b"
     }
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.decodes).toBe(0)
   })
 
@@ -120,12 +118,12 @@ describe("sourceLinkRows", () => {
     h.onDecode = () => {
       h.storageId = "acct-b"
     }
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
   })
 
   it("reads nothing for another account", async () => {
     h.storageId = "acct-b"
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.reads).toBe(0)
   })
 })
@@ -197,7 +195,7 @@ describe("markRefundedSourceLinks", () => {
       h.storageId = "acct-b"
       return ["0xa"]
     })
-    await expect(mark()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(mark()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.marked).toEqual([])
   })
 })

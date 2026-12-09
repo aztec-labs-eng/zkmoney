@@ -123,6 +123,7 @@ const directories: Record<UnitKind, string> = {
   forwardingTable: 'forwarding-table',
   operator: 'resolver-operator',
   feature: 'feature',
+  fees: 'fees',
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
@@ -136,19 +137,13 @@ const kindNames: Record<UnitKind, string> = {
   forwardingTable: 'forwarding table',
   operator: 'resolver operator',
   feature: 'feature',
+  fees: 'fees',
   entry: 'deployment',
 };
 
 // The catalog directory, under the environment, that holds one unit's revisions and its current.json.
 export function unitDirectory(kind: UnitKind, id: string): string {
   return `deployments/${directories[kind]}/${parseUnitId(kind, id)}`;
-}
-
-// The unit of a catalog key relative to the environment's prefix: a unit's directory, or a revision in it.
-export function unitOfKey(relative: string): { kind: UnitKind; id: string } | undefined {
-  const match = /^deployments\/([a-z-]+)\/([a-z0-9-]+)(?:\/[a-f0-9]{64}\.json)?$/.exec(relative);
-  const kind = match ? (Object.keys(directories) as UnitKind[]).find(item => directories[item] === match[1]) : undefined;
-  return kind ? { kind, id: match![2]! } : undefined;
 }
 
 // A reference to one revision of a unit of this kind: deployments/<directory>/<id>/<sha256>.json and nothing deeper,

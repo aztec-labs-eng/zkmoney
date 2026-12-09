@@ -94,6 +94,18 @@ describe("depositExitOffer", () => {
   it("offers nothing before the stuck clock runs out", () => {
     expect(depositExitOffer(stuck, { processing: cleared, now: stuck.startTime })).toBeNull()
   })
+
+  it("offers only Recover, at once, for a registration whose address no longer derives", () => {
+    const retired = { processing: cleared, registration: registration({ retiredAt: 1 }) }
+    expect(depositExitOffer(stuck, { ...retired, now: stuck.startTime })).toMatchObject({
+      reason: "unsweepable",
+      canSweep: false,
+      action: "recover",
+    })
+    expect(depositDetailOffer(stuck, { ...retired, now: NOW })).toMatchObject({ canSweep: false })
+    const recovered = { ...stuck, phase: "recovered" } as SipaDeposit
+    expect(depositExitOffer(recovered, { ...retired, now: NOW })).toBeNull()
+  })
 })
 
 describe("depositDetailOffer", () => {

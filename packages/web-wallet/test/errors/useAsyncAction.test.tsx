@@ -1,18 +1,18 @@
 /** `busy` follows the latest run: an earlier run settling under a newer one does not clear it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-
 const { AnalyticsContext } = await import("../../src/lib/analytics")
+const { ErrorModalContext } = await import("../../src/errors/errorModal")
 const { useAsyncAction } = await import("../../src/ui/parts/hooks")
 const { testAnalytics } = await import("../support/analytics")
+const { testErrors } = await import("../support/errors")
 
 let latest: ReturnType<typeof useAsyncAction>
 function Probe() {
@@ -29,7 +29,9 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <AnalyticsContext.Provider value={testAnalytics()}>
-        <Probe />
+        <ErrorModalContext.Provider value={testErrors()}>
+          <Probe />
+        </ErrorModalContext.Provider>
       </AnalyticsContext.Provider>,
     ),
   )

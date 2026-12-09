@@ -34,6 +34,8 @@ describe("public-key recovery", () => {
     const b = new FakePasskeyCeremony()
     const first = await assertion(a, (await a.create(request)).credentialId, 1)
     const second = await assertion(b, (await b.create(request)).credentialId, 2)
-    await expect(recoverPubkeyFromAssertions(first, second)).rejects.toThrow(/ambiguous/)
+    await expect(recoverPubkeyFromAssertions(first, second)).rejects.toMatchObject({
+      code: "passkey.keyUnrecovered",
+    })
   })
 })

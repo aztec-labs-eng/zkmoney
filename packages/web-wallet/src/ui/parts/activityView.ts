@@ -156,15 +156,13 @@ export function depositRowAmount(
   exitable: boolean,
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
-  /** The price a tag purchase row lists for this deposit, which the figure adds to its net. */
-  tagPrice = 0n,
 ): string {
   const amounts = depositAmounts(record, decimals)
   const gross = depositGrossFigure(record, "row", decimals)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${usdFigure(formatUnits(amounts.netAtomic + tagPrice, decimals ?? DEFAULT_DECIMALS))}`
+    return `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
@@ -225,7 +223,7 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
 type LinkItem = Extract<FeedItem, { kind: "link" }>
 
 /** A created link as its row and detail sheet show it. */
-export function linkRowView(item: LinkItem): ActivityRowView {
+export function linkRowView(item: LinkItem, now: number): ActivityRowView {
   const { link, view, op } = item
   const status = FUNDING_STATUS[item.funding]
   const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
@@ -233,7 +231,7 @@ export function linkRowView(item: LinkItem): ActivityRowView {
     id: item.id,
     counterparty: PAYLINK_ROW_TITLE[view.kind],
     avatarIcon: "link",
-    timestamp: rowTimestamp(link.timestamp),
+    timestamp: rowTimestamp(link.timestamp, now),
     timestampMs: link.timestamp,
     amount: `-${usdCents(item.amount)}`,
     statusLabel: view.state && PAYLINK_ROW_STATUS[view.state],
@@ -256,11 +254,11 @@ export function linkRowView(item: LinkItem): ActivityRowView {
 export type RowItem = TxItem | LinkItem
 
 /** A row item as its row and detail sheet show it. */
-export const rowView = (item: RowItem): ActivityRowView =>
-  item.kind === "link" ? linkRowView(item) : txRowView(item)
+export const rowView = (item: RowItem, now: number): ActivityRowView =>
+  item.kind === "link" ? linkRowView(item, now) : txRowView(item, now)
 
 /** A transaction item as its row and detail sheet show it. */
-export function txRowView(item: TxItem): ActivityRowView {
+export function txRowView(item: TxItem, now: number): ActivityRowView {
   const { tx, link } = item
   const doubler = isDoublerTransaction(tx)
   const counterparty = link
@@ -292,7 +290,7 @@ export function txRowView(item: TxItem): ActivityRowView {
       : doubler
       ? "coins"
       : undefined,
-    timestamp: rowTimestamp(tx.timestamp),
+    timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,
     statusLabel,

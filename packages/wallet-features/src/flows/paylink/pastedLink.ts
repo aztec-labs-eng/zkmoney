@@ -19,16 +19,27 @@ export function pastedLinkRoute(text: string): string | null {
   const fragment = t.includes("#") ? t.slice(t.indexOf("#") + 1) : t
   if (!fragment) return null
   const short = decodeLinkFragment(fragment)
-  if (short) return short.kind === LinkKind.Request ? `/request#${fragment}` : `/link#${fragment}`
+  if (short) {
+    const opensLink = short.kind === LinkKind.Paylink || short.kind === LinkKind.Doubler
+    return opensLink ? `/link#${fragment}` : `/request#${fragment}`
+  }
   // A paste that is not a paylink or a doubler may be a request.
-  const paylink = bestEffortSync(() => {
-    decodePaylinkInline(fragment)
-    return true
-  }, false)
-  const doubler = bestEffortSync(() => {
-    decodeDoublerInline(fragment)
-    return true
-  }, false)
+  const paylink = bestEffortSync(
+    "unknown",
+    () => {
+      decodePaylinkInline(fragment)
+      return true
+    },
+    false,
+  )
+  const doubler = bestEffortSync(
+    "unknown",
+    () => {
+      decodeDoublerInline(fragment)
+      return true
+    },
+    false,
+  )
   if (doubler) return `/link#${fragment}`
   if (paylink) return `/link#${fragment}`
   try {

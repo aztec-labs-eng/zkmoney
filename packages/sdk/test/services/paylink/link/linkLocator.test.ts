@@ -5,6 +5,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { classOnlyAddresses } from "../../../../src/services/helpers/contractClasses.js"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -13,7 +14,6 @@ import {
   LINK_SEED_BYTES,
   LinkKind,
   linkKeyFromSecret,
-  linkLocatorAddresses,
   linkSecret,
   MAX_LINK_PAYLOAD_BYTES,
   openLinkPayload,
@@ -114,15 +114,18 @@ describe("LinkLocator classes", () => {
     const bundled = await getContractInstanceFromInstantiationParams(service.artifact, {
       salt: new Fr(0n),
     })
-    const addresses = await linkLocatorAddresses(service)
+    const addresses = await classOnlyAddresses(service, DEFAULT_CONTRACTS.linkLocator)
     expect(addresses).toHaveLength(2)
     expect(addresses[0]!.equals(bundled.address)).toBe(true)
     expect(addresses[1]!.equals(bundled.address)).toBe(false)
   })
 
   it("reads the bundled instance alone with no contract service", async () => {
-    const [bundled] = await linkLocatorAddresses(await locatorService())
-    const addresses = await linkLocatorAddresses(bundledLinkLocator)
+    const [bundled] = await classOnlyAddresses(
+      await locatorService(),
+      DEFAULT_CONTRACTS.linkLocator,
+    )
+    const addresses = await classOnlyAddresses(bundledLinkLocator, DEFAULT_CONTRACTS.linkLocator)
     expect(addresses).toHaveLength(1)
     expect(addresses[0]!.equals(bundled!)).toBe(true)
   })

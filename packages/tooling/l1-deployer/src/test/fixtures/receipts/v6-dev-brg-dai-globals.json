@@ -1,0 +1,118 @@
+{
+  "kind": "bridge",
+  "id": "brg-dai-globals",
+  "environment": "v6-dev",
+  "stage": "verified",
+  "anchorSha256": "0fedb4ad5c04781a7069920e456ad8bfcd2b6e6966a1fd2aa88d2b433d2624e4",
+  "previous": null,
+  "requires": {},
+  "workspace": "v6-dev",
+  "sourceCommit": "27a222631d6078d7cddf083dbabb6d8dd3947d6f",
+  "ownerCalls": {
+    "setFlowPricing0": {
+      "address": "0x4618dfd933a1f7eab69fb1e34827102ec4a4af63",
+      "transactions": []
+    },
+    "setFlowPricing1": {
+      "address": "0x4618dfd933a1f7eab69fb1e34827102ec4a4af63",
+      "transactions": []
+    },
+    "setFlowPricing2": {
+      "address": "0x4618dfd933a1f7eab69fb1e34827102ec4a4af63",
+      "transactions": []
+    },
+    "setFlowPricing3": {
+      "address": "0x4618dfd933a1f7eab69fb1e34827102ec4a4af63",
+      "transactions": []
+    },
+    "setStablecoinPricing": {
+      "address": "0xa75227f2936e11121b831740cdfed2d8c8d9e5e0",
+      "transactions": [
+        "0xe06e62eba62bc6bdbb0e56896f5228e185588ff83cd98bd9d811180d37e095fd"
+      ]
+    }
+  },
+  "bridgesFile": {
+    "url": "https://v6-dev.oxide.dev.zk.money/v6/v6-dev/bridges/releases.json",
+    "sha256": "cfd493157836e4dc0a287718d091a6bc0b257738a20fb64e5a00cf2836a17854",
+    "deploymentId": "dep-globals"
+  },
+  "seed": {
+    "path": "oxide-poc/v6-dev/deployments/seeds/bridges/brg-dai-globals/6b88fb6b6db939f8751846e168678cb45be96aa9887d7af574ce2177d6ee5da2.json",
+    "sha256": "6b88fb6b6db939f8751846e168678cb45be96aa9887d7af574ce2177d6ee5da2"
+  },
+  "l1ChainId": 11155111,
+  "l1GenesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+  "rollupVersion": "679261766",
+  "rollup": "0x1f435a7F2dA358caF887A470FAeEE7d5D5f4eFBA",
+  "portal": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+  "portalCodeHash": "0x0088fe525c07e9680d26b91ca9f3d0ee793e54dc19d2411b4946deb11c62d453",
+  "token": "0x19df4a32108ef22884755eafe1b309d7be6a72d9c3ac0a070e12b0a16939f33c",
+  "underlying": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+  "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+  "txAmountCap": "5166000000000000000000",
+  "deployedAtBlock": "12204593",
+  "l2TokenImmutables": {
+    "portal": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+    "teeRegistry": "0x2f4c4f4586368289792c9b46c519f316fa79b8bc",
+    "name": "Oxide Dev DAI",
+    "symbol": "OXDAI",
+    "decimals": 18,
+    "maxNoteAmount": "5166000000000000000000"
+  },
+  "teeRegistry": "0x2f4c4f4586368289792c9b46c519f316fa79b8bc",
+  "portalFactory": "0xd094caaf6344fc28aee4b78827630e56578c85bc",
+  "portalOwner": "0x5ee9e77baa272deeb932edd917ede5457195b1a0",
+  "proverSubsidy": "0x057579408c4730d8a398e0bf576468da285f8618",
+  "firstProverProofSubmitter": "0x65a85021942e5bf4cb6b6dea7460c2ac532afa4f",
+  "frozenNotesRefundVerifier": "0x785016fef6fe469051384c8f2b612c8d9126ca3e",
+  "frozenDepositsRefundVerifier": "0x3626937612bd0be802197955930c86a2fc0c57f1",
+  "unprocessedDepositRefundVerifier": "0x3b029fa5028fe7c579b70f2ecdb970ae714c809e",
+  "frozenNotesRefundVkSha256": "7eb20a895fc3a75ace09796385d84e05f75228de0e5b838e13f5ee44a1e43772",
+  "frozenDepositsRefundVkSha256": "071dc869b6946c05dae3402b7a7b62a37204c652fcb09507562186ace4ac2fcd",
+  "unprocessedDepositRefundVkSha256": "15ad2311cf674596c077d20cdabed5220483103558f8071546c07fd40b411b37",
+  "withdrawalSubsidy": "0x4618dfd933a1f7eab69fb1e34827102ec4a4af63",
+  "withdrawalPriceFeed": "0x694aa1769357215de4fac081bf1f309adc325306",
+  "plainWithdrawalExecutor": "0x24f996730ce08d7bbe803ef4ee9702ee62f09ce3",
+  "stablecoinWithdrawalExecutor": "0x30429336725500a885e8d8551feab6f0b3f94b4c",
+  "stablecoinWithdrawalSubsidy": "0xa75227f2936e11121b831740cdfed2d8c8d9e5e0",
+  "fpcFunder": "0xda9e396886dff5726e058d3f60410eabd406a1d0",
+  "claimFpc": {
+    "beneficiary": "0x0a5f4c297d20b7571b8c82430121d7b55dae095f76961e6ad24595788564667c",
+    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "salt": "0x00bd941d12ea34d8f4d2f762adc1d777762a0c9a37a02eae8b0a20eff99f7bb4",
+    "passwordHash": "0x010fd05bb054c45cef9a0ad319ce211a3db1ef778ceef356e8b845d74b84cd62"
+  },
+  "gadgetDeployment": {
+    "plainWithdrawalExecutor": {
+      "blockNumber": "12204608",
+      "transactionHash": "0xdf20120a935686df4c2ae92e9c753f43ea0556ef513c39fe832ca9b8e7d6ed29",
+      "blockHash": "0x24764851de8b4b26da4adf89bf67b9e03c3a0fc96b1c8111d9a96a756bb70320",
+      "codeHash": "0xd56131e02819ff4052efbd0bfc69cff9142c1bd0271f3d7d62213b2eef8ce93f"
+    },
+    "withdrawalSubsidy": {
+      "blockNumber": "12204608",
+      "transactionHash": "0xdf20120a935686df4c2ae92e9c753f43ea0556ef513c39fe832ca9b8e7d6ed29",
+      "blockHash": "0x24764851de8b4b26da4adf89bf67b9e03c3a0fc96b1c8111d9a96a756bb70320",
+      "codeHash": "0xfb11de1f9438d35dc7e03c2ce20ff19fbedd5d4dba916c8d160b13d3f1bd1dd6"
+    },
+    "stablecoinWithdrawalExecutor": {
+      "blockNumber": "12204608",
+      "transactionHash": "0x52e527429ff3fa6904244ecfc9f57885abaa2354664d570813f1181be0a6005f",
+      "blockHash": "0x24764851de8b4b26da4adf89bf67b9e03c3a0fc96b1c8111d9a96a756bb70320",
+      "codeHash": "0x618aaebe07efcdc2eb56f7dd80e54861a857ca01f9cb8bc67582998bb0882536"
+    },
+    "stablecoinWithdrawalSubsidy": {
+      "blockNumber": "12205815",
+      "transactionHash": "0xf97c53a70da79208dc1e3314a16a0fbf42dd6dabe409ac9235089bf959664fdd",
+      "blockHash": "0xd167c477ab4c01eca79b60fd974c7a237632e94bf7ee904d4a1e0a1763de0533",
+      "codeHash": "0x38ccddc4f6eb24b6298b743955e6942382ce90726cc849c60728f4174c579c53"
+    },
+    "fpcFunder": {
+      "blockNumber": "12204600",
+      "transactionHash": "0x00e492920fdc3b15df75795eefa864859d96c53e417383035a6217992e064319",
+      "blockHash": "0x5645d1e4334f7dc956906df36c40e265499105c018daa9f74d63b60ce022f04f",
+      "codeHash": "0x58e09f3b290ba531247afef84aef3f9f6a22aa587e47bf88eccfc961c88aae03"
+    }
+  }
+}

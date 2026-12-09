@@ -39,7 +39,6 @@ variable "resolver" {
       image_digest            = string
       name_registry_address   = string
       resolver_address        = string
-      sipa_factory_address    = string
       deposit_token_addresses = list(string)
     }))
   })
@@ -93,11 +92,6 @@ variable "l1_observer" {
   default = null
 }
 
-variable "l1_observer_schedule_enabled" {
-  description = "Whether the observer's 5-minute schedule runs."
-  type        = bool
-}
-
 variable "l1_observer_token_symbols" {
   description = "Token symbols that get the observer's token balance alarms: the target's oxidePeriphery.l1ObserverTokenSymbols (targets/<target>.json)."
   type        = list(string)
@@ -105,6 +99,12 @@ variable "l1_observer_token_symbols" {
 
 variable "global_otel_endpoint" {
   description = "The global Aztec collector the environment's collector also forwards to. Null keeps it CloudWatch-only."
+  type        = string
+  default     = null
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role the services create. Null leaves the roles without one."
   type        = string
   default     = null
 }

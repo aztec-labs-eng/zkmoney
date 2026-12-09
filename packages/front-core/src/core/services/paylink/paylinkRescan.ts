@@ -35,7 +35,7 @@ import {
   payoutRow,
   TRANSFER_SCAN_REORG_MARGIN,
 } from "../transactions/TransferEventScanner"
-import { logger } from "../../../utils/logger"
+import { bestEffort, WalletError } from "../../../engine/errors"
 
 const CURSOR_PREFIX = "acct/paylinkRescanCursor/"
 
@@ -66,8 +66,8 @@ export interface PaylinkRescanDeps {
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
   fromBlock?: number
-  /** Stands in for a funding tx whose block time cannot be read. Defaults to Date.now. */
-  now?: () => number
+  /** The page's wall time, ms epoch: it stands in for a funding tx whose block time cannot be read. */
+  now: () => number
 }
 
 export interface PaylinkRescanResult {
@@ -127,10 +127,13 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     // A spent note is nullified: its windows no longer matter and can no longer be read.
     let note
     if (!spent) {
-      try {
-        note = await deps.paylinkService.sync_note(params)
-      } catch (err) {
-        logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
+      note = await bestEffort(
+        "paylink.noteUnread",
+        deps.paylinkService.sync_note(params).catch((error: unknown) => {
+          throw new WalletError("paylink.noteUnread", event.txHash, { cause: error })
+        }),
+      )
+      if (!note) {
         heldAt ??= event.blockNumber
         continue
       }
@@ -323,7 +326,7 @@ async function writePayout(
 }
 
 async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
-  return (await deps.source.blockTimestampMs(blockNumber)) ?? (deps.now ?? Date.now)()
+  return (await deps.source.blockTimestampMs(blockNumber)) ?? deps.now()
 }
 
 /** Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do. */

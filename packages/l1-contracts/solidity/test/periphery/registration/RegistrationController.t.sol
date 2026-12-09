@@ -2,11 +2,11 @@
 pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
-import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {Registration} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -26,11 +26,48 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
   }
 
-  function test_registerRejectsNonSIPACaller() external {
+  function test_registerRejectsASIPAOfAFactoryThatIsNotWhitelisted() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory proofs = _proofs(registrationData);
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, address(this)));
-    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+    RegistrationSIPAFactory other =
+      new RegistrationSIPAFactory(accountFactory, INameRegistry(address(nameRegistry)), namePortal, forwardingTable);
+    address sipa = other.deploySIPA(keccak256(registrationData), regRecovery, true);
+    Registration memory registration;
+
+    vm.prank(sipa);
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, sipa));
+    registrationController.register(
+      registration, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()), _noTerms()
+    );
+  }
+
+  function test_registerRejectsACloneThatTheWhitelistedFactoryDidNotDeploy() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory args = abi.encode(
+      SIPABase.Args({intentHash: keccak256(registrationData), recoveryCommitment: regRecovery, resweepable: true})
+    );
+    address clone = Clones.cloneWithImmutableArgs(registrationSIPAFactory.IMPLEMENTATION(), args);
+    Registration memory registration;
+
+    vm.prank(clone);
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, clone));
+    registrationController.register(
+      registration, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()), _noTerms()
+    );
+  }
+
+  function test_setRegistrationFactoryFollowsTheRegistryOwner() external {
+    address factory = makeAddr("factory");
+    address newOwner = makeAddr("newOwner");
+    vm.prank(OWNER);
+    nameRegistry.transferOwnership(newOwner);
+
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
+    registrationController.setRegistrationFactory(factory, true);
+
+    vm.prank(newOwner);
+    registrationController.setRegistrationFactory(factory, true);
+    assertTrue(registrationController.isRegistrationFactory(factory));
   }
 
   function test_claimForRejectsNonControllerCaller() external {
@@ -79,92 +116,5 @@ contract RegistrationControllerTest is RegistrationTestBase {
       )
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
-  }
-
-  function test_constructorRejectsZeroNamePortal() external {
-    vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);
-    new RegistrationController(
-      INameRegistry(address(nameRegistry)),
-      sipaFactory,
-      accountFactory,
-      INamePortal(address(0)),
-      IERC20(address(underlying)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
-    );
-  }
-
-  function test_seedsInitialBeneficiaryAsIdZero() external view {
-    assertEq(registrationController.beneficiaries(0), FEE_BENEFICIARY);
-    assertEq(registrationController.nextBeneficiaryId(), 1);
-    assertTrue(registrationController.isBeneficiary(FEE_BENEFICIARY));
-  }
-
-  function test_addBeneficiaryAssignsSequentialIds() external {
-    address funder2 = makeAddr("funder2");
-    vm.prank(OWNER);
-    uint256 id = registrationController.addBeneficiary(funder2);
-    assertEq(id, 1);
-    assertEq(registrationController.beneficiaries(1), funder2);
-    assertEq(registrationController.nextBeneficiaryId(), 2);
-    assertTrue(registrationController.isBeneficiary(funder2));
-  }
-
-  function test_addBeneficiaryRejectsZeroAddress() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.RegistrationController__ZeroBeneficiary.selector);
-    registrationController.addBeneficiary(address(0));
-  }
-
-  function test_unallowlistedBeneficiaryReverts() external {
-    address stranger = makeAddr("stranger");
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      REGISTRATION_FEE,
-      stranger,
-      NAME_PORTAL_RECIPIENT
-    );
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, stranger));
-    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
-  }
-
-  function test_feeRoutesToAllowlistedBeneficiary() external {
-    address funder2 = makeAddr("funder2");
-    vm.prank(OWNER);
-    registrationController.addBeneficiary(funder2);
-
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      REGISTRATION_FEE,
-      funder2,
-      NAME_PORTAL_RECIPIENT
-    );
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-    _sweepRegistration(
-      sipa,
-      registrationData,
-      _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
-      _noTerms()
-    );
-
-    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(funder2), REGISTRATION_FUNDER_CUT);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 }

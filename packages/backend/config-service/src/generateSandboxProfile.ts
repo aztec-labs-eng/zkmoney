@@ -59,7 +59,7 @@ const LIFESPAN_MS = 24 * 60 * 60 * 1000
  * entries are dereferenced during wallet boot — missing is fatal, not a warning.
  */
 const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
-  sponsorFPC: { instance: true, boot: true },
+  sponsorFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
   claimFpc: { instance: true, boot: true },
   passwordFPC: { instance: true, boot: false },
@@ -67,6 +67,7 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   paylinkEmail: { instance: false, boot: true },
   obsidionAccountAlpha: { instance: false, boot: true },
   linkLocator: { instance: false, boot: false },
+  noticeboard: { instance: false, boot: false },
 }
 
 /** Envelope entries the profile deliberately never carries. */
@@ -318,7 +319,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
         contracts,
-        vkeys: envelope.vkeys,
       },
     },
   }

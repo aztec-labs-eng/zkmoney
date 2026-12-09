@@ -21,6 +21,12 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
+    // Proposed: a backup add's move send.
+    "backup-move": {
+      live: "Moving",
+      failed: "Move failed",
+      busy: "Waiting for your move to finish",
+    },
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",
@@ -54,6 +60,18 @@ export default {
       settled: "Request link ready",
       failed: "Request link not published",
       busy: "Waiting for your request link",
+    },
+    "pay-details": {
+      live: "Saving",
+      settled: "Other ways to pay saved",
+      failed: "Other ways to pay not saved",
+      busy: "Waiting for your other ways to pay to save",
+    },
+    "split": {
+      live: "Publishing",
+      settled: "Split ready",
+      failed: "Split not published",
+      busy: "Waiting for your split",
     },
     "migration": {
       live: "Upgrading",
@@ -136,4 +154,11 @@ export default {
   migrationArrival: "Nothing moved. You can try again.",
   /** A transaction button's label while a transaction proves that no flow names. */
   busy: "Another transaction in progress…",
+  /** A backup add's move send as an operation's one line, after its verb ("Moving"). */
+  moves: {
+    // Proposed: a chunk the move sends to the two-key account.
+    toNewAccount: "{amount} to your new account",
+    // Proposed: a chunk Settings → Account history moves from the previous account.
+    fromPreviousAccount: "{amount} from your previous account",
+  },
 } as const

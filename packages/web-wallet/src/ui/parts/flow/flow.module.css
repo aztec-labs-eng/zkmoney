@@ -1,10 +1,13 @@
 /* Every step's card: the deposit sheet, with its corner buttons 24px in. Every phase of a step
-   swap decelerates on one easing. */
-.card.card {
+   swap decelerates on one easing. `.stepped` is a card of another shape that swaps the same way. */
+.card.card,
+.stepped {
   --flow-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --flow-leave: 198ms;
   --flow-resize: 264ms;
   --flow-enter: 264ms;
+}
+.card.card {
   border-radius: 24px;
 }
 /* The picker's swaps run slower: the card grows to the picker's width. */

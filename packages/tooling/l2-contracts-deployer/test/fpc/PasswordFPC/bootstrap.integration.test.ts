@@ -54,7 +54,12 @@ import {
   type BootstrapResult,
 } from "../../../src/fpc/bootstrapPasswordFpc.js"
 import { warpUntilMessageReady } from "../../../src/fpc/bootstrapPasswordFpcForDeploy.js"
-import { FPC_TEST_L1_ACCOUNT_INDEX, setupFeesTestHarnessWithBridge } from "../utils.js"
+import {
+  FPC_TEST_L1_ACCOUNT_INDEX,
+  deployDepositContract,
+  getSandboxGasSettings,
+  setupFeesTestHarnessWithBridge,
+} from "../utils.js"
 
 const PASSWORD = "sandbox-bootstrap-password"
 const MAX_FEE = 1000000000000000000000n
@@ -517,6 +522,25 @@ describe("PasswordFPC self-funded bootstrap", () => {
         },
       } as never),
     ).rejects.toThrow(/max_fee|Gas settings exceed/i)
+  }, 300_000)
+
+  it("rejects a payment with the wrong password", async () => {
+    const gasSettings = await getSandboxGasSettings(wallet.node)
+    await expect(
+      deployDepositContract(wallet, admin, {
+        from: admin,
+        fee: {
+          paymentMethod: new PasswordFPCPaymentMethod(
+            "incorrect",
+            first.instance.address,
+            gasSettings,
+          ),
+        },
+      }),
+      // Bare toThrow(): a failing FPC fee-path private assert does not reliably surface the Noir
+      // assert string. Tighten to /invalid password/ only after capturing the actual surfaced
+      // error from a live sandbox run.
+    ).rejects.toThrow()
   }, 300_000)
 
   it("is idempotent: a second run finds it whole, bridges nothing, and creates nothing", async () => {

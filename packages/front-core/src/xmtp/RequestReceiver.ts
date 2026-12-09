@@ -1,11 +1,12 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
- * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
+ * Routes one decoded payment-request message (`request` / `request-declined` /
+ * `request-paid-another-way` / `request-deposit-address`) into `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
 import { hasAddress } from "./tagForwardResolver.js"
@@ -38,15 +39,12 @@ export function fulfillmentSatisfiesRequest(
   }
   // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
   // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
-  // a payer asserting decimals:0 would let dust satisfy the request.
-  if (request.amountAtomic != null && tx.amountAtomic != null) {
-    try {
-      return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Malformed raw amount: fall through to the display compare.
-    }
-  }
+  // a payer asserting decimals:0 would let dust satisfy the request. An amount that doesn't parse
+  // satisfies nothing.
+  const owed = request.amountAtomic
+  const paid = tx.amountAtomic
+  if (owed != null && paid != null)
+    return bestEffortSync("unknown", () => BigInt(paid) >= BigInt(owed), false)
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
@@ -66,12 +64,12 @@ export class RequestReceiver {
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
-    try {
-      return await this.run(input)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] store write threw", { cause: describeCause(cause) })
-      return { status: "deferred", reason: "store-write-failure" }
-    }
+    return (
+      (await bestEffort("storage.unavailable", this.run(input))) ?? {
+        status: "deferred",
+        reason: "store-write-failure",
+      }
+    )
   }
 
   private async run({
@@ -98,6 +96,7 @@ export class RequestReceiver {
           networkId: content.networkId,
           note: content.note && plainText(content.note),
           expiresAt: content.expiresAt,
+          splitShare: content.splitShare,
           sentAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
@@ -110,20 +109,42 @@ export class RequestReceiver {
           ? { status: "accepted", kind: "request-declined" }
           : { status: "ignored", reason: "no-matching-request" }
       }
+      // A payer with no account sends these from a throwaway identity: a claim from a split's or a
+      // request's link, a shown address from a split's. No tag binds the sender: only the link's
+      // holders know its request id. A claim marks a plain request paid; a split's requester
+      // confirms it.
+      case "request-paid-another-way": {
+        const { applied } = await this.store.claimPaidAnotherWay(
+          content.requestId,
+          content.method,
+          sentAt,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-deposit-address": {
+        const { applied } = await this.store.setDepositAddress(
+          content.requestId,
+          content.sipaAddress,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
     }
   }
 
   private async admits(tag: string): Promise<boolean> {
     if (!this.senders) return true
-    try {
-      return await this.senders.admitsRequester(tag)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] sender policy threw — request admitted", {
-        tag,
-        cause: describeCause(cause),
-      })
-      return true
-    }
+    return (
+      (await bestEffort(
+        "contact.unavailable",
+        this.senders.admitsRequester(tag).catch((error: unknown) => {
+          throw new WalletError("contact.unavailable", tag, { cause: error })
+        }),
+      )) ?? true
+    )
   }
 
   /** Tag check for a declined flip: the peer must own the row's `contactTag`. */
@@ -142,16 +163,14 @@ export class RequestReceiver {
     tag: string,
     peers: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus | null> {
-    let published: string | null
-    try {
-      published = await this.binding!.resolveXmtpBinding(tag)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] binding resolver threw", {
-        tag,
-        cause: describeCause(cause),
-      })
+    const published = await bestEffort(
+      "contact.unavailable",
+      this.binding!.resolveXmtpBinding(tag).catch((error: unknown) => {
+        throw new WalletError("contact.unavailable", tag, { cause: error })
+      }),
+    )
+    if (published === undefined)
       return { status: "deferred", reason: "binding-resolver-unavailable" }
-    }
     if (!published || !hasAddress(peers ?? [], published)) {
       this.logger.warn("[RequestReceiver] sender binding mismatch — message skipped", {
         tag,
@@ -162,9 +181,4 @@ export class RequestReceiver {
     }
     return null
   }
-}
-
-function describeCause(cause: unknown): string {
-  if (cause instanceof Error) return `${cause.name}: ${cause.message}`
-  return String(cause)
 }

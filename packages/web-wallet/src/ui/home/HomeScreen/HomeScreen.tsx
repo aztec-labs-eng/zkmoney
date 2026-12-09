@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useState, useRef } from "react"
 import {
   Icon,
   LiquidGlassPill,
@@ -8,7 +8,6 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import {
-  earnedInputsNote,
   moveInLine,
   peekClaimStash,
   type SavingsAccount,
@@ -24,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { DepositArt } from "../../parts/DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../parts/PhoneIcon"
@@ -34,13 +34,16 @@ import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../savings/AccountSwitcher/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
+import { EarningsCalculatorSheet } from "../../savings/EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
 import { SavingsCards } from "../../savings/SavingsCards/SavingsCards"
@@ -64,8 +67,6 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
-import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
@@ -117,7 +118,14 @@ const QUICK_SLIDES = [
 function QuickActions() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
@@ -275,9 +283,13 @@ function Home() {
   const { code: inviteCode } = useInvite(useSession())
   const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
-  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  const { copied: inviteCopied, copy: copyInvite } = useCopy(useSession().page)
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
-  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, copy.invite.title)
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(
+    useSession().page,
+    inviteUrl,
+    copy.invite.title,
+  )
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
@@ -306,7 +318,14 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
@@ -359,15 +378,6 @@ function Home() {
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     estimate.value !== undefined && earned === undefined && selectEarnedPending(savings)
-  // Nothing in the slot: the console says why, with every input, once per change.
-  const hidden =
-    onSavings && !hideBal && earned === undefined && !calculating
-      ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
-      : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
-  }, [hidden])
   const totalText = hideBal
     ? HIDDEN_BALANCE
     : totalValue === undefined
@@ -378,7 +388,8 @@ function Home() {
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const updating = !onSavings && mainUpdating
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
+  const toDeposit = useOpenDeposit()
+  const openDeposit = () => guard("deposit", () => toDeposit())
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
@@ -537,9 +548,6 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      {/* Without the add, the card shows only a move from the earlier address left unfinished. */}
-      <BackupNudge />
-      {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
       <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (

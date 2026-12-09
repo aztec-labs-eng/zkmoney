@@ -284,7 +284,7 @@ describe("openMoves", () => {
     await world.service.run(move.id)
     expect(world.l1.fundsOf(move.escrow.address)).toBe(0n)
     await world.settle()
-    expect((await world.read(move.id)).phase).toBe("released")
+    expect((await world.read(move.id)).phase).toBe("claimed")
     await expect(world.service.run(move.id)).rejects.toMatchObject({ code: "move.escrowRan" })
   })
 

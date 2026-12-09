@@ -1,8 +1,9 @@
 // A claim, refund and cancel spend the same nullifier, so a refund of a link another device claimed
-// or refunded before the sweep saw it reverts with a nullifier-already-spent error. Map only that
-// revert to a friendly message; fee and network errors fall through to generic handling.
+// or refunded before the sweep saw it reverts with a nullifier-already-spent error. Match only that
+// revert, which shows as `paylink.alreadySpent`; fee and network errors fall through to generic
+// handling.
 
-export const PAYLINK_ALREADY_SPENT_MESSAGE = "This paylink has already been claimed or refunded."
+import { WalletError } from "../../../engine/errors"
 
 const ALREADY_SPENT_PATTERNS = [
   "existing nullifier",
@@ -16,17 +17,6 @@ const ALREADY_SPENT_PATTERNS = [
 export function isPaylinkAlreadySpentRevert(error: unknown): boolean {
   const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
   return ALREADY_SPENT_PATTERNS.some((p) => msg.includes(p))
-}
-
-/**
- * Thrown by a wallet-side pre-flight when chain time has left the window an action needs
- * (a cancel whose grace period closed under it). Same treatment as the on-chain window revert.
- */
-export class PaylinkWindowClosedError extends Error {
-  constructor() {
-    super("paylink window closed")
-    this.name = "PaylinkWindowClosedError"
-  }
 }
 
 const WINDOW_PATTERNS = [
@@ -43,7 +33,7 @@ const WINDOW_PATTERNS = [
  * nothing was spent.
  */
 export function isPaylinkWindowRevert(error: unknown): boolean {
-  if (error instanceof PaylinkWindowClosedError) return true
+  if (error instanceof WalletError && error.code === "paylink.windowClosed") return true
   const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
   return WINDOW_PATTERNS.some((p) => msg.includes(p))
 }

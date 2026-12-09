@@ -1,7 +1,7 @@
 /**
  * Vitest global setup for the Postgres view tests: readies the disposable server TEST_DATABASE_URL names, which the
- * suite's runner provides (scripts/run_test.sh packages/backend/zkmoney-api test:pg, a CI3 compose project; or, for
- * test:provisioner, a server in the suite's own isolated container). The suite starts no database itself.
+ * suite's runner provides (scripts/run_test.sh packages/backend/zkmoney-api test:pg, a CI3 compose project). The suite
+ * starts no database itself.
  *
  * - The server's TCP logins are SCRAM, so a wrong password is refused
  * - Creates zkmoney_reporting BEFORE migrating, so the grant DO-blocks take the granting branch

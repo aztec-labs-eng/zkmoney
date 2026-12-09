@@ -3,9 +3,11 @@
  * passkey identity map and auth errors, and the host the app composes over its session and screens.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import { liveStore } from "@obsidion/front-core"
 import type {
   AuthErrors,
   IdentityMap,
+  Page,
   PasskeyPolicy,
   PlatformProvers,
   PlatformTelemetry,
@@ -22,9 +24,9 @@ import type {
   SignUpChoice,
 } from "@obsidion/passkey-web"
 import type { Network } from "@obsidion/sdk"
-import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
-import { SignerKeyMismatchError } from "./auth/webauthnSigning"
+import { mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
 import {
+  accountBackupFor,
   authenticatorFor,
   backupRecordFor,
   hasOpeningBreadcrumb,
@@ -36,22 +38,36 @@ import {
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
 import { proverBackend } from "./barretenberg"
+import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { browserGoldenTicketProver } from "./goldenTicketProver"
-import { browserGoogleSignIn } from "./googleRelay"
-import { MskWebCryptoProvider } from "./storage/MskWebCryptoProvider"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
-import { WebZkJwtProver } from "./zkJwtProver"
+import type { WebXmtpEnv } from "./xmtp/WebXmtpClient"
 
-/** Whether the tab is shown: the page's polls pause while it is not. */
-export const documentVisible: ReadonlyStore<boolean> = {
-  get: () => document.visibilityState === "visible",
-  subscribe(listener) {
-    document.addEventListener("visibilitychange", listener)
-    return () => document.removeEventListener("visibilitychange", listener)
-  },
+const shown = () => document.visibilityState === "visible"
+
+/**
+ * Whether the tab is shown: the page's polls pause while it is not. It follows the tab while
+ * something subscribes, and reads the tab on each `get()` while nothing does. The boot builds one
+ * per page.
+ */
+export function documentVisibility(): ReadonlyStore<boolean> {
+  let following = false
+  const followed = liveStore(true, {
+    whileSubscribed(set) {
+      const follow = () => set(shown())
+      following = true
+      follow()
+      document.addEventListener("visibilitychange", follow)
+      return () => {
+        following = false
+        document.removeEventListener("visibilitychange", follow)
+      }
+    },
+  })
+  return { get: () => (following ? followed.get() : shown()), subscribe: followed.subscribe }
 }
 
 /** The generation bundles this build serves, each loaded on its first read. */
@@ -65,6 +81,12 @@ export const sourceGenerations: SourceGenerations = {
 export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
   (page, auth) => async (active, current, historic) =>
     (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
+
+/** A payer's messaging client under a fresh key on `env`, its module loaded on the first report. */
+export const browserThrowawayMessenger =
+  (env: WebXmtpEnv): NonNullable<WalletPlatform["throwawayMessenger"]> =>
+  async () =>
+    (await import("./xmtp/throwawayMessenger")).openThrowawayMessenger(env)
 
 /** Starts the bb.js backend a local refund proves on. */
 export const startBrowserProver = () => proverBackend()
@@ -93,7 +115,6 @@ export type BrowserHost = Pick<
   | "storage"
   | "errors"
   | "telemetry"
-  | "messaging"
   | "provers"
   | "links"
   | "l1Wallet"
@@ -109,45 +130,54 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   walletKeysFor,
   authenticatorFor,
   backupRecordFor,
+  accountBackupFor,
   hasOpeningBreadcrumb,
   userHandleFor,
   rememberUsertag,
 }
 
-/** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */
-export const browserProvers = (wasm: NoirWasm, telemetry: PlatformTelemetry): PlatformProvers => ({
-  zkJwt: new WebZkJwtProver(wasm),
-  goldenTicket: browserGoldenTicketProver(wasm, telemetry),
+/**
+ * The page's circuit provers, over its witness wasm; a proof reports on `telemetry`, timed on the
+ * clock of `page`, read once the page exists.
+ */
+export const browserProvers = (
+  wasm: NoirWasm,
+  telemetry: PlatformTelemetry,
+  page: () => Pick<Page, "now">,
+): PlatformProvers => ({
+  goldenTicket: browserGoldenTicketProver(wasm, telemetry, () => page().now()),
 })
-
-/** Seals an account's proofs with WebCrypto, under its key for the domain. */
-export const browserProofSealer: WalletPlatform["proofSealer"] = (auth, domain) =>
-  new MskWebCryptoProvider(auth, domain)
 
 /** What this browser's auth service puts on the errors a sign-in ends in. */
 export const browserAuthErrors: AuthErrors = {
   mismatchVerdict: mismatchVerdictOf,
   observed: observedOf,
-  isHintedKeyMismatch: (error) => error instanceof HintedKeyMismatchError,
-  isSignerKeyMismatch: (error) => error instanceof SignerKeyMismatchError,
 }
 
-/** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */
-export function browserPlatform(network: Network, pace: Pace, host: BrowserHost): BrowserPlatform {
+/**
+ * The tab's platform on `network` and XMTP's `xmtpEnv`, its polls on `pace` while `visible`, over
+ * the app's `host`.
+ */
+export function browserPlatform(
+  { network, xmtpEnv }: { network: Network; xmtpEnv: WebXmtpEnv },
+  pace: Pace,
+  visible: ReadonlyStore<boolean>,
+  host: BrowserHost,
+): BrowserPlatform {
   return {
     ...host,
     identityMap: browserIdentityMap,
     authErrors: browserAuthErrors,
-    googleSignIn: browserGoogleSignIn,
-    proofSealer: browserProofSealer,
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    throwawayMessenger: browserThrowawayMessenger(xmtpEnv),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
-    visible: documentVisible,
+    visible,
     pace,
-    now: Date.now,
+    // The page's clock: every other read of the time on the page goes through the Page's `now`.
+    now: wallNow,
     // The gate moves the page's active start once the tab is ready; the demo and the tests keep it.
     startedAt: performance.timeOrigin,
     theme: pageTheme(

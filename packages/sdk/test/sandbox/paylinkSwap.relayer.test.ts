@@ -84,7 +84,7 @@ it("account holder claims a direct paylink as ETH through the running relayer", 
         account,
         token,
         sponsor,
-        paylink: new PaylinkService(wallet, account, token, contractService, undefined, signer),
+        paylink: new PaylinkService(wallet, account, token, contractService, signer),
       }
     }
     const creator = await createAccount()

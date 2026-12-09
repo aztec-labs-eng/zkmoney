@@ -392,7 +392,9 @@ describe("importHistoricActivity", () => {
   it("an account switch stops the import before any write", async () => {
     const { storage, transactions, deps } = setup()
     const db = database("7", { scanned: [OLD], rows: [row({})] })
-    await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
+    await expect(importHistoricActivity(deps([db], () => false))).rejects.toMatchObject({
+      code: "account.changed",
+    })
     expect(await transactions.all()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })

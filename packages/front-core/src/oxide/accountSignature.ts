@@ -5,6 +5,7 @@ import {
   type WebAuthnAuthArg,
 } from "@obsidion/l1-contracts/account.js"
 import type { Address, Hex, PrivateKeyAccount } from "viem"
+import { WalletError } from "../engine/errors"
 import type { OxideL1Reader } from "./oxideRegistration"
 
 export interface AccountPasskey {
@@ -33,8 +34,7 @@ export async function signAccountDigest(
 /** ERC-1271 signature over `hash` from `account`'s installed passkey; refuses a bootstrap-only account. */
 export async function signAccountDigestWithPasskey(args: AccountSigningArgs): Promise<Hex> {
   const keys = await installedKeys(args)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!keys.length) throw new Error("Finish setting up your account's passkey, then try again")
+  if (!keys.length) throw new WalletError("account.passkeyUnset")
   return await signWithPasskey(
     keys,
     accountPersonalSignHash(args.account, args.chainId, args.hash),
@@ -52,14 +52,12 @@ async function signWithPasskey(
   challenge: Hex,
   passkey: AccountPasskey | undefined,
 ): Promise<Hex> {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!passkey) throw new Error("Unlock the installed account passkey to sign")
+  if (!passkey) throw new WalletError("account.passkeyLocked")
   const index = keys.findIndex(
     ({ key }) =>
       key.qx.toLowerCase() === passkey.key.qx.toLowerCase() &&
       key.qy.toLowerCase() === passkey.key.qy.toLowerCase(),
   )
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (index < 0) throw new Error("This passkey is not installed on the recovery account")
+  if (index < 0) throw new WalletError("recovery.passkeyNotInstalled")
   return encodeR1UserOpSignature(BigInt(index), await passkey.sign(challenge))
 }

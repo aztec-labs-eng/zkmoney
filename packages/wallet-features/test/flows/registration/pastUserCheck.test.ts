@@ -36,7 +36,7 @@ function pastUserOf(
     { prove: async () => ({ listed: false }), proveForGrant },
     { sessionKeys: async () => undefined },
     { accountServiceUrl: "", accountServiceTestMode: false },
-    { sessionChanged: () => new Error("session changed") },
+    () => Date.now(),
     { isRejection: () => false },
   )
 }

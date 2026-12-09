@@ -1,4 +1,4 @@
-// The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
+// The one criterion for code migrated to the wallet's rules (internal-docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
 import { readFileSync } from "node:fs"
@@ -214,17 +214,27 @@ const PACKAGE = ["**/*.{ts,tsx,js,mjs}"]
 const TESTS = ["test/**", "e2e/**"]
 // Build and test output a package may hold untracked.
 const OUTPUT = [
-  ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
+  ...["dist", "dest", "coverage", "storybook-static"],
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Pass in the session this code runs in, instead of reading the page's current one through current.open."
 const STORE = "Move the records kept in {{channel}} into a persistent store on the Database."
+const LISTENERS =
+  "Write what happened to a Store that readers subscribe to, or build a live Store with liveStore: no listener sets or hand-written subscribe."
+// The Store primitive keeps the engine's listeners and `subscribe`, the Database keeps its commit
+// listeners, and the Query, whose entries are live Stores, keeps the readers waiting on a load.
+const STORE_PRIMITIVES = [
+  "src/engine/store/store.ts",
+  "src/engine/store/liveStore.ts",
+  "src/engine/store/database.ts",
+  "src/engine/runtime/query.ts",
+]
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 const WALL_CLOCK =
-  'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
+  'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (internal-docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
@@ -259,7 +269,7 @@ const isPresentational = (context) => {
   if (/(^|[\\/])ui[\\/]/.test(file)) return true
   return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file)
 }
-const TIMERS = /^(setInterval|setTimeout)$/
+const TIMERS = /^(setInterval|setTimeout|withTimeout|deadline)$/
 const POLLS = /^(every|after|wait)$/
 // Names a binding or field takes when it holds an error.
 const ERROR_NAME = /^(e|err|error|cause|exception)$/
@@ -537,6 +547,57 @@ const local = {
         },
       }),
     },
+    // Each listener set, and each `subscribe` built by hand: a `Set` of functions or of `…Listener`s,
+    // or one held under a `…listeners` name, and a `subscribe` member that takes one listener. A
+    // `subscribe` with other parameters, such as a sponsorship step, is no listener.
+    "listener-set": {
+      meta: { type: "problem", schema: [], messages: { listeners: LISTENERS } },
+      create: (context) => {
+        const LISTENER_NAME = /[lL]isteners$/
+        // A quoted key holds its name in `value`.
+        const keyName = (key) => (key.type === "Literal" ? key.value : key.name)
+        const heldAs = (parent) => {
+          if (parent.type === "PropertyDefinition" || parent.type === "Property") return keyName(parent.key)
+          if (parent.type === "VariableDeclarator") return parent.id.name
+          if (parent.type !== "AssignmentExpression") return undefined
+          return parent.left.type === "MemberExpression" ? memberKey(parent.left) : parent.left.name
+        }
+        const listenerItem = (item) => item?.type === "TSFunctionType" || /Listener$/.test(item?.typeName?.name ?? "")
+        // The item type of the `Set<…>` annotation on the variable or field that holds the set.
+        const annotatedItem = (parent) => {
+          const holder = parent.type === "VariableDeclarator" ? parent.id : parent
+          const type = parent.type === "VariableDeclarator" || parent.type === "PropertyDefinition" ? holder.typeAnnotation?.typeAnnotation : undefined
+          if (type?.type !== "TSTypeReference" || type.typeName.name !== "Set") return undefined
+          return (type.typeArguments ?? type.typeParameters)?.params[0]
+        }
+        const report = (node) => context.report({ node, messageId: "listeners" })
+        // The function a `subscribe` member names, when this file defines it: `return { get, subscribe }`.
+        const localFunction = (id) => {
+          let scope = context.sourceCode.getScope(id)
+          while (scope && !scope.set.has(id.name)) scope = scope.upper
+          const def = scope?.set.get(id.name).defs[0]
+          if (def?.type === "FunctionName") return def.node
+          return def?.type === "Variable" ? def.node.init : undefined
+        }
+        return {
+          NewExpression(node) {
+            if (node.callee.type !== "Identifier" || node.callee.name !== "Set") return
+            const item = (node.typeArguments ?? node.typeParameters)?.params[0]
+            if (
+              listenerItem(item) ||
+              listenerItem(annotatedItem(node.parent)) ||
+              LISTENER_NAME.test(heldAs(node.parent) ?? "")
+            )
+              report(node)
+          },
+          ":matches(Property, MethodDefinition, PropertyDefinition):matches([key.name='subscribe'], [key.value='subscribe'])"(node) {
+            const fn = node.value?.type === "Identifier" ? localFunction(node.value) : node.value
+            if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(fn?.type ?? "")) return
+            if (fn.params.length === 1 && fn.params[0].type === "Identifier") report(node)
+          },
+        }
+      },
+    },
     // Each legacy channel a wallet source file persists state through, at its first use.
     "legacy-store": {
       meta: { type: "problem", schema: [], messages: { store: STORE } },
@@ -565,10 +626,22 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer or pace poll a view, a hook's file or presentational code starts.
+    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
+    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
     "timer-in-view": {
-      meta: { type: "problem", schema: [], messages: { timer: TIMER } },
+      meta: {
+        type: "problem",
+        schema: [
+          {
+            type: "object",
+            properties: { everywhere: { type: "boolean" } },
+            additionalProperties: false,
+          },
+        ],
+        messages: { timer: TIMER },
+      },
       create: (context) => {
+        const everywhere = context.options[0]?.everywhere === true
         let hook = false
         const calls = []
         const key = (node) => (node.type === "MemberExpression" ? memberKey(node) : node.name)
@@ -583,19 +656,25 @@ const local = {
             }
           },
           "Program:exit"() {
-            if (!isView(context.filename) && !hook && !isPresentational(context)) return
+            if (!everywhere && !isView(context.filename) && !hook && !isPresentational(context))
+              return
             for (const node of calls) context.report({ node, messageId: "timer" })
           },
         }
       },
     },
-    // Each read of `Date.now`: a call, a default or a fallback.
+    // Each read of the wall clock: `Date.now` or `performance.now` (a call, a default or a
+    // fallback), `new Date()` with no argument, or a bare `Date()` call.
     "wall-clock": {
       meta: { type: "problem", schema: [], messages: { clock: WALL_CLOCK } },
-      create: (context) => ({
-        "MemberExpression[object.name='Date'][property.name='now']": (node) =>
-          context.report({ node, messageId: "clock" }),
-      }),
+      create: (context) => {
+        const report = (node) => context.report({ node, messageId: "clock" })
+        return {
+          "MemberExpression[object.name=/^(Date|performance)$/][property.name='now']": report,
+          "NewExpression[callee.name='Date'][arguments.length=0]": report,
+          "CallExpression[callee.name='Date']": report,
+        }
+      },
     },
     "storage-migration-header": {
       meta: { type: "problem", schema: [], messages: { header: HEADER } },
@@ -758,6 +837,9 @@ const local = {
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
+ * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
+ * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
+ * @param {string[]} [migrated.messageReaders] dev tools, whose views may show an error's message
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -777,6 +859,9 @@ export function migrated({
   domEffects = [],
   effectPrimitives = [],
   pageTime = [],
+  timerFree = [],
+  timerOwners = [],
+  messageReaders = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
@@ -835,6 +920,7 @@ export function migrated({
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    debt && { files: SOURCE, ignores: STORE_PRIMITIVES, rules: { "local/listener-set": "error" } },
     // Guidelines "Repository structure" and "Component structure", and the preamble's rules.
     debt && {
       files: SOURCE,
@@ -856,6 +942,13 @@ export function migrated({
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
       rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
     },
+    debt && messageReaders.length > 0 && { files: messageReaders, rules: { "local/message-in-state": "off" } },
+    debt &&
+      timerFree.length > 0 && {
+        files: timerFree,
+        ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}", ...timerOwners],
+        rules: { "local/timer-in-view": ["error", { everywhere: true }] },
+      },
     debt &&
       domEffects.length + effectPrimitives.length > 0 && {
         files: [...domEffects, ...effectPrimitives],

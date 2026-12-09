@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** A creation sheet's own probes, over the real auth service with its laptop read standing in. */
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import type { LaptopCreation } from "@obsidion/passkey-web"
 import { browserHost } from "../../../src/app/browserHost"
@@ -8,9 +9,8 @@ import { openCreationProbe, sameList } from "@obsidion/wallet-features/flows/ide
 import { PHONE_CREATION } from "../../../src/platform/auth/signUpSheetOptions"
 import { testAuth } from "../../support/page"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
-const { passkey } = browserHost(currentSession(), testAnalytics(), testDemo())
+const { passkey } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const ROW: LaptopCreation = {
   local: true,

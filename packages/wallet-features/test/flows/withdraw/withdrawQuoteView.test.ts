@@ -86,7 +86,7 @@ const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
     minPayout: dai("0.04"),
     gasUsed: 180_000n,
     maxFeePerGas: 2_000_000_000n,
-    usdPerEth: 3_000n * 10n ** 8n,
+    tokenWeiPerEth: dai("3000"),
     baseFee: 1_500_000_000n,
     priorityFee: 500_000_000n,
   },

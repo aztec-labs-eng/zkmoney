@@ -95,7 +95,6 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
       alphaAccount,
       tokenService,
       contractService,
-      undefined,
       teeSigner,
     )
   }, TIMEOUT)

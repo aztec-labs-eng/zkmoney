@@ -22,12 +22,7 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
-import {
-  CLAIM_FPC_FUNDING,
-  l1ChainIdForNetwork,
-  PASSKEY_RP_NAME,
-  ZKJWT_VKEY_HASH,
-} from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
@@ -119,13 +114,11 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /** Always empty: the wallet names no campaign. */
-  campaignUrl: string
   /**
-   * Skip the account-service attestation gate. Only valid against an
-   * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
-   * without it cannot satisfy a live gate. Defaults ON only for sandbox; any
-   * other network must set it explicitly, and mainnet refuses it outright.
+   * Skip the account-service bootstrap-key signature gate. Only valid against an
+   * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
+   * for sandbox; any other network must set it explicitly, and mainnet refuses it
+   * outright.
    */
   accountServiceTestMode: boolean
   /**
@@ -137,11 +130,6 @@ export type WebWalletConfig = {
   proverEnabled: boolean
   /** XMTP network from the selected config profile. */
   xmtpEnv: "local" | "dev" | "production"
-  /**
-   * Google OAuth web client id for email-locked paylink claims (OIDC id_token popup). Unset means
-   * the /link view offers no in-browser email claim and hands off to the app.
-   */
-  googleClientId?: string
   /**
    * Predicate L1 address screening. Undefined means screening is off (every address passes) —
    * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
@@ -197,10 +185,9 @@ function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Net
 
 /**
  * Screening arms on the verification hash; the chain then becomes mandatory too. The API key is
- * optional: the AWS slot's same-origin `/svc/predicate` proxy injects it server-side, while a
- * direct dial (dev `.env.local`, the Vercel slot's pass-through rewrite) bakes it via
- * `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone is inert, not a
- * misconfiguration. Predicate serves no CORS headers, so the default base is the same-origin
+ * optional. The deployed same-origin `/svc/predicate` proxy injects it server-side. Direct
+ * development calls read `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL`
+ * alone is inert. Predicate serves no CORS headers, so the default base is the same-origin
  * `/svc/predicate` proxy (vite dev/preview; the deployed slot's CDN behavior/rewrite — its
  * upstream is what picks the Predicate tier there). `VITE_PREDICATE_BASE_URL` overrides for a
  * direct dial.
@@ -344,11 +331,9 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
-    campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
   }
 }
@@ -377,8 +362,6 @@ export interface WebBootConfig {
   contractServiceOptions: ContractServiceOptions
   /** The portal the live profile pins now, read with the boot's expectations. */
   liveProfilePortal(): Promise<string>
-  /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
-  zkJwtVkeySkew: boolean
   /** The build's baked profile booted the wallet: the service was unreachable, or the host asked. */
   bootedFromBakedProfile: boolean
   /**
@@ -543,7 +526,6 @@ export async function resolveBootConfig(
     profileUrl,
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
-    expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
   }
   // Read beside the profile, so the two requests overlap.
   const featuresRead = (expectedProfileId: string) =>
@@ -568,12 +550,6 @@ export async function resolveBootConfig(
   // tab; demo mode's opens here.
   if (input.demoStorage) await openWalletStore(DEMO_ROLLUP, { persistent: false })
 
-  if (boot.zkJwtVkeySkew) {
-    console.error(
-      `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
-        `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
-    )
-  }
   for (const issue of boot.sourceRollupIssues) {
     console.warn(
       `[bootConfig] migration source unavailable at ${issue.profileUrl} ` +
@@ -651,7 +627,6 @@ export async function resolveBootConfig(
         await resolveWalletProfile({ ...request, fetchImpl: input.fetchImpl }),
         network,
       ).portal,
-    zkJwtVkeySkew: boot.zkJwtVkeySkew,
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
     ...(customProfileUrl ? { customProfileUrl } : {}),

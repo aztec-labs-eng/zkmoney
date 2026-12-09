@@ -33,7 +33,7 @@ export function ClaimTagModal({
   }
   return (
     <OnboardingCard onClose={onClose}>
-      <div className="ww-invite-modal-head">
+      <div className="ww-invite-modal-head" data-testid="claim-tag-modal">
         <Icon name="check-seal" size={56} color="#A000FF" />
         <h2 className="ww-invite-modal-title">You're almost in</h2>
         <p className="ww-invite-modal-body">

@@ -10,7 +10,7 @@ import type {
 
 import type { PublicClient } from 'viem';
 
-import type { PriceOracle } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { PROVER_CLAIM__MIN_BATCH_PROFIT } from '../prover_claim_reward_collector/config.js';
 import { createRollupContract } from '../rollup.js';

@@ -87,17 +87,6 @@ describe("loadConfig", () => {
     })
   })
 
-  describe("the campaign", () => {
-    it("names no campaign, whatever the env bakes", () => {
-      const config = loadConfig({
-        ...testnetEnv,
-        VITE_CAMPAIGN_URL: "http://launch.staging.zk.money",
-        VITE_ADMISSION_GATE: "true",
-      })
-      expect(config.campaignUrl).toBe("")
-    })
-  })
-
   describe("fpcRefuelThreshold", () => {
     const screenedMainnet = {
       ...mainnetEnv,

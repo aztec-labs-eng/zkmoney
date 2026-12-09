@@ -2,6 +2,7 @@
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
 import { erc20Abi, formatUnits, type Abi } from "viem"
+import type { WalletError } from "@obsidion/core/errors"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDepositTransition"
 import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
@@ -310,6 +311,36 @@ describe("observation windows", () => {
     expect(await w.cursor()).toBe(w.l1.head)
   })
 
+  it("logs a SIPA whose scan threw with its address, and leaves it to re-read from its window", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await w.derive(salt(1))
+    await w.saved(sipa, {
+      phase: "broadcast",
+      intent: "registration",
+      observedFrom: (w.l1.head - 1_000n).toString(),
+    })
+    w.pay(sipa.address, ONE)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+
+    const result = await w.scan({
+      registrationScheduleFor: () => {
+        throw new Error("schedule unread")
+      },
+    })
+
+    expect(result).toMatchObject({ failed: 1 })
+    expect(await w.get(sipa.address)).toMatchObject({
+      rescanFrom: (w.l1.head - 1n - OVERLAP).toString(),
+    })
+    const scanned = warn.mock.calls
+      .filter(([label]) => label === "[scan.incomplete]")
+      .map(([, error]) => (error as WalletError).detail?.toLowerCase())
+    expect(scanned).toContain(sipa.address.toLowerCase())
+    warn.mockRestore()
+  })
+
   it("leaves a record whose plan failed the window this pass would have read", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
@@ -326,6 +357,27 @@ describe("observation windows", () => {
       rescanFrom: (w.l1.head - 1n - OVERLAP).toString(),
     })
     expect(await w.cursor()).toBe(w.l1.head)
+  })
+
+  it("logs a record whose plan failed under the step that planned it", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await w.derive(salt(1))
+    await w.saved(sipa, {
+      phase: "broadcast",
+      intent: "registration",
+      observedFrom: (w.l1.head - 1_000n).toString(),
+    })
+    w.l1.implementations.delete(2)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+
+    expect(await w.scan()).toMatchObject({ failed: 1 })
+    expect(warn).toHaveBeenCalledWith(
+      "[scan.incomplete]",
+      expect.objectContaining({ code: "scan.incomplete", detail: "record" }),
+    )
+    warn.mockRestore()
   })
 
   it("keeps an observed record's window when a new record falls back to the look-back", async () => {

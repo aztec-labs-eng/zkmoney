@@ -12,6 +12,7 @@ import { LIMITS_DOCS_URL } from "../../lib/links"
 import { CheckAgainPill } from "../parts/CheckAgainPill/CheckAgainPill"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDomEffect } from "../parts/useDomEffect"
+import { useSession } from "../../session/session"
 import "./aboutLimits.css"
 
 /** Label and value rows in the sheet's style, for a caller's own detail. */
@@ -56,6 +57,7 @@ function LimitsSection({
   detail?: ReactNode
   onRetry?: () => void
 }) {
+  const { page } = useSession()
   const headingId = useId()
   const bodyId = useId()
   const statusRef = useRef<HTMLParagraphElement>(null)
@@ -128,6 +130,7 @@ function LimitsSection({
             recheck={
               rowRetry && (
                 <CheckAgainPill
+                  clock={page}
                   checking={view.state === "loading"}
                   onClick={onRetry!}
                   testId={`${testId}-retry`}

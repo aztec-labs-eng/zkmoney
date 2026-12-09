@@ -70,7 +70,9 @@ export const manifestEnvelopeSchema = z.strictObject({
   // claimFpc is structural: every consumer dies without it, so its absence is an invalid
   // envelope, not a missing profile entry.
   contracts: z.object({ claimFpc: claimFpcEntry }).catchall(envelopeEntry),
-  vkeys: z.strictObject({ zkJwtVkeyHash: z.string().regex(HEX_FIELD) }),
+  // An older deployer's envelope, kept across a sandbox restart, still carries the retired zkJWT
+  // vkey hash; nothing reads it.
+  vkeys: z.unknown().optional(),
 })
 
 export type ManifestEnvelope = z.infer<typeof manifestEnvelopeSchema>

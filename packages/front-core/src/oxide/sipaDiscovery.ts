@@ -12,6 +12,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 import { deploymentScanRange } from "./deploymentScanRange"
 import type { DeploymentScans } from "./resolverOperatorRecords"
 
@@ -69,8 +70,8 @@ export async function setupSipaDiscovery(deps: {
   const { pxe, node, publicClient, tuple } = deps
   const { accountMetadataRegistry, portal, l2Broadcaster } = tuple
   if (!accountMetadataRegistry || !portal || !l2Broadcaster) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide manifest lacks the SIPA surface " +
         "(accountMetadataRegistry / portal / l2Broadcaster) — " +
         "SIPA discovery requires a dev.json-shaped deployment",
@@ -78,8 +79,10 @@ export async function setupSipaDiscovery(deps: {
   }
 
   if (!tuple.forwardingTable)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`oxide manifest entry ${tuple.version} lacks forwardingTable`)
+    throw new WalletError(
+      "config.invalid",
+      `oxide manifest entry ${tuple.version} lacks forwardingTable`,
+    )
   const manifest = {
     forwardingTable: tuple.forwardingTable,
     resolverOperator: tuple.resolverOperator,

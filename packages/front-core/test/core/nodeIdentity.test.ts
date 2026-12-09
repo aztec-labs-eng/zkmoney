@@ -2,7 +2,6 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { describe, expect, it } from "vitest"
 
 import {
-  NodeIdentityMismatchError,
   profileRollupSkew,
   verifyNodeIdentity,
   type NodeIdentityInfo,
@@ -67,9 +66,15 @@ describe("verifyNodeIdentity", () => {
           return e
         }
       })()
-      expect(err).toBeInstanceOf(NodeIdentityMismatchError)
-      expect(err).toMatchObject({ field, got, expected: expected[field as keyof typeof expected] })
-      expect((err as Error).message).toContain(field)
+      expect(err).toMatchObject({
+        code: "node.identityMismatch",
+        detail: expect.stringContaining(field),
+        data: {
+          field,
+          got: String(got),
+          expected: String(expected[field as keyof typeof expected]),
+        },
+      })
     }
   })
 

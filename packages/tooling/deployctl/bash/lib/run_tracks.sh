@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# Runs commands as parallel tracks, each output line tagged with the track's name. The first track
+# Runs commands as parallel tracks and shows logs for failures. The first track
 # to fail stops the rest with SIGINT, which Terraform takes as Ctrl-C: it finishes the changes under
 # way, saves state and releases its lock. A must-finish track is never stopped that way: it may be
 # mid-transaction, so the run waits for it and its recovery state. stop_tracks all stops every
 # track, for a cancel.
 #
-# Usage: source bash/lib/run_tracks.sh   (after deploy_common.sh)
+# Usage: source bash/lib/run_tracks.sh   (after deploy_common.sh and log_common.sh)
 
 (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )) ||
   die "parallel tracks need bash 5.1 or later, not ${BASH_VERSION} (macOS: brew install bash)"
 
 declare -A track_names=() must_finish=()
 
-# Starts a track in a process group of its own, so stopping it stops everything it started. The
-# tagger ignores SIGINT, so a stopping track's last lines still print.
+# Starts a track in a process group of its own, so stopping it stops everything it started.
 track() { # [--must-finish] <name> <command>...
   local finish=""
   [ "$1" != --must-finish ] || { finish=1; shift; }
   local name="$1"
   shift
   set -m
-  ( set +m; "$@" 2>&1 | { trap '' INT; while IFS= read -r line || [ -n "${line}" ]; do printf '[%s] %s\n' "${name}" "${line}"; done; } ) &
+  ( set +m; capture_command "${name}" "$@" ) &
   set +m
   track_names[$!]="${name}"
   [ -z "${finish}" ] || must_finish[$!]=1
@@ -28,13 +27,18 @@ track() { # [--must-finish] <name> <command>...
 
 # SIGINTs the stoppable tracks, or every track for "all", then waits for each to end.
 stop_tracks() {
-  local pid
+  local pid name failed=()
   for pid in "${!track_names[@]}"; do
     [ "$1" = all ] || [ -z "${must_finish[${pid}]:-}" ] || continue
     kill -INT -- "-${pid}" 2>/dev/null || true
   done
-  for pid in "${!track_names[@]}"; do wait "${pid}" 2>/dev/null || true; done
+  for pid in "${!track_names[@]}"; do
+    if ! wait "${pid}" 2>/dev/null; then
+      failed+=("${track_names[${pid}]}")
+    fi
+  done
   track_names=() must_finish=()
+  for name in "${failed[@]}"; do show_log "${name}"; done
 }
 
 # Forgets a finished track. A failed one ends the run once the stoppable tracks have stopped and
@@ -44,6 +48,7 @@ reap_track() {
   unset "track_names[$1]" "must_finish[$1]"
   [ "$2" = 0 ] && return
   stop_tracks stoppable
+  show_log "${name}"
   die "failed: ${name}"
 }
 

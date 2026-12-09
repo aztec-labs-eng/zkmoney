@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   pending: [] as Record[],
   settle: vi.fn(),
   producing: vi.fn(),
+  unread: false,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -24,6 +25,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 const page = {
   now: () => Date.now(),
+  seconds: { get: () => 0, subscribe: () => () => {} },
   chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
   platform: { storage: { account: {} as never } },
 }
@@ -32,6 +34,7 @@ const exit = () => zkMoneyExit({} as never, page, createPace({ maxMs: 0 }), m.re
 vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},
+    isLoaded: () => !m.unread,
     list: () => m.pending,
     put: async (record: Record) => {
       m.saved.push(record)
@@ -88,6 +91,7 @@ beforeEach(() => {
   m.order = []
   m.saved = []
   m.pending = []
+  m.unread = false
   m.producing.mockReset()
   m.register.mockReset().mockImplementation(async () => {
     m.order.push("register")
@@ -133,12 +137,16 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
   })
 
   it("sends nothing when the name claim stops", async () => {
-    m.register.mockResolvedValue({ phase: "needsAttention", error: "The record update failed" })
+    m.register.mockResolvedValue({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "The record update failed" },
+    })
     const main = source("m", false, [3n * TIP])
 
-    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toThrow(
-      "The record update failed",
-    )
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({
+      code: "withdraw.oldVersionSetupFailed",
+      detail: "The record update failed",
+    })
     expect(main.frozen.refundTo).not.toHaveBeenCalled()
   })
 
@@ -153,10 +161,23 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
-    await expect(exit().run([main.ws], TO, (stage) => stages.push(stage), usd)).rejects.toThrow(
-      "Nothing is left to send",
-    )
+    await expect(
+      exit().run([main.ws], TO, (stage) => stages.push(stage), usd),
+    ).rejects.toMatchObject({ code: "withdraw.nothingToSend" })
     expect(stages).toEqual(["preparing"])
+  })
+
+  it("quotes, claims, sends and saves nothing while this browser's records don't read", async () => {
+    m.unread = true
+    const main = source("m", false, [3n * TIP])
+
+    await expect(exit().fee([main])).rejects.toMatchObject({ code: "withdraw.recordsUnread" })
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({
+      code: "withdraw.recordsUnread",
+    })
+    expect(m.register).not.toHaveBeenCalled()
+    expect(main.frozen.refundTo).not.toHaveBeenCalled()
+    expect(m.saved).toEqual([])
   })
 
   it("quotes what the refunds move and one tip for each refund that covers it", async () => {

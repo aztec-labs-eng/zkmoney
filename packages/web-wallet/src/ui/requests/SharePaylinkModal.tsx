@@ -17,6 +17,7 @@ import {
 } from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
@@ -29,14 +30,15 @@ import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/Sh
 export function SharePaylinkModal({
   request,
   requesterTag,
-  payer,
+  paidBy,
   justCreated = false,
   onCancel,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
-  payer?: { displayName: string }
+  /** Who paid a fulfilled link: its zk.money payer, or the way its payer said they paid. */
+  paidBy?: string
   /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
   /** Offers Cancel beside Share on an unpaid link. */
@@ -58,7 +60,12 @@ export function SharePaylinkModal({
   )
   const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, paylinkCopy.shareTitle, requestShareText(request.amount))
+  const sharing = useLinkSharing(
+    session.page,
+    url,
+    paylinkCopy.shareTitle,
+    requestShareText(request.amount),
+  )
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -69,8 +76,9 @@ export function SharePaylinkModal({
     return sharing.share()
   }
   const phone = usePhoneLayout()
-  const status = requestShareStatus(request, Date.now())
-  const expiry = linkExpiryLabel(request.expiresAt, Date.now())
+  const now = useStore(session.page.wallClock)
+  const status = requestShareStatus(request, now)
+  const expiry = linkExpiryLabel(request.expiresAt, now)
   const amountLabel = requestAmountLabel(request.amount)
   const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
@@ -87,12 +95,14 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            <GradientText size={50} weight={700}>
-              {amountLabel}
-            </GradientText>
+            {request.amount > 0 && (
+              <GradientText size={50} weight={700}>
+                {amountLabel}
+              </GradientText>
+            )}
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
-              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
+              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
             </div>
           </div>
         </div>
@@ -149,8 +159,8 @@ export function SharePaylinkModal({
           {status.active && expiry && (
             <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
+          {paidBy && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
           )}
         </div>
       </div>

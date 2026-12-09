@@ -1,4 +1,5 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   PaylinkService,
   type CreatedPaylinkParams,
@@ -21,11 +22,7 @@ export async function refundParamsFromRow(
   row: Pick<PaylinkTransaction, "paylink" | "fallbackSecret">,
 ): Promise<PaylinkParams | null> {
   if (!row.paylink || !row.fallbackSecret) return null
-  try {
-    return await PaylinkService.parsePaylinkUrl(row.paylink)
-  } catch {
-    return null
-  }
+  return (await bestEffort("unknown", PaylinkService.parsePaylinkUrl(row.paylink))) ?? null
 }
 
 /**
@@ -40,12 +37,12 @@ export async function creatorLinksFromRows(
     if (!isPaylinkTransaction(row)) continue
     const params = await refundParamsFromRow(row)
     if (!params) continue
-    try {
-      links.push({ ...params, fallbackSecret: Fr.fromString(row.fallbackSecret!) })
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A malformed fallback secret recovers nothing.
-    }
+    const fallbackSecret = bestEffortSync<Fr | undefined>(
+      "unknown",
+      () => Fr.fromString(row.fallbackSecret!),
+      undefined,
+    )
+    if (fallbackSecret) links.push({ ...params, fallbackSecret })
   }
   return links
 }

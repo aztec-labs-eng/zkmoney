@@ -3,12 +3,17 @@
 
 import type { OxideEnvTuple, SipaGeneration } from "../types/index.js"
 import { L1_ADDRESS } from "./address.js"
+import type { SipaIntentName } from "./deployment.js"
 
 const FIELDS = [
   "sipaFactory",
+  "depositSIPAFactory",
+  "registrationSIPAFactory",
+  "addPasskeySIPAFactory",
   "forwardingTable",
   "depositSIPAImplementation",
   "registrationSIPAImplementation",
+  "addPasskeySIPAImplementation",
   "depositSubsidy",
 ] as const
 
@@ -22,11 +27,45 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const TYPE_FACTORIES: readonly Field[] = [
+  "depositSIPAFactory",
+  "registrationSIPAFactory",
+  "addPasskeySIPAFactory",
+]
+
+/** A set with the intent factory has no per-type factories, whatever a revision left in `state`. */
 function generationOf(state: State): SipaGeneration | undefined {
-  if (!state.sipaFactory) return undefined
-  const generation: SipaGeneration = { sipaFactory: state.sipaFactory }
-  for (const field of FIELDS) if (state[field]) generation[field] = state[field]
+  if (!state.sipaFactory && !state.depositSIPAFactory) return undefined
+  const generation: SipaGeneration = {}
+  for (const field of FIELDS) {
+    if (state.sipaFactory && TYPE_FACTORIES.includes(field)) continue
+    if (state[field]) generation[field] = state[field]
+  }
   return generation
+}
+
+const TYPE_FACTORY = {
+  "deposit": "depositSIPAFactory",
+  "registration": "registrationSIPAFactory",
+  "add-passkey": "addPasskeySIPAFactory",
+} as const satisfies Record<SipaIntentName, keyof SipaGeneration>
+
+/** The factory that deploys the SIPAs of `type` in `generation`: its own, or the intent factory. */
+export function sipaFactoryFor(
+  generation: SipaGeneration,
+  type: SipaIntentName,
+): string | undefined {
+  return generation.sipaFactory ?? generation[TYPE_FACTORY[type]]
+}
+
+/** Every factory of `generation`. */
+function sipaFactoriesOf(generation: SipaGeneration): string[] {
+  return [
+    generation.sipaFactory,
+    generation.depositSIPAFactory,
+    generation.registrationSIPAFactory,
+    generation.addPasskeySIPAFactory,
+  ].filter((factory): factory is string => !!factory)
 }
 
 const generationKey = (generation: SipaGeneration): string =>
@@ -123,7 +162,7 @@ export function sipaGenerationOf(
 ): SipaGeneration | undefined {
   const matches = sipaGenerations(tuple).filter(
     (generation) =>
-      same(generation.sipaFactory, origin.sipaFactory) &&
+      sipaFactoriesOf(generation).some((factory) => same(factory, origin.sipaFactory)) &&
       (origin.forwardingTable === undefined ||
         same(generation.forwardingTable, origin.forwardingTable)),
   )
@@ -131,7 +170,8 @@ export function sipaGenerationOf(
     matches.find(
       (generation) =>
         same(generation.depositSIPAImplementation, origin.implementation) ||
-        same(generation.registrationSIPAImplementation, origin.implementation),
+        same(generation.registrationSIPAImplementation, origin.implementation) ||
+        same(generation.addPasskeySIPAImplementation, origin.implementation),
     ) ?? matches[0]
   )
 }

@@ -2,6 +2,7 @@ import type { ContractArtifact, FieldLike } from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { WalletError } from "@obsidion/core/errors"
 
 /** Unpacked `PaylinkNote.data` — amount + claim window timestamps. */
 export type PaylinkNoteData = {
@@ -118,15 +119,13 @@ export function paylinkTerms(note: RawPaylinkNote): Promise<Fr> {
   )
 }
 
-export const PAYLINK_TERMS_REFUSAL = "This link doesn't match its escrow"
-
 /** Refuse a note other than the one the link was made for. */
 export async function assertPaylinkTerms(
   link: { terms?: Fr },
   note: RawPaylinkNote,
 ): Promise<void> {
   if (link.terms && !(await paylinkTerms(note)).equals(link.terms)) {
-    throw new Error(PAYLINK_TERMS_REFUSAL)
+    throw new WalletError("paylink.termsMismatch")
   }
 }
 

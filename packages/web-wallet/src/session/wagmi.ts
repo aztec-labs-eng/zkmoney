@@ -68,7 +68,6 @@ export const rainbowkitLightCss = `:root[data-theme="light"] [data-rk]{${cssStri
   { extends: rainbowkitTheme },
 )}}`
 
-// Same fallback project id as launch-campaign-web.
 const projectId =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined) ||
   "119816ec622bbdb56824439b1e72e824"

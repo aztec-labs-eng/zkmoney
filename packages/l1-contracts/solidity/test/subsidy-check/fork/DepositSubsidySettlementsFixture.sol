@@ -10,7 +10,6 @@ import {ZkMoneyConstants} from "@periphery/ZkMoneyConstants.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {Intents} from "@periphery/Intent.sol";
 import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
@@ -63,37 +62,46 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
 
   function setUp() public virtual override {
     super.setUp();
-    _applyDepositPolicy(daiSubsidy, "bridges/brg-dai-v6.json");
-    _applyDepositPolicy(susdsSubsidy, "bridges/brg-susds-v6.json");
-    _applyDepositPolicy(steakusdcSubsidy, "bridges/brg-steakusdc-v6.json");
+    _applyDepositPolicy(daiSubsidy, "dai");
+    _applyDepositPolicy(susdsSubsidy, "susds");
+    _applyDepositPolicy(steakusdcSubsidy, "steakusdc");
     _assertTheFeesAreTheSeedFees();
     vm.fee(BASE_FEE);
     vm.txGasPrice(BASE_FEE + TIP);
   }
 
-  function _applyDepositPolicy(DepositSubsidy _subsidy, string memory _bridge) internal {
-    string memory json = _bridgeSeed(_bridge);
-    uint256 profit = vm.parseJsonUint(json, ".policies.deposits.targetRelayerProfit");
-    uint256 cap = vm.parseJsonUint(json, ".policies.deposits.maxSubsidyPerOperation");
-    uint256 minCredit = vm.parseJsonUint(json, ".policies.deposits.minCreditedAmount");
+  function _applyDepositPolicy(DepositSubsidy _subsidy, string memory _row) internal {
+    string memory json = _seed("name-cores/nc-v6.json");
+    string memory config = string.concat(".deployment.depositConfigs.", _row);
+    uint256 profit = vm.parseJsonUint(json, string.concat(config, ".targetRelayerProfit"));
+    uint256 cap = vm.parseJsonUint(json, string.concat(config, ".maxSubsidyPerOperation"));
+    uint256 minCredit = vm.parseJsonUint(json, string.concat(config, ".minCreditedAmount"));
     vm.prank(OWNER);
     _subsidy.setDepositConfig(uint128(profit), uint128(cap), uint128(minCredit));
   }
 
   function _assertTheFeesAreTheSeedFees() internal view {
-    string memory json = _seed("forwarding-tables/ftb-v6a.json");
-    assertEq(DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.deposit.sweepTip"), "DAI deposit tip");
+    string memory json = _seed("name-cores/nc-v6.json");
+    assertEq(
+      DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".deployment.sweepFees.deposit.dai.sweepTip"), "DAI deposit tip"
+    );
     assertEq(
       DAI_DEPOSIT_BENEFICIARY_FEE,
-      vm.parseJsonUint(json, ".rows.dai.intents.deposit.beneficiaryFee"),
+      vm.parseJsonUint(json, ".deployment.sweepFees.deposit.dai.beneficiaryFee"),
       "DAI deposit beneficiary fee"
     );
     assertEq(
-      DAI_REGISTRATION_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.registration.sweepTip"), "registration tip"
+      DAI_REGISTRATION_SWEEP_TIP,
+      vm.parseJsonUint(json, ".deployment.sweepFees.registration.dai.sweepTip"),
+      "registration tip"
     );
-    assertEq(SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.susds.intents.deposit.sweepTip"), "sUSDS tip");
     assertEq(
-      STEAKUSDC_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.steakusdc.intents.deposit.sweepTip"), "steakUSDC tip"
+      SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".deployment.sweepFees.deposit.susds.sweepTip"), "sUSDS tip"
+    );
+    assertEq(
+      STEAKUSDC_DEPOSIT_SWEEP_TIP,
+      vm.parseJsonUint(json, ".deployment.sweepFees.deposit.steakusdc.sweepTip"),
+      "steakUSDC tip"
     );
   }
 
@@ -155,7 +163,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
 
   function _readBeforeTheRelay(Relay memory _r, Settlement memory _s) internal view {
     _s.token = IERC20OZ(address(_r.subsidy.TOKEN()));
-    (,,, uint128 tip) = forwardingTable.rowFor(address(_s.token), _r.intent);
+    (,,, uint128 tip) = forwardingTable.rowFor(address(_s.token), address(_r.sipaFactory));
     _s.fee = tip;
     (_s.profit, _s.cap,) = _r.subsidy.$depositConfig();
     _s.potBefore = _s.token.balanceOf(address(_r.subsidy));

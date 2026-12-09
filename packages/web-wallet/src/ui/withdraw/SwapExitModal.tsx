@@ -23,7 +23,9 @@ import {
   withdrawalOutput,
   type L1ExitStage,
   withdrawKind,
+  lapTimer,
 } from "@obsidion/front-core"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -35,10 +37,9 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"
-import { failureCode, lapTimer, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -46,6 +47,7 @@ import { ScreeningNotice, useScreenedAddress } from "../parts/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
@@ -62,7 +64,8 @@ import {
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import type { WalletPromptToken } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -112,7 +115,7 @@ export function SwapExitModal({
   const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(session.page)
   const swap = move ? undefined : record
   const moved = move?.record
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
@@ -143,7 +146,7 @@ export function SwapExitModal({
   const typedValid = isAddress(destination)
   const target = typedValid ? (destination as Address) : null
   // The recovered-to address is screened like the recipient was at withdraw time.
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "withdraw")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const amount = swap
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : moveValue !== undefined
@@ -154,6 +157,7 @@ export function SwapExitModal({
   const readyToRecover = connected && !!target && cleared
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
   const enteredAt = record ? waitingSince(record) : startedAt
+  const now = useStore(session.page.wallClock)
 
   /**
    * The move's run or recovery, with the account's keys; each opens its own L1 channel, which
@@ -184,7 +188,7 @@ export function SwapExitModal({
 
   const submit = async (next: ExitAction) => {
     if (prompt.openElsewhere) {
-      setRefused(prompt.openElsewhere)
+      setRefused(promptCopy.walletPromptOpen)
       return
     }
     setAction(next)
@@ -192,7 +196,7 @@ export function SwapExitModal({
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
     const opts = {
       destination: target ?? undefined,
@@ -223,22 +227,25 @@ export function SwapExitModal({
       )
     } catch (e) {
       setPhase("form")
-      if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+      if (e instanceof WalletError && e.code === "wallet.promptOpen") {
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
-      analytics.fireEvent("action_failed", { action: scope, code: failureCode(e) })
-      showReportableError(e, next === "execute" ? "withdrawal:swap" : "withdrawal:recovery", {
-        title:
-          next === "execute"
-            ? move
-              ? exitCopy.failed.move
-              : exitCopy.failed.swap
-            : exitCopy.failed.recovery,
-      })
+      actionFailed(analytics.fireEvent, scope, e)
+      session.page.platform.errors.report(
+        e,
+        next === "execute" ? "withdrawal:swap" : "withdrawal:recovery",
+        {
+          title:
+            next === "execute"
+              ? move
+                ? exitCopy.failed.move
+                : exitCopy.failed.swap
+              : exitCopy.failed.recovery,
+        },
+      )
     } finally {
       prompt.settle(request)
     }
@@ -296,10 +303,13 @@ export function SwapExitModal({
 
             <div>
               <ConfirmationSheetDetailRow label={exitCopy.amount} value={amount} />
-              <ConfirmationSheetDetailRow label={exitCopy.started} value={whenLabel(startedAt)} />
+              <ConfirmationSheetDetailRow
+                label={exitCopy.started}
+                value={whenLabel(startedAt, now)}
+              />
               <ConfirmationSheetDetailRow
                 label={exitCopy.waiting}
-                value={waitedLabel(Date.now() - enteredAt)}
+                value={waitedLabel(now - enteredAt)}
               />
               {(moveEscrow ?? swap?.swapEscrow) && (
                 <ConfirmationSheetDetailRow
@@ -351,6 +361,7 @@ export function SwapExitModal({
             </span>
             {target && !cleared && (
               <ScreeningNotice
+                flow="withdraw"
                 verdict={verdict}
                 checkingCopy={exitCopy.checkingAddress}
                 blockedFallback={exitCopy.addressBlocked}

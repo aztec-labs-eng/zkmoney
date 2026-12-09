@@ -291,6 +291,8 @@ describe("hand-off diagnostics", () => {
         platform: "web-signup",
         props: { ceremony: "create", outcome: "succeeded" },
       })
+      // The mobile app's daily wallet ping rides the same hour under its own platform.
+      await post({ event: "wallet_opened", platform: "ios", app_version: "0.0.1+202611271002" })
       const { rows } = await pool.query(
         `SELECT event, session_id, platform, user_agent,
            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS at
@@ -318,7 +320,18 @@ describe("hand-off diagnostics", () => {
           user_agent: null,
           at: "2026-09-16 10:00:00",
         },
+        {
+          event: "wallet_opened",
+          session_id: null,
+          platform: "ios",
+          user_agent: null,
+          at: "2026-09-16 10:00:00",
+        },
       ])
+      const { rows: versions } = await pool.query(
+        "SELECT app_version FROM events WHERE event = 'wallet_opened'",
+      )
+      expect(versions).toEqual([{ app_version: "0.0.1+202611271002" }])
       await forwarder.flush()
       expect(fetchFn).not.toHaveBeenCalled()
 
@@ -326,7 +339,7 @@ describe("hand-off diagnostics", () => {
         await forwardPasskeyEvents(pool, forwarder, {
           now: () => new Date("2026-09-16T11:05:00Z"),
         }),
-      ).toBe(3)
+      ).toBe(4)
       const sent: (SentEvent & { event: string })[] = fetchFn.mock.calls.flatMap(
         ([, init]) => JSON.parse(init.body as string).batch,
       )
@@ -335,7 +348,14 @@ describe("hand-off diagnostics", () => {
         "handoff_adopted",
         "handoff_received",
         "passkey_ceremony",
+        "wallet_opened",
       ])
+      expect(byEvent.wallet_opened).toMatchObject({
+        distinct_id: "anonymous",
+        timestamp: "2026-09-16T10:00:00.000Z",
+        properties: { platform: "ios", app_version: "0.0.1" },
+      })
+      expect(JSON.stringify(byEvent.wallet_opened)).not.toContain("202611271002")
       expect(byEvent.handoff_received).toMatchObject({
         distinct_id: "anonymous",
         timestamp: "2026-09-16T10:00:00.000Z",

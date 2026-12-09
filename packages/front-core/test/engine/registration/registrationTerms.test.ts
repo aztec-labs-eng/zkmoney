@@ -34,6 +34,8 @@ const pendingRecord = (
   tag: "taga",
   nameHash: `0x${"11".repeat(32)}`,
   l2Address: `0x${"22".repeat(32)}`,
+  r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+  credentialId: "Y3JlZC1pZC0wMDE",
   l1ChainId: 11155111,
   sipaAddress: SIPA,
   fee: "1",

@@ -3,7 +3,9 @@ pragma solidity >=0.8.27;
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, NATIVE_ETH, WETH, WBTC, CBBTC} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {LITE_PSM_USDC_POCKET} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
@@ -28,14 +30,16 @@ import {
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   using SafeERC20 for IERC20;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
+  uint256 internal constant AMOUNT_8DEC = 1e8;
   uint128 internal constant USDC_SWEEP_TIP = 25e4;
+  uint128 internal constant WETH_SWEEP_TIP = 1e14;
+  uint128 internal constant WBTC_SWEEP_TIP = 1e3;
 
   uint256 internal constant REGISTRATION_QUOTE_6DEC = 15e6;
   uint256 internal constant REGISTRATION_QUOTE_18DEC = 15e18;
@@ -52,21 +56,15 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     RegistrationTestBase.setUp();
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
-    vm.startPrank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
-    vm.stopPrank();
+    vm.prank(OWNER);
+    forwardingTable.addRow(
+      address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories)
+    );
 
     registrationController = new RegistrationController(
-      INameRegistry(address(nameRegistry)),
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      IERC20OZ(address(DAI)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
+      INameRegistry(address(nameRegistry)), IERC20OZ(address(DAI)), REGISTRATION_MIN, REGISTRATION_FEE
     );
+    _allowRegistrationFactory(registrationController);
     _setController(address(registrationController));
   }
 
@@ -78,18 +76,41 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     return RegistrationTestBase._deployAccountFactory();
   }
 
-  function test_GivenUsdc_WhenDeposited_ThenSwappedAmountMinusFeeForwarded() external {
+  function test_GivenUsdc_WhenDeposited_ThenThePsmSellsItAtPar() external {
+    uint256 pocketUsdcBefore = USDC.balanceOf(LITE_PSM_USDC_POCKET);
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(THREE_POOL));
 
     _sweep(_sipa(), USDC, AMOUNT_6DEC);
-    uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
-    assertGt(forwardedAmount + fee, 2450e18);
-    assertLt(forwardedAmount + fee, 2550e18);
+    assertEq(DAI.balanceOf(address(daiPortal)), AMOUNT_18DEC - fee, "the PSM fee is zero at the pinned block");
     assertEq(DAI.balanceOf(relayer), fee);
-    assertEq(USDC.balanceOf(relayer), 0);
-    assertEq(USDC.balanceOf(address(THREE_POOL)) - threePoolUsdcBefore, AMOUNT_6DEC);
-    assertEq(USDC.balanceOf(address(daiPortal)), 0);
+    assertEq(USDC.balanceOf(LITE_PSM_USDC_POCKET) - pocketUsdcBefore, AMOUNT_6DEC);
+    assertEq(USDC.balanceOf(address(THREE_POOL)), threePoolUsdcBefore);
+  }
+
+  function test_GivenEth_WhenDeposited_ThenItIsForwardedAsWeth() external {
+    OxidePortal wethPortal = _listDepositRow(address(WETH), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    vm.deal(address(this), 2 ether);
+    (bool sent,) = address(sipa).call{value: 2 ether}("");
+    assertTrue(sent);
+
+    sipa.sweep(NATIVE_ETH, relayer, _depositIntent(), "");
+
+    assertEq(IERC20(address(WETH)).balanceOf(address(wethPortal)), 2 ether - WETH_SWEEP_TIP);
+    assertEq(IERC20(address(WETH)).balanceOf(relayer), WETH_SWEEP_TIP);
+    assertEq(address(sipa).balance, 0);
+  }
+
+  function test_GivenCbBtc_WhenDeposited_ThenTheWbtcPoolSwapsItAboveTheMinAmountOut() external {
+    OxidePortal wbtcPortal = _listDepositRow(address(WBTC), WBTC_SWEEP_TIP);
+
+    _sweep(_sipa(), CBBTC, AMOUNT_8DEC);
+
+    uint256 credited = WBTC.balanceOf(address(wbtcPortal)) + WBTC_SWEEP_TIP;
+    assertGe(credited, (AMOUNT_8DEC * 9950) / 10_000);
+    assertLe(credited, AMOUNT_8DEC);
+    assertEq(CBBTC.balanceOf(address(wbtcPortal)), 0);
   }
 
   function test_GivenUsdt_WhenDeposited_ThenRoutesThroughThreePool() external {
@@ -131,18 +152,18 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     _frontRunThreePool();
 
     DepositSIPA sipa = _sipa();
-    deal(address(USDC), address(sipa), AMOUNT_6DEC);
+    deal(address(USDT), address(sipa), AMOUNT_6DEC);
     vm.expectRevert("Exchange resulted in fewer coins than expected");
-    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
+    sipa.sweep(address(USDT), relayer, _depositIntent(), "");
   }
 
   function test_GivenSwapOutputBelowMinOut_WhenRegistered_ThenReverts() external {
     _frontRunThreePool();
 
-    (bytes memory data, address sipa, bytes memory proofs) = _prepareRegistration("minOut.usdc");
-    deal(address(USDC), sipa, REGISTRATION_QUOTE_6DEC);
+    (bytes memory data, address sipa, bytes memory proofs) = _prepareRegistration("minOut.usdt");
+    deal(address(USDT), sipa, REGISTRATION_QUOTE_6DEC);
     vm.expectRevert("Exchange resulted in fewer coins than expected");
-    SIPABase(sipa).sweep(address(USDC), relayer, data, proofs);
+    SIPABase(sipa).sweep(address(USDT), relayer, data, proofs);
   }
 
   function test_GivenSwapOutputBelowFee_WhenDeposited_ThenReverts() external {
@@ -210,7 +231,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     (bytes32 nameHash, address owner) = _register(DAI, REGISTRATION_QUOTE_18DEC, "quote.dai", address(0));
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
-    assertEq(DAI.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP);
+    assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP);
     assertEq(DAI.balanceOf(relayer), REGISTRATION_SWEEP_TIP);
     assertEq(DAI.balanceOf(address(daiPortal)), REGISTRATION_QUOTE_18DEC - REGISTRATION_FEE);
   }
@@ -254,13 +275,13 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     (bytes32 nameHash, address owner) = _register(_token, _amount, _salt, address(0));
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
-    assertEq(DAI.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP, "the funder is paid in DAI");
+    assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP, "the funder is paid in DAI");
     assertEq(DAI.balanceOf(relayer), REGISTRATION_SWEEP_TIP, "the relayer is paid in DAI");
     uint256 bridged = DAI.balanceOf(address(daiPortal));
     assertGe(bridged, (REGISTRATION_QUOTE_18DEC * 9900) / 10_000 - REGISTRATION_FEE, "the min-out bounds the loss");
     assertLe(bridged, REGISTRATION_QUOTE_18DEC - REGISTRATION_FEE, "the swap cannot mint DAI");
     assertGe(bridged, REGISTRATION_MIN, "the bridged remainder never drops under the schedule minimum");
-    assertEq(_token.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(_token.balanceOf(TABLE_BENEFICIARY), 0);
     assertEq(_token.balanceOf(relayer), 0);
   }
 
@@ -316,11 +337,16 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function _listUsdc() internal returns (OxidePortal usdcPortal) {
-    usdcPortal = _buildPortal(address(USDC));
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
-    intents[0] = IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
+    usdcPortal = _listDepositRow(address(USDC), USDC_SWEEP_TIP);
+  }
+
+  function _listDepositRow(address _token, uint128 _sweepTip) internal returns (OxidePortal portal) {
+    portal = _buildPortal(_token);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] =
+      IForwardingTable.FactoryFees({sipaFactory: address(depositSIPAFactory), beneficiaryFee: 0, sweepTip: _sweepTip});
     vm.prank(OWNER);
-    forwardingTable.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+    forwardingTable.addRow(_token, IOxidePortal(address(portal)), fees);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
@@ -329,14 +355,9 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_depositIntent()),
-        _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
+      payable(depositSIPAFactory.deploySIPA(
+          keccak256(_depositIntent()), _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))), true
+        ))
     );
   }
 

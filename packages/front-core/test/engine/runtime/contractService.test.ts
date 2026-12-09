@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ContractService,
-  DEFAULT_CONTRACTS,
   Network,
   ObsidionWallet,
   type ContractServiceFactory,
@@ -22,13 +21,11 @@ const profileOptions = (network: Network) =>
 const walletOver = (contractService: ContractServiceFactory) =>
   new ObsidionWallet({ id: "a" } as never, { id: "b" } as never, "0xrollup", { contractService })
 
-/** A built service's reads: its L1 addresses and the sponsor FPC's registration. */
+/** A built service's reads: its L1 addresses. */
 function fakeService() {
   return {
     getNetwork: () => Network.TESTNET,
     getL1Addresses: vi.fn(async () => ({ token: "0xtok", portal: "0xportal" })),
-    registerContractWithName: vi.fn(async () => {}),
-    getContractAddress: async () => ({ toString: () => "0xfpc" }),
   }
 }
 
@@ -96,17 +93,6 @@ describe("openContractService", () => {
     expect(onL1AddressesLoaded).toHaveBeenCalledWith(
       expect.objectContaining({ portal: "0xportal" }),
     )
-  })
-
-  it("registers the sponsor FPC, unless the host pays no fee through it", async () => {
-    build()
-    await flush()
-    expect(service.registerContractWithName).toHaveBeenCalledWith(DEFAULT_CONTRACTS.sponsorFPC)
-    service = fakeService()
-    const skipped = build({ registerSponsorFpc: false })
-    await flush()
-    expect(valueOf(skipped)).toBe(service)
-    expect(service.registerContractWithName).not.toHaveBeenCalled()
   })
 
   it("fails on a snapshot for another network, and retries with a backoff", async () => {

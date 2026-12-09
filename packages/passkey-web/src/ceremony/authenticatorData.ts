@@ -1,4 +1,5 @@
 import { ZERO_AAGUID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then
@@ -6,6 +7,7 @@ import { ZERO_AAGUID } from "@obsidion/core/constants"
  * device-bound key that no other device can ever read.
  */
 export type AuthenticatorDataFlags = {
+  userPresent: boolean
   /** The authenticator verified the user; `hmac-secret` keeps a separate PRF secret for unverified reads. */
   userVerified: boolean
   backupEligible: boolean
@@ -15,6 +17,7 @@ export type AuthenticatorDataFlags = {
 
 const FLAGS_OFFSET = 32
 const MIN_LENGTH = 37
+const FLAG_UP = 0x01
 const FLAG_UV = 0x04
 const FLAG_BE = 0x08
 const FLAG_BS = 0x10
@@ -49,13 +52,14 @@ export function parseAttestedAaguid(authenticatorData: Uint8Array): string | und
 /** Throws on a buffer too short to carry the flags; callers treat that as "unknown" and fail closed. */
 export function parseAuthenticatorDataFlags(authenticatorData: Uint8Array): AuthenticatorDataFlags {
   if (authenticatorData.length < MIN_LENGTH) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "passkey.responseMalformed",
       `authenticatorData is ${authenticatorData.length} bytes; the flags need at least ${MIN_LENGTH}`,
     )
   }
   const flags = authenticatorData[FLAGS_OFFSET]!
   return {
+    userPresent: (flags & FLAG_UP) !== 0,
     userVerified: (flags & FLAG_UV) !== 0,
     backupEligible: (flags & FLAG_BE) !== 0,
     backupState: (flags & FLAG_BS) !== 0,

@@ -22,11 +22,7 @@ export function changeWalletTransition(
 
 export interface ChangeWalletInputs {
   /** The latest render's wallet commands. */
-  l1: {
-    switchAccount: () => Promise<boolean | void>
-    openPicker: () => Promise<void>
-    pickerShown: () => boolean
-  }
+  l1: { switchAccount: () => Promise<boolean | void> }
   /** `changed` when the wallet was asked for another account or another wallet. */
   onPicked: (changed?: boolean) => void
 }
@@ -61,10 +57,9 @@ export function openChangeWalletFlow(
       if (switched !== false) latest().onPicked(true)
     },
     connectAnother() {
-      const { l1, onPicked } = latest()
       // The wait outlives this picker, which closes at once: the screen under it follows the wallet.
-      void l1Wallet.connectAnother(l1.openPicker, l1.pickerShown)
-      onPicked(true)
+      void l1Wallet.connectAnother()
+      latest().onPicked(true)
     },
   }
 }

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   accountContacts,
   type QueryEntry,
@@ -18,16 +19,15 @@ export async function notUpgradedTags(
   const found = await Promise.all(
     tags.map(async (tag) => {
       // Each list visit reads again. A failed read gives undefined.
-      const resolution = await session.page.chain
-        .tagResolution(tag)
-        .read()
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        .catch(() => undefined)
+      const resolution = await bestEffort(
+        "contact.unavailable",
+        session.page.chain.tagResolution(tag).read(),
+      )
       if (resolution?.status === "resolved") {
-        await accountContacts(session)
-          .updateL2Address(tag, resolution.l2Address)
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-          .catch(() => undefined)
+        await bestEffort(
+          "unknown",
+          accountContacts(session).updateL2Address(tag, resolution.l2Address),
+        )
       }
       return resolution?.status === "staleRollup" ? tag : undefined
     }),

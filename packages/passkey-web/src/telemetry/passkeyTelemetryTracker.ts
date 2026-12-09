@@ -4,6 +4,7 @@
  * the user was doing and how it ended. Nothing here throws into, waits on, or changes a ceremony.
  */
 
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
@@ -16,7 +17,7 @@ import type {
 import { type NativeLockCall, nativeLockFor } from "../ceremony/nativeLock.js"
 import { passkeyExtensionFor } from "../ceremony/passkeyCeremony.js"
 import { decodeUserHandleProvenance } from "../ceremony/userHandle.js"
-import { currentDevicePosture } from "../browser/devicePosture.js"
+import { type TouchSnapshot, currentDevicePosture } from "../browser/devicePosture.js"
 import {
   type PhoneReach,
   currentPlatformAuthenticator,
@@ -36,11 +37,16 @@ import {
   checkedPasskeyClassification,
   classifyPasskeyError,
   elapsedBucketFor,
+  passkeyDeviceDetailPropsFor,
   passkeyEnvironmentPropsFor,
   passkeyErrorNameFor,
+  passkeyPrfPropsFor,
+  type PasskeyDeviceDetailProps,
+  type PasskeyPrfProps,
   passkeyRouteFor,
   phoneReachFor,
   promptsBucketFor,
+  reportedRkFor,
 } from "./passkeyTelemetry.js"
 import {
   PASSKEY_CEREMONIES,
@@ -54,6 +60,7 @@ import {
   type PasskeyCeremonyKind,
   type PasskeyCredentialCreated,
   type PasskeyElapsed,
+  type PasskeyReportedRk,
   type PasskeyErrorName,
   type PasskeyExtension,
   type PasskeyFlow,
@@ -66,8 +73,20 @@ import {
   type PasskeyProvider,
   type PasskeyReason,
   type PasskeyRoute,
-} from "./passkeyTelemetryVocabulary.js"
-import { currentUserAgentInfo, parseUserAgent } from "../browser/userAgentInfo.js"
+  type PasskeySheetChoice,
+} from "@obsidion/core/passkeyTelemetry"
+import {
+  currentUserAgentInfo,
+  currentUserAgentInfoSync,
+  parseUserAgent,
+} from "../browser/userAgentInfo.js"
+import {
+  type PasskeyCapabilities,
+  type PasskeyDiagnostics,
+  type PasskeyDiagnosticsInput,
+  passkeyDiagnosticsFor,
+  passkeyReference,
+} from "./passkeyDiagnostics.js"
 
 /** The props of one `passkey_ceremony` event. */
 export type PasskeyCeremonyProps = {
@@ -77,12 +96,15 @@ export type PasskeyCeremonyProps = {
   reason?: PasskeyReason
   provider: PasskeyProvider
   credential_created?: PasskeyCredentialCreated
+  /** On a row whose creation answered: the `credProps.rk` it reported. */
+  reported_rk?: PasskeyReportedRk
   backup_eligible: PasskeyBackupEligible
   route: PasskeyRoute
   prompts: PasskeyPrompts
   attempt?: PasskeyAttempt
   elapsed?: PasskeyElapsed
   phone_reach?: PasskeyPhoneReach
+  choice?: PasskeySheetChoice
   /** What the answering passkey's handle says about its creation; only on an assertion's row. */
   made_on?: PasskeyMadeOn
   /** On a failed row that ended on a thrown value: its name when listed, else `other`. */
@@ -94,9 +116,17 @@ export type PasskeyCeremonyProps = {
   /** What the page-start lock did to the browser's own `create` and `get`, read as the row is sent. */
   native_lock_create?: PasskeyNativeLock
   native_lock_get?: PasskeyNativeLock
-} & PasskeyEnvironmentProps
+} & PasskeyEnvironmentProps &
+  PasskeyDeviceDetailProps &
+  PasskeyPrfProps
 
-export type PasskeyTelemetryEnvironment = Pick<PasskeyTelemetrySnapshot, "posture" | "userAgent">
+/** `device` is the user-agent string and touch points the posture was read from, when known. */
+export type PasskeyTelemetryEnvironment = Pick<
+  PasskeyTelemetrySnapshot,
+  "posture" | "userAgent"
+> & {
+  device?: TouchSnapshot
+}
 
 export type PasskeyAttemptContext = {
   ceremony: Exclude<PasskeyCeremonyKind, "untracked">
@@ -117,7 +147,7 @@ export type PasskeyRequestListener = (signal: PasskeyRequestSignal) => void
 
 /**
  * One user attempt. Every method is a no-op once the attempt has ended, except `run` and
- * `notePhoneReach`.
+ * `noteSheet`.
  */
 export type PasskeyAttemptHandle = {
   /**
@@ -132,10 +162,11 @@ export type PasskeyAttemptHandle = {
     onRequest?: PasskeyRequestListener,
   ): Promise<T>
   /**
-   * What a laptop's phone-route check answered. Every event this handle sends afterwards carries
-   * it, later runs included; an event already sent is not changed.
+   * What a laptop's sheet decided: what its phone-route check answered, and the option it ran.
+   * Every event this handle sends afterwards carries them, later runs included; an event already
+   * sent is not changed.
    */
-  notePhoneReach(reach: PhoneReach): void
+  noteSheet(sheet: { reach: PhoneReach; choice?: PasskeySheetChoice }): void
   /** Ends the attempt with an outcome no request produced. */
   end(outcome: PasskeyClassification): void
   /** The user cancelled in the app. */
@@ -147,12 +178,12 @@ export type PasskeyAttemptHandle = {
 }
 
 export type PasskeyTelemetryOptions = {
-  /** The front's transport. Called synchronously; whatever it throws or rejects is ignored. */
+  /** The front's transport. Called synchronously; whatever it throws or rejects is logged. */
   send: (props: PasskeyCeremonyProps) => void
-  /** The front's own error names and tests, tried after the policy's. */
-  extraNames?: Readonly<Record<string, PasskeyClassification>>
+  /** The front's own error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
-  now?: () => number
+  /** The front's clock, in ms, which times each request. */
+  now: () => number
   /** The full environment, Client Hints included; read once, when the tracker is created. */
   environment?: () => Promise<PasskeyTelemetryEnvironment>
   /** What an event or snapshot uses until `environment` resolves. */
@@ -169,6 +200,15 @@ export type PasskeyTelemetryOptions = {
   /** The provider a snapshot names before any request of this page load. */
   fallbackProvider?: () => PasskeyProvider
   pageHideTarget?: EventTarget
+  /**
+   * What the browser says it can do; read once per diagnostic snapshot, when it is taken, usually
+   * `readPasskeyCapabilities` on the front's clock.
+   */
+  capabilities: () => Promise<PasskeyCapabilities>
+  /** A diagnostic snapshot's reference. */
+  reference?: () => string
+  /** Wall-clock time for a diagnostic snapshot, in ms since the epoch. */
+  wallClock: () => number
 }
 
 export type PasskeyTelemetry = {
@@ -185,6 +225,15 @@ export type PasskeyTelemetry = {
   ): Promise<T>
   /** The environment and the provider of the credential the latest request targeted. */
   snapshot(): PasskeyTelemetrySnapshot
+  /**
+   * The diagnostic snapshot for a refusal or failure a sheet shows: the one taken when an attempt
+   * ended on `error` (or on an error it wraps as `cause`), else one taken on the first call for
+   * `error`, naming its outcome beside the latest ended attempt's request with `sameError` false.
+   * Synchronous, so a copy runs inside the tap that asked for it; the capabilities read started
+   * when the snapshot was taken shows as `pending` until it answers. Each call for the same error
+   * returns the same reference.
+   */
+  diagnostics(error?: unknown): PasskeyDiagnostics
 }
 
 type EndCause = "userCancelled" | "superseded" | "unmounted"
@@ -192,6 +241,8 @@ type EndCause = "userCancelled" | "superseded" | "unmounted"
 type Call = {
   kind: PasskeyRequestSignal["kind"]
   attempt: Attempt
+  /** The request this call made, read for its shape: its salts and ids never leave the tracker. */
+  request: PasskeyCreateRequest | PasskeyAssertRequest
   /** First `issued`; a re-issue keeps it. */
   issuedAt?: number
   settledAt?: number
@@ -221,6 +272,7 @@ type Attempt = {
   /** Its event is decided; requests its run still makes are silent. */
   closed: boolean
   phoneReach?: PasskeyPhoneReach
+  choice?: PasskeySheetChoice
 }
 
 type Ending =
@@ -230,6 +282,8 @@ type Ending =
       classification: () => PasskeyClassification | undefined
       /** Set when a thrown value ended the attempt. */
       errorName?: PasskeyErrorName
+      /** The thrown value that ended the attempt. */
+      error?: unknown
     }
   | { kind: "pagehide" }
 
@@ -245,27 +299,46 @@ const UNKNOWN_ENVIRONMENT: PasskeyTelemetryEnvironment = {
 const listed = <T extends string>(values: readonly T[], value: unknown): value is T =>
   (values as readonly unknown[]).includes(value)
 
+/** Tracker work never reaches a ceremony: a throw is logged and yields nothing. */
 function quiet<T>(action: () => T): T | undefined {
-  try {
-    return action()
-  } catch {
-    return undefined
-  }
+  return bestEffortSync("unknown", action, undefined)
 }
 
-const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())
+const currentTouch = (): TouchSnapshot | undefined =>
+  typeof navigator === "undefined"
+    ? undefined
+    : { userAgent: navigator.userAgent ?? "", maxTouchPoints: navigator.maxTouchPoints }
 
 const defaultEnvironment = async (): Promise<PasskeyTelemetryEnvironment> => ({
   posture: currentDevicePosture(),
   userAgent: await currentUserAgentInfo(),
+  device: currentTouch(),
 })
 
 const defaultSyncEnvironment = (): PasskeyTelemetryEnvironment => ({
   posture: currentDevicePosture(),
-  userAgent: parseUserAgent({
-    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
-  }),
+  userAgent: currentUserAgentInfoSync(),
+  device: currentTouch(),
 })
+
+/** One taken snapshot: its values when taken, and the capabilities once their read answers. */
+type Capture = {
+  input: Omit<PasskeyDiagnosticsInput, "capabilities">
+  capabilities?: PasskeyCapabilities
+}
+
+const UNREAD_CAPABILITIES: PasskeyCapabilities = {
+  clientCapabilities: { state: "failed" },
+  platformAuthenticator: { state: "failed" },
+}
+
+const PENDING_CAPABILITIES: PasskeyCapabilities = {
+  clientCapabilities: { state: "pending" },
+  platformAuthenticator: { state: "pending" },
+}
+
+/** How many `cause` links a sheet's error may wrap the ended attempt's error in. */
+const CAUSE_DEPTH = 5
 
 const defaultPageHideTarget = (): EventTarget | undefined => {
   const target = globalThis as Partial<EventTarget>
@@ -276,17 +349,16 @@ const defaultPageHideTarget = (): EventTarget | undefined => {
 }
 
 export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): PasskeyTelemetry {
-  const now = options.now ?? defaultNow
+  const { now } = options
   const syncEnvironment = options.syncEnvironment ?? defaultSyncEnvironment
   const pageHideTarget = options.pageHideTarget ?? defaultPageHideTarget()
 
   let environment: PasskeyTelemetryEnvironment | undefined
-  quiet(() =>
-    Promise.resolve((options.environment ?? defaultEnvironment)()).then(
-      (value) => void (environment = value ?? environment),
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      () => {},
-    ),
+  void bestEffort(
+    "unknown",
+    (async () => {
+      environment = (await (options.environment ?? defaultEnvironment)()) ?? environment
+    })(),
   )
 
   const calls = new WeakMap<object, Call>()
@@ -305,14 +377,12 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
 
   let platformAuthenticator: PasskeyPlatformAuthenticator | undefined
   if (quiet(syncEnvironment)?.posture === "phone") {
-    quiet(() =>
-      Promise.resolve((options.platformAuthenticator ?? currentPlatformAuthenticator)()).then(
-        (value) => {
-          if (listed(PASSKEY_PLATFORM_AUTHENTICATORS, value)) platformAuthenticator = value
-        },
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        () => {},
-      ),
+    void bestEffort(
+      "unknown",
+      (async () => {
+        const value = await (options.platformAuthenticator ?? currentPlatformAuthenticator)()
+        if (listed(PASSKEY_PLATFORM_AUTHENTICATORS, value)) platformAuthenticator = value
+      })(),
     )
   }
 
@@ -350,11 +420,127 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       classifyPasskeyError(error, {
         issued: issuedCalls(attempt).length > 0,
         answered: attempt.firstAnswered !== undefined,
-        extraNames: options.extraNames,
         extraPredicates: options.extraPredicates,
       }),
     errorName: passkeyErrorNameFor(error),
+    error,
   })
+
+  /** Snapshots by the error that ended their attempt. */
+  const captures = new WeakMap<object, Capture>()
+  /** The latest attempt that ended without succeeding, for a sheet whose error none matches. */
+  let lastEnded: Attempt | undefined
+
+  /** Starts the capability read a snapshot reports once it answers. */
+  function taking(input: Capture["input"]): Capture {
+    const taken: Capture = { input }
+    void bestEffort("passkey.capabilitiesUnread", (async () => options.capabilities())()).then(
+      (read) => void (taken.capabilities = read ?? UNREAD_CAPABILITIES),
+    )
+    return taken
+  }
+
+  /** The call a snapshot describes: the attempt's latest issued request, else its latest call. */
+  function describedCall(attempt: Attempt | undefined): PasskeyDiagnosticsInput["call"] {
+    if (!attempt) return undefined
+    const issued = issuedCalls(attempt)
+    const call =
+      issued.reduce<IssuedCall | undefined>(
+        (latest, c) => (latest && latest.issuedAt > c.issuedAt ? latest : c),
+        undefined,
+      ) ?? attempt.calls.at(-1)
+    if (!call) return undefined
+    const env = currentEnvironment()
+    return {
+      kind: call.kind,
+      request: call.request,
+      ...(call.evidence ? { evidence: call.evidence } : {}),
+      route: call.evidence ? passkeyRouteFor(call.kind, routeEvidence(call, env)) : "unknown",
+    }
+  }
+
+  function diagnosticsInput(
+    attempt: Attempt | undefined,
+    error: unknown,
+    classification: PasskeyClassification | undefined,
+    sameError: boolean,
+  ): Omit<PasskeyDiagnosticsInput, "capabilities"> {
+    const call = describedCall(attempt)
+    return {
+      reference: (options.reference ?? passkeyReference)(),
+      takenAt: options.wallClock(),
+      environment: currentEnvironment(),
+      ...(attempt
+        ? {
+            attempt: {
+              ceremony: attempt.ceremony,
+              ...(attempt.flow ? { flow: attempt.flow } : {}),
+            },
+          }
+        : {}),
+      ...(call ? { call } : {}),
+      ...(error === undefined ? {} : { error }),
+      ...(classification ? { classification } : {}),
+      sameError,
+    }
+  }
+
+  /** Takes the snapshot of an attempt that ended without succeeding. */
+  function capture(
+    attempt: Attempt,
+    error: unknown,
+    classification: PasskeyClassification | undefined,
+  ): void {
+    lastEnded = attempt
+    const taken = taking(diagnosticsInput(attempt, error, classification, true))
+    if (typeof error === "object" && error !== null) captures.set(error, taken)
+  }
+
+  function captureFor(error: unknown): Capture | undefined {
+    let link = error
+    for (let depth = 0; depth <= CAUSE_DEPTH; depth++) {
+      if (typeof link !== "object" || link === null) return undefined
+      const found = captures.get(link)
+      if (found) return found
+      link = (link as { cause?: unknown }).cause
+    }
+    return undefined
+  }
+
+  /**
+   * A snapshot for an error no ended attempt matches, kept under it so its reference holds. A
+   * sheet's card is read as the coded error it holds as its `cause`.
+   */
+  function takeUnmatched(error: unknown): Capture {
+    const subject =
+      typeof error === "object" &&
+      error !== null &&
+      !(error instanceof Error) &&
+      (error as { cause?: unknown }).cause instanceof WalletError
+        ? (error as { cause: WalletError }).cause
+        : error
+    const classification =
+      subject === undefined
+        ? undefined
+        : quiet(() =>
+            classifyPasskeyError(subject, {
+              issued: false,
+              answered: false,
+              extraPredicates: options.extraPredicates,
+            }),
+          )
+    const taken = taking(diagnosticsInput(lastEnded, subject, classification, false))
+    if (typeof error === "object" && error !== null) captures.set(error, taken)
+    return taken
+  }
+
+  function diagnostics(error?: unknown): PasskeyDiagnostics {
+    const taken = quiet(() => captureFor(error)) ?? takeUnmatched(error)
+    return passkeyDiagnosticsFor({
+      ...taken.input,
+      capabilities: taken.capabilities ?? PENDING_CAPABILITIES,
+    })
+  }
 
   /** Closes the attempt and sends what its ending means, if anything. */
   function finish(attempt: Attempt, ending: Ending): void {
@@ -368,6 +554,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     if (attempt.cause) return
     if (ending.kind === "pagehide") return emit(attempt, "abandoned")
     const classification = checkedPasskeyClassification(ending.classification())
+    quiet(() => capture(attempt, ending.error, classification))
     if (classification) {
       emit(attempt, classification.outcome, classification.reason, ending.errorName)
     }
@@ -428,6 +615,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       outcome,
       ...(reason ? { reason } : {}),
       provider: created ? providerSlugFor(created.evidence?.aaguid) : "unknown",
+      ...(created ? { reported_rk: reportedRkFor(created.evidence) } : {}),
       ...(created
         ? { credential_created: "yes" as const }
         : createIssued
@@ -439,6 +627,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(attempt.number === undefined ? {} : { attempt: attemptBucketFor(attempt.number) }),
       ...(last ? { elapsed: elapsedBucketFor((last.settledAt ?? now()) - last.issuedAt) } : {}),
       ...(attempt.phoneReach ? { phone_reach: attempt.phoneReach } : {}),
+      ...(attempt.choice ? { choice: attempt.choice } : {}),
       // A creation's row says what answered it; only an assertion's row says what its passkey claims.
       ...(attempt.ceremony !== "create" && answered?.kind === "assert" && answered.madeOn
         ? { made_on: answered.madeOn }
@@ -451,9 +640,10 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(listed(PASSKEY_NATIVE_LOCKS, lockCreate) ? { native_lock_create: lockCreate } : {}),
       ...(listed(PASSKEY_NATIVE_LOCKS, lockGet) ? { native_lock_get: lockGet } : {}),
       ...passkeyEnvironmentPropsFor(env),
+      ...passkeyDeviceDetailPropsFor(env),
+      ...(answered ? passkeyPrfPropsFor(answered.request, answered.evidence) : {}),
     }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
+    void bestEffort("unknown", (async () => options.send(props))())
   }
 
   /** An assertion naming exactly one credential this tracker knows; anything else is unknown. */
@@ -483,14 +673,14 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
 
   function startCall(
     kind: Call["kind"],
-    request: object,
+    request: PasskeyCreateRequest | PasskeyAssertRequest,
     owner?: Attempt,
     listener?: PasskeyRequestListener,
   ): Call {
     // A call with no scope joins whichever attempt is newest when it is made, which is all a call
     // made outside a run can be read as. A run's own requests take its scope and stay its.
     const attempt = owner ?? open.at(-1) ?? openAttempt({ ceremony: "untracked" }, false)
-    const call: Call = { kind, attempt, listener }
+    const call: Call = { kind, attempt, request, listener }
     attempt.calls.push(call)
     calls.set(request, call)
     return call
@@ -561,7 +751,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     }
     /** What the handle speaks for; a run started after it ended speaks for the next one. */
     let attempt = quiet(() => openAttempt(of, true))
-    let phoneReach: PasskeyPhoneReach | undefined
+    let sheet: Pick<Attempt, "phoneReach" | "choice"> = {}
     const ended = () => !attempt || attempt.closed
 
     // The first cause stays. Replacing or unmounting an attempt with no run ends it there.
@@ -580,7 +770,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ): Promise<T> {
         if (ended()) {
           attempt = quiet(() => openAttempt(of, true))
-          if (attempt) attempt.phoneReach = phoneReach
+          if (attempt) Object.assign(attempt, sheet)
         }
         const owner = attempt
         if (!owner) return fn((ceremony) => ceremony)
@@ -604,10 +794,10 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
         })
         return result
       },
-      notePhoneReach: (reach) =>
+      noteSheet: ({ reach, choice }) =>
         quiet(() => {
-          phoneReach = phoneReachFor(reach)
-          if (!ended()) attempt!.phoneReach = phoneReach
+          sheet = { phoneReach: phoneReachFor(reach), choice }
+          if (!ended()) Object.assign(attempt!, sheet)
         }),
       end: (outcome) =>
         quiet(() => {
@@ -641,5 +831,6 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
         provider: listed(PASSKEY_PROVIDERS, fallback) ? fallback : "unknown",
       }
     },
+    diagnostics,
   }
 }

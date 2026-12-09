@@ -6,6 +6,7 @@
  * is a property of its bytes, and the bytes are always here.
  */
 
+import { WalletError } from "@obsidion/core/errors"
 import { parseAuthenticatorDataFlags } from "./authenticatorData.js"
 
 type Cbor = number | string | Uint8Array | Cbor[] | Map<Cbor, Cbor> | null | boolean | undefined
@@ -13,8 +14,7 @@ type Cbor = number | string | Uint8Array | Cbor[] | Map<Cbor, Cbor> | null | boo
 /** Decodes one definite-length CBOR item — all WebAuthn attestation objects use them. */
 function decode(bytes: Uint8Array, start: number): [Cbor, number] {
   const head = bytes[start]
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (head === undefined) throw new Error("CBOR: unexpected end")
+  if (head === undefined) throw new WalletError("passkey.responseMalformed", "CBOR: unexpected end")
   const major = head >> 5
   const info = head & 0x1f
   let offset = start + 1
@@ -25,8 +25,10 @@ function decode(bytes: Uint8Array, start: number): [Cbor, number] {
     for (let i = 0; i < width; i++) arg = arg * 256 + bytes[offset + i]!
     offset += width
   } else if (info > 27) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("CBOR: indefinite lengths are not used in attestation objects")
+    throw new WalletError(
+      "passkey.responseMalformed",
+      "CBOR: indefinite lengths are not used in attestation objects",
+    )
   }
   switch (major) {
     case 0:
@@ -59,8 +61,7 @@ function decode(bytes: Uint8Array, start: number): [Cbor, number] {
     case 7:
       return [info === 20 ? false : info === 21 ? true : info === 22 ? null : undefined, offset]
     default:
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`CBOR: unsupported major type ${major}`)
+      throw new WalletError("passkey.responseMalformed", `CBOR: unsupported major type ${major}`)
   }
 }
 

@@ -1,6 +1,6 @@
 """zk.money's subsidy registry: the subsidies under src, the forge evidence that each one needs, and the rules that
-zk.money's subsidy check adds to Oxide's registry (vendor/oxide/l1-contracts/subsidy-check/registry.py), which defines a
-subsidy and the evidence that every one needs. The check fails, as well as for Oxide's reasons, when:
+zk.money's subsidy check adds to the engine in registry.py, which defines a subsidy and the evidence that every one
+needs. The check fails, as well as for the engine's reasons, when:
 
 - a tested subsidy does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each caller shape and
   one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
@@ -22,7 +22,6 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 L1 = HERE.parent
-sys.path.insert(0, str(L1.parents[2] / "vendor" / "oxide" / "l1-contracts" / "subsidy-check"))
 sys.path.insert(0, str(HERE))
 
 import flows  # noqa: E402
@@ -59,7 +58,7 @@ DEPOSIT_FARM_SAFETY = "test/subsidy-check/subsidies/DepositSubsidy.farmSafety.t.
 DEPOSIT_ADMIN = "test/subsidy-check/subsidies/DepositSubsidy.admin.t.sol"
 DEPOSIT_RELAYS = "test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol"
 DEPOSIT_DEPLOY_ENTRY = "test/subsidy-check/subsidies/DepositSubsidy.deployAndSweep.t.sol"
-DEPOSIT_INTENTS = "test/subsidy-check/subsidies/DepositSubsidy.intentPricing.t.sol"
+DEPOSIT_FACTORIES = "test/subsidy-check/subsidies/DepositSubsidy.factoryPricing.t.sol"
 DEPOSIT_MINIMUM_CREDIT = "test/subsidy-check/subsidies/DepositSubsidy.minCreditedAmount.t.sol"
 DEPOSIT_CEILINGS = "test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
@@ -209,7 +208,7 @@ SUBSIDIES = {
                 "testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero",
                 "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
                 "test_GivenARoutedToken_ThenTheCeilingAddsItsAllowances",
-                "testFuzz_GivenACeilingForEachIntent_ThenEachIntentGetsItsOwn",
+                "testFuzz_GivenACeilingForEachFactory_ThenEachFactoryGetsItsOwn",
                 "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
                 "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
                 "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
@@ -230,7 +229,7 @@ SUBSIDIES = {
                 "test_GivenZeroOwner_WhenConstructed_ThenReverts",
                 "test_GivenCodelessFeed_WhenConstructed_ThenReverts",
                 "test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts",
-                "test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling",
+                "test_GivenInitialCeilings_WhenConstructed_ThenEachFactoryHasItsCeiling",
                 "test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces",
                 "test_GivenNonOwner_WhenSetDepositConfig_ThenReverts",
                 "test_GivenOwner_WhenSetSweepGasCeiling_ThenStoresAndEmits",
@@ -250,8 +249,8 @@ SUBSIDIES = {
                 "test_GivenAnUnknownToken_WhenDeployAndSweepDeploys_ThenNothingIsPriced",
             ),
             *suite(
-                DEPOSIT_INTENTS,
-                "DepositSubsidyIntentPricingTest",
+                DEPOSIT_FACTORIES,
+                "DepositSubsidyFactoryPricingTest",
                 "test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands",
                 "test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid",
             ),
@@ -271,8 +270,8 @@ SUBSIDIES = {
                 DEPOSIT_PAYMENT,
                 "DepositSubsidyPaymentTest",
                 "test_GivenARelayerTransactionWhoseFeePaysTheTarget_ThenTheSubsidySendsNoTransfer",
-                "test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
-                "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
+                "test_GivenAFactoryWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
+                "test_GivenAFactoryWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
             *DEPOSIT_GAS_ROW_PINS,
             *DEPOSIT_CEILING_TESTS,
@@ -282,7 +281,7 @@ SUBSIDIES = {
                 SETTLEMENT_STATES,
                 "DepositSubsidySettlementStatesForkTest",
                 "test_GivenACreditBelowTheMinimum_ThenTheSubsidyPaysNothingAndTheRelayerDefers",
-                "test_GivenAnIntentWithACeilingOfZero_ThenTheSubsidyPaysNothingAndTheRelayerDefers",
+                "test_GivenAFactoryWithACeilingOfZero_ThenTheSubsidyPaysNothingAndTheRelayerDefers",
                 "test_GivenACapOneTokenWeiBelowTheRelayersCost_ThenTheRelayerDefers",
                 "test_GivenACapAtTheRelayersCost_ThenTheRelayerSendsAndTheExecutorAccepts",
                 "test_GivenAnEmptyPot_ThenTheRelayerDefersUntilThePotIsFunded",

@@ -11,12 +11,7 @@ const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
-const ALLOWED_HOSTS = new Set([
-  "wallet.zk.money",
-  "docs.zk.money",
-  "download.zk.money",
-  "github.com",
-])
+const ALLOWED_HOSTS = new Set(["wallet.zk.money", "docs.zk.money", "github.com"])
 
 const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
 

@@ -8,13 +8,9 @@ export default {
   searchChains: "Search chains",
   chainsSection: "Where the funds land",
   directDetail: "Direct withdrawal · no bridge fee",
-  emailFailed: "Email verification failed",
-  swapUnavailable: "Swap unavailable",
   confirm: {
     claim: "Confirm and claim",
     connecting: "Connecting…",
-    verifying: "Verifying email…",
-    verify: "Verify email with Google",
   },
   note: "Note",
   to: "To",
@@ -41,11 +37,6 @@ export default {
   claim: "Claim",
   claimPrivately: "Claim privately to zk.money instead.",
   checkAddress: "Check the address. External claims can't be undone.",
-  emailStage: {
-    signingIn: "Verify your email in the Google window",
-    proving: "Proving your email — this can take a minute",
-  },
   belowDirectFloor: "This link holds too little to cover the withdrawal fee.",
-  emailVerified: "Email verified for this Ethereum address.",
   cancel: "Cancel",
 } as const

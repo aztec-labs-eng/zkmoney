@@ -23,6 +23,8 @@ export function pendingRegistration(
 ): PendingRegistrationRecord {
   return {
     ...REG,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     depositToken: `0x${"bb".repeat(20)}`,
     broadcast: true,
     phase: "awaiting_deposit",

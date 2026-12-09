@@ -1,7 +1,6 @@
 export default {
   errors: {
     changed: "This tag's details changed. Search for it again to add it.",
-    addFailed: "Couldn't add this contact. Try again.",
     aliasIsAddress: "Use a name, not an address.",
     aliasTaken: "Another contact already has this name.",
     lookupFailed: "Couldn't look up this contact. Check your connection and try again.",

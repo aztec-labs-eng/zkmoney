@@ -30,7 +30,7 @@ export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- 
 export test_cmds_file=/tmp/test_cmds
 # The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
-# On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
+# On CI the guard stands in front of the toolchain: CI compiles no Noir (internal-docs/conventions/pinned-contracts.md).
 if [ "${CI:-0}" -eq 1 ]; then
   export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
   "$root/.github/scripts/install-noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR"
@@ -96,9 +96,9 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
-# What packages/oxide-build builds the vendored oxide packages from: the pin, its own script and the export manifest.
+# What packages/oxide-build builds the vendored oxide packages from: the pin and its own script.
 function oxide_build_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^EXPORT-MANIFEST\.json$' "${not_inputs[@]}"
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' "${not_inputs[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
@@ -202,6 +202,12 @@ function toolchain {
     env -u NARGO_HOME VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
   ) 9> /tmp/obsidion-aztec-install.lock
 }
+# The Makefile's toolchain target: on a full run, before contracts and oxide-build, so no forge runs while the
+# installer's foundryup replaces it. A fast run (CI_FULL=0) needs no toolchain.
+function toolchain_step {
+  [ "${CI_FULL:-}" = 0 ] && return
+  toolchain
+}
 
 # The compiled contracts. Each Noir package has its own key (.github/scripts/noir-cache.mjs); the store of every
 # package's object is one CI3 cache entry named by their aggregate key, so a hit restores them all and a miss compiles
@@ -247,7 +253,7 @@ function build_oxide_build {
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
   # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
-  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  # world's deploy runs again, compares the two, and would compile every dest once more beside the tests.
   find $(oxide_dests) -type f -exec touch {} +
 }
 
@@ -257,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -308,8 +316,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-bench
-  packages/web-faucet)
+app_dirs=(packages/auth-web packages/docs packages/marketing-web)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"

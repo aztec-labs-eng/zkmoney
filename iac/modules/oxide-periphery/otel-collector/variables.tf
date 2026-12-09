@@ -122,6 +122,18 @@ variable "aws_metrics_interval_seconds" {
   }
 }
 
+variable "aws_metrics_search_tag" {
+  description = "The tag that marks this env's resources for the AWS metrics sidecar, matched exactly."
+  type = object({
+    key   = string
+    value = string
+  })
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_.:/-]*$", var.aws_metrics_search_tag.key)) && can(regex("^[a-z][a-z0-9-]*$", var.aws_metrics_search_tag.value))
+    error_message = "aws_metrics_search_tag needs a tag key and a lowercase slug value."
+  }
+}
+
 variable "aws_metrics_jobs" {
   description = "AWS metrics to export, by CloudWatch namespace. dimensions must identify one resource, or account-wide totals leak in. nil_to_zero exports 0 for empty periods."
   type = map(object({
@@ -204,4 +216,10 @@ variable "aws_metrics_jobs" {
     condition     = alltrue([for job in values(var.aws_metrics_jobs) : length(job.dimensions) > 0 && length(job.metrics) > 0])
     error_message = "every aws_metrics_jobs entry needs a non-empty dimensions list and at least one metric."
   }
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
 }

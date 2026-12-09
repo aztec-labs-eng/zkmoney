@@ -11,6 +11,7 @@ import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
+  sipaFactoryOf,
   type SipaOperationBroadcaster,
 } from "../sipa/sipaIntents.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
@@ -51,8 +52,7 @@ export function resolveMigrationDeposit(
     day,
     nonce,
     publicClient: c.client,
-    sipaFactory: c.destination.factory,
-    forwardingTable: c.destination.forwardingTable,
+    generation: c.destination.generation,
     rollupVersion: c.destination.rollupVersion,
   })
 }
@@ -147,7 +147,7 @@ export async function migrationDepositCalls(
   if (!deployed) {
     await assertSubsidySweepsSipa(c.client, {
       routes: [route],
-      sipaFactory: c.destination.factory,
+      sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
       intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
@@ -161,7 +161,7 @@ export async function migrationDepositCalls(
     intentHash: intent.intentHash,
     sipa,
     deployed,
-    sipaFactory: c.destination.factory,
+    sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
     intent: OxideSipaIntent.Deposit,
     deployArgs: sipaArgs,
     intentData: intent.intentData,

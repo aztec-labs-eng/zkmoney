@@ -4,7 +4,8 @@ import type {
   BackupDelay,
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { AddTracker, closeAction, delayedLine } from "../AddTracker/AddTracker"
+import { AddTracker, closeAction } from "../AddTracker/AddTracker"
+import { delayedLine } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
 
 /** C6: a paid add held past its time, by the route, or on the sponsor's uses. */

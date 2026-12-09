@@ -88,7 +88,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -110,7 +109,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)

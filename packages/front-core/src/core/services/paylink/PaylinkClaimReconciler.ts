@@ -13,7 +13,7 @@ import type { Paylinks } from "../../../engine/paylinks/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinks/paylinkTransition"
 import { loadRecords } from "../../../engine/store/persistentStore"
 import { refundParamsFromRow } from "./refundParamsFromRow"
-import { logger } from "../../../utils/logger"
+import { bestEffort, WalletError } from "../../../engine/errors"
 
 /**
  * Creator-side detection of off-device paylink claims.
@@ -31,6 +31,8 @@ export type SpendCheckInput = Pick<PaylinkTransaction, "txHash" | "paylink" | "f
 export type CheckSpent = (links: readonly SpendCheckInput[]) => Promise<Map<string, boolean>>
 
 export interface LinkSweepDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** One batched read per pass. */
   checkSpent: CheckSpent
   links: Pick<Paylinks, "view" | "apply">
@@ -132,7 +134,7 @@ export async function sweepLinks(
     // The transition rereads the link, so a refund that started meanwhile keeps it unclaimed.
     await deps.links.apply(link.id, {
       type: "claimed",
-      at: Date.now(),
+      at: deps.now(),
       epoch: epochs.get(link.id),
       refundInFlight: refundRuns(deps.operations, link.id),
       by: "chain",
@@ -156,13 +158,15 @@ export function checkSpentViaPaylinkService(
   return async (links) => {
     const result = new Map<string, boolean>()
     for (const link of links) {
-      try {
-        const params = await refundParamsFromRow(link)
-        if (!params) continue
-        result.set(link.txHash, await paylinkService.isPaylinkClaimed(params))
-      } catch (err) {
-        logger.warn("[PaylinkClaimReconciler] checkSpent row failed:", link.txHash, err)
-      }
+      const params = await refundParamsFromRow(link)
+      if (!params) continue
+      const claimed = await bestEffort(
+        "paylink.statusUnread",
+        paylinkService.isPaylinkClaimed(params).catch((error: unknown) => {
+          throw new WalletError("paylink.statusUnread", link.txHash, { cause: error })
+        }),
+      )
+      if (claimed !== undefined) result.set(link.txHash, claimed)
     }
     return result
   }

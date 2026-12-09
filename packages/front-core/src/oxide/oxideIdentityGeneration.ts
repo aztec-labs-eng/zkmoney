@@ -1,6 +1,7 @@
 import { getContractAddress, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 
+import { WalletError } from "../engine/errors"
 import type { OxideL1Reader } from "./oxideRegistration"
 
 export interface IdentityGeneration {
@@ -23,29 +24,6 @@ export type OxideIdentityOutcome =
   | { kind: "none" }
   /** No account found, but the catalog was incomplete, so none may still exist. */
   | { kind: "inconclusive" }
-
-export class AmbiguousOxideIdentityError extends Error {
-  constructor(readonly accounts: readonly Address[]) {
-    super(`this key owns more than one registered account: ${accounts.join(", ")}`)
-    this.name = "AmbiguousOxideIdentityError"
-  }
-}
-
-export class OxideIdentityUnavailableError extends Error {
-  constructor(reason: string) {
-    super(`this device cannot say which account this passkey owns: ${reason}`)
-    this.name = "OxideIdentityUnavailableError"
-  }
-}
-
-export class UnverifiedOxideIdentityError extends Error {
-  constructor(readonly accounts: readonly Address[]) {
-    super(
-      `this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`,
-    )
-    this.name = "UnverifiedOxideIdentityError"
-  }
-}
 
 export type IdentityGenerationReads = Pick<
   OxideL1Reader,
@@ -116,24 +94,45 @@ export async function resolveOxideIdentity(
     deps.reader.readFactoryImplementation(factory),
   )
 
+  const nameOf = readOncePerAddress((account: Address) =>
+    deps.reader.readNameOf(deps.registry, account),
+  )
+
   // Admission, not authentication: the portal's registry answer proves nothing, and the local prediction
   // assumes the factory clones its nonce-1 deployment. Only the name read below trusts anything.
   const bindsThisRegistry = async (generation: IdentityGeneration) => {
     if (!admissibleRollupVersions.has(generation.rollupVersion)) return false
-    if (!sameAddress(await registryBehind(generation.namePortal), deps.registry)) return false
+    // Both reads go out together. The factory's answer, or its failure, counts only once the
+    // portal names this registry.
+    const [registry, cloneTarget] = await Promise.allSettled([
+      registryBehind(generation.namePortal),
+      cloneTargetOf(generation.accountFactory),
+    ])
+    if (registry.status === "rejected") throw registry.reason
+    if (!sameAddress(registry.value, deps.registry)) return false
+    if (cloneTarget.status === "rejected") throw cloneTarget.reason
     return sameAddress(
-      await cloneTargetOf(generation.accountFactory),
+      cloneTarget.value,
       getContractAddress({ from: generation.accountFactory, nonce: 1n }),
     )
   }
 
+  // Every generation's L1 reads go out together; the loop below keeps the catalog's order.
+  const admissions = await Promise.all(
+    deps.catalog.map(async (generation) => {
+      if (!(await bindsThisRegistry(generation))) return undefined
+      const account = predictAccountAddressLocally(generation.accountFactory, bootstrap)
+      return { generation, account, nameHash: await nameOf(account) }
+    }),
+  )
+
   const verifiedByAccount = new Map<string, VerifiedOxideIdentity>()
   const named = new Map<string, Address>()
   let admitted = 0
-  for (const generation of deps.catalog) {
-    if (!(await bindsThisRegistry(generation))) continue
+  for (const admission of admissions) {
+    if (!admission) continue
     admitted += 1
-    const account = predictAccountAddressLocally(generation.accountFactory, bootstrap)
+    const { generation, account, nameHash } = admission
     const key = account.toLowerCase()
     const verified = verifiedByAccount.get(key)
     if (verified) {
@@ -142,9 +141,7 @@ export async function resolveOxideIdentity(
       if (generation.rollupVersion === deps.rollupVersion) verified.generations.push(generation)
       continue
     }
-    if (named.has(key)) continue
-    const nameHash = await deps.reader.readNameOf(deps.registry, account)
-    if (isZeroHash(nameHash)) continue
+    if (named.has(key) || isZeroHash(nameHash)) continue
     named.set(key, account)
     const record = await deps.reader.readUserRecord(await metadataRegistry(), account)
     if (!record || !admissibleRollupVersions.has(record.rollupVersion.toString())) continue
@@ -160,7 +157,11 @@ export async function resolveOxideIdentity(
 
   if (admitted === 0) return { kind: "no-generation" }
   const accounts = [...named.values()]
-  if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
+  if (accounts.length > 1)
+    throw new WalletError(
+      "identity.ambiguous",
+      `this key owns more than one registered account: ${accounts.join(", ")}`,
+    )
   const identity = [...verifiedByAccount.values()][0]
   if (identity) return { kind: "verified", identity }
   if (accounts.length > 0) return { kind: "unverified", accounts }
@@ -171,15 +172,27 @@ export function requireVerifiedIdentity(
   outcome: OxideIdentityOutcome,
 ): VerifiedOxideIdentity | undefined {
   if (outcome.kind === "no-generation") {
-    throw new OxideIdentityUnavailableError(
-      "no published generation binds this deployment's name registry on this rollup",
+    throw new WalletError(
+      "identity.unavailable",
+      "this device cannot say which account this passkey owns: no published generation binds " +
+        "this deployment's name registry on this rollup",
     )
   }
-  if (outcome.kind === "unverified") throw new UnverifiedOxideIdentityError(outcome.accounts)
+  if (outcome.kind === "unverified") {
+    throw new WalletError(
+      "identity.unverified",
+      "this passkey holds a registered account this device cannot confirm: " +
+        outcome.accounts.join(", "),
+    )
+  }
   // `undefined` sends the caller to a name claim. After a partial read, that would give the
   // account the read missed a second name.
   if (outcome.kind === "inconclusive") {
-    throw new OxideIdentityUnavailableError("part of the identity catalog failed to load")
+    throw new WalletError(
+      "identity.unavailable",
+      "this device cannot say which account this passkey owns: part of the identity catalog " +
+        "failed to load",
+    )
   }
   return outcome.kind === "verified" ? outcome.identity : undefined
 }

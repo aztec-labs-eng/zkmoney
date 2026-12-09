@@ -36,10 +36,19 @@ export function readRegistrationStage(
   record: PendingRegistrationRecord,
   burns?: readonly FundingBurn[],
 ): RegistrationStage | undefined {
-  const deposits = own.sipaDeposits.view.get()
+  return stageIn(record, own.sipaDeposits.view.get(), own.withdrawals.list.get(), burns)
+}
+
+/** `readRegistrationStage` over the deposits and withdrawals the **Session** holds. */
+export function stageIn(
+  record: PendingRegistrationRecord,
+  deposits: RecordSet<SipaDeposit>,
+  list: Loaded<FundingBurn>,
+  burns?: readonly FundingBurn[],
+): RegistrationStage | undefined {
   if (burns) return stageOf(record, deposits, { records: burns, hydrated: true })
   if (!deposits.loaded || deposits.failed) return undefined
-  return stageOf(record, deposits, own.withdrawals.list.get())
+  return stageOf(record, deposits, list)
 }
 
 /** The stage over loaded deposits: undefined while it would read `reserved` and the burns load. */

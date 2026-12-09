@@ -89,7 +89,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)

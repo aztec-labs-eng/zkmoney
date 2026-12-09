@@ -23,6 +23,7 @@ import {
 } from "../store/persistentStore"
 import type { ReadonlyStore } from "../store/store"
 import { carryFailedFundings } from "../../storageMigrations/paylinks"
+import { removeDeadKeys } from "../../storageMigrations/deadKeys"
 
 /** The escrow's recovery key: a hash of its contract type and secret, so no key holds the secret. */
 export function linkIdentity(paylinkType: string, secret: string): string {
@@ -273,14 +274,15 @@ export function createPaylinks({
 }): Paylinks {
   const store = persistentStore<PaylinkRecord, PaylinkIndex>(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (link) => link.id,
     indexes: INDEXES,
     load: "all",
     after: transfers.ready,
-    async migrate(from) {
-      if (from !== undefined)
+    async migrate(from, w) {
+      if (from !== undefined && from !== 1)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
+      await removeDeadKeys(db, w)
     },
   })
   return {

@@ -28,6 +28,7 @@ import {
   type SipaDeposit,
 } from "../deposits/sipaDeposits"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
+import type { OperationIndex } from "../operations/operations"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import { recoveryState, type RecoveryState } from "../../core/rotation/backupRotationFlow"
 import type { BackupFundingSplit } from "../backup/backupAddQuote"
@@ -195,7 +196,7 @@ export function canSelfSweep(
 
 export type RegistrationRef = Pick<
   PendingRegistrationRecord,
-  "sipaAddress" | "tag" | "phase" | "sweptAt" | "sweepTxHash" | "fundedAt"
+  "sipaAddress" | "tag" | "phase" | "sweptAt" | "sweepTxHash" | "fundedAt" | "retiredAt"
 >
 
 /** This wallet's registrations, live and replaced, and its own handle. */
@@ -204,14 +205,18 @@ export interface Registrations {
   handle?: string
 }
 
-/** A registration deposit the user can push through by hand: pending, and not already swept. */
+/**
+ * A registration deposit the user can push through by hand: pending, not already swept, and at an
+ * address the current deployment still derives. A retired one is only recovered.
+ */
 export function canManualRegistrationSweep(
-  record: Pick<PendingRegistrationRecord, "phase" | "sweptAt" | "sweepTxHash">,
+  record: Pick<PendingRegistrationRecord, "phase" | "sweptAt" | "sweepTxHash" | "retiredAt">,
 ): boolean {
   return (
     (record.phase === "awaiting_deposit" || record.phase === "funded") &&
     record.sweptAt === undefined &&
-    record.sweepTxHash === undefined
+    record.sweepTxHash === undefined &&
+    record.retiredAt === undefined
   )
 }
 
@@ -276,15 +281,18 @@ export interface DepositContext {
  * one no sweep can move is a state of its own. An unfunded address offers neither, nor does a
  * backup passkey's: its sweep can wait far past the stuck clock, so a Recover here could cancel a
  * healthy rotation, and its panel recovers the funding once the flow finds it stranded. A
- * registration-backed deposit follows the registration's own gate on the stuck clock. A confirmed
- * capacity blocker withholds the sweep, never the recovery.
+ * registration-backed deposit follows the registration's own gate on the stuck clock, and one whose
+ * address the current deployment no longer derives is recovered at once. A confirmed capacity
+ * blocker withholds the sweep, never the recovery.
  */
 export function depositExitOffer(
   record: SipaDeposit,
   { processing, registration, now }: DepositContext,
 ): DepositOffer | null {
   if (isUnfundedSipaDeposit(record) || isAccountMoveSipa(record)) return null
-  const reason = recoveryReasonFor(record, now)
+  const retired =
+    registration?.retiredAt !== undefined && !!record.messageSecret && isAwaitingSweep(record)
+  const reason = retired ? "unsweepable" : recoveryReasonFor(record, now)
   const sweepable = registration
     ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
     : canSelfSweep(record, now)
@@ -403,6 +411,7 @@ export function fundingRecovery(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): FundingRecovery | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
   const rotation = attemptOf(record, rotations)
@@ -418,7 +427,7 @@ export function fundingRecovery(
         ...(recovered ? { recoveryTxHash: recovered.txHash } : {}),
       }
     }
-    const state = recoveryState(rotation)
+    const state = recoveryState(rotation, ops)
     if (!state) return undefined
     // An attempt that ended without `recovered` kept its recovery in `recovery`.
     const tx = state === "recovered" ? recovered ?? recovery : recovery
@@ -503,9 +512,10 @@ export function backupFee(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): BackupFee | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return undefined
-  if (fundingRecovery(record, rotations, deposit)) return undefined
+  if (fundingRecovery(record, rotations, deposit, ops)) return undefined
   const released = withdrawalAmounts(record)
   const sent = released.grossAtomic
   // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
@@ -540,10 +550,11 @@ export function backupAddRunning(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): boolean {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return false
   const rotation = attemptOf(record, rotations)
-  if (!rotation || fundingRecovery(record, rotations, deposit)) return false
+  if (!rotation || fundingRecovery(record, rotations, deposit, ops)) return false
   const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
   return phase !== "done" && phase !== "recovered"
 }

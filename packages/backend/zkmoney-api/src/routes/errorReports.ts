@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from "express"
+import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -26,6 +27,87 @@ export const ReportEnvSchema = z.strictObject({
   aaguid: aaguid.optional(),
 })
 
+const label = z.string().regex(/^[\w:.+-]{1,64}$/)
+const flag = z.boolean()
+// ChromeOS numbers its builds in five digits, as 14541.0.0; six leaves room.
+const version = z.string().regex(/^(?:\d{1,6}(?:\.\d{1,6}){0,3}|unknown)$/)
+const small = z.int().min(0).max(255)
+const capability = <T extends z.ZodType>(value: T) =>
+  z.union([
+    z.strictObject({ state: z.literal("read"), value }),
+    z.strictObject({ state: z.enum(["absent", "timeout", "failed", "pending"]) }),
+  ])
+const transports = z.array(label).max(8)
+
+/**
+ * The passkey snapshot a refusal or failure sheet sends, version 1. Every field has a closed
+ * vocabulary, a fixed shape or a small bound: a snapshot that strays anywhere is dropped whole.
+ */
+export const PasskeyDiagnosticsSchema = z.strictObject({
+  version: z.literal(1),
+  reference: z.string().regex(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/),
+  takenAt: z.iso.datetime(),
+  device: z.strictObject({
+    userAgent: z.string().max(512),
+    os: listed("os"),
+    osVersion: version,
+    browser: listed("browser"),
+    browserVersion: version,
+    clientHints: flag,
+    maxTouchPoints: small.optional(),
+    posture: listed("device_class"),
+    isIosDevice: flag,
+    iosBehindMacUserAgent: flag,
+  }),
+  attempt: z
+    .strictObject({ ceremony: listed("ceremony"), flow: listed("flow").optional() })
+    .optional(),
+  request: z
+    .strictObject({
+      kind: z.enum(["create", "get"]),
+      route: listed("route"),
+      attachment: z.enum(["platform", "cross-platform"]).optional(),
+      residentKey: z.enum(["required", "preferred"]).optional(),
+      hints: z.array(z.enum(["hybrid", "client-device", "security-key"])).max(3),
+      transports,
+      allowCredentials: small,
+      prf: listed("prf_requested"),
+    })
+    .optional(),
+  outcome: z.strictObject({
+    outcome: listed("outcome").optional(),
+    reason: listed("reason").optional(),
+    error: z.strictObject({ name: label, message: z.string().max(300).optional() }).optional(),
+    refusal: z.strictObject({ class: label, kind: label.optional() }).optional(),
+    sameError: flag,
+  }),
+  response: z
+    .strictObject({
+      provider: listed("provider"),
+      aaguid: aaguid.optional(),
+      attachment: z.enum(["platform", "cross-platform"]).optional(),
+      transports: transports.optional(),
+      flags: z.strictObject({ up: flag, uv: flag, be: flag, bs: flag }).optional(),
+      reportedRk: flag.optional(),
+      prf: z
+        .strictObject({
+          enabled: flag.optional(),
+          first: small.optional(),
+          second: small.optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  capabilities: z.strictObject({
+    clientCapabilities: capability(
+      z.record(label, flag).refine((value) => Object.keys(value).length <= 64),
+    ),
+    platformAuthenticator: capability(flag),
+  }),
+})
+
+export type PasskeyReportDiagnostics = z.infer<typeof PasskeyDiagnosticsSchema>
+
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
 export const ErrorReportSchema = z.object({
   title: z.string().min(1).max(128),
@@ -42,7 +124,7 @@ export const ErrorReportSchema = z.object({
         colno: z.int().min(0).optional(),
       }),
     )
-    .max(64)
+    .max(ERROR_REPORT_MAX_FRAMES)
     .optional(),
   context: z.string().max(64).optional(),
   session_id: z.string().max(64).optional(),
@@ -51,6 +133,8 @@ export const ErrorReportSchema = z.object({
   app_version: z.string().max(64).optional(),
   // Checked on its own: an env that fails ReportEnvSchema is stored as null.
   env: z.unknown().optional(),
+  // Checked on its own too: a snapshot that fails PasskeyDiagnosticsSchema is stored as null.
+  diagnostics: z.unknown().optional(),
 })
 
 // A user hitting Report is a rare, deliberate act — anything past a trickle is abuse.
@@ -104,6 +188,7 @@ export function createErrorReportsRouter(
     const { title, message, detail, type, frames, context, session_id, platform, app_version } =
       parsed.data
     const env = ReportEnvSchema.safeParse(parsed.data.env).data
+    const diagnostics = PasskeyDiagnosticsSchema.safeParse(parsed.data.diagnostics).data
     if (deliver) {
       const report = {
         title,
@@ -115,6 +200,7 @@ export function createErrorReportsRouter(
         platform,
         app_version,
         env,
+        diagnostics,
       }
       if (await deliver(report, environment)) res.status(204).end()
       else res.status(502).json({ error: "report not delivered" })
@@ -123,8 +209,8 @@ export function createErrorReportsRouter(
     const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
       await pool.query(
-        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment, env)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment, env, diagnostics)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           title,
           message,
@@ -136,6 +222,7 @@ export function createErrorReportsRouter(
           userAgent,
           environment,
           env ? JSON.stringify(env) : null,
+          diagnostics ? JSON.stringify(diagnostics) : null,
         ],
       )
       res.status(204).end()

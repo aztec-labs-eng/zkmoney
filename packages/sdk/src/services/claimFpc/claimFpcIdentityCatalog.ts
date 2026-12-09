@@ -128,21 +128,6 @@ async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise
   }
 }
 
-export async function readClaimFpcIdentityBinding(
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  fpcAddress: string,
-  fallbackNamePortal?: string,
-): Promise<ClaimFpcIdentityBinding> {
-  return answering(fpcAddress, async () =>
-    identityBindingFromConfig(
-      fpcAddress,
-      await readConfig(wallet, contractService, fpcAddress),
-      fallbackNamePortal,
-    ),
-  )
-}
-
 /** Read through the node: a generation the PXE has never registered costs no class hash. */
 async function readConfig(
   wallet: ObsidionWallet,

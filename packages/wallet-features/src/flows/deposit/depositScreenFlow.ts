@@ -2,11 +2,18 @@
 import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
+  isTagPresentationPending,
   memoryStore,
+  unresolvedSendState,
+  userFlowActive,
   type DepositDisplayFacts,
   type DepositTokenOption,
+  type IdentityView,
+  type ProvingState,
   type QueryEntry,
   type ReadonlyStore,
+  type RecordSet,
+  type RegistrationReads,
   type SipaDeposit,
   type UnresolvedSend,
   type Page,
@@ -14,8 +21,11 @@ import {
   type L1Wallet,
   type WalletPlatform,
   amountBucket,
+  clockPasses,
 } from "@obsidion/front-core/headless"
-import { openDepositHandOutFlow, type HandOutInputs } from "./depositHandOutFlow"
+import { actionFailed } from "../../failureCode"
+import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
+import type { SipaAddresses } from "./sipaAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -27,30 +37,27 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
+import { selectDemoAddress, selectDepositHold, selectPoolRead } from "./depositScreenView"
 import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000
 
-export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
+export interface DepositScreenInputs {
   /** The location that carried `startDeposit` in its router state: it opens the deposit modal. */
   startKey?: string
   /** Clears the router state that opened the deposit modal. */
   clearStart: () => void
   /** The desktop launcher sends with no connected wallet. */
   bridgeMode: boolean
-  /** The latest render's connect picker, or the connect it started. */
-  pickerShown: () => boolean
   /** Carries a held step on with the wallet as it is now. */
   resume: (kind: WalletKind | "pick", saved?: SavedL1Wallet) => void
-  /** A demo page's fixture address, shown in place of a handed-out one. */
-  demo?: ShownAddress
   /** The shown address's funds are read: a coin is picked, and the page is no demo. */
   watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
-  /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
+  /** Leaves Home's sheet: the registration's funds landed, and Home carries its progress. */
   leave: () => void
 }
 
@@ -69,7 +76,17 @@ export interface DepositScreenDeps {
   quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
   /** The registration's address, shown in place of a handed-out one. */
   target: ReadonlyStore<DepositTarget | undefined>
-  friendlyError: (e: unknown) => string
+  /** The account the screen hands out for, and its claims: none while its name is being claimed. */
+  identity: ReadonlyStore<IdentityView>
+  registrations: RegistrationReads
+  /** The account's address source. */
+  sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
+  /** A demo page's fixture address for a name, shown in place of a handed-out one. */
+  demoDepositAddress?: (tag: string) => ShownAddress
+  /** The page's proofs: the pool is not read while a user flow runs. */
+  prover: ReadonlyStore<ProvingState>
+  /** The saved send that holds new funding. */
+  holds: ReadonlyStore<RecordSet<UnresolvedSend>>
 }
 
 export interface DepositScreenFlow {
@@ -129,27 +146,44 @@ export function openDepositScreenFlow(
     owed,
     quotes,
     target,
-    friendlyError,
+    identity,
+    registrations,
+    sipaAddresses,
+    demoDepositAddress,
+    prover,
+    holds,
   }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
+  const claiming = () => isTagPresentationPending(registrations, identity.get().value)
+  /** The account, and its address source once its name is settled. */
+  const source = (): HandOutSource => {
+    const { value } = identity.get()
+    return {
+      handle: value?.handle,
+      account: value?.address,
+      addresses: (!claiming() && sipaAddresses) || undefined,
+    }
+  }
   const handOut = openDepositHandOutFlow(
-    () => ({ ...latest(), sheetOpen: state.get().sheet?.kind === "address" }),
+    () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
+    source,
     records,
-    friendlyError,
     platform,
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
   let screen: AbortSignal | undefined
-  let handOff: (() => void) | undefined
+  let handOff: AbortController | undefined
   const dropHandOff = () => {
-    handOff?.()
+    handOff?.abort()
     handOff = undefined
     dispatch({ type: "copied", on: false })
   }
-  const shown = () => target.get()?.address ?? handOut.state.get().address ?? latest().demo
+  const demo = () =>
+    selectDemoAddress(demoDepositAddress, state.get(), identity.get().value?.handle, claiming())
+  const shown = () => target.get()?.address ?? handOut.state.get().address ?? demo()
   const reported = new Set<string>()
   let owing = false
 
@@ -165,25 +199,24 @@ export function openDepositScreenFlow(
       const { error } = entry.get()
       if (error === undefined || error === failure) return
       failure = error
-      const { telemetry } = platform
-      telemetry.event("action_failed", {
-        action: "deposit:facts",
-        code: telemetry.failureCode(error),
-      })
+      actionFailed(platform.telemetry.event, "deposit:facts", error)
     }
     quoted = { entry, off: entry.subscribe(report) }
   }
 
+  /** A connect was out at the wallet's last change: the account it lands came from the picker. */
+  let wasConnecting = false
   const settle = () => {
     const view = l1Wallet.view.get()
-    const { bridgeMode, pickerShown, resume } = latest()
+    const { bridgeMode, resume } = latest()
     const { waits } = state.get()
     const outcome = walletWaitOutcome(waits, {
       canFund: bridgeMode || !!view.account,
       account: view.account,
       accounts: view.accounts,
-      pickerOpen: view.reopening || pickerShown(),
+      pickerOpen: view.pickerOpen || view.connecting || wasConnecting,
     })
+    wasConnecting = view.connecting
     dispatch({
       type: "settled",
       connect: outcome.connect !== "wait",
@@ -263,6 +296,24 @@ export function openDepositScreenFlow(
     }
   }
 
+  /** What this start last decided the pool read under: it asks again only when one changes. */
+  let poolAsked: (Pick<HandOutSource, "handle" | "addresses"> & { opens: boolean }) | undefined
+  /**
+   * Reads the pool once the screen may, and again when the account or its address source changes
+   * while it may: `handOut` joins a read in flight.
+   */
+  const readPool = () => {
+    const { handle, addresses } = source()
+    const saved = unresolvedSendState(holds.get())
+    const { hold } = selectDepositHold(state.get(), saved, records.get().records)
+    const busy = userFlowActive(prover.get())
+    const opens = selectPoolRead(state.get(), handOut.state.get(), shown(), busy, hold)
+    const asked = poolAsked
+    if (asked?.opens === opens && asked.handle === handle && asked.addresses === addresses) return
+    poolAsked = { opens, handle, addresses }
+    if (opens) void handOut.handOut(0)
+  }
+
   const shut = (kind: DepositSheet["kind"]) => {
     if (kind === "address") dropHandOff()
     dispatch({ type: "shut", kind })
@@ -276,12 +327,14 @@ export function openDepositScreenFlow(
     quote,
     start(signal) {
       screen = signal
+      poolAsked = undefined
       handOut.start(signal)
       settle()
       sheet()
       look(false)
       follow()
       followQuote()
+      readPool()
       const offs = [
         state.subscribe(followQuote),
         owed.subscribe(followQuote),
@@ -293,6 +346,9 @@ export function openDepositScreenFlow(
         records.subscribe(watch),
         passedAt.subscribe(() => look(true)),
         owed.subscribe(follow),
+        ...[state, handOut.state, target, records, holds, prover, identity, registrations.view].map(
+          (store) => store.subscribe(readPool),
+        ),
       ]
       signal.addEventListener("abort", () => {
         for (const off of offs) off()
@@ -305,7 +361,11 @@ export function openDepositScreenFlow(
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
-    open: (sheet) => dispatch({ type: "open", sheet }),
+    open(sheet) {
+      // A withheld address is never funded: its broadcast lands first. Nor is a paused one.
+      if (sheet.kind === "fund" && (shown()?.withheld || shown()?.paused)) return
+      dispatch({ type: "open", sheet })
+    },
     shut,
     close() {
       dropHandOff()
@@ -317,10 +377,9 @@ export function openDepositScreenFlow(
       if (screen?.aborted) return
       dropHandOff()
       dispatch({ type: "copied", on: true })
-      const due = clock.now() + COPIED_MS
-      handOff = clock.seconds.subscribe(() => {
-        if (clock.seconds.get() < due) return
-        handOff?.()
+      const beat = (handOff = new AbortController())
+      void clockPasses(clock.seconds, clock.now() + COPIED_MS, beat.signal).then((passed) => {
+        if (!passed || beat.signal.aborted) return
         handOff = undefined
         dispatch({ type: "awaiting", on: true })
       })

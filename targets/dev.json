@@ -9,12 +9,13 @@
   "l1ChainId": 11155111,
   "domain": "dev.zk.money",
   "zkmoneyApi": true,
+  "claimFpcMaxFeePerGas": "1000000000000000",
   "shared": {
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
   },
   "holdingCopy": {
-    "fea-sky-mig-v6-4": {
+    "fea-sky-0468b991": {
       "rateName": "Sky Savings Rate",
       "yieldFrom": "Sky Savings Rate, set by Sky governance",
       "moveBack": "Any time",
@@ -46,10 +47,10 @@
     "allowUnprofitableRelayer": true,
     "sharedSeeds": true,
     "nightly": {
-      "branch": "main",
       "features": ["sky", "multistep"]
     },
     "l1ObserverTokenSymbols": ["TST", "sUSDS"],
+    "globalMetricsEnabled": true,
     "bridgeSite": "https://v6-dev.oxide.dev.zk.money/v6/v6-dev/"
   }
 }

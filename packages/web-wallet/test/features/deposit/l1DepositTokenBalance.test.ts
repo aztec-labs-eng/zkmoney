@@ -13,7 +13,6 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { defaultConfig, testPage } from "../../support/page"
 import {
-  InsufficientL1BalanceError,
   amountExceedsBalance,
   readL1DepositTokenBalance,
   type L1TokenBalance,
@@ -157,14 +156,5 @@ describe("amountExceedsBalance", () => {
 
   it("is false for an amount that does not parse", () => {
     expect(amountExceedsBalance("ten", BALANCE)).toBe(false)
-  })
-})
-
-describe("InsufficientL1BalanceError", () => {
-  it("carries the balance it fell short of", () => {
-    const error = new InsufficientL1BalanceError(BALANCE)
-    expect(error).toBeInstanceOf(Error)
-    expect(error.name).toBe("InsufficientL1BalanceError")
-    expect(error.balance).toBe(BALANCE)
   })
 })

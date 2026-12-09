@@ -2,12 +2,13 @@ import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { clearAllEndpointOverrides } from "../../config/endpointOverrides"
 import type { WebWalletConfig } from "../../config/env"
-import { leavePage, reloadPage } from "../../platform/storage/walletStorage"
+import { leavePage, reloadPage } from "../../platform/storage/pageExit"
 import { EndpointsModal, PreWalletEndpointsModal } from "../parts/EndpointsModal"
 import type { OpenSession } from "@obsidion/wallet-features/flows/operations/useOperations"
-import type { BootError } from "./PxeBoot"
+import type { BootError } from "../../app/pxeBoot"
 import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
+import copy from "./BootErrorScreen.copy"
 
 /** Where the boot screen's spinner sat, so a boot that stops says so on the same screen. */
 export const BOOT_ERROR_LAYOUT = {
@@ -22,49 +23,54 @@ export const BOOT_ERROR_LAYOUT = {
   margin: "0 auto",
 } as const
 
+/** Opens the reset page, which asks before it clears this browser's wallet data. */
+export const clearWalletData = {
+  label: copy.clearData,
+  run: () => void leavePage(RESET_PATH, true),
+}
+
 /**
  * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
  * a boot that failed before the wallet database opened; `session` is the session it opened, if any.
  */
 export function BootErrorScreen({
-  error,
+  stopped,
   onRetry,
   walletOpen,
   config,
   session,
 }: {
-  error?: BootError
+  stopped?: BootError
   onRetry: () => void
   walletOpen: boolean
   config: WebWalletConfig
   session: OpenSession
 }) {
   return (
-    <div role="alert" data-testid="boot-error" data-kind={error?.kind} style={BOOT_ERROR_LAYOUT}>
-      {error && (
+    <div role="alert" data-testid="boot-error" data-kind={stopped?.kind} style={BOOT_ERROR_LAYOUT}>
+      {stopped && (
         <>
           {/* Both can carry a user's endpoint URL, which has no break point of its own. */}
           <span className="zkm-type-card-title" style={{ overflowWrap: "anywhere" }}>
-            {error.title}
+            {stopped.title}
           </span>
           <span
             className="zkm-type-body"
             style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
           >
-            {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-            {error.message}
+            {stopped.message}
           </span>
         </>
       )}
-      {error?.kind === "corrupt" ? (
+      {stopped?.kind === "corrupt" ? (
         <PrimaryGradientButton
-          title="Clear wallet data"
+          title={clearWalletData.label}
           testId="boot-clear-data"
-          onClick={() => void leavePage(RESET_PATH, true)}
+          onClick={clearWalletData.run}
         />
       ) : (
         <>
-          <PrimaryGradientButton title="Retry" onClick={onRetry} />
+          <PrimaryGradientButton title={copy.retry} onClick={onRetry} />
           <BootRecovery walletOpen={walletOpen} config={config} session={session} />
         </>
       )}
@@ -96,23 +102,20 @@ function BootRecovery({
   const useDefaults = () => {
     const { ok } = clearAllEndpointOverrides()
     if (ok) void reloadPage()
-    else
-      setClearError(
-        "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
-      )
+    else setClearError(copy.clearFailed)
   }
   return (
     <>
       {fromSettings && (
         <PrimaryGradientButton
-          title="Use default endpoints"
+          title={copy.useDefaults}
           buttonStyle="secondary"
           testId="boot-use-default-endpoints"
           onClick={useDefaults}
         />
       )}
       <PrimaryGradientButton
-        title="Change endpoints"
+        title={copy.changeEndpoints}
         buttonStyle="secondary"
         testId="boot-change-endpoints"
         onClick={() => setEditing(true)}
@@ -137,7 +140,7 @@ function BootRecovery({
         style={{ color: "var(--text-secondary)" }}
         data-testid="boot-contact-operator"
       >
-        If this keeps happening, contact the operator of this wallet.
+        {copy.contactOperator}
       </span>
     </>
   )

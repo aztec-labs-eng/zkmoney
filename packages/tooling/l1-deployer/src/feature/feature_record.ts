@@ -66,7 +66,7 @@ function featureBridgeRoles(requires: Requires): string[] {
     .sort();
 }
 
-function parseContracts(value: unknown): Record<string, FeatureContract> {
+export function parseFeatureContracts(value: unknown): Record<string, FeatureContract> {
   return Object.fromEntries(
     Object.entries(record(value, 'feature contracts'))
       .sort(([a], [b]) => a.localeCompare(b))
@@ -144,7 +144,7 @@ export const featureUnit: UnitSpec<FeatureBody> = {
       rollupVersion: seed.rollupVersion,
       rollup: stringField(r.rollup, 'feature rollup', address),
       seed,
-      contracts: parseContracts(r.contracts),
+      contracts: parseFeatureContracts(r.contracts),
     };
   },
 };
@@ -192,6 +192,7 @@ export function publishFeature(input: {
   sourceCommit: string;
   evidence: Record<string, unknown>;
   rollup: string;
+  owner: string;
   bridges: Record<string, CatalogRef>;
   unit: UnitResult;
 }): CatalogRef {
@@ -233,11 +234,7 @@ export function publishFeature(input: {
     requires,
     workspace: environment,
     sourceCommit: input.sourceCommit,
-    ownerCalls: settledOwnerCalls(
-      unit,
-      rpc,
-      seed.project === 'migration' ? String(record(evidence.configure, 'migration configuration').owner) : '',
-    ),
+    ownerCalls: settledOwnerCalls(unit, rpc, input.owner),
     project: seed.project,
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,

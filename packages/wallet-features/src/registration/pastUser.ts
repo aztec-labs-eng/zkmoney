@@ -47,11 +47,22 @@ export function pastUserReducer(state: PastUserState, event: PastUserEvent): Pas
 
 /**
  * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
- * until a grant spends it. `tag` is the tag the grant went to.
+ * until a sign-out. `tag` is the tag picked for it, and `spent` says the claim's grant spent the
+ * proof on that tag.
  */
 export interface PastUserVerified extends PastUserProof {
   account: Hex
   tag?: string
+  spent?: boolean
+}
+
+/**
+ * Whether a past user's pick of `name` is free, or without one whether a new pick is. Every pick
+ * before the grant spends the proof is free, and after it only the tag it was spent on.
+ */
+export function pastUserPickFree(verified: PastUserVerified | undefined, name?: string): boolean {
+  if (!verified) return false
+  return !verified.spent || name === verified.tag
 }
 
 /**

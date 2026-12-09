@@ -6,10 +6,12 @@ data "aws_iam_policy_document" "maintenance" {
       "arn:aws:s3:::obsidion-staging-web-wallet/index.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/link.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/request.html",
+      "arn:aws:s3:::obsidion-staging-web-wallet/split.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/pay.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/index.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/link.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/request.live.html",
+      "arn:aws:s3:::obsidion-staging-web-wallet/split.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/pay.live.html",
     ]
   }
@@ -21,6 +23,7 @@ data "aws_iam_policy_document" "maintenance" {
       "arn:aws:s3:::obsidion-staging-web-wallet/index.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/link.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/request.live.html",
+      "arn:aws:s3:::obsidion-staging-web-wallet/split.live.html",
       "arn:aws:s3:::obsidion-staging-web-wallet/pay.live.html",
     ]
   }
@@ -53,7 +56,7 @@ module "maintenance" {
   env              = "staging"
   role_name        = "github-actions-maintenance-staging"
   repo             = var.github_repo
-  sub_claim_prefix = "repo:${var.github_repo}"
+  sub_claim_prefix = var.github_sub_claim_prefix
   allowed_refs     = ["environment:maintenance-staging"]
 
   create_oidc_provider       = false

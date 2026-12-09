@@ -37,7 +37,6 @@ vi.mock("../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
 vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
-  RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
 vi.mock("../../src/ui/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => ({
@@ -49,7 +48,6 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
-vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
 vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
@@ -234,7 +232,7 @@ beforeEach(() => seedOnboarded({ handle: "me", address: "0xme" }, "localhost"))
 describe("ContactPayScreen — paying a request", () => {
   let container: HTMLDivElement
   let root: Root
-  const request = { id: "request", tag: "alice", amount: 5 }
+  const request = { id: "request", tag: "alice", amount: "5" }
   const render = () => (
     <MemoryRouter initialEntries={[{ pathname: "/contacts/alice/send", state: { request } }]}>
       <Routes>

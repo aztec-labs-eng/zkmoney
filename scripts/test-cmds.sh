@@ -11,8 +11,6 @@
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
 #                                        starts a local network, so its line starts with CI3's variables for its
 #                                        resources, which bootstrap.sh's test_cmds joins to the hash
-#   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
-#                                        which install psql and a server in a container of their own
 #   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and the relayer's and app-client's anvil
 #                                        suites (ci-full only, never in the default listing), each on its own anvil in a
 #                                        container of its own
@@ -31,7 +29,7 @@ const run = promisify(execFile)
 const args = process.argv.slice(2)
 const kindAt = args.indexOf("--kind")
 const kind = kindAt >= 0 ? args.splice(kindAt, 2)[1] : undefined
-if (kind !== undefined && !["unit", "chain", "e2e", "v5", "isolated", "app"].includes(kind))
+if (kind !== undefined && !["unit", "chain", "e2e", "v5", "app"].includes(kind))
   throw new Error(`unknown --kind ${kind}`)
 const want = (k) => kind === undefined || kind === k
 const filters = args
@@ -155,10 +153,6 @@ if (kind === "v5")
   // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
   slow.push(`:CPUS=16:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
 
-if (kind === "isolated")
-  // The reader provisioner's suites fetch Postgres 16 into their container and start a server there.
-  medium.push(`:ISOLATE=1:NET=1:CPUS=4:TIMEOUT=900s scripts/run_test.sh packages/backend/zkmoney-api test:provisioner`)
-
 if (kind === "app") {
   medium.push(runTest("packages/app-e2e", "typecheck"))
   // Each suite starts its own anvil and Aztec node on loopback, so it runs apart from the stand-ins. The resolver
@@ -169,12 +163,18 @@ if (kind === "app") {
         ? `:CPUS=8:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`
         : `:ISOLATE=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`,
     )
+  // The suites on the light node: an in-process Aztec node and L1 sim, with no anvil.
+  for (const file of await vitestFiles(`${root}/packages/app-e2e`, ["-c", "vitest.light.config.ts"]))
+    slow.push(runTest("packages/app-e2e", file))
   // The inter-rollup migration suite runs its pinned older source from the release copy that v5-deps fetched. Its
   // current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings
-  // when they are not cached, so it keeps the network.
-  slow.push(
-    `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
-  )
+  // when they are not cached, so it keeps the network. One line per source in migration-lib's source list, so the
+  // sources run side by side: in one line they ran one after the other and the suite took the run's last 13-18 min.
+  const migrationSources = JSON.parse(readFileSync(`${root}/packages/migration-lib/migration/sources.json`, "utf8"))
+  for (const { id } of migrationSources.sources)
+    slow.push(
+      `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s OXIDE_MIGRATION_SOURCES=${id} ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
+    )
   // The relayer's and app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
   for (const pkg of ["packages/backend/oxide-relayer", "packages/app-client"])
     for (const file of await vitestFiles(`${root}/${pkg}`, ["-c", "vitest.anvil.config.ts"]))

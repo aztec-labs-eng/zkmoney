@@ -18,6 +18,7 @@
  * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
  */
 
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   type Address,
@@ -52,12 +53,8 @@ const MAX_CREDENTIAL_ID_BYTES = 1023
 export type PasskeyEnvelopeFailure = "version" | "decrypt" | "unverified"
 
 /** The envelope did not open: unknown layout, wrong key or AAD, or an assertion without user verification. */
-export class PasskeyEnvelopeError extends Error {
-  constructor(readonly reason: PasskeyEnvelopeFailure, message = `passkey envelope: ${reason}`) {
-    super(message)
-    this.name = "PasskeyEnvelopeError"
-  }
-}
+export const envelopeUnopened = (reason: PasskeyEnvelopeFailure): WalletError =>
+  new WalletError("passkey.envelopeUnopened", `passkey envelope: ${reason}`, { data: { reason } })
 
 export interface SealMasterKeyInput {
   /** 32 bytes, the master key as `Fr` big-endian. */
@@ -83,8 +80,8 @@ export interface OpenMasterKeyInput {
 export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Array> {
   expectLength("masterKey", input.masterKey, MASTER_KEY_BYTES)
   expectLength("prfOutput", input.prfOutput, PRF_BYTES)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!(input.slot in SLOT_BYTE)) throw new Error(`sealMasterKey: unknown slot ${input.slot}`)
+  if (!(input.slot in SLOT_BYTE))
+    throw new WalletError("invariant", `sealMasterKey: unknown slot ${input.slot}`)
   const aad = additionalData(input.account, input.credentialId)
   const key = await keyEncryptionKey(input.prfOutput)
   const nonce = subtle().getRandomValues(new Uint8Array(NONCE_BYTES))
@@ -106,7 +103,8 @@ export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Arr
 /**
  * Open the envelope with the PRF outputs the assertion returned. The header's slot is tried first and
  * the other present slot next; GCM rejects a wrong key, so the second try admits nothing. Throws
- * `PasskeyEnvelopeError("version")` for an unknown layout and `("decrypt")` when no output opens it.
+ * `passkey.envelopeUnopened` with reason `version` for an unknown layout and `decrypt` when no output
+ * opens it.
  */
 export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Array> {
   const headerSlot = envelopeSlot(input.envelope)
@@ -120,30 +118,24 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
   const sealed = input.envelope.subarray(2 + NONCE_BYTES)
   for (const prf of tries) {
     const key = await keyEncryptionKey(prf)
-    try {
-      return new Uint8Array(
-        await subtle().subtle.decrypt(
-          { name: "AES-GCM", iv: nonce, additionalData: aad },
-          key,
-          sealed,
-        ),
-      )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A wrong key or AAD fails the tag check; the next output may still open it.
-    }
+    // A wrong key or AAD fails the tag check; the next output may still open it.
+    const opened = await bestEffort(
+      "unknown",
+      subtle().subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, key, sealed),
+    )
+    if (opened) return new Uint8Array(opened)
   }
-  throw new PasskeyEnvelopeError("decrypt")
+  throw envelopeUnopened("decrypt")
 }
 
-/** The slot the envelope was sealed under, from its header; any other layout is `PasskeyEnvelopeError("version")`. */
+/** The slot the envelope was sealed under, from its header; any other layout is `envelopeUnopened("version")`. */
 export function envelopeSlot(envelope: Uint8Array): PrfSlot {
   if (envelope.length !== PASSKEY_ENVELOPE_BYTES || envelope[0] !== PASSKEY_ENVELOPE_VERSION) {
-    throw new PasskeyEnvelopeError("version")
+    throw envelopeUnopened("version")
   }
   if (envelope[1] === SLOT_BYTE.first) return "first"
   if (envelope[1] === SLOT_BYTE.second) return "second"
-  throw new PasskeyEnvelopeError("version")
+  throw envelopeUnopened("version")
 }
 
 /** `keccak256("oxide.passkey.credential-id.v1" ‖ id bytes)`, the hash oxide's metadata prefix carries. */
@@ -228,8 +220,10 @@ function splitPasskeyMetadata(
 function additionalData(account: Address, credentialId: string): Uint8Array {
   const accountBytes = hexToBytes(account)
   if (accountBytes.length !== 20) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`passkeyEnvelope: account must be 20 bytes, got ${accountBytes.length}`)
+    throw new WalletError(
+      "invariant",
+      `passkeyEnvelope: account must be 20 bytes, got ${accountBytes.length}`,
+    )
   }
   return concatBytes(accountBytes, hexToBytes(credentialIdToMetadata(credentialId)))
 }
@@ -247,15 +241,17 @@ async function keyEncryptionKey(prfOutput: Uint8Array): Promise<CryptoKey> {
 
 function subtle(): Crypto {
   const c = globalThis.crypto
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!c?.subtle) throw new Error("passkeyEnvelope: crypto.subtle is unavailable")
+  if (!c?.subtle)
+    throw new WalletError(
+      "passkey.cryptoUnavailable",
+      "passkeyEnvelope: crypto.subtle is unavailable",
+    )
   return c
 }
 
 function expectLength(name: string, bytes: Uint8Array, length: number): void {
   if (!(bytes instanceof Uint8Array) || bytes.length !== length) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`passkeyEnvelope: ${name} must be ${length} bytes`)
+    throw new WalletError("invariant", `passkeyEnvelope: ${name} must be ${length} bytes`)
   }
 }
 

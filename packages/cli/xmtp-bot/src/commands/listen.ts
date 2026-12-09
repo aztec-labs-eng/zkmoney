@@ -11,6 +11,8 @@ import { createPace } from "@obsidion/core/cadence"
 import {
   createCatchUp,
   createMilestones,
+  fixed,
+  inboxTasks,
   startRuntime,
   memoryStore,
   transferScanTask,
@@ -122,8 +124,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     autoPayMax: autoPayMax.toString(),
   })
 
-  await pipeline.driver.start()
-  void pipeline.driver.startStream()
+  // Catch up before reporting ready; the runtime then holds the stream and runs the probe and sweep.
   await pipeline.driver.pollNow()
   // Chain-native transfer ingest — the scanner is the only receive path for transfers.
   const scanContext = {
@@ -132,7 +133,8 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     networkId: wallet.backend.networkId,
   }
   const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
-  const runtime = startRuntime([scan, pipeline.payerApprovals], {
+  const inbox = inboxTasks(fixed("xmtpInboxDriver", pipeline.driver))
+  const runtime = startRuntime([scan, pipeline.payerApprovals, ...inbox], {
     db: storage.db,
     milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => performance.now() }),
     visible: memoryStore(true).readonly,
@@ -169,7 +171,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
       log.info("shutting down")
       await dispose()
       runtime.stop()
-      pipeline.driver.stop?.()
       resolve()
     }
     process.once("SIGINT", shutdown)

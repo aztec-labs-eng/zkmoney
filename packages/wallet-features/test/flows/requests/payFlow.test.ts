@@ -23,8 +23,6 @@ function setup(inputs: Partial<PayInputs> = {}, start?: PayStart) {
     over: false,
     canFund: false,
     connected: false,
-    openPicker: async () => {},
-    pickerShown: () => true,
     ...inputs,
   }
   const flow = openPayFlow({ l1Wallet: w.l1, start }, () => live)

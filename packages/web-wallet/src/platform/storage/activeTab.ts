@@ -9,13 +9,6 @@ import type { ReadonlyStore, Store } from "@obsidion/front-core"
  */
 export type TabState = "pending" | "active" | "revoked"
 
-export class InactiveTabError extends Error {
-  constructor(state: TabState) {
-    super(`This tab is not the active zk.money tab: it is ${state}`)
-    this.name = "InactiveTabError"
-  }
-}
-
 export function isActiveTab(tab: ReadonlyStore<TabState>): boolean {
   return tab.get() === "active"
 }
@@ -45,7 +38,12 @@ export function sendOnlyWhileActive<T extends object>(node: T, tab: ReadonlyStor
       if (property !== "sendTx") return method
       return async (...args: unknown[]) => {
         const state = tab.get()
-        if (state !== "active") throw new InactiveTabError(state)
+        if (state !== "active")
+          throw new WalletError(
+            "withdrawal.inactiveTab",
+            `This tab is not the active zk.money tab: it is ${state}`,
+            { data: { state } },
+          )
         return method(...args)
       }
     },

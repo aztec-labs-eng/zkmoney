@@ -5,13 +5,14 @@
 import { describe, expect, it } from "vitest"
 import {
   evaluateCapacityEligibility,
-  PortalCapacityReferenceError,
+  type PortalCapacityReferenceFailure,
   type PortalCapacityState,
   type RequiredCredit,
   capacityAllowsFunding,
   capacityFinding,
   fundingEligibility,
   type UnknownCapacityPolicy,
+  WalletError,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -112,18 +113,14 @@ const failed: PortalCapacityState = {
   status: "unavailable",
   key,
   error: new Error("rpc"),
-  failedAt: NOW,
   lastSnapshot: snapshot({ availableAtomic: 0n }),
   lastFetchedAt: NOW - 50_000,
 }
 /** A read whose reference L1 time failed for `reason`. */
-const referenceFailed = (
-  reason: ConstructorParameters<typeof PortalCapacityReferenceError>[0],
-): PortalCapacityState => ({
+const referenceFailed = (reason: PortalCapacityReferenceFailure): PortalCapacityState => ({
   status: "unavailable",
   key,
-  error: new PortalCapacityReferenceError(reason, "reference"),
-  failedAt: NOW,
+  error: new WalletError("deposit.capacityUnbounded", "reference", { data: { reason } }),
 })
 const unsupported: PortalCapacityState = {
   status: "unsupported",
@@ -242,7 +239,6 @@ describe("fundingCapacityView", () => {
       status: "unavailable",
       key,
       error: new Error("rpc"),
-      failedAt: NOW,
       lastSnapshot: snapshot(),
       lastFetchedAt: NOW - 50_000,
     }
@@ -408,7 +404,6 @@ describe("fundingEligibility", () => {
     status: "unavailable",
     key,
     error: new Error("rpc"),
-    failedAt: NOW,
     lastSnapshot: snapshot(over),
     lastFetchedAt: NOW - age,
     lastWasFresh,

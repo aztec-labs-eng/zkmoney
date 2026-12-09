@@ -3,6 +3,7 @@ module "playground" {
   env                        = "playground"
   role_name                  = "github-actions-admin-plyg"
   repo                       = var.github_repo
+  sub_claim_prefix           = var.github_sub_claim_prefix
   allowed_refs               = ["environment:playground"]
   max_session_duration       = 7200
   create_oidc_provider       = false

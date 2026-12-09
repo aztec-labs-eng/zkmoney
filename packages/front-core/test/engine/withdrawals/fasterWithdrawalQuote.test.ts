@@ -6,7 +6,6 @@ import { quoteWithdrawalProverTip } from "@obsidion/sdk"
 import { createBurnDurations } from "../../../src/engine/withdrawals/burnDurations"
 import { DEFAULT_BURN_LANDING } from "../../../src/engine/withdrawals/burnTiming"
 import { loadFasterWithdrawal } from "../../../src/engine/withdrawals/fasterWithdrawalQuote"
-import { fixed } from "../../../src/engine/runtime/service"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
@@ -24,13 +23,27 @@ const PROVER_SUBSIDY = `0x${"33".repeat(20)}` as const
 const NOW = 1_800_000_000n
 
 /** An L1 whose gas price, ETH price and subsidy the tip quote reads. */
-const l1 = () => ({
-  readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "latestRoundData" ? [1n, 2_500n * 10n ** 8n, 0n, NOW - 60n, 1n] : 0n,
-  ),
-  getGasPrice: vi.fn(async () => 10n * 10n ** 9n),
-  getBlock: vi.fn(async () => ({ timestamp: NOW })),
-})
+const l1 = () => {
+  const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
+    functionName === "latestRoundData"
+      ? [1n, 2_500n * 10n ** 8n, 0n, NOW - 60n, 1n]
+      : functionName === "decimals"
+      ? 8
+      : 0n,
+  )
+  return {
+    readContract,
+    multicall: vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
+      Promise.all(
+        contracts.map((call) =>
+          call.functionName === "getCurrentBlockTimestamp" ? NOW : readContract(call),
+        ),
+      ),
+    ),
+    getGasPrice: vi.fn(async () => 10n * 10n ** 9n),
+    getBlock: vi.fn(async () => ({ timestamp: NOW })),
+  }
+}
 
 const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
   epoch: 10 as WithdrawalSpeedupEstimate["epoch"],
@@ -56,8 +69,8 @@ describe("loadFasterWithdrawal", () => {
           oxideTuple: answered({ proverSubsidy: PROVER_SUBSIDY }),
           l1Client: () => client,
         },
-        speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
+      { estimate },
       new AbortController().signal,
     )
 

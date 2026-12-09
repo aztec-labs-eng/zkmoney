@@ -5,6 +5,8 @@
  * portal's `TX_AMOUNT_CAP()`; a sheet passes undefined until it is read, and the gateway checks the
  * read cap before anything is signed.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
@@ -33,25 +35,28 @@ export function withdrawalLimitProblem(
   return undefined
 }
 
-/** Why a burn is refused: a withdrawal from the balance, or a link's whole escrow sent to Ethereum. */
+/** Each limit's refusal: a withdrawal from the balance, or a link's whole escrow sent to Ethereum. */
+const LIMIT_REFUSALS = {
+  withdrawal: {
+    valuation: "withdraw.limitUnvalued",
+    public: "withdraw.overPublicLimit",
+    protocol: "withdraw.overNetworkMax",
+  },
+  link: {
+    valuation: "paylink.limitUnvalued",
+    public: "paylink.overPublicLimit",
+    protocol: "paylink.overNetworkMax",
+  },
+} as const satisfies Record<"withdrawal" | "link", Record<LimitProblem, ErrorCode>>
+
+/** Why a burn is refused, with the public limit its words name. */
 export function withdrawalLimitRefusal(
   problem: LimitProblem,
   subject: "withdrawal" | "link" = "withdrawal",
-): string {
-  const limit = formatPublicLimit()
-  if (subject === "link") {
-    const route = "so it cannot be claimed to an Ethereum wallet."
-    return problem === "valuation"
-      ? `This link's token cannot be checked against the ${limit} withdrawal limit, ${route}`
-      : problem === "public"
-      ? `This link holds more than the ${limit} withdrawal limit, ${route}`
-      : `This link holds more than the network allows in one withdrawal, ${route}`
-  }
-  return problem === "valuation"
-    ? `This token can't be checked against the ${limit} withdrawal limit.`
-    : problem === "public"
-    ? `This withdrawal is over the ${limit} limit, fees included.`
-    : "This withdrawal is over the network's maximum per withdrawal."
+): WalletError {
+  return new WalletError(LIMIT_REFUSALS[subject][problem], undefined, {
+    data: { limit: formatPublicLimit() },
+  })
 }
 
 /** Throws the refusal for a burn over the limit. Gateways call it before anything is signed or recorded. */
@@ -62,8 +67,7 @@ export function assertWithinWithdrawalLimit(
   decimals?: number,
 ): void {
   const problem = withdrawalLimitProblem(debitAtomic, txAmountCap, decimals)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (problem) throw new Error(withdrawalLimitRefusal(problem, subject))
+  if (problem) throw withdrawalLimitRefusal(problem, subject)
 }
 
 /** Why a send can't go, or undefined. */

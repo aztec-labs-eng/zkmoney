@@ -1,6 +1,7 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import type { ContractService } from "@obsidion/contracts"
+import { WalletError } from "@obsidion/core/errors"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { findLinkPayloads, LinkKind, linkSecret } from "./linkLocator.js"
 import { linkEscrow } from "../escrow/paylinkEscrow.js"
@@ -43,6 +44,6 @@ export async function resolveShortPaylink(
     )
     if (found.nullifiers.some((nullifier) => nullifier.equals(init))) return params
   }
-  if (refused) throw new Error(LINK_CLASS_REFUSAL)
+  if (refused) throw new WalletError("paylink.otherVersion")
   return undefined
 }

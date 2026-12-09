@@ -7,7 +7,8 @@ import {
   type Write,
   type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
-import type { AccountKey } from "@obsidion/passkey-web"
+import { base64UrlToBytes, type AccountKey } from "@obsidion/passkey-web"
+import { bytesToHex, type Hex } from "viem"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
@@ -122,6 +123,53 @@ export function recordAddress(
 ): string | undefined {
   const entry = entriesOf(map)[credentialId]
   return (entry?.rpId === rpId && entry.l2Address) || undefined
+}
+
+/** Sync probe: the backup passkey this device keeps for `l2Address` under `rpId`, as a registration installs it. */
+export function accountBackupFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+):
+  | {
+      pubkeyHex: string
+      credentialId: Hex
+      envelope: Hex
+      pointer?: Hex
+      nonDiscoverable?: true
+      userHandle?: string
+    }
+  | undefined {
+  const wanted = l2Address.toLowerCase()
+  const entry = Object.values(entriesOf(map)).find(
+    (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
+      e?.rpId === rpId && e.backup !== undefined && e.l2Address.toLowerCase() === wanted,
+  )
+  if (!entry) return undefined
+  return {
+    pubkeyHex: entry.pubkey,
+    credentialId: bytesToHex(base64UrlToBytes(entry.credentialId)),
+    envelope: entry.backup.envelope as Hex,
+    ...(entry.backup.pointer && { pointer: entry.backup.pointer as Hex }),
+    ...(entry.nonDiscoverable && { nonDiscoverable: true }),
+    ...(entry.userHandle && { userHandle: entry.userHandle }),
+  }
+}
+
+/** Sync probe: the credential of the sign-up passkey this device keeps for `l2Address` under `rpId`. */
+export function accountRootFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+): string | undefined {
+  const wanted = l2Address.toLowerCase()
+  return Object.values(entriesOf(map)).find(
+    (e) =>
+      e?.rpId === rpId &&
+      e.isMskRoot &&
+      e.backup === undefined &&
+      e.l2Address?.toLowerCase() === wanted,
+  )?.credentialId
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
@@ -342,7 +390,12 @@ export function rememberUsertag(
  * RP they were registered under and ignored when read under a different RP.
  */
 export class WebPasskeyIdentityMap {
-  constructor(private readonly db: Database, private readonly rpId: string) {}
+  constructor(
+    private readonly db: Database,
+    private readonly rpId: string,
+    /** The page's clock, which stamps when a passkey was saved and last used. */
+    private readonly now: () => number,
+  ) {}
 
   private async load(): Promise<StoredMap> {
     return writable(await this.db.get(MAP_KEY))
@@ -394,7 +447,7 @@ export class WebPasskeyIdentityMap {
       ...(backupEligible !== undefined ? { backupEligible } : {}),
       ...(meta.backup ? { backup: meta.backup, isMskRoot: false } : {}),
       rpId: this.rpId,
-      createdAt: Date.now(),
+      createdAt: this.now(),
     }
   }
 
@@ -462,7 +515,7 @@ export class WebPasskeyIdentityMap {
 
   /** Stamp the passkey as the one a session just committed with, on an entry that exists for this RP. */
   async setUsed(credentialId: string): Promise<void> {
-    await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: Date.now() }))
+    await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: this.now() }))
   }
 
   /**

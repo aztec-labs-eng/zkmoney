@@ -2,6 +2,7 @@ import { useId, useRef } from "react"
 import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@obsidion/passkey-web"
 import words from "@obsidion/wallet-features/identity/PhoneLink/PhoneLink.copy"
 import { useAnalytics } from "../../../lib/analytics"
+import { useSession } from "../../../session/session"
 import { phoneHandoffTapped } from "../../../telemetry/phoneHandoffTelemetry"
 import { useCopy } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
@@ -22,7 +23,7 @@ export function PhoneLink({ target, onBack }: { target: PhoneLinkTarget; onBack:
   const id = useId()
   const analytics = useAnalytics()
   const copyButton = useRef<HTMLButtonElement>(null)
-  const { copied, failed, copy } = useCopy()
+  const { copied, failed, copy } = useCopy(useSession().page)
   useDomEffect(() => {
     copyButton.current?.focus()
   }, [])

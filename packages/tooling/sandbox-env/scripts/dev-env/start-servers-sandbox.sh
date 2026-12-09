@@ -213,7 +213,7 @@ ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 
-# account-service tenant DB (domain_claims / app_attest_keys) —
+# account-service tenant DB (domain_claims) —
 # its postgres came up with account-service/docker-compose.yml above. Apply migrations
 # (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
 # tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never

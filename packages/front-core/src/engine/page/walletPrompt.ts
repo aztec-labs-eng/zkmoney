@@ -4,20 +4,10 @@
  * a second request until the wallet answers the first. The page holds the one request: a sheet that
  * closes and reopens while the wallet still holds it sees the same request.
  */
+import { WalletError } from "../errors"
 import { memoryStore, type ReadonlyStore } from "../store/store"
 
 export const WALLET_PROMPT_STALL_MS = 30_000
-
-const OPEN_MESSAGE =
-  "Your wallet still has the previous request open. Approve or reject it there first."
-
-/** A new request was asked for while the wallet still holds the previous one. */
-export class WalletPromptOpenError extends Error {
-  constructor() {
-    super(OPEN_MESSAGE)
-    this.name = "WalletPromptOpenError"
-  }
-}
 
 export type WalletPromptToken = number
 
@@ -27,7 +17,7 @@ type OpenRequest = { token: WalletPromptToken; abandoned: boolean }
 export interface WalletPrompt {
   /** The request begun and not yet answered. */
   readonly request: ReadonlyStore<OpenRequest | undefined>
-  /** Opens the sheet's one request; throws `WalletPromptOpenError` while another is open. */
+  /** Opens the sheet's one request; throws `wallet.promptOpen` while another is open. */
   begin(): WalletPromptToken
   /** The wallet answered. A token `begin` never issued is ignored. */
   settle(token?: WalletPromptToken): void
@@ -35,8 +25,8 @@ export interface WalletPrompt {
   cancel(): void
   /** Whether the sheet left before this request's outcome arrived. */
   cancelled(token?: WalletPromptToken): boolean
-  /** The refusal for a new request while the wallet holds one the sheet stopped waiting on. */
-  openElsewhere(): string | undefined
+  /** The wallet holds a request the sheet stopped waiting on, so a new one is refused. */
+  openElsewhere(): boolean
 }
 
 export function createWalletPrompt(): WalletPrompt {
@@ -45,7 +35,7 @@ export function createWalletPrompt(): WalletPrompt {
   return {
     request: request.readonly,
     begin() {
-      if (request.get()) throw new WalletPromptOpenError()
+      if (request.get()) throw new WalletError("wallet.promptOpen")
       const token = ++issued
       request.set({ token, abandoned: false })
       return token
@@ -61,6 +51,6 @@ export function createWalletPrompt(): WalletPrompt {
       const open = request.get()
       return token !== undefined && open?.token === token && open.abandoned
     },
-    openElsewhere: () => (request.get()?.abandoned ? OPEN_MESSAGE : undefined),
+    openElsewhere: () => request.get()?.abandoned === true,
   }
 }

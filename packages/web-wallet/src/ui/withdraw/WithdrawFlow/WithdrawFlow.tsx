@@ -47,7 +47,8 @@ import {
   usdFigure,
 } from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
-import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   RING_TOKEN_SIZE,
@@ -60,7 +61,7 @@ import { ModalSteps } from "../../parts/Modal"
 import { Hops, MoveReview } from "../../parts/MoveReview/MoveReview"
 import { useProvingOutcome } from "../../parts/hooks"
 import { DepositFact } from "../../parts/DepositFact"
-import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
+import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { Warning } from "../../parts/Warning"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -77,8 +78,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
-import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
@@ -122,7 +123,8 @@ import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
-import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
+import { useSwapSimulation } from "../withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { mainTransferAsset, receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import {
@@ -311,7 +313,7 @@ export function WithdrawFlow({
   const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
   // A bridge-out's recipient is screened on the chain it lands on.
-  const screened = useScreenedAddress(recipient, "withdraw", {
+  const screened = useScreenedAddress(recipient, {
     chainId: s.route.chainId === l1ChainId ? undefined : s.route.chainId,
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
@@ -420,6 +422,7 @@ export function WithdrawFlow({
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }
+  const coinLabel = bridgeTokenLabel(page.config, "out", v.chainId, coin)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainsCopy.ethereum },
@@ -428,6 +431,7 @@ export function WithdrawFlow({
   const coinsOn = (id: number): Coin[] =>
     v.offered(id).map((symbol) => ({
       symbol,
+      label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
       icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
@@ -454,8 +458,6 @@ export function WithdrawFlow({
     saved,
     outcome,
     handOff,
-    openPicker: l1.openPicker,
-    pickerShown: l1.pickerShown,
     onClose,
   }
 
@@ -583,7 +585,7 @@ export function WithdrawFlow({
         <Warning
           title={
             v.direct || networkHasSwapStack(config.network)
-              ? FEE_UNAVAILABLE_COPY
+              ? quoteCopy.feeUnavailable
               : copy.amount.noSwapStack
           }
         />
@@ -597,7 +599,7 @@ export function WithdrawFlow({
       {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
       {v.onContract && !v.ethOnContract && !etherfiCash && (
         <Warning title={copy.amount.contractRisk.title} expanded={!match}>
-          {fmt(copy.amount.contractRisk.body, { token: coin, network: network.name })}
+          {fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
         </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
@@ -607,6 +609,7 @@ export function WithdrawFlow({
       {screened.verdict &&
         (screened.verdict.status === "blocked" || screened.verdict.status === "error") && (
           <ScreeningNotice
+            flow="withdraw"
             verdict={screened.verdict}
             checkingCopy={copy.address.screening.checking}
             blockedFallback={copy.address.screening.blocked}
@@ -702,6 +705,9 @@ export function WithdrawFlow({
                   ? privacyCopy.level[privacy.level]
                   : copy.address.historyChecking}
               </span>
+              {!reading && blocked && screened.verdict && (
+                <ScreeningBlockedReport address={screened.verdict.address} flow="withdraw" />
+              )}
               {failed && !blocked && !reading && (
                 <p className={styles.privacyRetry}>
                   <button
@@ -890,6 +896,7 @@ export function WithdrawFlow({
           )}
           {target && !screened.cleared ? (
             <ScreeningNotice
+              flow="withdraw"
               verdict={screened.verdict}
               checkingCopy={copy.address.screening.checking}
               blockedFallback={copy.address.screening.blocked}
@@ -992,7 +999,7 @@ export function WithdrawFlow({
             : "unknown",
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
-            symbol: coin,
+            symbol: coinLabel,
             detail: network.name,
             onPick: s.donation ? undefined : openPicker,
           },
@@ -1037,7 +1044,7 @@ export function WithdrawFlow({
       )
     const chip = v.chipAtomic
     const gasFigure = usdFigure(formatUnits(chip, DEFAULT_DECIMALS))
-    const lands = { received: receivedShown ?? copy.pending, coin }
+    const lands = { received: receivedShown ?? copy.pending, coin: coinLabel }
     return card(
       copy.gas.title,
       <>
@@ -1160,7 +1167,7 @@ export function WithdrawFlow({
                   ? []
                   : [
                       {
-                        label: coin,
+                        label: coinLabel,
                         icon: <img src={coinLogo.icon} alt="" width={16} height={16} />,
                       },
                     ]),
@@ -1168,7 +1175,10 @@ export function WithdrawFlow({
             />
           }
           send={fmt(copy.review.send, { amount: amountFigure })}
-          receive={fmt(copy.review.receive, { received: receivedShown ?? copy.pending, coin })}
+          receive={fmt(copy.review.receive, {
+            received: receivedShown ?? copy.pending,
+            coin: coinLabel,
+          })}
           gas={
             v.gasAtomic > 0n
               ? fmt(copy.review.gas, { gas: usdFigure(formatUnits(v.gasAtomic, DEFAULT_DECIMALS)) })
@@ -1285,8 +1295,14 @@ export function WithdrawFlow({
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
     const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const sentLabel = bridgeTokenLabel(
+      page.config,
+      "out",
+      p.route.kind === "bridge" ? p.route.choice.chain.chainId : undefined,
+      p.coin,
+    )
     const landed = (atomic: bigint, decimals: number) =>
-      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: p.coin })
+      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
     // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
@@ -1315,7 +1331,7 @@ export function WithdrawFlow({
         : delivered === undefined
         ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
         : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: p.coin })
+        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
         : fmt(copy.done.bodyGasDelivered, {
             amount,
             name: to,

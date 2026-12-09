@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AccountServiceError, deriveBootstrapKey } from "@obsidion/front-core"
-import {
-  claimPastUser,
-  PastUserAlreadyUsedError,
-} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { deriveBootstrapKey, WalletError } from "@obsidion/front-core"
+import { claimPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()
@@ -37,7 +34,13 @@ describe("claimPastUser", () => {
   })
 
   it("reports a nullifier that was already spent", async () => {
-    claim.mockRejectedValue(new AccountServiceError(409, "past_user_claimed"))
-    await expect(claimPastUser("0x5151", deps())).rejects.toBeInstanceOf(PastUserAlreadyUsedError)
+    claim.mockRejectedValue(
+      new WalletError("accountService.refused", "past_user_claimed", {
+        data: { status: "409", error: "past_user_claimed" },
+      }),
+    )
+    await expect(claimPastUser("0x5151", deps())).rejects.toMatchObject({
+      code: "pastUser.alreadyUsed",
+    })
   })
 })

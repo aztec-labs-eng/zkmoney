@@ -1,7 +1,7 @@
 # Releases the L1 observer of a deploy target through iac/oxide-periphery (services.md, "Release one service"): it
 # builds and pushes the observer image when the commit's tag is missing, then applies only the observer with the image
-# digest and the app manifest URL. The observer's schedule stays off until the target's switch-over sets
-# l1_observer_schedule_enabled in iac/oxide-periphery/services.tf. The GitHub environment's required reviewers hold
+# digest and the app manifest URL. The observer runs on its 5-minute schedule as soon as it exists, so a target's first
+# release is its switch-over (services.md, "Switch the observer on"). The GitHub environment's required reviewers hold
 # each run until then.
 name: Release Oxide periphery observer
 run-name: Release Oxide periphery observer / ${{ inputs.target }}
@@ -34,6 +34,9 @@ env:
   AWS_REGION: eu-west-2
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
+  # libraries its forge project compiles against.
+  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
   DEPLOYER: packages/tooling/l1-deployer
 
 jobs:
@@ -55,7 +58,7 @@ jobs:
 
   release:
     name: Release the observer
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     needs: preflight
     environment: oxide-periphery-${{ inputs.target }}
     timeout-minutes: 60
@@ -72,7 +75,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -83,7 +86,7 @@ jobs:
           terraform_wrapper: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail

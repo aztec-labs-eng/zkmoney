@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { createPace } from "@obsidion/core/cadence"
 import {
   admitDeposit,
   createBridgeIns,
@@ -131,14 +130,14 @@ async function sendFromEthereum(ask: Ask) {
     chainId: 1,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork: async () => true },
       platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
-      pace: createPace({ signalled: true }),
+      seconds: memoryStore(0).readonly,
       now: () => 0,
       chainId: 1,
       fundDeposit: (params) => fundDeposit(params, deps),
@@ -199,7 +198,7 @@ async function sendFromBridge(ask: Ask) {
     chainId: 8453,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
     load: quoted,

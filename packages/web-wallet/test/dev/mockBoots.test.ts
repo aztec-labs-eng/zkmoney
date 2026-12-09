@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
+import type { Leaving } from "@obsidion/front-core"
 import { mockBoots, opensMock } from "../../src/dev/mockBoots"
 import { currentSession } from "../../src/session/currentSession"
 import { answered, testQuery } from "../support/query"
@@ -22,7 +23,7 @@ describe("opensMock", () => {
 describe("mockBoots", () => {
   /** A page that only carries `leaving` and an open session, and whether that session closed. */
   const page = () => {
-    const leaving = memoryStore(false)
+    const leaving = memoryStore<Leaving>("no")
     const current = currentSession()
     let closed = false
     current.open.set({ close: () => (closed = true) } as never)
@@ -45,7 +46,7 @@ describe("mockBoots", () => {
     history.pushState(null, "", "/dev/mock/deposit/address")
     boots.follow()
     expect(boots.current.get().boot).toBe(next)
-    expect(leaving.get()).toBe(true)
+    expect(leaving.get()).toBe("leaving")
     expect(closed()).toBe(true)
   })
 
@@ -70,7 +71,7 @@ describe("mockBoots", () => {
     expect(settled).toBe(false)
     land({ page: built.page } as unknown as PageBoot)
     await after
-    expect(built.leaving.get()).toBe(true)
+    expect(built.leaving.get()).toBe("leaving")
     expect(built.closed()).toBe(true)
   })
 
@@ -83,7 +84,7 @@ describe("mockBoots", () => {
     history.pushState(null, "", "/activity")
     boots.follow()
     expect(boots.current.get().boot).toBe(boot)
-    expect(leaving.get()).toBe(false)
+    expect(leaving.get()).toBe("no")
   })
 
   it("follows back and forward only while read", async () => {

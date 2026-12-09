@@ -46,12 +46,26 @@ export async function buildMultiStepRecoverCall(args: {
   return { to: executor, data }
 }
 
-/** The executor's recovery of `withdrawalId` in L1 blocks `[from, to]`, if one was made there. */
-export async function readMultiStepRecovery(
+/** A `Recovered` the executor logged: whom it names and what, where it sits on L1. */
+export interface MultiStepRecovery {
+  txHash: Hash
+  recipient: Address
+  amount: bigint
+  blockNumber: bigint
+  logIndex: number
+}
+
+/**
+ * Every `Recovered` the executor logged for `withdrawalId` in L1 blocks `[from, to]`, in log order.
+ * Anyone can call `recover` with a portal of their own and log one for any withdrawal, so a log
+ * proves nothing alone: the recovery is the one `recover` logs right after the withdrawal's own
+ * release, in its tx, when that release's call paid all of it on to the recipient and ran no route.
+ */
+export async function readMultiStepRecoveries(
   client: Pick<PublicClient, "getContractEvents">,
   args: { executor: Address; withdrawalId: Hex; from: bigint; to: bigint },
-): Promise<{ txHash: Hash; recipient: Address; amount: bigint; blockNumber: bigint } | undefined> {
-  const [log] = await client.getContractEvents({
+): Promise<MultiStepRecovery[]> {
+  const logs = await client.getContractEvents({
     address: args.executor,
     abi: MultiStepExecutorAbi,
     eventName: "Recovered",
@@ -59,7 +73,10 @@ export async function readMultiStepRecovery(
     fromBlock: args.from,
     toBlock: args.to,
   })
-  const { recipient, amount } = log?.args ?? {}
-  if (!log || recipient === undefined || amount === undefined) return undefined
-  return { txHash: log.transactionHash, recipient, amount, blockNumber: log.blockNumber }
+  return logs.flatMap((log) => {
+    const { recipient, amount } = log.args
+    if (recipient === undefined || amount === undefined) return []
+    const { transactionHash: txHash, blockNumber, logIndex } = log
+    return [{ txHash, recipient, amount, blockNumber, logIndex }]
+  })
 }

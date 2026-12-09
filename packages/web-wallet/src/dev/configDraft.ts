@@ -1,4 +1,5 @@
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { tabStash, type TabKey } from "../platform/storage/tabStash"
 
 /** The documents the preview editor drafts: the config profile and its features document. */
@@ -13,8 +14,9 @@ const KEYS: Record<ConfigDocument, TabKey> = {
 type SavedDraft = { profileUrl: string; payload: string }
 
 function read(key: TabKey): SavedDraft | undefined {
+  const raw = bestEffortSync("storage.unavailable", () => tabStash.get(key), null)
   try {
-    const value: unknown = JSON.parse(tabStash.get(key) ?? "null")
+    const value: unknown = JSON.parse(raw ?? "null")
     if (!value || typeof value !== "object") return undefined
     const record = value as Record<string, unknown>
     if (typeof record.profileUrl !== "string" || typeof record.payload !== "string")

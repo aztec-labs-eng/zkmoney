@@ -103,7 +103,6 @@ variable "gateway" {
     image_digest            = string
     name_registry_address   = string
     resolver_address        = string
-    sipa_factory_address    = string
     deposit_token_addresses = list(string)
   })
   default = null
@@ -169,4 +168,9 @@ variable "api_integration_timeout_ms" {
 variable "requests_per_hour" {
   type    = number
   default = 100
+}
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
 }

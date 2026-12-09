@@ -1,5 +1,5 @@
 name: Setup pnpm
-description: pnpm on PATH, a warm store cache, and the workspace installed.
+description: pnpm on PATH, the store restored from its cache, and the workspace installed.
 
 inputs:
   install:
@@ -8,6 +8,11 @@ inputs:
   install-args:
     description: Extra flags appended to `pnpm install --frozen-lockfile`.
     default: ""
+  save-store:
+    description: >-
+      Save the store when the job ends. Only the store's writers set it, on main:
+      ci-pnpm-store.yml for hosted runners, deploy-new-version.yml for self-hosted ones.
+    default: "false"
 
 runs:
   using: composite
@@ -17,14 +22,32 @@ runs:
     - shell: bash
       run: .github/scripts/setup-pnpm.sh
 
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+    # A job restores the store and does not save it. The first job to finish after a lockfile
+    # change would otherwise save whatever it installed under the lockfile's key, and every later
+    # job would get an exact hit on a store that lacks its packages.
+    - if: inputs.save-store != 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ env.STORE_PATH }}
+        key: pnpm-store-v2-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-v2-
+
+    - id: written-store
+      if: inputs.save-store == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ env.STORE_PATH }}
         # An explicit path, not '**/pnpm-lock.yaml': the post-job save re-evaluates this
         # key, and by then the workspace holds a full install — the glob walk blows
         # hashFiles' 120s limit and fails the job.
-        key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: pnpm-store-
+        key: pnpm-store-v2-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-v2-
+
+    # A writer fills the store from the lockfile, so what it saves does not depend on what its job
+    # installs. `fetch` reads only the lockfile and builds git dependencies into the store.
+    - if: inputs.save-store == 'true' && steps.written-store.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm fetch
 
     - if: inputs.install == 'true'
       shell: bash

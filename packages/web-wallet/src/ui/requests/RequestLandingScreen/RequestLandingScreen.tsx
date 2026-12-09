@@ -10,8 +10,9 @@
  * The SIPA resolve runs on mount, outside AccountGate. A signed-out visit boots no PXE until it
  * picks zk.money. An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves
  * to one.
- * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to the
- * minted row by address instead.
+ * A payment at the address sends no XMTP signal (no account) — the requester's wallet joins the
+ * claimed deposit to the minted row by address instead. A payer who paid one of the requester's own
+ * ways says so from a throwaway identity, and the requester confirms it.
  */
 import { useMemo, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -30,29 +31,38 @@ import {
   Card,
   Icon,
   PrimaryGradientButton,
+  PrivatePaymentCard,
   ScreenNavBar,
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1Transport, type WebWalletConfig } from "../../../config/env"
-import { useAnalytics, type Analytics } from "../../../lib/analytics"
+import { l1Transport } from "../../../config/env"
+import { useAnalytics } from "../../../lib/analytics"
 import { usdBalance } from "../../parts/format"
-import { useBack, useLinkSharing } from "../../parts/hooks"
-import { BootSplash, usePxeBoot, verifiedIdentity } from "../../shell/PxeBoot"
+import { useBack, useCountryName, useLinkSharing } from "../../parts/hooks"
+import { PaidPill } from "../../parts/PaidPill/PaidPill"
+import { BootSplash, usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { enteredIdentity } from "../../../session/account"
+import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
+import { OtherWays } from "../OtherWays/OtherWays"
+import { PayMethodView } from "../PayMethodView/PayMethodView"
+import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/requests/payMethods"
+import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
+  requestPaidTitle,
+  type RequestReports,
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
-import { refusesRequester, type PayProblem } from "@obsidion/wallet-features/requests/payProblem"
+import { payProblemCopy, refusesRequester } from "@obsidion/wallet-features/requests/payProblem"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
@@ -61,12 +71,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
-
-function problemCopy(problem: PayProblem, tag: string): string {
-  return problem === "notUpgraded"
-    ? recipientNotUpgradedCopy.payPageHint
-    : fmt(copy.problems[problem], { tag })
-}
+import paid from "../paidPage.module.css"
 
 function tagWarningCopy(warning: TagWarning, tag: string): string {
   return fmt(copy.tagWarning, {
@@ -77,19 +82,6 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
   })
 }
 
-/**
- * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
- * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
- */
-async function rollupAddressOf(
-  analytics: Analytics,
-  config: WebWalletConfig,
-  node: AztecNode,
-  identity?: ChainIdentity,
-): Promise<string> {
-  return (identity ?? (await verifiedIdentity(analytics, config, node))).rollupAddress
-}
-
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
 export function RequestLandingScreen(props: {
   node: AztecNode
@@ -98,6 +90,8 @@ export function RequestLandingScreen(props: {
   start?: PayStart
   /** What resolves an accountless request's payee, token and amount; tests replace it. */
   resolveRequest?: typeof resolveAccountlessRequest
+  /** What tells the requester of a payment made another way; tests and dev mocks replace it. */
+  reports?: RequestReports
 }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
@@ -140,19 +134,26 @@ function ShortRequestLookup({
         navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
     },
     (latest) =>
-      openShortLinkFlow(
-        {
-          page: session.page,
-          seed,
-          find: async (linkSeed, signal) =>
-            resolveShortRequest(
-              node,
-              contracts ? await session.contractService.ready(signal) : bundledLinkLocator,
-              linkSeed,
-            ),
-        },
-        latest,
-      ),
+      contracts
+        ? openShortLinkFlow(
+            {
+              page: session.page,
+              seed,
+              needs: { contractService: session.contractService },
+              find: (linkSeed, _signal, { contractService }) =>
+                resolveShortRequest(node, contractService, linkSeed),
+            },
+            latest,
+          )
+        : openShortLinkFlow(
+            {
+              page: session.page,
+              seed,
+              needs: {},
+              find: (linkSeed) => resolveShortRequest(node, bundledLinkLocator, linkSeed),
+            },
+            latest,
+          ),
   )
   return <BootSplash />
 }
@@ -162,11 +163,13 @@ function FullRequestLanding({
   chainIdentity,
   start,
   resolveRequest,
+  reports,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
   start?: PayStart
   resolveRequest?: typeof resolveAccountlessRequest
+  reports?: RequestReports
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -220,6 +223,7 @@ function FullRequestLanding({
       own={own}
       start={start}
       resolveRequest={resolveRequest}
+      reports={reports}
     />
   )
 }
@@ -240,14 +244,14 @@ function SignedInRequest({
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
   const { page } = useSession()
-  const { config, analytics } = page
+  const { analytics } = page
   const flow = useScreenFlow({ navigate, link: `${pathname}${hash}` }, (latest) =>
     openSignedInRequestFlow(
       {
         page,
         packet,
         standing,
-        rollupAddress: () => rollupAddressOf(analytics, config, node, chainIdentity),
+        rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
       },
       latest,
     ),
@@ -265,7 +269,7 @@ function SignedInRequest({
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
           {landing.kind === "problem"
-            ? problemCopy(landing.problem, packet.requesterTag)
+            ? payProblemCopy(landing.problem, packet.requesterTag)
             : copy.openFailed}
         </p>
       </div>
@@ -285,9 +289,9 @@ function PaySummary({ packet }: { packet: RequestInlinePacket }) {
         <span className="ww-paylink-summary__label">
           {fmt(copy.payTag, { tag: packet.requesterTag })}
         </span>
-        <span className="ww-paylink-summary__amount">
-          {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
-        </span>
+        {amountDisplay && (
+          <span className="ww-paylink-summary__amount">{usdBalance(amountDisplay)}</span>
+        )}
         {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
       </div>
     </>
@@ -307,6 +311,7 @@ function AccountlessRequest({
   own = false,
   start,
   resolveRequest = resolveAccountlessRequest,
+  reports,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -316,6 +321,7 @@ function AccountlessRequest({
   signedIn?: boolean
   start?: PayStart
   resolveRequest?: typeof resolveAccountlessRequest
+  reports?: RequestReports
 }) {
   const analytics = useAnalytics()
   const navigate = useNavigate()
@@ -324,7 +330,9 @@ function AccountlessRequest({
   const { config } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
+  const countryName = useCountryName()
   const { copied, share } = useLinkSharing(
+    page,
     `${window.location.origin}${here}`,
     fmt(copy.shareTitle, { tag: packet.requesterTag }),
   )
@@ -334,22 +342,25 @@ function AccountlessRequest({
   const [payOpen, setPayOpen] = useState(!!start)
   // The start holds for the sheet's first showing only.
   const [opening, setOpening] = useState(start)
+  const methods = usePayMethods(page, packet.payDetails)
   const { startBoot } = usePxeBoot(page)
   const flow = useScreenFlow({}, () =>
     openAccountlessRequestFlow({
       page,
       packet,
       standing,
-      rollupAddress: () => rollupAddressOf(analytics, config, node, chainIdentity),
+      rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
       publicClient: () =>
         createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
         }) as PublicClient,
       resolveRequest,
+      ...(reports && { reports }),
     }),
   )
   const state = useStore(flow.state)
+  const way = useStore(flow.way)
 
   const amountDisplay = requestAmountDisplay(packet)
   const amount = amountDisplay ? Number(amountDisplay) : 0
@@ -396,9 +407,9 @@ function AccountlessRequest({
             <span className="ww-paylink-summary__label">
               {fmt(copy.payTag, { tag: packet.requesterTag })}
             </span>
-            <span className="ww-paylink-summary__amount">
-              {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
-            </span>
+            {amountDisplay && (
+              <span className="ww-paylink-summary__amount">{usdBalance(amountDisplay)}</span>
+            )}
           </div>
           <p className="ww-paylink-summary__caption">{copy.payWithZkMoney}</p>
           <div className="ww-claim-modal__actions">
@@ -426,6 +437,70 @@ function AccountlessRequest({
     )
   }
 
+  if (way.step === "sent") {
+    return (
+      <InvitationChrome page={page}>
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+          <PaidPill label={requestPaidTitle(packet)} mine />
+          <h1 className={paid.heading}>{copy.payPrivately}</h1>
+          <PrivatePaymentCard
+            fromLabel={copy.from}
+            toLabel={copy.to}
+            caption={copy.privatePayment}
+            note={copy.onlyYouSee}
+          />
+          {!signedIn && (
+            <div className={paid.foot}>
+              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
+              <p className="ww-invite-modal-foot">
+                {copy.alreadyHaveAccount}{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-invite__link"
+                  onClick={() => navigate("/enter", { state: { next: here } })}
+                >
+                  {copy.logIn}
+                </button>
+              </p>
+            </div>
+          )}
+        </div>
+      </InvitationChrome>
+    )
+  }
+
+  const method = way.step === "method" ? methods.find((m) => m.id === way.method) : undefined
+  if (way.step === "method" && method) {
+    const ask = requestAsk(packet)
+    const { report } = way
+    return (
+      <InvitationChrome page={page}>
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+          <PayMethodView
+            mark={
+              <span className="ww-invite-modal-badge">
+                <Icon name="arrow-down" size={32} color="#fff" />
+              </span>
+            }
+            amount={amountDisplay ? usdBalance(amountDisplay) : undefined}
+            shown={payMethodPage(ask, method, countryName)}
+            tag={packet.requesterTag}
+            onBack={flow.back}
+            report={
+              ask.amountAtomic !== undefined && !own
+                ? {
+                    sending: report.kind === "sending",
+                    ...(report.kind === "failed" && { failed: { error: report.error } }),
+                    send: flow.sent,
+                  }
+                : undefined
+            }
+          />
+        </div>
+      </InvitationChrome>
+    )
+  }
+
   const externalCaption = () => {
     if (state.kind === "error") return copy.prepareFailed
     if (!result) return copy.preparing
@@ -445,7 +520,7 @@ function AccountlessRequest({
 
         {state.kind === "problem" ? (
           <p className="ww-paylink-summary__caption">
-            {problemCopy(state.problem, packet.requesterTag)}
+            {payProblemCopy(state.problem, packet.requesterTag)}
           </p>
         ) : (
           <>
@@ -504,6 +579,7 @@ function AccountlessRequest({
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 ) : null}
               </button>
+              <OtherWays methods={methods} onOpen={flow.payMethod} />
             </div>
 
             {state.kind === "error" &&

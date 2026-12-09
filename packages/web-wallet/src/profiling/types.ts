@@ -1,5 +1,8 @@
 /** Shared profiling types. */
 
+/** A function the profiler patched, marked so a second install leaves it alone. */
+export type Profiled<F> = F & { __profiled?: true }
+
 export type Category =
   | "wallet"
   | "pxe"

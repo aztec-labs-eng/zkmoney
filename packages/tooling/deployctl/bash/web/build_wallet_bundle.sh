@@ -16,7 +16,7 @@ if [ -n "${BAKE_PROFILE_DIR:-}" ]; then
 fi
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   load_playground_env "${TARGET}"
-  export VITE_ACCOUNT_SERVICE_TEST_MODE=true VITE_ADMISSION_GATE=false
+  export VITE_ACCOUNT_SERVICE_TEST_MODE=true
   export VITE_PASSKEY_ENVIRONMENT=playground VITE_METRICS_ENVIRONMENT=staging
   export VITE_CONFIG_EDITOR=true
   export VITE_PASSKEY_DEPLOYMENT="${TARGET_DEPLOYMENT}"
@@ -25,8 +25,6 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V6_NODE_URL for playground}"
   export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
   export VITE_ZKMONEY_API_URL=""
-else
-  [ "${VITE_ADMISSION_GATE:-}" = true ] || { echo "Canonical wallet deployments require admission" >&2; exit 1; }
 fi
 DIST="packages/web-wallet/dist"
 SOURCE_MAPS="packages/web-wallet/dist-source-maps"

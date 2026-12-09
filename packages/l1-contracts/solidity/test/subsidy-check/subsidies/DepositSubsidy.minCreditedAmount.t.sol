@@ -6,22 +6,22 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
-import {Intents} from "@periphery/Intent.sol";
+import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
 contract EscrowPortal {
   IERC20 public immutable UNDERLYING;
@@ -56,24 +56,25 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   EscrowPortal internal daiPortal;
   ForwardingTable internal table;
-  SIPAFactory internal sipaFactory;
+  SIPAFactories internal sipaFactories;
   DepositSubsidy internal sm;
 
   function setUp() public {
     vm.chainId(1);
-    MockCurve3Pool threePool = StablecoinMocks.install();
-    vm.etch(address(DAI), address(new MintableToken("Dai Stablecoin", "DAI", 18)).code);
-    threePool.setRate(address(DAI), 1e30);
-    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
+    StablecoinMocks.install();
+    MintableToken(address(DAI)).mint(address(LITE_PSM_USDC), 1_000_000e18);
 
     daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
-    table = ForwardingTableFixture.deploy(owner, IOxidePortal(address(daiPortal)), makeAddr("tableBeneficiary"));
-    sipaFactory = new SIPAFactory(owner);
-    DepositSIPA implementation = new DepositSIPA();
-    vm.startPrank(owner);
-    sipaFactory.blessImplementation(address(implementation));
-    sipaFactory.blessTable(table);
-    vm.stopPrank();
+    table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
+    sipaFactories = SIPAFactoriesLib.deploy(
+      INameRegistry(makeAddr("nameRegistry")),
+      IOxideAccountFactory(makeAddr("accountFactory")),
+      INamePortal(makeAddr("namePortal")),
+      table
+    );
+    ForwardingTableFixture.listAndHandOver(
+      table, IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories), owner
+    );
 
     vm.fee(4e9);
     vm.txGasPrice(4e9);
@@ -83,8 +84,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
       address(daiPortal),
       IOperationExecutor(address(new OperationExecutor())),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     MintableToken(address(DAI)).mint(address(sm), 1_000_000e18);
   }
@@ -111,16 +111,14 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   function _deployAndSweepUsdc() internal returns (uint256) {
     bytes memory intent = abi.encode(bytes32(uint256(2)));
-    address sipa = sipaFactory.predictSIPA(
-      sipaFactory.implementationFor(Intents.DEPOSIT), keccak256(intent), RECOVERY, ROLLUP_VERSION, true, table
-    );
+    address sipa = sipaFactories.deposit.predictSIPA(keccak256(intent), RECOVERY, true);
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
     (uint256 subsidy,) = RelayerTransaction.send(
       relayer,
       sm,
       abi.encodeCall(
         DepositSubsidy.deployAndSweepForSubsidy,
-        (table, Intents.DEPOSIT, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
+        (sipaFactories.deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
       )
     );
     return subsidy;

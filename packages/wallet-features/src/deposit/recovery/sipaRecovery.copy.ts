@@ -1,7 +1,4 @@
 export default {
-  signInToLookUp: "Sign in to look up this deposit.",
-  signInToRefund: "Sign in to refund this deposit.",
-  nothingToRefund: "This deposit has nothing left to refund. It may already be refunded.",
   helper: {
     title: "Recover your zk.money deposit",
     amount: "Amount",

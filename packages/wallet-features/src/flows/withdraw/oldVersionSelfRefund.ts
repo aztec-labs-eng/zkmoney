@@ -6,6 +6,7 @@
  */
 import { toHex, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type {
   OldVersionRefund,
   OldVersionWithdrawal,
@@ -28,9 +29,6 @@ import {
   type OldVersionPage,
 } from "./oldVersionWithdrawals"
 
-const ALREADY_RAN =
-  "A relayer sent this withdrawal first and the funds have already reached the recipient."
-
 export interface SelfRefundDeps {
   channel: L1ExitChannel
   /** The refund's source, with `tipRecipient` named to take the tip. */
@@ -49,23 +47,19 @@ export async function selfRefundOldVersionWithdrawal(
 ): Promise<Hex> {
   const ran = async () =>
     !!(await deps.settle(record.id))?.refunds.find((r) => r.l2TxHash === refund.l2TxHash)?.l1TxHash
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (await ran()) throw new Error(ALREADY_RAN)
+  const alreadyRan = () => new WalletError("withdraw.refundRan", refund.l2TxHash)
+  if (await ran()) throw alreadyRan()
   const exit = await deps.open(deps.channel.target)
   return await exit.lock(async () => {
     const { candidates } = await exit.runtime.candidates({ fresh: true })
     const picked = refund.ids.map((id) => candidates.find((c) => c.id === id))
     if (picked.some((c) => !c)) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (await ran()) throw new Error(ALREADY_RAN)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "This withdrawal's funds can't be refunded right now. Try again in a little while.",
-      )
+      if (await ran()) throw alreadyRan()
+      throw new WalletError("withdraw.refundUnavailable", refund.l2TxHash)
     }
     const kind = picked[0]!.kind
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (picked.some((c) => c!.kind !== kind)) throw new Error("This refund mixes kinds of funds")
+    if (picked.some((c) => c!.kind !== kind))
+      throw new WalletError("invariant", "This refund mixes kinds of funds")
     let hash: Hex
     try {
       const { operation } = await exit.runtime.build(
@@ -79,17 +73,12 @@ export async function selfRefundOldVersionWithdrawal(
       )
     } catch (e) {
       // A relayer that ran it after the read fails the rebuild or the gas estimate.
-      // eslint-disable-next-line local/no-swallow, no-restricted-syntax -- ZKM-1671
-      if (await ran().catch(() => false)) throw new Error(ALREADY_RAN)
+      if (await bestEffort("refund.unchecked", ran())) throw alreadyRan()
       throw e
     }
     if (!(await deps.channel.waitForReceipt(hash))) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (await ran()) throw new Error(ALREADY_RAN)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        `Transaction ${hash} reverted, so nothing moved and the withdrawal can still be sent. Try again in a little while.`,
-      )
+      if (await ran()) throw alreadyRan()
+      throw new WalletError("withdraw.refundReverted", undefined, { data: { hash } })
     }
     await deps.saveRun(record.id, refund, hash)
     return hash
@@ -146,9 +135,7 @@ export async function selfRefundOldVersion(
   opts: SelfRefundOptions,
 ): Promise<Hex> {
   const source = withdrawableSourceFor(refund.portal)
-  if (!source)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Your old version's funds aren't loaded yet. Try again in a little while.")
+  if (!source) throw new WalletError("withdraw.oldVersionUnloaded", refund.portal)
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
     channel: await refundChannel(page, record, refund, opts),
     open: (tipRecipient) => openOldVersionExit(page, source, tipRecipient),

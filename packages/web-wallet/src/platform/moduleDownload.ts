@@ -3,6 +3,7 @@
  * browser keeps a failed dynamic import failed for the document, so only a reload can fetch it again.
  * The wallet's boot chunk and the PXE share the count.
  */
+import { bestEffortSync } from "@obsidion/core/errors"
 import { tabStash } from "./storage/tabStash"
 
 const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"
@@ -19,22 +20,17 @@ export function isModuleDownloadFailure(e: unknown): boolean {
 }
 
 export function takeDownloadReload(): boolean {
-  try {
+  const take = () => {
     const reloads = Number(tabStash.get(DOWNLOAD_RELOADS_KEY)) || 0
     if (reloads >= MAX_DOWNLOAD_RELOADS) return false
     tabStash.set(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
     return true
-  } catch {
-    return false
   }
+  return bestEffortSync("storage.unavailable", take, false)
 }
 
 export function clearDownloadReloads(): void {
-  try {
-    tabStash.remove(DOWNLOAD_RELOADS_KEY)
-  } catch {
-    return
-  }
+  bestEffortSync("storage.unavailable", () => tabStash.remove(DOWNLOAD_RELOADS_KEY), undefined)
 }
 
 /** `load`'s module, or a reload when its download fails and the tab has a reload left. */

@@ -6,6 +6,7 @@
  */
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest"
+import { STAGE_NOTHING } from "@obsidion/front-core"
 import {
   WebPasskeyIdentityMap,
   rememberUsertag,
@@ -26,7 +27,7 @@ const RP = "localhost"
 const CREDENTIAL = "cred-1"
 
 function map(rpId = RP) {
-  return new WebPasskeyIdentityMap(deviceDb, rpId)
+  return new WebPasskeyIdentityMap(deviceDb, rpId, () => Date.now())
 }
 
 async function seedBreadcrumb(rpId = RP) {
@@ -47,7 +48,7 @@ describe("usertag hint", () => {
 
   it("survives logout and a later re-recording of the same credential", async () => {
     await seedBreadcrumb()
-    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 })
+    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 }, STAGE_NOTHING)
     await setIdentity(null)
     await writeSessionTuple(deviceDb, NO_SESSION)
     await seedBreadcrumb() // what /enter's adopt step does
@@ -56,20 +57,29 @@ describe("usertag hint", () => {
 
   it("is not written for a pending claim, which can still lose the name race", async () => {
     await seedBreadcrumb()
-    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1, pending: true })
+    await saveIdentity(
+      testPage(),
+      { handle: "alice", address: "0x1", claimedAt: 1, pending: true },
+      STAGE_NOTHING,
+    )
     expect(usertagFor(committed().passkeyMap, RP, CREDENTIAL)).toBeUndefined()
   })
 
   it("is untouched by a later nameless save", async () => {
     await seedBreadcrumb()
-    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 })
-    await saveIdentity(testPage(), { address: "0x1", claimedAt: 2 })
+    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 }, STAGE_NOTHING)
+    await saveIdentity(testPage(), { address: "0x1", claimedAt: 2 }, STAGE_NOTHING)
     expect(usertagFor(committed().passkeyMap, RP, CREDENTIAL)).toBe("alice")
   })
 
   it("is not written when the sign-in saving the identity has ended", async () => {
     await seedBreadcrumb()
-    await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 }, () => false)
+    await saveIdentity(
+      testPage(),
+      { handle: "alice", address: "0x1", claimedAt: 1 },
+      STAGE_NOTHING,
+      () => false,
+    )
     expect(usertagFor(committed().passkeyMap, RP, CREDENTIAL)).toBeUndefined()
   })
 

@@ -61,11 +61,6 @@ output "web_wallet_waf_log_group_name" {
   value       = module.app_tier.web_wallet_waf_log_group_name
 }
 
-output "waf_cloudfront_acl_arn" {
-  description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = module.app_tier.backend_waf_web_acl_arn
-}
-
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
   value       = module.app_tier.service_cloudfront_distribution_ids
@@ -129,9 +124,4 @@ output "tag_redirect_distribution_id" {
 output "tag_redirect_distribution_domain" {
   description = "Wildcard tag-redirect CloudFront domain — null outside prod."
   value       = module.app_tier.tag_redirect_distribution_domain
-}
-
-output "cloud_console_reader" {
-  description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader."
-  value       = module.app_tier.cloud_console_reader
 }

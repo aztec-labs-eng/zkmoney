@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  AccountServiceError,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -10,6 +9,7 @@ import {
   type MemoryBackend,
   type TicketDevice,
   deriveBootstrapKey,
+  WalletError,
 } from "@obsidion/front-core"
 import { GoldenTicketWitnessError } from "@obsidion/sdk"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
@@ -39,6 +39,8 @@ const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketFor
 const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 
 const DAI = 10n ** 18n
+const refused = (status: number, error: string) =>
+  new WalletError("accountService.refused", error, { data: { status: String(status), error } })
 /** The passkey's master secret, and the bootstrap owner it derives. */
 const secretKey = new Fr(7n)
 const owner = deriveBootstrapKey(secretKey).address.toLowerCase()
@@ -107,14 +109,14 @@ describe("redeemGoldenTicketForLink", () => {
   })
 
   it("reads a redeem the service paused meanwhile as unavailable, keeping the amount", async () => {
-    h.redeem.mockRejectedValueOnce(new AccountServiceError(503, "ticket_paused"))
+    h.redeem.mockRejectedValueOnce(refused(503, "ticket_paused"))
     await expect(redeem()).resolves.toEqual({ status: "unavailable", amount: 3n * DAI })
   })
 
   it("surfaces every other refusal and returns the service's status otherwise", async () => {
-    h.redeem.mockRejectedValueOnce(new AccountServiceError(400, "ticket_invalid"))
+    h.redeem.mockRejectedValueOnce(refused(400, "ticket_invalid"))
     await expect(redeem()).rejects.toThrow("ticket_invalid")
-    h.redeem.mockRejectedValueOnce(new AccountServiceError(503, "golden ticket store unavailable"))
+    h.redeem.mockRejectedValueOnce(refused(503, "golden ticket store unavailable"))
     await expect(redeem()).rejects.toThrow("store unavailable")
     h.redeem.mockResolvedValueOnce({ status: "created" })
     await expect(redeem()).resolves.toEqual({ status: "created", amount: 3n * DAI })
@@ -122,7 +124,7 @@ describe("redeemGoldenTicketForLink", () => {
   })
 
   it("remembers a ticket the service refused as spent, and still surfaces the refusal", async () => {
-    h.redeem.mockRejectedValueOnce(new AccountServiceError(409, "ticket_spent"))
+    h.redeem.mockRejectedValueOnce(refused(409, "ticket_spent"))
     await expect(redeem()).rejects.toThrow("ticket_spent")
     await vi.waitFor(() => expect(knownSpent()).toBe(true))
   })
@@ -185,7 +187,7 @@ describe("redeemGoldenTicketForLink", () => {
       const head = { block: 5 }
       const wallet = walletAt(head)
       prewarmGoldenTicket(prepared, { wallet, contractService: {} as never }, "frag")
-      h.redeem.mockRejectedValueOnce(new AccountServiceError(400, "ticket_root_mismatch"))
+      h.redeem.mockRejectedValueOnce(refused(400, "ticket_root_mismatch"))
       await expect(redeem(wallet)).rejects.toThrow("ticket_root_mismatch")
       expect(h.prepare).toHaveBeenCalledTimes(1)
 

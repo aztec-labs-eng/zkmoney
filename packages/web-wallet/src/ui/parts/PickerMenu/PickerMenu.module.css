@@ -6,7 +6,7 @@
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  padding-bottom: var(--sheet-actions-inset, 0px);
+  padding-bottom: var(--sheet-inset-bottom, 0px);
   pointer-events: none;
 }
 /* Past a few rows it scrolls, so it fits a phone's sheet. */

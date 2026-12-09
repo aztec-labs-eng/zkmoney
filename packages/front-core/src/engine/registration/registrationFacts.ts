@@ -9,6 +9,7 @@ import type { ChainFacts } from "../../oxide/chainFacts"
 import type { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"
 import type { WalletPlatform } from "../page/page"
 import type { PageChainCore } from "../page/pageChain"
+import { WalletError } from "../errors"
 import type { QueryEntry } from "../runtime/query"
 
 /** The oxide env a registration's address derives under, and the L1 client it was read through. */
@@ -75,8 +76,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`oxide manifest lacks ${String(field)}`)
+    throw new WalletError("config.invalid", `oxide manifest lacks ${String(field)}`)
   }
   return value
 }

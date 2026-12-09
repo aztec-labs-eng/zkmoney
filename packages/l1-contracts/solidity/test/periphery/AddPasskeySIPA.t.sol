@@ -21,11 +21,10 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {ForwardingTableFixture, ADD_PASSKEY_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
@@ -60,13 +59,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
-    addImplementation = new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)),
-      INameRegistry(address(nameRegistry)),
-      INamePortal(address(namePortal))
-    );
-    vm.prank(OWNER);
-    sipaFactory.blessImplementation(address(addImplementation));
+    addImplementation = AddPasskeySIPA(addPasskeySIPAFactory.IMPLEMENTATION());
     vm.prank(address(registrationController));
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
@@ -134,11 +127,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     internal
     returns (AddPasskeySIPA sipa)
   {
-    sipa = AddPasskeySIPA(
-      sipaFactory.deploySIPA(
-        address(addImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable
-      )
-    );
+    sipa = AddPasskeySIPA(addPasskeySIPAFactory.deploySIPA(keccak256(data), regRecovery, resweepable));
     MintableToken(token).mint(address(sipa), amount);
   }
 
@@ -176,21 +165,30 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
   function test_aZeroAccountFactoryReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroAccountFactory.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(0)), INameRegistry(address(nameRegistry)), INamePortal(address(namePortal))
+      IOxideAccountFactory(address(0)),
+      INameRegistry(address(nameRegistry)),
+      INamePortal(address(namePortal)),
+      forwardingTable
     );
   }
 
   function test_aZeroNameRegistryReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroNameRegistry.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(0)), INamePortal(address(namePortal))
+      IOxideAccountFactory(address(accountFactory)),
+      INameRegistry(address(0)),
+      INamePortal(address(namePortal)),
+      forwardingTable
     );
   }
 
   function test_aZeroNamePortalReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroNamePortal.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(nameRegistry)), INamePortal(address(0))
+      IOxideAccountFactory(address(accountFactory)),
+      INameRegistry(address(nameRegistry)),
+      INamePortal(address(0)),
+      forwardingTable
     );
   }
 
@@ -346,14 +344,14 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
   function setUp() public override {
     vm.chainId(1);
     super.setUp();
-    MockCurve3Pool threePool = StablecoinMocks.install();
-    threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
-    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
+    StablecoinMocks.install();
+    MintableToken(address(DAI)).mint(address(LITE_PSM_USDC), 1_000_000 ether);
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
     vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+    forwardingTable.addRow(
+      address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories)
+    );
   }
 
   function test_aUsdcSweepRunsTheAddAndDepositsDai() public {
@@ -383,8 +381,7 @@ abstract contract AddPasskeySIPASubsidyFixture is AddPasskeySIPAFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);

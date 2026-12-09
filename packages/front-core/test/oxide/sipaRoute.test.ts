@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import {
@@ -8,14 +8,17 @@ import {
   sipaRecordIntent,
   sipaRecordIntentOf,
   sipaRecordRoute,
-  sipaRouteKey,
 } from "../../src/oxide/sipaRoute"
 
 const FORWARDING_TABLE = `0x${"fb".repeat(20)}` as Address
 const DAI = `0x${"d1".repeat(20)}`
 const SUSDS = `0x${"5d".repeat(20)}`
+const DEPOSIT_FACTORY = `0x${"d0".repeat(20)}` as Address
+const ADD_PASSKEY_FACTORY = `0x${"a4".repeat(20)}` as Address
 const TUPLE = {
   forwardingTable: FORWARDING_TABLE,
+  depositSIPAFactory: DEPOSIT_FACTORY,
+  addPasskeySIPAFactory: ADD_PASSKEY_FACTORY,
   token: SUSDS,
   underlying: SUSDS,
   feeToken: DAI,
@@ -47,9 +50,12 @@ describe("sipaRoute", () => {
     expect(deploymentSipaRoute(TUPLE, SipaIntent.AddPasskey, SUSDS)).toEqual({
       forwardingTable: FORWARDING_TABLE,
       token: DAI,
-      intent: SipaIntent.AddPasskey,
+      rowKey: ADD_PASSKEY_FACTORY,
     })
-    expect(deploymentSipaRoute(TUPLE, SipaIntent.Deposit, SUSDS).token).toBe(SUSDS)
+    expect(deploymentSipaRoute(TUPLE, SipaIntent.Deposit, SUSDS)).toMatchObject({
+      token: SUSDS,
+      rowKey: DEPOSIT_FACTORY,
+    })
   })
 
   it("routes a recorded add-passkey through its table's AddPasskey row, apart from a deposit's", () => {
@@ -68,7 +74,31 @@ describe("sipaRoute", () => {
     const addPasskey = sipaRecordRoute({ origin, intent: "add-passkey" })
     const deposit = sipaRecordRoute({ origin, intent: undefined })
 
-    expect(addPasskey).toEqual({ forwardingTable: FORWARDING_TABLE, intent: SipaIntent.AddPasskey })
-    expect(sipaRouteKey(addPasskey!)).not.toBe(sipaRouteKey(deposit!))
+    expect(addPasskey).toEqual({
+      forwardingTable: FORWARDING_TABLE,
+      intent: SipaIntent.AddPasskey,
+      rowKey: SipaIntent.AddPasskey,
+    })
+    expect(deposit?.rowKey).toBe(SipaIntent.Deposit)
+  })
+
+  it("keys a per-type factory's record by the factory that deployed it", () => {
+    const { rollupVersion: _, ...typed } = {
+      protocol: "factory" as const,
+      forwardingTable: FORWARDING_TABLE,
+      recoveryAccount: `0x${"aa".repeat(20)}` as Address,
+      recoveryCommitment: `0x${"bb".repeat(32)}` as Hex,
+      accountFactory: `0x${"cc".repeat(20)}` as Address,
+      sipaFactory: ADD_PASSKEY_FACTORY,
+      implementation: `0x${"ee".repeat(20)}` as Address,
+      intentHash: `0x${"ff".repeat(32)}` as Hex,
+      rollupVersion: "1",
+      resweepable: false,
+    }
+    expect(sipaRecordRoute({ origin: typed, intent: "add-passkey" })).toEqual({
+      forwardingTable: FORWARDING_TABLE,
+      intent: SipaIntent.AddPasskey,
+      rowKey: ADD_PASSKEY_FACTORY,
+    })
   })
 })

@@ -651,6 +651,13 @@ describe("task runtime", () => {
     await expect(waiting).rejects.toMatchObject({ code: "aborted" })
   })
 
+  it("ends a wait whose time is already spent at once, even on work that has settled", async () => {
+    for (const ms of [0, -5_000])
+      await expect(within(Promise.resolve("read"), "read", { ms })).rejects.toMatchObject({
+        code: "timeout",
+      })
+  })
+
   it("aborts the run in flight on stop, settles its wakers and runs nothing more", async () => {
     const run = vi.fn(untilAborted)
     const task = t({ every: 1_000, run })

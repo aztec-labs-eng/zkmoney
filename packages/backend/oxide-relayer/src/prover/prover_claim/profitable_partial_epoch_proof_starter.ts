@@ -12,7 +12,7 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import type { PublicClient } from 'viem';
 
-import type { PriceOracle } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { PartialEpochProofStarter } from '../partial_epoch_proof_starter/index.js';
 import { type EarlySubmitPolicy, ProfitablePartialEpochPolicy } from '../profitable_partial_epoch_policy/index.js';
 import { ProverClaimDiscoveryAdaptor } from './adaptor.js';

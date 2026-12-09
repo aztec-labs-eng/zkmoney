@@ -3,6 +3,7 @@
  * the user's own L1 address. The user's L1 wallet submits each refund and pays its gas, so no relayer
  * and no sponsorship on this version is needed.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type PageChainCore } from "@obsidion/front-core/headless"
 import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -71,7 +72,7 @@ export interface OldVersionExit {
   runtime: FrozenExitRuntime
   /** The upgrade run's lock, so a withdrawal never refunds the funds a run plans. */
   lock: <T>(fn: () => Promise<T>) => Promise<T>
-  /** `lock`, refused with `SourceBusyError` while a run holds it. */
+  /** `lock`, refused with `migration.sourceBusy` while a run holds it. */
   lockNow: <T>(fn: () => Promise<T>) => Promise<T>
   /** The L1 token the source portal refunds. */
   symbol: string
@@ -92,8 +93,7 @@ export async function openOldVersionExit(
     client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   if (!(session.source instanceof FrozenMetadataMigrationSource))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("This version's funds can't be withdrawn yet")
+    throw new WalletError("withdraw.sourceNotFrozen")
   return {
     runtime: session.source.runtime,
     lock: session.lock,

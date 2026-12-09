@@ -8,9 +8,10 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { sipaGenerationOf } from "@obsidion/core/oxide"
+import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  RAIL_REGISTERED,
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -18,8 +19,10 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   fetchSipaEvents,
+  isIntentDeployArgs,
   OxideSipaIntent,
   readSipaBroadcastTxHashes,
+  sipaFactoryOf,
   type ClaimSponsorContext,
   type ObsidionWallet,
   type SipaIntent,
@@ -27,7 +30,7 @@ import {
 import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
-  BroadcastDeferred,
+  broadcastDeferral,
   sipaDeployArgCandidates,
   WalletError,
   type BroadcastExecutor,
@@ -40,8 +43,6 @@ import {
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
-  RegistrationPendingError,
-  RAIL_REGISTERED,
   noteSubscribed,
   getOxideToken,
   requireTupleField,
@@ -99,9 +100,11 @@ export function publishInputsFromRecord(
  * sets.
  */
 export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvTuple): boolean {
-  if (candidate.sipaFactory.toLowerCase() === tuple.sipaFactory?.toLowerCase()) return true
-  const forwardingTable =
-    "forwardingTable" in candidate.args ? candidate.args.forwardingTable : undefined
+  const current = sipaFactoryFor(tuple, "deposit")
+  if (candidate.sipaFactory.toLowerCase() === current?.toLowerCase()) return true
+  const forwardingTable = isIntentDeployArgs(candidate.args)
+    ? candidate.args.forwardingTable
+    : undefined
   return !!sipaGenerationOf(tuple, {
     sipaFactory: candidate.sipaFactory,
     forwardingTable,
@@ -191,7 +194,7 @@ async function broadcastSipa(
       ? {
           ...derived,
           messageSecret: derived.resolution.messageSecret,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.Deposit),
         }
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
@@ -300,10 +303,10 @@ export function slotExecutor(
       if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await session.page.chain.oxideTuple.read()
 
       const contractService = await session.contractService.ready()
@@ -314,8 +317,8 @@ export function slotExecutor(
           RAIL_REGISTERED,
         )
       } catch (err) {
-        if (!(err instanceof RegistrationPendingError)) throw err
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "registration")
+        if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))

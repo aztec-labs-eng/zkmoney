@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   createBackupFunnel,
-  createBackupRotations,
+  createOperations,
   memoryBackend,
   openDatabase,
   startRuntime,
 } from "@obsidion/front-core/headless"
 import { backupReports } from "../../../src/flows/backupPasskey/backupReports"
-import { signedRecord } from "../../../../front-core/test/__test-helpers__/backupRotation"
+import {
+  seededRotations,
+  signedRecord,
+} from "../../../../front-core/test/__test-helpers__/backupRotation"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 
 const telemetry = { event: vi.fn() }
@@ -16,11 +19,14 @@ const phases = () => telemetry.event.mock.calls.map(([event, props]) => [event, 
 describe("backupReports", () => {
   it("reports each step a saved attempt reached once read, and the next as it moves", async () => {
     const db = openDatabase(memoryBackend())
-    const rotations = createBackupRotations({ db })
+    const rotations = seededRotations(db)
     await rotations.put(signedRecord("signed", { updatedAt: 2 }))
 
     const runtime = sessions(startRuntime)
-    runtime.tasks.push(backupReports({ rotations, funnel: createBackupFunnel({ db }), telemetry }))
+    const operations = createOperations({ db, now: () => 0 })
+    runtime.tasks.push(
+      backupReports({ rotations, operations, funnel: createBackupFunnel({ db }), telemetry }),
+    )
     runtime.start()
     await expect.poll(phases).toEqual([["backup_rotation_phase", "signed"]])
 

@@ -6,6 +6,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { SipaSweepRoute } from "@obsidion/sdk"
 import type { Address } from "viem"
+import { WalletError } from "../engine/errors"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 
 /**
@@ -22,8 +23,10 @@ export function sipaSweepRoutes(
 ): SipaSweepRoute[] {
   const accepted = depositTokenRoutes(table, chainId, intent)
   if (!accepted.length) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`The forwarding table routes no ${intent} sweep of any token`)
+    throw new WalletError(
+      "config.invalid",
+      `The forwarding table routes no ${intent} sweep of any token`,
+    )
   }
   return accepted.map(({ token, row }) => {
     const { tuple } = row.bridge
@@ -32,8 +35,10 @@ export function sipaSweepRoutes(
       (sipaFactory && sipaGenerationOf(tuple, { sipaFactory, forwardingTable })?.depositSubsidy) ||
       tuple.depositSubsidy
     if (!depositSubsidy || isAllZeroHex(depositSubsidy)) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`Bridge ${row.bridge.key ?? row.bridge.portal} publishes no deposit subsidy`)
+      throw new WalletError(
+        "config.invalid",
+        `Bridge ${row.bridge.key ?? row.bridge.portal} publishes no deposit subsidy`,
+      )
     }
     return {
       token,

@@ -37,7 +37,7 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | ---------------------------- | --------------------------------------------------------------------------------------- |
 | `sponsorFPC`                 | Deploy our Sponsored FPC                                                                |
 | `oidcKeyRegistry`            | Deploy the OIDC key registry                                                            |
-| `oidc:aud:*` / `oidc:jwks:*` | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)  |
+| `oidc:aud:*` / `oidc:jwks:*` | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; never rotated)       |
 | `claimFpc`                   | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)     |
 | `claimFpc:configure`         | One-shot configure; a live instance with drifted config fails loud                      |
 | `fund:*`                     | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)  |
@@ -61,7 +61,7 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | Contract          | Description                                                            |
 | ----------------- | ---------------------------------------------------------------------- |
 | `sponsorFPC`      | Sponsored Fee Payment Contract (unconditional sponsor)                 |
-| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the deploy and the JWK cron) |
+| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the deploy)                  |
 | `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification                   |
 | `claimFpc`        | Skim-funded FPC sponsoring paylink claims                              |
 

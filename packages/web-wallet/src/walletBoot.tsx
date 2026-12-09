@@ -4,20 +4,22 @@ import bakedFeatures from "virtual:baked-features"
 import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import type { Pace } from "@obsidion/core/cadence"
-import { queries, type QueryEntry } from "@obsidion/front-core"
+import { queries, type QueryEntry, type ReadonlyStore } from "@obsidion/front-core"
 import { createDemoMode, DemoModeContext, type DemoMode } from "./dev/demoFlag"
 import { markInAppBrowser } from "./platform/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
-import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
-import { documentVisible } from "./platform/browserPlatform"
+import { wallNow } from "./platform/wallClock"
+import { documentVisibility } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
 import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
 import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
-import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./app/dialogLayers"
+import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/errorModal"
+import { reportUncaught } from "./errors/uncaughtErrors"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
@@ -34,7 +36,8 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 /** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
-  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo">,
+  visible: ReadonlyStore<boolean>,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors" | "dialogs">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
@@ -43,26 +46,27 @@ async function realBoot(
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  const page = openPage(config, { onboardingMock, pace, ...root })
-  // Google's OAuth popup only relays a token to the active tab, so it never takes the lock.
-  if (location.pathname !== GOOGLE_CALLBACK_PATH) claimActiveTab(page)
+  const page = openPage(config, { onboardingMock, pace, visible, ...root })
+  claimActiveTab(page)
   return { ...config, page }
 }
 
 /**
- * The page's boot read over `load`, on the pace the page it builds then polls on. StrictMode's
+ * The page's boot read over `load`, on the pace and the tab's visibility the page it builds then
+ * polls on. StrictMode's
  * second subscribe joins the read in flight, and a read after a failure starts a new one. It loads
  * once `after` settles. The landing's rate needs only the config, so its read starts with the boot.
  */
 function bootRead(
-  load: (pace: Pace) => Promise<PageBoot>,
+  load: (pace: Pace, visible: ReadonlyStore<boolean>) => Promise<PageBoot>,
   after?: Promise<void>,
 ): QueryEntry<PageBoot> {
   const pace = pagePace()
-  return queries({ pace, visible: documentVisible, now: Date.now })<[], PageBoot>("boot", {
+  const visible = documentVisibility()
+  return queries({ pace, visible, now: wallNow })<[], PageBoot>("boot", {
     load: async () => {
       await after
-      const boot = await load(pace)
+      const boot = await load(pace, visible)
       void boot.page.landingRate.read()
       return boot
     },
@@ -79,6 +83,8 @@ interface PreBootRoot {
   freshOrigin: FreshOrigin
   demo: DemoMode
   analytics: Analytics
+  /** Built before anything can fail, so a failure raised before a host mounts waits for one. */
+  errors: ErrorModal
   bootScreen: BootScreen
   dialogs: DialogLayers
 }
@@ -91,13 +97,16 @@ type WalletBootProps = { profileFetch?: typeof fetch }
  */
 export function startWalletBoot(landing: Landing): (props: WalletBootProps) => ReactNode {
   const demo = createDemoMode()
+  const analytics = createAnalytics(landing, demo)
   const root: PreBootRoot = {
     freshOrigin: createFreshOrigin(),
     demo,
-    analytics: createAnalytics(landing, demo),
+    analytics,
+    errors: createErrorModal(analytics.passkeys.tracker),
     bootScreen: createBootScreen(),
     dialogs: createDialogLayers(),
   }
+  reportUncaught(root.errors.report)
   // A demo page boots no PXE, so it skips the proving downloads.
   if (!(import.meta.env.DEV && demo.scenario())) void warmBoot(location.pathname, root.freshOrigin)
   markInAppBrowser()
@@ -110,20 +119,22 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
     <BootScreenContext.Provider value={root.bootScreen}>
       <DemoModeContext.Provider value={root.demo}>
         <AnalyticsContext.Provider value={root.analytics}>
-          <DialogLayersContext.Provider value={root.dialogs}>
-            {DemoBoot && scenario ? (
-              <Suspense fallback={null}>
-                <DemoBoot
-                  scenario={scenario}
-                  read={bootRead}
-                  preview={previewInput}
-                  real={(pace) => realBoot(pace, root)}
-                />
-              </Suspense>
-            ) : (
-              <RealBoot root={root} profileFetch={profileFetch} />
-            )}
-          </DialogLayersContext.Provider>
+          <ErrorModalContext.Provider value={root.errors}>
+            <DialogLayersContext.Provider value={root.dialogs}>
+              {DemoBoot && scenario ? (
+                <Suspense fallback={null}>
+                  <DemoBoot
+                    scenario={scenario}
+                    read={bootRead}
+                    preview={previewInput}
+                    real={(pace, visible) => realBoot(pace, visible, root)}
+                  />
+                </Suspense>
+              ) : (
+                <RealBoot root={root} profileFetch={profileFetch} />
+              )}
+            </DialogLayersContext.Provider>
+          </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>
       </DemoModeContext.Provider>
     </BootScreenContext.Provider>
@@ -131,6 +142,8 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
 }
 
 function RealBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoot }) {
-  const [boot] = useState(() => bootRead((pace) => realBoot(pace, root, profileFetch)))
+  const [boot] = useState(() =>
+    bootRead((pace, visible) => realBoot(pace, visible, root, profileFetch)),
+  )
   return <BootGate boot={boot} />
 }

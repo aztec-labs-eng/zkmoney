@@ -6,20 +6,22 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  RAIL_REGISTERED,
   waitForRegistrationMessage,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import type { After, Milestones } from "../runtime/milestones"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
 import { within } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { RAIL_REGISTERED } from "./rails"
-import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
+import type { RegistrationPending } from "./registrationRail"
 
 /**
  * Why this account cannot ride the sponsored rail yet, or false when it can: it holds a subscription
@@ -33,8 +35,12 @@ export async function sponsoredRailPending(
     await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
     return false
   } catch (error) {
-    if (error instanceof RegistrationPendingError) return error.state
-    return { pending: "read-error" }
+    if (!(error instanceof WalletError && error.code === "registration.pending"))
+      return { pending: "read-error" }
+    const { pending, messageHash } = error.data!
+    return pending === "import"
+      ? { pending, messageHash: Fr.fromString(messageHash) }
+      : { pending: pending as "message" | "read-error" }
   }
 }
 
@@ -51,9 +57,16 @@ export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailP
 const RAIL_RECHECK_MS = 12_000
 
 /**
+ * The read runs a ClaimFPC utility, which syncs its notes on the PXE's one queue: the balance first,
+ * and the deposit replay that settles it, for a bounded while.
+ */
+const RAIL_AFTER: After = { firstBalance: true, depositsReplayed: 10_000 }
+
+/**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
- * message the rollup has yet to import is waited on through the node, then asked again.
+ * subscribe to it. It reads once the balance has settled, or its waits run out. Asked again
+ * while pending and subscribed, so a held screen opens on its own; a message the rollup has yet to
+ * import is waited on through the node, then asked again.
  */
 export function sponsoredRail(
   needs: {
@@ -61,16 +74,16 @@ export function sponsoredRail(
     account: Service<ObsidionAccount>
     contractService: Service<ContractService>
   },
-  session: ClaimSponsorDeps["session"] & { page: { query: QueryFactory } },
+  session: ClaimSponsorDeps["session"] & {
+    page: { query: QueryFactory }
+    milestones: Pick<Milestones, "passed">
+  },
   rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
 ): QueryEntry<RegistrationPending | false> {
-  return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
-    async load(signal) {
-      const [wallet, account, contractService] = await Promise.all([
-        needs.wallet.ready(signal),
-        needs.account.ready(signal),
-        needs.contractService.ready(signal),
-      ])
+  return session.page.query<[], RegistrationPending | false, typeof needs>("sponsoredRail", {
+    needs,
+    when: session.milestones.passed(RAIL_AFTER),
+    async load(signal, { wallet, account, contractService }) {
       const read = () =>
         within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
           signal,

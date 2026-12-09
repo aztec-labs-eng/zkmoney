@@ -1,5 +1,9 @@
 // @vitest-environment node
-import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/headless"
+import {
+  planPreauthorizedMoves,
+  type MoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
@@ -80,7 +84,8 @@ describe("chainFacts", () => {
 
   it("counts the Savings shares' sends beside Main Account's, each cut to its own cap", () => {
     const facts = chainFacts({ ...main, others: [{ shape: shape([5n * DAI]), cap: 4n * DAI }] })
-    expect(facts).toMatchObject({ plan: true, moves: 4, balance: 3n * DAI })
+    // One send of the 2 DAI the funding leaves Main Account, and two of the shares' 5 at 4.
+    expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
   })
 
   it("counts Savings shares alone when Main Account holds nothing", () => {
@@ -91,13 +96,24 @@ describe("chainFacts", () => {
 
   it("moves dust shares in one send rather than leaving them behind", () => {
     const facts = chainFacts({ ...main, others: [{ shape: shape([1n]), cap: 4n * DAI }] })
-    expect(facts).toMatchObject({ plan: true, moves: 3 })
+    expect(facts).toMatchObject({ plan: true, moves: 2 })
   })
 
   it("counts the open paylinks' refunds into Main Account's move, as notes", () => {
     const facts = chainFacts({ ...main, refunds: [DAI, 2n * DAI, 0n] })
-    // 3 DAI held and 3 DAI refunded, cut at 2 DAI.
+    // 2 DAI left after the 1 DAI funding, and 3 DAI refunded, cut at 2 DAI.
     expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
+  })
+
+  it("counts Main Account's sends over what the funding leaves, as signing plans them", () => {
+    // Held, 3 DAI takes two sends at a cap of 2 DAI; the 1 DAI funding leaves 2 DAI, one send.
+    const signed = planPreauthorizedMoves({
+      pay: { token: "0xmain", amount: DAI },
+      holdings: [{ token: "0xmain", shape: main.shape, cap: main.cap }],
+      links: [],
+    })
+    expect(signed).toHaveLength(1)
+    expect(chainFacts(main).moves).toBe(signed.length)
   })
 
   it("has no plan when a Savings cap is nothing", () => {

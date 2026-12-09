@@ -38,6 +38,8 @@ interface IFeePool {
 
   function release(address _spender) external;
 
+  function isListed(address _spender) external view returns (bool);
+
   function available(address _spender) external view returns (uint256);
 
   function spenders() external view returns (Spender[] memory);

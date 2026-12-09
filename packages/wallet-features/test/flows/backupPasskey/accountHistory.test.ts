@@ -8,8 +8,8 @@ import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-
 import {
   selectAccountHistory,
   selectHeldTotal,
+  previousMoveOf,
   selectHistoryRow,
-  selectMoveUnfinished,
 } from "../../../src/flows/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
@@ -290,27 +290,6 @@ describe("selectAccountHistory", () => {
   })
 })
 
-describe("selectMoveUnfinished", () => {
-  const unfinished = (state: Partial<PreviousAccountState>, rotations: unknown = []) =>
-    selectMoveUnfinished(
-      selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never),
-    )
-  const run = { rows: [row("main", { moved: 1 })], approvals: 1 }
-
-  it("holds once a move ended early with funds left that the session can move", () => {
-    expect(unfinished({ run, lastResult: { kind: "stopped" } })).toBe(true)
-    expect(unfinished({ run, lastResult: { kind: "failed", error: new Error("x") } })).toBe(true)
-  })
-
-  it("does not hold for funds no move touched, a running or finished move, or a move the session can't make", () => {
-    expect(unfinished({})).toBe(false)
-    expect(unfinished({ run, moving: true })).toBe(false)
-    expect(unfinished({ holdings: [main(0n)], moved: true })).toBe(false)
-    expect(unfinished({ run, signs: false })).toBe(false)
-    expect(selectMoveUnfinished(selectAccountHistory(NOTHING, undefined, []))).toBe(false)
-  })
-})
-
 describe("selectHistoryRow", () => {
   it("names no event, one, or one whose check found funds", () => {
     expect(selectHistoryRow(selectAccountHistory(NOTHING, undefined, []))).toBe("none")
@@ -326,5 +305,35 @@ describe("selectHeldTotal", () => {
   it("adds Main's amount to Savings' value, and has none while the shares have no price", () => {
     expect(selectHeldTotal([main(2n * CENT), savings(5n, 3n * CENT)])).toBe(5n * CENT)
     expect(selectHeldTotal([main(2n * CENT), savings(5n)])).toBeUndefined()
+  })
+})
+
+describe("the bell's view of the earlier address", () => {
+  const view = (state: PreviousAccountState, rotations: BackupRotationRecord[] = []) =>
+    previousMoveOf(selectAccountHistory(state, undefined, rotations))
+
+  it("is moving while a move runs", () => {
+    expect(view({ ...FOUND, moving: true })).toEqual({ address: PREVIOUS, state: "moving" })
+  })
+
+  it("is left while funds worth moving wait and this session can move them", () => {
+    expect(view(FOUND)).toEqual({ address: PREVIOUS, state: "left" })
+  })
+
+  it("is moved once a move leaves nothing behind", () => {
+    expect(view({ ...FOUND, holdings: [], moved: true })).toEqual({
+      address: PREVIOUS,
+      state: "moved",
+    })
+  })
+
+  it("is unread while a check runs or the rotations are unread, never none", () => {
+    expect(view({ ...FOUND, checking: true })).toBe("unread")
+    expect(previousMoveOf(selectAccountHistory(FOUND, undefined, "loading"))).toBe("unread")
+  })
+
+  it("is none where this session cannot move the funds, and with no event", () => {
+    expect(view({ ...FOUND, signs: false })).toBeUndefined()
+    expect(previousMoveOf({ kind: "none" })).toBeUndefined()
   })
 })

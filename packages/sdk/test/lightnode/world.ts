@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
 import { createNamespacedSafeJsonRpcServer } from "@aztec-labs/foundation/json-rpc/server"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AztecNodeApiSchema, AztecNodeDebugApiSchema } from "@aztec-labs/stdlib/interfaces/client"
 import { jsonRpcHandler, route, routeOrigin, unroute } from "./fetchRoutes.js"
 import { startLightL1, type LightL1 } from "./l1.js"
@@ -26,16 +27,24 @@ export interface World extends LightWorld {
   /**
    * A light node on the L1 fixture's second rollup, started on first call and kept until the world stops: another
    * Aztec deployment on the same L1, with its own registry, for a migration between rollups. A restore stops it,
-   * as its rollup's L1 state goes back with the snapshot, and the next call starts a fresh one.
+   * as its rollup's L1 state goes back with the snapshot, and the next call starts a fresh one. `funded` applies to the
+   * call that starts it: the accounts its genesis funds, as {@link startWorld}'s.
    */
-  otherRollup(): Promise<{ node: LightAztecNode; nodeUrl: string }>
+  otherRollup(opts?: {
+    funded?: AztecAddress[]
+  }): Promise<{ node: LightAztecNode; nodeUrl: string }>
   /** Called once state may have changed: after an L1 block or an L2 block, a burst coalesced into one call. */
   onChange(listener: () => void): () => void
   stop(): Promise<void>
 }
 
-/** `inclusionDelayMs`: how long each node this world runs leaves an accepted tx pending (LightAztecNode). */
-export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Promise<World> {
+/**
+ * `inclusionDelayMs`: how long each node this world runs leaves an accepted tx pending (LightAztecNode). `funded`: the
+ * accounts its node's genesis funds besides the initial test accounts, for a test that sends from accounts of its own.
+ */
+export async function startWorld(
+  opts: { inclusionDelayMs?: number; funded?: AztecAddress[] } = {},
+): Promise<World> {
   const l1 = await startLightL1()
   const changeListeners = new Set<() => void>()
   let changePending = false
@@ -53,7 +62,7 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
     next.node.onBlock(changed)
     return next
   }
-  let light: LightNode = configured(await createLightNode(l1))
+  let light: LightNode = configured(await createLightNode(l1, undefined, opts.funded))
   const current = new Proxy({} as LightAztecNode, {
     get: (_target, key) => {
       const value = Reflect.get(light.node, key, light.node)
@@ -95,7 +104,7 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
       offL1()
       offL1 = l1.chain.onBlock(changed)
       const state = JSON.parse(await readFile(join(dir, "node.json"), "utf8"))
-      light = configured(await createLightNode(l1, { dir: join(dir, "node"), state }))
+      light = configured(await createLightNode(l1, { dir: join(dir, "node"), state }, opts.funded))
       await previous.stop()
       await stopOther()
       // A snapshot's chains stop at its last blocks, and a tx anchors to the latest one: resumed with a block at the
@@ -114,9 +123,9 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
         unrouteL1()
       }
     },
-    otherRollup() {
+    otherRollup({ funded } = {}) {
       other ??= (async () => {
-        const started = configured(await createLightNode(l1.rollup(1)))
+        const started = configured(await createLightNode(l1.rollup(1), undefined, funded))
         return { light: started, nodeUrl: await route("node", answerer(started.node)) }
       })()
       return other.then(({ light: started, nodeUrl: url }) => ({

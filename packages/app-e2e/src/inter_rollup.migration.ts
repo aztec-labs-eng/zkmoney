@@ -30,7 +30,6 @@ import {
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { buildMigrationExecutorCall } from '@obsidion/l1-contracts/migration_executor.js';
 import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import { SipaIntent } from '@obsidion/l1-contracts/sipa_factory.js';
 import type { Result } from '@obsidion/migration-lib/protocol.js';
 import {
   type RequiredScenario,
@@ -633,7 +632,6 @@ describe.each(SOURCES)('migration from $id', source => {
         token: destination.underlying,
         destination: destination.portal,
         recipient: user,
-        implementations: destination.implementations,
         executor: EthAddress.fromString(operationExecutor),
         passkey: true,
       }),
@@ -750,7 +748,10 @@ describe.each(SOURCES)('migration from $id', source => {
     user: AztecAddress,
   ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint }> {
     const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
-    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
+    return {
+      deposit,
+      sweepFee: await destinations.sweepFee(destinations.deployment.depositSIPAFactory, destination),
+    };
   }
 
   /**

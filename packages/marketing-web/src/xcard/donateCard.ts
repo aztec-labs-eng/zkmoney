@@ -37,8 +37,11 @@ export interface DonateCardOptions {
   amount?: number
   walletOrigin: string
   source: (link: DonationLink) => Promise<CardSource>
-  /** Opens a URL in a new tab; false when the browser refused, so the link's own target opens it. */
-  openTab: (url: string) => boolean
+  /**
+   * Opens a URL in a new tab; false when the browser refused, so the link's own target opens it.
+   * Unset in an app's own browser, where a new tab only adds a step: Donate opens the wallet in place.
+   */
+  openTab?: (url: string) => boolean
   /** Copies text to the clipboard; set only where the card can't open the wallet. */
   copyText?: (text: string) => Promise<boolean>
   every: (ms: number, run: () => void) => void
@@ -163,8 +166,13 @@ export function mountDonateCard(options: DonateCardOptions): void {
   const openLink = (className: string, label: string, dollars: number) => {
     const url = donateUrl(walletOrigin, link, dollars)
     const anchor = tabLink(className, label, url)
+    const { openTab } = options
+    if (!openTab) {
+      anchor.target = "_self"
+      return anchor
+    }
     anchor.addEventListener("click", (event) => {
-      if (options.openTab(url)) event.preventDefault()
+      if (openTab(url)) event.preventDefault()
       // After the click's default action, which needs the link in the document.
       setTimeout(() => {
         opened = dollars

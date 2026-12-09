@@ -15,12 +15,17 @@ export interface DeploymentManifest {
   deployments: Deployment[];
 }
 
+export const SIPA_FACTORY_FIELDS = ['depositSIPAFactory', 'registrationSIPAFactory', 'addPasskeySIPAFactory'] as const;
+
 export interface Deployment {
   portal: Address;
   label: string;
   chainId: string;
   token: Address;
-  sipaFactory?: Address;
+  depositSIPAFactory?: Address;
+  registrationSIPAFactory?: Address;
+  addPasskeySIPAFactory?: Address;
+  earlierSIPAFactories: Address[];
   accountFactory?: Address;
   nameRegistry?: Address;
   forwardingTable?: Address;
@@ -34,7 +39,7 @@ export interface Deployment {
   withdrawalSubsidy: Address;
   stablecoinWithdrawalSubsidy?: Address;
   proverSubsidy: Address;
-  fpcFunder: Address;
+  fpcFunder?: Address;
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
@@ -47,6 +52,13 @@ export interface MigrationSource {
   executor: Address;
   payoutToken: Address;
   fromBlock?: string;
+}
+
+/** A frozen portal that a migration of the manifest drains. The observer reads only its escrow. */
+export interface SourcePortal {
+  portal: Address;
+  /** The label of the deployment that the migration pays into. */
+  label: string;
 }
 
 export type PortalTokens = Map<Address, Address>;
@@ -167,12 +179,25 @@ export async function readPortalTokens(
   client: Pick<PublicClient, 'readContract'>,
   manifest: DeploymentManifest,
 ): Promise<PortalTokens> {
+  const portals = [...portalAddresses(manifest), ...sourcePortals(manifest).map(source => source.portal)];
   const underlyings = await Promise.all(
-    manifest.deployments.map(deployment =>
-      client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
-    ),
+    portals.map(portal => client.readContract({ address: portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' })),
   );
-  return new Map(manifest.deployments.map((deployment, index) => [deployment.portal, getAddress(underlyings[index])]));
+  return new Map(portals.map((portal, index) => [portal, getAddress(underlyings[index])]));
+}
+
+/** Lists each migration source portal once, except a portal that is also a deployment of the manifest. */
+export function sourcePortals(manifest: DeploymentManifest): SourcePortal[] {
+  const deployed = new Set(portalAddresses(manifest));
+  const sources = new Map<Address, SourcePortal>();
+  for (const deployment of manifest.deployments) {
+    for (const { portal } of deployment.migrationSources ?? []) {
+      if (!deployed.has(portal) && !sources.has(portal)) {
+        sources.set(portal, { portal, label: deployment.label });
+      }
+    }
+  }
+  return [...sources.values()];
 }
 
 export function portalToken(tokens: PortalTokens, portal: Address): Address {
@@ -211,6 +236,15 @@ export function distinctAddresses(manifest: DeploymentManifest, field: Deploymen
   return [...addresses];
 }
 
+export function distinctSIPAFactories(manifest: DeploymentManifest): Address[] {
+  return [...new Set(manifest.deployments.flatMap(deployment => sipaFactoriesOf(deployment)))];
+}
+
+export function sipaFactoriesOf(deployment: Deployment): Address[] {
+  const current = SIPA_FACTORY_FIELDS.flatMap(field => deployment[field] ?? []);
+  return [...new Set([...current, ...deployment.earlierSIPAFactories])];
+}
+
 export function portalAddresses(manifest: DeploymentManifest): Address[] {
   return manifest.deployments.map(deployment => deployment.portal);
 }
@@ -241,7 +275,10 @@ function parseDeployment(value: unknown, where: string): Deployment {
     label: stringField(entry, 'label', where),
     chainId: stringField(entry, 'chainId', where),
     token: contractField(entry, 'token', where),
-    sipaFactory: optionalContractField(entry, 'sipaFactory', where),
+    depositSIPAFactory: optionalContractField(entry, 'depositSIPAFactory', where),
+    registrationSIPAFactory: optionalContractField(entry, 'registrationSIPAFactory', where),
+    addPasskeySIPAFactory: optionalContractField(entry, 'addPasskeySIPAFactory', where),
+    earlierSIPAFactories: earlierSIPAFactoriesOf(entry, where),
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
     forwardingTable: optionalContractField(entry, 'forwardingTable', where),
@@ -262,12 +299,24 @@ function parseDeployment(value: unknown, where: string): Deployment {
     stablecoinWithdrawalSubsidy: optionalContractField(entry, 'stablecoinWithdrawalSubsidy', where),
     proverSubsidy:
       legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
-    fpcFunder: addressField(entry, 'fpcFunder', where),
+    fpcFunder: blankAddress(entry.fpcFunder) ? undefined : addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
     migrationSources: migrationSourcesOf(entry, where),
   };
+}
+
+function earlierSIPAFactoriesOf(entry: Record<string, unknown>, where: string): Address[] {
+  const revisions = Array.isArray(entry.revisions) ? entry.revisions.map(asRecord) : [];
+  const field = (name: string) =>
+    revisions.flatMap((revision, index) => {
+      const address = blankAddress(revision[name])
+        ? undefined
+        : addressField(revision, name, `${where}.revisions[${index}]`);
+      return address === undefined || address === ZERO_ADDRESS ? [] : [getAddress(address)];
+    });
+  return [...new Set(SIPA_FACTORY_FIELDS.flatMap(field))];
 }
 
 function migrationSourcesOf(entry: Record<string, unknown>, where: string): MigrationSource[] | undefined {

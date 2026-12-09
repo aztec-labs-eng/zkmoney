@@ -23,6 +23,7 @@ export function CoinBalance({
   l1,
   token,
   symbol,
+  label,
   pricing,
 }: {
   account: Address
@@ -32,6 +33,7 @@ export function CoinBalance({
   /** The chain's gas coin is the zero address; none on the L1 is the deployment's token. */
   token: Address | undefined
   symbol: string
+  label?: string
   pricing: CoinPricing
 }) {
   const { page } = useSession()
@@ -55,7 +57,7 @@ export function CoinBalance({
   if (!figure) return null
   return (
     <span className={styles.balance} data-testid={`coin-balance-${symbol}`}>
-      <b>{coinFigure(figure.atomic, figure.decimals, symbol)}</b>
+      <b>{coinFigure(figure.atomic, figure.decimals, symbol, label)}</b>
       {/* The dollar line keeps its height until the price arrives, so the amount never moves. */}
       <small aria-hidden={figure.usd === undefined || undefined}>
         {figure.usd !== undefined && usdFigureGrouped(formatUnits(figure.usd, 18))}

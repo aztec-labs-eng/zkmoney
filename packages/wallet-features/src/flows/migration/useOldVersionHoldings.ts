@@ -8,7 +8,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import type { metadataRecordStates } from "./metadataRecord"
 import { oldVersionHoldings, oldVersionReads, savedOldSavingsSources } from "./oldVersionBalance"
-import type { UpgradeLockPage } from "./upgradeLock"
+import type { UpgradeLockSession } from "./upgradeLock"
 import { useRecordState } from "./useRecordState"
 import { useUpgradeLock } from "./useUpgradeLock"
 
@@ -20,10 +20,10 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 
 /** What the signed-in account holds on old versions, and whether Home waits for it. */
 export function useOldVersionHoldings(
-  session: Pick<Session, "balanceStore" | "identity"> & {
-    page: UpgradeLockPage
-    metadataRecordState?: ReturnType<typeof metadataRecordStates> | null
-  },
+  session: Pick<Session, "balanceStore" | "identity"> &
+    UpgradeLockSession & {
+      metadataRecordState?: ReturnType<typeof metadataRecordStates> | null
+    },
   demo: boolean,
 ): ReturnType<typeof oldVersionHoldings> {
   const { page } = session

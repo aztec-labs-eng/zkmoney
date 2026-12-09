@@ -9,7 +9,6 @@ variable "resolver" {
       image_digest            = string
       name_registry_address   = string
       resolver_address        = string
-      sipa_factory_address    = string
       deposit_token_addresses = list(string)
     }))
   })
@@ -75,7 +74,7 @@ locals {
 
 # Written after the services apply, so a failed run leaves the previous record in place.
 resource "aws_ssm_parameter" "release" {
-  for_each = local.release
+  for_each = { for key, value in local.release : key => value if !startswith(key, "relayer/") }
 
   name  = "${local.release_path}/${each.key}"
   type  = "String"
@@ -85,4 +84,17 @@ resource "aws_ssm_parameter" "release" {
     prevent_destroy = true
   }
   depends_on = [module.oxide_periphery]
+}
+
+resource "aws_ssm_parameter" "relayer_release" {
+  for_each = { for key, value in local.release : trimprefix(key, "relayer/") => value if startswith(key, "relayer/") }
+
+  name  = "${local.release_path}/relayer/${each.key}"
+  type  = "String"
+  value = each.value
+
+  lifecycle {
+    prevent_destroy = true
+  }
+  depends_on = [module.oxide_periphery.relayers]
 }

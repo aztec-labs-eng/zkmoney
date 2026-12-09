@@ -54,7 +54,7 @@ locals {
         type    = namespace
         regions = [var.region]
         # Envs can share an account; anchored so dev does not match devnext.
-        searchTags                = [{ key = "Environment", value = "^${var.env_name}$" }]
+        searchTags                = [{ key = var.aws_metrics_search_tag.key, value = "^${var.aws_metrics_search_tag.value}$" }]
         dimensionNameRequirements = job.dimensions
         period                    = var.aws_metrics_interval_seconds
         length                    = 2 * var.aws_metrics_interval_seconds
@@ -227,9 +227,10 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
 # The only metric-write identity in the account: awsemf writes EMF through CloudWatch Logs, so the role
 # needs log-stream writes on the pre-created EMF groups and no cloudwatch:PutMetricData at all.
 resource "aws_iam_role" "task" {
-  name               = local.name
-  description        = local.global_enabled ? "Oxide OTel collector task role: EMF log writes and AWS metric reads." : "Oxide OTel collector task role: EMF log writes only."
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+  name                 = local.name
+  description          = local.global_enabled ? "Oxide OTel collector task role: EMF log writes and AWS metric reads." : "Oxide OTel collector task role: EMF log writes only."
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_trust.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "task" {
@@ -285,9 +286,10 @@ resource "aws_iam_role_policy" "aws_metrics" {
 # The image comes from Docker Hub, so unlike the other execution roles this one needs no ECR grants —
 # awslogs writes and access to the one SSM parameter used for global OTLP authentication.
 resource "aws_iam_role" "execution" {
-  name               = "oxide-otel-collector-exec-${var.env_name}"
-  description        = "Oxide OTel collector execution role: awslogs and global OTLP token from SSM."
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+  name                 = "oxide-otel-collector-exec-${var.env_name}"
+  description          = "Oxide OTel collector execution role: awslogs and global OTLP token from SSM."
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_trust.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "execution" {

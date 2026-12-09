@@ -63,6 +63,7 @@ module "resolver" {
   shared_secret_arns         = local.shared_secret_arns
   shared_secrets_kms_key_arn = aws_kms_key.shared_secrets.arn
   otel_collector             = local.otel_collector
+  permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
 module "relayer" {
@@ -93,6 +94,7 @@ module "relayer" {
   shared_secret_arns         = local.shared_secret_arns
   shared_secrets_kms_key_arn = aws_kms_key.shared_secrets.arn
   otel_collector             = local.otel_collector
+  permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
 # The target's collector, as oxide's root runs its own (infra/root/otel_collector.tf).
@@ -108,6 +110,9 @@ module "otel_collector" {
   vpc_id     = local.network.vpc_id
   subnet_ids = local.network.private_subnet_ids
 
+  # The root tags every resource of a target with peripheryTarget (iac/oxide-periphery/main.tf).
+  aws_metrics_search_tag = { key = "peripheryTarget", value = var.target }
+
   producer_security_group_ids = merge(
     { "l1-observer" = module.l1_observer.security_group_id },
     var.resolver == null ? {} : { "resolver-gateway" = module.resolver[0].gateway_security_group_id },
@@ -119,4 +124,6 @@ module "otel_collector" {
 
   # Null keeps the environment CloudWatch-only. Set only after <ssm_prefix>/secrets/global-otel-api-key exists.
   global_otel_endpoint = var.global_otel_endpoint
+
+  permissions_boundary_arn = var.permissions_boundary_arn
 }

@@ -1,0 +1,76 @@
+{
+  "scenario": "activity",
+  "viewport": "402x879,1280x832",
+  "path": "/?flowFixture=success&backupFixture=adding-automatic",
+  "ready": {
+    "testId": "wallet-balance"
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "home-adding.png",
+      "state": "Home during an add: no card, the bell's ring turning"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Adding your backup')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-adding.png",
+      "state": "Bell during an add: Step 3 of 4, waiting for confirmation"
+    },
+    {
+      "action": "goto",
+      "path": "/?flowFixture=success&backupFixture=finish-automatic"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Adding your backup')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-moving.png",
+      "state": "Bell while the funds move: Step 4 of 4"
+    },
+    {
+      "action": "goto",
+      "path": "/?flowFixture=success&backupFixture=done"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Your account is protected')"
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-done.png",
+      "state": "Bell once done: Your account is protected"
+    }
+  ]
+}

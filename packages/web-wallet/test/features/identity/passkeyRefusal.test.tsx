@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { closeTestSession, pageRoot } from "../../support/page"
+import { closeTestSession, pageRoot, testCore } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -12,6 +12,8 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const { PasskeyRefusal } = await import("../../../src/ui/identity/PasskeyRefusal")
+const { OpenInBrowser } = await import("../../../src/ui/identity/OpenInBrowser/OpenInBrowser")
+type InAppCardWhen = import("../../../src/telemetry/inAppCardTelemetry").InAppCardWhen
 type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
 const { stashClaimLink } = await import("@obsidion/front-core")
@@ -35,12 +37,11 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')
   const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="passkey-retry"]')
   const refused = (over: Partial<RouteRefusal> = {}): RouteRefusal => {
-    const e = new errors.LaptopPasskeyRefusedError("apple", ["gpm"])
+    const e = errors.laptopRefused("apple", ["gpm"])
     return {
-      name: e.name,
-      message: e.message,
+      code: e.code,
+      data: e.data,
       leftover: true,
-      appleRefusedHere: e.appleRefusedHere,
       route: "this-device",
       reach: "ok",
       ...over,
@@ -73,7 +74,6 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
   )
   const notSupported = {
     name: "NotSupportedError",
-    message: unsupported.message,
     cause: unsupported,
   }
   const startUrl = window.location.href
@@ -133,6 +133,38 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     expect(link()).toBeNull()
     expect(container.innerHTML).not.toContain("secret")
     expect(container.innerHTML).not.toContain("rent")
+  })
+
+  it("stamps the landing once per way out and sends each moment's display", async () => {
+    as(UA.android, "/enter")
+    const { analytics } = testCore()
+    const stamp = vi.spyOn(analytics.landing, "stamp")
+    const send = vi.spyOn(analytics, "fireOnboardingEvent")
+    const counted = () =>
+      send.mock.calls
+        .filter(([event]) => event === "onboarding_in_app_shown")
+        .map(([, props]) => props?.when)
+    const card = (when: InAppCardWhen) => (
+      <MemoryRouter>
+        <OpenInBrowser telemetry={{ when, screen: "enter" }} />
+      </MemoryRouter>
+    )
+    closeTestSession()
+    openTestSession()
+    await act(async () => root.render(card("up_front")))
+    await act(async () => root.render(card("up_front")))
+    expect(escape()!.dataset.escape).toBe("link")
+    expect(stamp).toHaveBeenCalledTimes(1)
+    expect(counted()).toEqual(["up_front"])
+
+    await act(async () => root.render(card("after_miss")))
+    expect(counted()).toEqual(["up_front", "after_miss"])
+
+    window.history.replaceState(null, "", "/enter#frag")
+    await act(async () => root.render(card("after_miss")))
+    expect(escape()!.dataset.escape).toBe("hint")
+    expect(stamp).toHaveBeenCalledTimes(2)
+    expect(counted()).toHaveLength(2)
   })
 
   const seedGrant = (handle: string) => {

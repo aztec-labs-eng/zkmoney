@@ -1,0 +1,91 @@
+/** An old-version withdrawal row reads the Page's wall clock, so it turns stuck on the clock's tick. */
+import { act } from "react"
+import type { Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import {
+  memoryStore,
+  SWAP_STUCK_THRESHOLD_MS,
+  type FeedItem,
+  type OldVersionWithdrawal,
+} from "@obsidion/front-core/headless"
+import { rowTimestamp } from "../../../src/ui/parts/format"
+import { closeTestSession, pageRoot } from "../../support/page"
+
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
+
+const { openTestSession } = await import("../../support/session")
+const { ActivityDetailHost } = await import(
+  "../../../src/ui/activity/ActivityDetailHost/ActivityDetailHost"
+)
+const { ActivityRow } = await import("../../../src/ui/activity/ActivityRow/ActivityRow")
+
+/** When the refund went out, on the test's own clock. */
+const SENT = Date.now()
+const record: OldVersionWithdrawal = {
+  id: "w1",
+  startTime: SENT,
+  to: `0x${"ab".repeat(20)}`,
+  feeUsd: "0",
+  fromBlock: "10",
+  phase: "sending",
+  refunds: [
+    { portal: "0xold", ids: ["a"], usd: String(10n ** 18n), l2TxHash: "0x01", sentAt: SENT },
+  ],
+}
+const item: FeedItem = {
+  kind: "oldVersionWithdrawal",
+  id: "old-version-withdrawal:w1",
+  ts: SENT,
+  direction: "out",
+  pending: true,
+  record,
+}
+
+let root: Root
+let container: HTMLDivElement
+const wallClock = memoryStore(SENT)
+
+beforeEach(async () => {
+  wallClock.set(SENT)
+  await openTestSession({ wallet: { networkId: "0xnet" }, wallClock: wallClock.readonly })
+    .registrations.ready
+  container = document.createElement("div")
+  document.body.append(container)
+  root = pageRoot(container)
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <ActivityDetailHost>
+          <ActivityRow item={item} />
+        </ActivityDetailHost>
+      </MemoryRouter>,
+    ),
+  )
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  closeTestSession()
+})
+
+/** The row's time line, and whether it offers its manual exit. */
+const timeLine = () => container.querySelector(".zkm-activity-row__time")?.textContent
+const offersExit = () => container.querySelector(".zkm-activity-row__actions") !== null
+
+it("turns stuck on the wall clock's tick past the threshold, with nothing else rendering it", async () => {
+  expect(timeLine()).toBe(rowTimestamp(SENT, SENT))
+  expect(offersExit()).toBe(false)
+
+  await act(async () => wallClock.set(SENT + SWAP_STUCK_THRESHOLD_MS))
+
+  expect(timeLine()).not.toBe(rowTimestamp(SENT, SENT + SWAP_STUCK_THRESHOLD_MS))
+  expect(offersExit()).toBe(true)
+})

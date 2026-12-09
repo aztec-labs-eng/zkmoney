@@ -1,0 +1,11 @@
+/* The line's own way out, underlined in the line's text. */
+:global(.zkm-btn-reset).dismiss {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+:global(.zkm-btn-reset).dismiss:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

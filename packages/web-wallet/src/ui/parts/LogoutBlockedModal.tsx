@@ -16,28 +16,25 @@ export function LogoutBlockedModal({
   return (
     <Modal
       variant="bare"
-      label="Registration in progress"
+      label={copy.label}
       className="ww-modal--create ww-logout"
       onClose={onClose}
     >
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-logout__icon">
         <Icon name="logout" size={32} color="#fff" />
       </div>
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Don't log out yet
+        {copy.title}
       </GradientText>
-      <p className="ww-logout__body">
-        Your tag isn't registered yet. Logging out now can make it harder to get back into your
-        account. Once registration is complete, you can log out.
-      </p>
+      <p className="ww-logout__body">{copy.body}</p>
       <div className="ww-logout__actions">
         <PrimaryGradientButton title={copy.ok} buttonStyle="secondary" onClick={onClose} />
       </div>
       <button type="button" className="zkm-btn-reset ww-logout__anyway" onClick={onConfirm}>
-        Log out anyway
+        {copy.logOutAnyway}
       </button>
     </Modal>
   )
