@@ -48,6 +48,7 @@ import {
   createEligibilityLeavesRouter,
   pastUserLeaves,
   pastUserList,
+  pastUserLookup,
   pastUserRoot,
 } from "./src/eligibility/leaves.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
@@ -89,6 +90,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/invite/status",
   "/domain/eligibility/claim",
   "/domain/eligibility/grant",
+  "/domain/eligibility/link",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -274,13 +276,10 @@ export async function createApp(
       )
     }
     app.use("/domain", createEligibilityLeavesRouter(pastUsers, extraPastUsers))
-    app.use(
-      "/domain",
-      createPastUserLinksRouter(
-        limiters.pastUserLinks,
-        config.pastUserLinkKey && new PgPastUserLinkStore(pool, config.pastUserLinkKey),
-      ),
-    )
+    const listed = pastUserLookup(() => pastUserList(pastUsers, extraPastUsers))
+    const pastUserLinks =
+      config.pastUserLinkKey && new PgPastUserLinkStore(pool, config.pastUserLinkKey)
+    app.use("/domain", createPastUserLinksRouter(limiters.pastUserLinks, pastUserLinks))
     app.use(
       "/domain",
       createDomainRouter(
@@ -315,6 +314,9 @@ export async function createApp(
         mintGrant: (nameHash, nullifier) => service.mintEarnedGrant(nameHash, nullifier),
         assertGrantable: (nameHash) => service.assertGrantable(nameHash),
         revokeGrant: (nameHash, nullifier) => service.revokeEarnedGrant(nameHash, nullifier),
+        holdsGrant: (nameHash, nullifier) => service.holdsEarnedGrant(nameHash, nullifier),
+        listed,
+        links: pastUserLinks,
       }),
     )
   }
