@@ -83,27 +83,27 @@ export const RELAY_SPONSORED_FUNCTIONS: readonly RelaySponsoredFunction[] = [
   },
 
   // Migrations. The `MigrationSubsidy` takes calls from an `OperationExecutor` only, so a relayed migration calls the
-  // old portal. The limits are the subsidy's gas ceilings of each refund, rounded up.
+  // old portal. One limit covers each refund: the subsidy's largest gas ceiling is 3.11M, for frozen notes.
   {
     target: 'migrationSourcePortal',
     signature: 'refundFrozenNotes((address,bytes,bytes,uint256,bytes32[],bytes,bytes))',
-    gasLimit: 3_200_000n,
+    gasLimit: 3_400_000n,
   },
   {
     target: 'migrationSourcePortal',
     signature: 'refundFrozenDeposits((address,bytes,bytes,uint256,bytes32[],bytes,bytes))',
-    gasLimit: 2_900_000n,
+    gasLimit: 3_400_000n,
   },
   {
     target: 'migrationSourcePortal',
     signature: 'refundUnprocessedDeposit((address,bytes,bytes,uint256,bytes32,bytes32,uint256,bytes,bytes))',
-    gasLimit: 2_900_000n,
+    gasLimit: 3_400_000n,
   },
   // The refund of one frozen deposit, on a portal from before batched refunds.
   {
     target: 'migrationSourcePortal',
     signature: 'refundFrozenDeposit((address,bytes,bytes,uint256,bytes32,bytes,bytes))',
-    gasLimit: 2_900_000n,
+    gasLimit: 3_400_000n,
   },
 
   // FPC funding. The funder pulls from the fee pool and sends one message to the Inbox.
