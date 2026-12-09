@@ -80,7 +80,7 @@ export function FrozenDepositRefundModal({
             />
             <ConfirmationSheetDetailRow
               label={copy.to}
-              value={target ? shortL1Addr(target) : "—"}
+              value={target ? shortL1Addr(target) : "--"}
             />
             <ConfirmationSheetDetailRow label={copy.network} value={config.l1Chain.name} />
           </div>

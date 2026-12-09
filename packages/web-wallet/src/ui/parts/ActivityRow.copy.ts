@@ -49,7 +49,7 @@ export default {
   amount: {
     any: "Any amount",
     detecting: "Detecting amount…",
-    unknown: "—",
+    unknown: "--",
   },
   action: {
     checkAgain: "Check again",

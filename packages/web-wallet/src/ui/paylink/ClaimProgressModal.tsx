@@ -59,7 +59,7 @@ export function ClaimProgressModal({
     swap && !delivered && record.swapEscrow
       ? swap.feeKnown
         ? usdFigure(formatUnits(swap.swapInputAtomic, DEFAULT_DECIMALS))
-        : "—"
+        : "--"
       : undefined
   const received =
     delivered && swap?.estimate

@@ -188,7 +188,7 @@ function GoldenTicket({ amount, tokenDecimals, tokenSymbol, senderTag, tag, paid
       <div className="ww-golden-ticket__body">
         <span className="ww-golden-ticket__label">{senderLine(senderTag)}</span>
         <span className="ww-golden-ticket__amount">
-          {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
+          {amount === undefined ? "--" : ticketAmountFigure(amount, tokenDecimals)}
           <small>{tokenSymbol}</small>
         </span>
       </div>

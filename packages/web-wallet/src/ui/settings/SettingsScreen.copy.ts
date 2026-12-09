@@ -11,7 +11,7 @@ export default {
   advanced: "Advanced",
   tag: "Tag",
   tagValue: "{handle}.zk.money",
-  noTag: "—",
+  noTag: "--",
   changeTag: "Change",
   hideBalance: "Hide balance",
   appearance: "Appearance",

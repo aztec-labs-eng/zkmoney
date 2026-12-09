@@ -242,7 +242,7 @@ function recordBootOrder() {
     const node = document.querySelector(
       '[data-testid="wallet-balance"], [data-testid="portfolio-total"]',
     )
-    if (!node?.textContent || node.textContent === "—") return
+    if (!node?.textContent || node.textContent === "--") return
     const busy = node.getAttribute("aria-busy") === "true"
     order.figure = { at: performance.now(), busy }
     observer.disconnect()
@@ -287,11 +287,11 @@ function problems(
 
 /**
  * Where a figure changed once the balance stopped showing as syncing, from the first sample with
- * both figures shown; "—" is a figure Home holds back until it is known. Savings is compared in
+ * both figures shown; "--" is a figure Home holds back until it is known. Savings is compared in
  * whole cents, past its ticking digits.
  */
 function changedAfterSync(samples: Sample[]): string[] {
-  const shown = (value: string | null) => value !== null && value !== "—" && !value.includes("•")
+  const shown = (value: string | null) => value !== null && value !== "--" && !value.includes("•")
   const from = samples.findIndex((s) => !s.busy && shown(s.main) && shown(s.savings))
   if (from < 0) return ["the balance never stopped showing as syncing"]
   const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null

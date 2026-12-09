@@ -91,8 +91,8 @@ export default {
       three: "{first}, {second}, {third}.",
     },
   },
-  unpriced: "$--",
-  pending: "…",
+  unpriced: "--",
+  pending: "--",
   amount: {
     subtitle: "To {name}",
     who: "{name} · {address}",

@@ -84,7 +84,7 @@ export function WithdrawChoice(props: {
   overlay?: ReactNode
 }) {
   const session = useSession()
-  const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
+  const usd = (amount?: bigint) => (amount === undefined ? "--" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
   const walletFee = props.walletFee === undefined ? "network" : `~${usd(props.walletFee)}`

@@ -13,5 +13,5 @@ export default {
     native: "native",
   },
   /** A figure not yet quoted. */
-  pending: "…",
+  pending: "--",
 } as const

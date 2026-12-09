@@ -32,7 +32,7 @@ export default {
     escrow: "Escrow",
     recoveryTx: "Recovery ID",
   },
-  noFigure: "—",
+  noFigure: "--",
   noNet: "--",
   about: "≈ {amount}",
   fee: "-{amount}",

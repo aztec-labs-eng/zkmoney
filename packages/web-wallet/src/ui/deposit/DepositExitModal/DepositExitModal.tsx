@@ -369,7 +369,7 @@ export function DepositExitModal({
             />
             <ConfirmationSheetDetailRow
               label={paidLabel}
-              value={target ? shortL1Addr(target) : "—"}
+              value={target ? shortL1Addr(target) : "--"}
             />
             <ConfirmationSheetDetailRow
               label={copy.rows.network}

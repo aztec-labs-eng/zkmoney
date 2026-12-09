@@ -105,7 +105,7 @@ function Wallet() {
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
 
   const { shown, known, updating } = totals.main
-  const figure = hidden ? HIDDEN_BALANCE : shown === undefined ? "—" : usdAtomicFloor(shown)
+  const figure = hidden ? HIDDEN_BALANCE : shown === undefined ? "--" : usdAtomicFloor(shown)
   const syncing = known && balance.syncing
   const frozen = lock.state === "held"
   const empty =

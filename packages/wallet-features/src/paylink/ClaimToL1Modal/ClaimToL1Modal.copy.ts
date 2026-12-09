@@ -3,7 +3,7 @@ export default {
   token: "Token",
   bridgeReceive: "≈ {amount}",
   quoteFailed: "Couldn't get a quote",
-  quoting: "…",
+  quoting: "--",
   bridgeTitle: "Claim to a wallet on {chain}",
   searchChains: "Search chains",
   chainsSection: "Where the money goes",

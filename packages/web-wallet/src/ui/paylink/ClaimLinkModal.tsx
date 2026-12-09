@@ -107,7 +107,7 @@ export function ClaimLinkModal({
           {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
           <ConfirmationSheetDetailRow
             label={copy.note}
-            value={loading ? <TextSkeleton /> : link.memo || "—"}
+            value={loading ? <TextSkeleton /> : link.memo || "--"}
           />
           <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(now, now)} />
           {link.txHash && (

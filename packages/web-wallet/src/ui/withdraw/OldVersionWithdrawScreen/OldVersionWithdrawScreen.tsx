@@ -366,7 +366,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       />
     )
 
-  const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
+  const usd = (amount?: bigint) => (amount === undefined ? "--" : usdAtomicFloor(amount))
   const status = funds ? undefined : failed ? "Couldn't find your money" : "Finding your money…"
   const upgrade = () => {
     navigate("/")
@@ -399,7 +399,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       : fee
   const zkReceive =
     !scanned || zkFee === undefined || !quote
-      ? "…"
+      ? "--"
       : received(
           {
             main: net(quote.moving.main, quote.tips.main),
@@ -415,7 +415,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         total: status ?? usd(zkAmount),
         spendable: usd(quote?.moving.main),
         savings: usd(quote && shareUsd(quote.moving.savings)),
-        fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
+        fee: zkFee === undefined ? "--" : `-${usdAtomicFloor(zkFee)}`,
         receive: zkReceive,
       }}
       failed={unread || feeFailed}
@@ -436,7 +436,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         { main: scanned.funds.main.refundable, savings: savingsFunds?.refundable ?? 0n },
         scanned.savingsSymbol,
       )
-    : "…"
+    : "--"
   const notes = [
     ...(missing
       ? ["The refund couldn't find some of your paylinks. Don't clear this browser's data."]

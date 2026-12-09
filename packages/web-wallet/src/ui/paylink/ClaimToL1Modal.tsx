@@ -383,7 +383,7 @@ export function ClaimToL1Modal({
           <b>
             {amountAtomic && directFeeAtomic !== undefined
               ? usdFigure(formatUnits(received, DEFAULT_DECIMALS))
-              : "…"}
+              : "--"}
           </b>
         </div>
       ) : (
@@ -477,7 +477,7 @@ export function ClaimToL1Modal({
       )}
       <div className="ww-deposit__fact">
         <span>{claimCopy.networkFee}</span>
-        <b>{fee ? usdFigure(fee) : "$--"}</b>
+        <b>{fee ? usdFigure(fee) : "--"}</b>
       </div>
       {receiveOption.direct && quote.status === "unavailable" && (
         <Warning title={quoteCopy.feeUnavailable} />

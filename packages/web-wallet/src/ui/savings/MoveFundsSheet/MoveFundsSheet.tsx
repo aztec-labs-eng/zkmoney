@@ -659,7 +659,7 @@ export function MoveFundsSheet({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountLabel}</span>
               <span>
-                {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
+                {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : copy.noFigure}</b>
               </span>
             </span>
             <label
