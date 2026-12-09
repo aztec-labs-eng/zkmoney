@@ -164,6 +164,7 @@ import {
   type RescanDeps,
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
+import { relayExitTask, type RelayArtifacts } from "./withdraw/relayExit"
 import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -447,6 +448,11 @@ export interface FrontPorts {
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
   /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
   messaging?: MessagingPort
+  /**
+   * The relay sponsor's and ledger's artifacts. With them the session requests each relayed burn's release; a front
+   * that passes them also sends its withdrawals with `relayExits`.
+   */
+  relayArtifacts?: RelayArtifacts
 }
 
 /**
@@ -699,6 +705,17 @@ export function sessionFront(
           shareRescanTokens(page, account),
         ),
       ]),
+      ...tagged(
+        "withdrawals",
+        front.relayArtifacts
+          ? [
+              relayExitTask(
+                { wallet, account, contractService },
+                { session, artifacts: front.relayArtifacts },
+              ),
+            ]
+          : [],
+      ),
       ...tagged("savings", [
         savingsLookup({
           wallet,
