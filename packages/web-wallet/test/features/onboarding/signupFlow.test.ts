@@ -57,7 +57,7 @@ describe("the signup's passkey attempts", () => {
     held.request!.answer()
     await flush()
     expect(ceremonyEvents()).toEqual([
-      expect.objectContaining({ outcome: "succeeded", phone_reach: "ok" }),
+      expect.objectContaining({ outcome: "succeeded", phone_reach: "ok", choice: "computer" }),
     ])
   })
 

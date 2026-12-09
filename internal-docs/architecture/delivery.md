@@ -10,17 +10,18 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | A merge to `main` publishes the wallet. Other layers deploy on dispatch of `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
-| dev | `Nightly dev deploy` from `main` at 03:00 UTC, or a dispatch of `Deploy zkMoney` from a branch | `dev` environment branch policy |
+| staging | A dispatch of `Deploy zkMoney` or a layer-specific workflow | `staging` GitHub environment branch policy |
+| dev | `Nightly dev deploy` from `main` at 03:00 UTC, a merge to `main` that publishes the wallet, or a dispatch of `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci3.yml"]
   ci --> merge["Merge to main"]
-  merge --> stg["Deploy Staging Wallet<br/>deploy-web-wallet.yml"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
+  merge --> devwallet["Deploy Dev Wallet<br/>deploy-web-wallet.yml"]
+  devwallet --> dev
   merge -->|"03:00 UTC"| nightly["Nightly dev deploy<br/>nightly-dev.yml"]
   nightly --> dev
   merge --> rel["Release Prod<br/>dispatch on main"]
@@ -43,11 +44,11 @@ Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check
 
 ## Dev deployments
 
-`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, then calls `Deploy zkMoney` for `dev` with every layer. [Nightly dev deployment](../oxide-periphery/nightly-dev.md) describes it. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
+`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, then calls `Deploy zkMoney` for `dev` with every layer. [Nightly dev deployment](../oxide-periphery/nightly-dev.md) describes it. A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Dev Wallet`, which calls `Deploy zkMoney` for `dev` with only `web_wallet`. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
 
 ## Staging deployments
 
-A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Staging Wallet`, which calls `Deploy zkMoney` with only `web_wallet`. Every other staging deployment is manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
+Every staging deployment is manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
 
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |

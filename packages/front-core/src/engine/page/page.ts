@@ -95,8 +95,11 @@ export interface PasskeyAttempt<P extends PasskeyTypes = PasskeyTypes> {
     fn: (own: unknown) => Promise<T>,
     classify?: (result: T) => PasskeyAttemptReading | undefined,
   ): Promise<T>
-  /** What a laptop's phone-route check answered: every later event of the attempt carries it. */
-  notePhoneReach(reach: P["reach"]): void
+  /**
+   * What a laptop's sheet decided: its phone-route check's answer and the option it ran. Every later
+   * event of the attempt carries them.
+   */
+  noteSheet(sheet: { reach: P["reach"]; choice?: P["choice"] }): void
   /** The user cancelled in the app. */
   userCancelled(): void
   /** A newer attempt replaced this one. */
