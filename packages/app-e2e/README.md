@@ -19,4 +19,12 @@ pnpm test:e2e:light                                       # every suite on the l
 
 The inter-rollup migration suite (`src/inter_rollup.migration.ts`) runs every source of `packages/migration-lib/migration/sources.json`: the current code, staged from this checkout, and Oxide's pinned v1 release, whose artifact sits in a private release. `packages/migration-lib/migration/test.sh` describes how to fetch it.
 
+The relay suites (`src/e2e_relay_*.test.ts`) run zk.money's L1 operations through aztec-relay instead of the Broadcaster and the Oxide relayer: the SDK requests a relay through the `RelaySponsor`, and aztec-relay's relayer, from `vendor/aztec-relay`, runs the call through the `RelayExecutor` and claims from the `RelayVault`. They need the vendored relayer built, after the steps above:
+
+```sh
+packages/tooling/sandbox-env/scripts/e2e-world/prepare-aztec-relay.sh
+scripts/run_test.sh src/e2e_relay_sponsored.test.ts      # a deposit sweep and a two-transaction exit, automined
+scripts/run_test.sh src/e2e_relay_latency_tip.test.ts    # an exit that pays for its own partial proof, with a prover node
+```
+
 CI runs each suite under `ci-full` (`scripts/test-cmds.sh --kind app`): a suite on anvil in a container of its own, a suite on the light node in its own process.
