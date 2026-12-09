@@ -48,10 +48,11 @@ export const copy = {
   hiddenSpoken: "Hidden",
   checking: "Checking balance…",
   max: "Max",
-  overspent: "Not enough available",
-  /** From the tap until the passkey answers, or until a request to a contact has gone. */
+  /** Under an amount over what can be spent, `{balance}` in dollars. */
+  overspent: "You have {balance}. Enter a lower amount.",
+  /** From the tap until the passkey answers, or until an ask to a contact has gone. */
   wait: {
-    beat: { ...paymentCopy.beat, requesting: "Sending request…" },
+    beat: { ...paymentCopy.beat, requesting: "Asking…" },
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
@@ -66,18 +67,18 @@ export const copy = {
   /** Beside Try again, on a paylink that didn't go through. */
   unsent: { close: "Close" },
   ready: {
-    title: "Paylink ready",
+    title: "Paylink created",
     lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",
     /** What VoiceOver calls the paylink's code. */
     code: "Paylink code",
     share: "Share",
     shareText: "I sent you {amount} on zk.money",
     copy: "Copy paylink",
-    copied: "Copied!",
+    copied: "Copied",
     /** Under the buttons. */
     note: "If it isn't claimed, cancel it from Activity to get your money back.",
-    /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
-    pending: "The link can be claimed once the network confirms it.",
+    /** Under the buttons in place of `note` until the paylink is in a block. */
+    pending: "You can share it now. It can be claimed once the network confirms it.",
     /**
      * While nobody can say yet whether the paylink went, because the wallet page went away before
      * it replied: `title` in place of the sheet's, and `line` in place of the line under the

@@ -53,8 +53,8 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Receive, Add money, Send, Contacts,
- * Requests, Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26
+ * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Ask for
+ * money, Contacts, Requests, Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26
  * the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
@@ -65,6 +65,7 @@ const bare = (page: Page) =>
   page === "addFunds" ||
   page === "deposit" ||
   page === "send" ||
+  page === "ask" ||
   page === "withdraw" ||
   page === "contacts" ||
   page === "requests" ||

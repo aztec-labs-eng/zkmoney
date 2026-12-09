@@ -116,7 +116,7 @@ export type Lookup =
   | { kind: "none" }
   | { kind: "looking-up" }
   | { kind: "add-offer"; tag: string; address: string }
-  | { kind: "not-found" }
+  | { kind: "not-found"; tag: string }
   | { kind: "not-upgraded"; tag: string }
   | { kind: "failed"; failure: EngineFailure }
 
@@ -134,11 +134,11 @@ export function lookupOf(
         ? { kind: "add-offer", tag: looked.tag, address: looked.address }
         : { kind: "looking-up" }
     case "unknown":
-      return current ? { kind: "not-found" } : { kind: "looking-up" }
+      return current ? { kind: "not-found", tag: typedTag(query) } : { kind: "looking-up" }
     case "notUpgraded":
       return current ? { kind: "not-upgraded", tag: looked.tag } : { kind: "looking-up" }
     case "invalid":
-      return { kind: "not-found" }
+      return { kind: "not-found", tag: typedTag(query) }
     case "failed":
       return { kind: "failed", failure: looked.failure }
     default:

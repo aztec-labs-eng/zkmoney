@@ -76,6 +76,7 @@ import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
@@ -130,6 +131,9 @@ interface Props {
   askEarly: boolean
 }
 
+/** How long the chat with someone just asked for money says so. */
+const ASKED_SHOWN_MS = 4_000
+
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
@@ -143,7 +147,7 @@ type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
-  | { kind: "ask"; tag: string; amount?: string }
+  | { kind: "ask"; tag: string; amount?: string; address?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
@@ -248,6 +252,8 @@ export function Root({
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
+  /** The ask that last reached someone, which their chat confirms until `until`. */
+  const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string; until: number }>()
   /** The filter Activity opens on: the open paylinks from the search's Paylinks, else all. */
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   /** The person answered the analytics ask, which waits no more for the page to post the answer. */
@@ -562,6 +568,17 @@ export function Root({
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
+  /**
+   * An ask reached `tag`: the chat with them opens and says so. From Ask for money, the chat opens
+   * over the tab, so back leaves it for the tab's own page.
+   */
+  const afterAsk = (sheet: PageSheet & { kind: "ask" }, amount: string) => {
+    closeSheet(sheet)
+    setLastAsk({ tag: sheet.tag, amount, until: Date.now() + ASKED_SHOWN_MS })
+    if (person?.tag === sheet.tag) return
+    if (tab === "ask") open(bar)
+    setOver({ kind: "person", person: { tag: sheet.tag, address: sheet.address } })
+  }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
@@ -768,6 +785,7 @@ export function Root({
         engine={engine}
         tag={pageSheet.tag}
         initialAmount={pageSheet.amount}
+        onAsked={(amount) => afterAsk(pageSheet, amount)}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : account && pageSheet?.kind === "rename" ? (
@@ -779,26 +797,31 @@ export function Root({
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
         key={opens}
-        onYourself={() => {
+        onAsk={() => {
           closeSheet(pageSheet)
-          open("addFunds")
+          open("ask")
         }}
-        onSomeoneElse={() => {
+        onRequestLink={() => {
           closeSheet(pageSheet)
           openRequest()
+        }}
+        onAddMoney={() => {
+          closeSheet(pageSheet)
+          open("addFunds")
         }}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : account && pageSheet?.kind === "send" ? (
       <SendSheet
         key={opens}
-        onYourself={() => {
-          closeSheet(pageSheet)
-          open("withdraw")
-        }}
-        onSomeoneElse={() => {
+        onUser={() => {
           closeSheet(pageSheet)
           openSend()
+        }}
+        onPaylink={() => pay({ kind: "link" })}
+        onAddress={() => {
+          closeSheet(pageSheet)
+          open("withdraw")
         }}
         onClose={() => closeSheet(pageSheet)}
       />
@@ -933,10 +956,11 @@ export function Root({
                   onBack={() => setOver(undefined)}
                   onRemoved={openContacts}
                   onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
-                  onRequest={(tag) => openSheet({ kind: "ask", tag })}
+                  onAsk={(tag) => openSheet({ kind: "ask", tag })}
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
                   onOpenRequest={openAsked}
+                  asked={lastAsk?.tag === person.tag ? lastAsk : undefined}
                 />
               )
             )
@@ -1043,10 +1067,18 @@ export function Root({
                   engine={engine}
                   account={account}
                   onBack={() => open(bar)}
-                  onPaylink={() => pay({ kind: "link" })}
                   onPick={(tag) => pay({ kind: "tag", tag })}
                   onAll={openContacts}
                   initialQuery={sendQuery}
+                />
+              )}
+              {holds === "ask" && account && (
+                <AskScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open(bar)}
+                  onPick={({ tag, address }) => openSheet({ kind: "ask", tag, address })}
+                  onRequestLink={() => openRequest()}
                 />
               )}
               {holds === "withdraw" && account && (

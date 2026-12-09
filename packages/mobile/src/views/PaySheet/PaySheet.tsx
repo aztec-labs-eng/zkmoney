@@ -15,12 +15,10 @@ import {
   SheetHead,
   size,
   space,
-  StatusBadge,
   Text,
   themedStyles,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
@@ -368,8 +366,10 @@ export function PaySheet({
               }
         }
         limit={
-          checkAmount(amount, balance) === "over"
-            ? copy.overspent
+          checkAmount(amount, balance) === "over" && balance
+            ? fill(copy.overspent, {
+                balance: hidden ? copy.hidden : dollars(balance.atomic, balance.decimals),
+              })
             : belowFee && feeText
             ? fill(copy.address.belowFee, { fee: feeText })
             : undefined
@@ -415,6 +415,10 @@ export function PaySheet({
             failure={failure}
             reports={engine.reports}
             {...(toTag && { tag: to.tag })}
+            {...(to.kind === "link" &&
+              failure.code === "tx.failed" && {
+                words: sentences(noticeCopy.failedLink, noticeCopy.failedBody),
+              })}
           />
         )}
         {offer && (offer.coins.length > 1 || offer.etherfi) && (
@@ -622,8 +626,8 @@ function Unsent({
 }
 
 /**
- * A paylink, to share or copy, which Activity also lists. It shows once the passkey has answered
- * and reads Pending, as the web wallet's link sheet does, until its transaction is in a block.
+ * A paylink, to share or copy, which Activity also lists. It shows once the passkey has answered,
+ * and says it can be claimed once the network confirms it until its transaction is in a block.
  */
 function Ready({
   amount,
@@ -678,15 +682,7 @@ function Ready({
   }
   return (
     <>
-      <SheetHead
-        title={title}
-        subtitle={lead}
-        mark={
-          standing !== "confirmed" && (
-            <StatusBadge label={activityCopy.status.pending} tone="pending" />
-          )
-        }
-      />
+      <SheetHead title={title} subtitle={lead} />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
       </View>

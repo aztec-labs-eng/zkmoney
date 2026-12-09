@@ -7,7 +7,7 @@ export const copy = {
   /** A paylink over its beat, as `sending` names a send. `{amount}` is dollars. */
   creating: "Creating a {amount} paylink",
   /** The row's status while the page proves the payment. */
-  proving: "Proving privately",
+  proving: "Making your payment private",
   /** The row's time while the payment runs. */
   now: "Now",
   /** Once the phone ended the app's background time while the payment ran. */
@@ -16,9 +16,9 @@ export const copy = {
   beat: {
     /** While the page holds the payment until the last one is in a block. */
     landing: "Waiting for your last payment to land…",
-    preparing: "Preparing transaction…",
+    preparing: "Getting your payment ready…",
     passkey: "Confirm with your passkey",
-    proving: "Proving privately…",
+    proving: "Making your payment private…",
     sending: "Sending to the network…",
   },
   /**

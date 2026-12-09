@@ -3,30 +3,38 @@ import { Disc, ListRow, Sheet, SheetHead, size, space } from "@obsidion/mobile-d
 import { copy } from "./ReceiveSheet.copy"
 
 interface Props {
-  /** Adds funds from the user's own wallet, through a deposit address. */
-  onYourself(): void
-  /** Opens the Receive page's link and code. */
-  onSomeoneElse(): void
+  /** Opens Ask for money, which asks one zk.money user by their @tag. */
+  onAsk(): void
+  /** Opens the request link and its QR code, which anyone can pay. */
+  onRequestLink(): void
+  /** Adds money from another wallet or an exchange, through a deposit address. */
+  onAddMoney(): void
   onClose(): void
 }
 
-/** Receive's first ask: funds from the user's own wallet, or from someone else. */
-export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
+/** Receive's three ways in: ask a zk.money user, share a request link, or add money. */
+export function ReceiveSheet({ onAsk, onRequestLink, onAddMoney, onClose }: Props) {
   return (
     <Sheet onClose={onClose}>
       <SheetHead title={copy.title} />
       <View style={styles.rows}>
         <ListRow
-          leading={<Disc icon="person" shape="tile" size={size.optionMark} />}
-          title={copy.yourself.title}
-          subtitle={copy.yourself.line}
-          onPress={onYourself}
+          leading={<Disc icon="at" shape="tile" size={size.optionMark} />}
+          title={copy.ask.title}
+          subtitle={copy.ask.line}
+          onPress={onAsk}
         />
         <ListRow
-          leading={<Disc icon="users" shape="tile" size={size.optionMark} />}
-          title={copy.someoneElse.title}
-          subtitle={copy.someoneElse.line}
-          onPress={onSomeoneElse}
+          leading={<Disc icon="qr-code" shape="tile" size={size.optionMark} />}
+          title={copy.link.title}
+          subtitle={copy.link.line}
+          onPress={onRequestLink}
+        />
+        <ListRow
+          leading={<Disc icon="plus" shape="tile" size={size.optionMark} />}
+          title={copy.addMoney.title}
+          subtitle={copy.addMoney.line}
+          onPress={onAddMoney}
         />
       </View>
     </Sheet>

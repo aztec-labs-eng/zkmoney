@@ -21,8 +21,11 @@ interface Props {
   action?: { label: string; onPress(): void }
   /** Why a well-typed amount can't go, such as one over the balance. A mistyped one says why itself. */
   limit?: string
-  /** The message that goes with the money, when the sheet carries one. */
-  message?: { value: string; onChange(text: string): void }
+  /**
+   * The message that goes with the money, when the sheet carries one. With `label`, the label shows
+   * over the field, and `placeholder` stands in for the form's own.
+   */
+  message?: { value: string; onChange(text: string): void; label?: string; placeholder?: string }
   /** What went wrong, between the fields and the button. */
   children?: ReactNode
   submit: string
@@ -73,9 +76,9 @@ export function AmountForm({
       />
       {message && (
         <Field
-          pill
-          label={copy.note}
-          placeholder={copy.notePlaceholder}
+          pill={!message.label}
+          label={message.label ?? copy.note}
+          placeholder={message.placeholder ?? copy.notePlaceholder}
           value={message.value}
           onChangeText={message.onChange}
           autoCorrect
