@@ -303,7 +303,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   const prior = refundedRecord ?? replacedRecord
   if (prior) {
     // The checkpoint closes the old record as replaced, and a deposit reaching its address later is
-    // recovered off it. The old address spent the account's one-shot broadcast only if it recorded
+    // recovered off it. The old address spent the account's broadcast rail only if it recorded
     // one, or inherited that: a refund moves L1 funds and says nothing about it.
     session.replaced = {
       sipaAddress: prior.sipaAddress,

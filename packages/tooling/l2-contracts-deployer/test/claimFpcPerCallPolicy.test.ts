@@ -139,10 +139,10 @@ describe("ClaimFPC per-call policy entries", () => {
 
 describe("ClaimFPC shipped rails", () => {
   it("bounds the registration rail by its allowance, not its call set", async () => {
-    // One batch ever, of whatever the registration flow needs — the cheap NameClaim is paid for by
-    // the single use, not by freezing the call set.
+    // Two batches ever, of whatever the registration flow needs — the cheap NameClaim is paid for by
+    // the two uses, not by freezing the call set.
     const spec = railSpec(CLAIM_FPC_RAIL_REGISTRATION_BROADCAST)
-    expect(spec.maxTx).toBe(1)
+    expect(spec.maxTx).toBe(2)
     expect(spec.refillPeriod).toBe(0n)
 
     // Same single leaf as every other shipped rail; only the allowance separates them.

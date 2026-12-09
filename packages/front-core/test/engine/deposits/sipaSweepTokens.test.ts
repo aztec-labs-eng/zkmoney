@@ -6,7 +6,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { sipaSweepTokens } from "../../../src/engine/deposits/sipaSweepTokens"
+import { heldSipaSweepTokens, sipaSweepTokens } from "../../../src/engine/deposits/sipaSweepTokens"
 
 const TEST = `0x${"7e".repeat(20)}`
 const SECOND = `0x${"8e".repeat(20)}`
@@ -61,5 +61,20 @@ describe("sipaSweepTokens", () => {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
       "routes no deposit sweep",
     )
+  })
+})
+
+describe("heldSipaSweepTokens", () => {
+  it("keeps the tokens the address holds, and none once its funds left", async () => {
+    const tokens = [TEST, SECOND] as `0x${string}`[]
+    const balances = new Map([[lower(SECOND), 5n]])
+    const l1 = {
+      readContract: async ({ address }: { address: string }) => balances.get(lower(address)) ?? 0n,
+    } as never
+    const sipa = `0x${"a1".repeat(20)}` as const
+
+    expect(await heldSipaSweepTokens(l1, sipa, tokens)).toEqual([SECOND])
+    balances.clear()
+    expect(await heldSipaSweepTokens(l1, sipa, tokens)).toEqual([])
   })
 })

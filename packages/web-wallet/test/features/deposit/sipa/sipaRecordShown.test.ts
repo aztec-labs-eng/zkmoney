@@ -12,12 +12,10 @@ import {
   fixed,
   loadRecords,
   memoryBackend,
-  memoryStore,
   openDatabase,
   RESOLVER_SLOTS,
   SELF_SLOTS,
   selfDeployment,
-  type IdentityView,
   type ResolverDeployment,
   windowKeys,
   type SipaKeys,
@@ -113,10 +111,7 @@ function sipaAddresses(
     keys: fixed("keys", KEYS),
     discovery: () => fixed("discovery", {} as never),
     deployments: () => ({ read: deployments } as never),
-    identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-    railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
     wakeBroadcasts: () => {},
-    wake: async () => {},
   })
   return { store, addresses }
 }

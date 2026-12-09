@@ -110,7 +110,7 @@ const sweepOf = (token: Address) => [
 ]
 
 describe("SIPA sweep broadcasts", () => {
-  it("notifies the recipient, then binds each token to its balance condition and deploy-and-sweep", () => {
+  it("notifies the recipient, then publishes each token's deploy-and-sweep to run at once", () => {
     const { token, broadcaster, notify, broadcasts } = stubs()
 
     const calls = buildSipaSweepBroadcasts(token, broadcaster, { ...params, tokens: STABLECOINS })
@@ -135,9 +135,7 @@ describe("SIPA sweep broadcasts", () => {
       expect(target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
       // Mainnet stablecoins are swept into DAI, so every sweep pays out in DAI.
       expect(payoutToken.toString()).toBe(MAINNET_DAI.toString())
-      expect(condition.kind).toBe(L1OperationConditionKind.Balance)
-      expect(condition.token.toString()).toBe(STABLECOINS[index])
-      expect(condition.recipient.toString()).toBe(params.sipa)
+      expect(condition.kind).toBe(L1OperationConditionKind.Immediate)
 
       const { args: batch } = decodeFunctionData({
         abi: multicall3Abi,
@@ -182,11 +180,11 @@ describe("SIPA sweep broadcasts", () => {
     ])
   })
 
-  it("does not build a broadcast without a token", () => {
-    const { token, broadcaster } = stubs()
-    expect(() => buildSipaSweepBroadcasts(token, broadcaster, { ...params, tokens: [] })).toThrow(
-      "at least one token",
-    )
+  it("publishes the event alone without a token", () => {
+    const { token, broadcaster, broadcasts } = stubs()
+    const calls = buildSipaSweepBroadcasts(token, broadcaster, { ...params, tokens: [] })
+    expect(callNames(calls)).toEqual(["notify"])
+    expect(broadcasts).toHaveLength(0)
   })
 })
 
