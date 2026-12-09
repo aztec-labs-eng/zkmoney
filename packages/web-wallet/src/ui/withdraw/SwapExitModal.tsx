@@ -49,7 +49,6 @@ import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
@@ -105,9 +104,10 @@ export function SwapExitModal({
       record?: WithdrawalRecord
       /**
        * A stalled Savings move: `run` once its release funded the escrow, which goes on to the
-       * move's destination; recovery sends what the move holds back to L1.
+       * move's destination; recovery sends what the move holds back to L1. `shareSymbol`: the
+       * moved holding's share token, once read.
        */
-      move: { record: MoveRecord; run: boolean }
+      move: { record: MoveRecord; run: boolean; shareSymbol?: string }
     }
 )) {
   const analytics = useAnalytics()
@@ -126,7 +126,6 @@ export function SwapExitModal({
   const moveValue =
     moved &&
     (moved.direction === "in" ? moved.amount : moved.quote?.burnOut ?? moved.quote?.expectedOut)
-  const prices = useHoldingPrices(session)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
   // An executor move out recovers the shares it burned; every other move recovers DAI.
@@ -134,7 +133,7 @@ export function SwapExitModal({
     swap && escrow
       ? escrowHeldSymbol(swap, escrow)
       : moved?.rail === "executor" && moved.direction === "out"
-      ? prices.get(moved.holdingId)?.shareSymbol ?? exitCopy.shares
+      ? move?.shareSymbol ?? exitCopy.shares
       : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
