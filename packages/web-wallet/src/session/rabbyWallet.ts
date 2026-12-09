@@ -1,9 +1,5 @@
-import {
-  getWalletConnectConnector,
-  type RainbowKitWalletConnectParameters,
-  type Wallet,
-} from "@rainbow-me/rainbowkit"
-import { rabbyWallet as rabbyExtension } from "@rainbow-me/rainbowkit/wallets"
+import type { RainbowKitWalletConnectParameters, Wallet } from "@rainbow-me/rainbowkit"
+import { rabbyWallet as rabbyExtension, walletConnectWallet } from "@rainbow-me/rainbowkit/wallets"
 
 type Params = { projectId: string; walletConnectParameters?: RainbowKitWalletConnectParameters }
 
@@ -19,6 +15,10 @@ const HOMEPAGE = "https://rabby.io/"
 /**
  * Rabby by name on every platform: the extension when it is injected, the Rabby app over
  * WalletConnect otherwise. Dedupes with Rabby's EIP-6963 announcement by rdns.
+ *
+ * The app pairs through the WalletConnect connector of RainbowKit's `/wallets` entry, the one the
+ * stock wallets share. The root entry's `getWalletConnectConnector` keeps a cache of its own, so a
+ * connector from it opens a second WalletConnect client on the stock wallets' storage prefix.
  */
 export const rabbyWallet = ({ projectId, walletConnectParameters }: Params): Wallet => {
   const extension = rabbyExtension()
@@ -60,6 +60,7 @@ export const rabbyWallet = ({ projectId, walletConnectParameters }: Params): Wal
         ],
       },
     },
-    createConnector: getWalletConnectConnector({ projectId, walletConnectParameters }),
+    createConnector: walletConnectWallet({ projectId, options: walletConnectParameters })
+      .createConnector,
   }
 }
