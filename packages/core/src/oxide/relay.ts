@@ -5,6 +5,6 @@ import type { OxideEnvTuple } from "../types/index.js"
  * sees it and holds no request for a condition: the deployment's entry carries a `relay` section.
  * A wallet on such a deployment publishes a deposit address's sweep only once it sees funds there.
  */
-export function deploymentUsesRelay(deployment: OxideEnvTuple): boolean {
-  return (deployment as { relay?: unknown }).relay != null
+export function deploymentUsesRelay(deployment: Pick<OxideEnvTuple, "relay">): boolean {
+  return deployment.relay != null
 }
