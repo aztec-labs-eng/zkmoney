@@ -1066,6 +1066,8 @@ export interface RegistrationSlice {
   proverTip: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
+  /** What the sweep sends back to this wallet: the target above the registration's fee. */
+  returned: bigint
   /** How the burn settles; its finalization request rides the claim batch. */
   withdrawal: WithdrawalOptions
   /** The registration whose address is not published yet: the claim publishes it. */
@@ -1203,6 +1205,7 @@ export async function registrationSlice(
     relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     target: coverage.sipaTarget,
+    returned: coverage.returned,
     withdrawal,
     ...(record.broadcast ? {} : { unpublished: record }),
   }
@@ -1351,9 +1354,10 @@ async function seedRegistrationBurn(
     source: "paylink",
     intent: "registration",
     paylinkId: paylinkIdentity(params),
-    // The gross the batch burns: what leaves the balance, and what the feed's row shows.
+    // The gross the batch burns: what leaves the balance. The feed's row leaves out `returned`.
     amount: formatUnits(slice.amount, token.decimals),
     rawAmount: slice.amount.toString(),
+    ...(slice.returned > 0n ? { returned: slice.returned.toString() } : {}),
     relayerTip: slice.relayerTip.toString(),
     ...(slice.withdrawalFee ? { withdrawalFee: slice.withdrawalFee.toString() } : {}),
     ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),

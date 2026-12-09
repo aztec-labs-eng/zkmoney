@@ -70,6 +70,7 @@ import {
   backupAddRunning,
   backupAdded,
   backupFee,
+  registrationCost,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -262,6 +263,8 @@ export type FeedItem = Base &
         added?: true
         /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
+        /** A registration burn's cost, as {@link registrationCost} reads it. */
+        cost?: bigint
         /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
         running?: true
       }
@@ -745,6 +748,7 @@ function withdrawalItem(
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
     fee: backupFee(record, sources.rotations, recipient, ops),
+    cost: registrationCost(record, recipient),
   }
 }
 
