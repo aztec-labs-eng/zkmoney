@@ -7,17 +7,15 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import { RelayWithdrawalAdapterAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { type Address, type PublicClient, getAbiItem, hexToNumber, isAddressEqual, toFunctionSelector } from 'viem';
+import { type Address, type PublicClient, isAddressEqual } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { RELAY_GAS_LIMITS } from '../../sdk/src/services/relay/relayQuote.js';
 import { holdL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { buildRelayExit } from './test_utils/relay/relay_exit.js';
-import { RelayStack } from './test_utils/relay/relay_stack.js';
+import { RelayStack, sponsoredFunctionsOf } from './test_utils/relay/relay_stack.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_500_000;
@@ -70,13 +68,7 @@ describe('e2e_relay_latency_tip', () => {
       allowance: ALLOWANCE,
       tipCaps: TIP_CAPS,
     });
-    await relay.sponsorFunctions([
-      {
-        target: relay.withdrawalAdapter,
-        selector: hexToNumber(toFunctionSelector(getAbiItem({ abi: RelayWithdrawalAdapterAbi, name: 'withdraw4' }))),
-        maxGasLimit: RELAY_GAS_LIMITS.withdrawal,
-      },
-    ]);
+    await relay.sponsorFunctions(sponsoredFunctionsOf({ exitAdapter: relay.withdrawalAdapter }));
     await relay.fundSponsor(SPONSOR_FUNDING);
     await relay.passSponsorChangeDelay();
 

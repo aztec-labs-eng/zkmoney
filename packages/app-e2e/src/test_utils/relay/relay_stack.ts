@@ -7,8 +7,6 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { createAndSyncProverNode, getPrivateKeyFromIndex } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { retryUntil } from '@aztec-labs/foundation/retry';
-import { loadContractArtifact } from '@aztec-labs/stdlib/abi';
-import type { NoirCompiledContract } from '@aztec-labs/stdlib/noir';
 import { ExecutionPayload, type TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
@@ -19,12 +17,17 @@ import {
   RelayVaultAbi,
   RelayVaultBytecode,
 } from '@aztec-relay/l1-contracts';
-import { RelayLedgerContractArtifact } from '@aztec-relay/noir-contracts.js/RelayLedger';
 import { type ProverConfig, PublicSubmitter, Relayer } from '@aztec-relay/relayer';
+import { getRelayLedgerArtifact, getRelaySponsorArtifact } from '@obsidion/contracts';
 import { RelayWithdrawalAdapterAbi, RelayWithdrawalAdapterBytecode } from '@obsidion/l1-contracts/artifacts.js';
+import {
+  RELAY_SPONSORED_FUNCTIONS,
+  type RelaySponsoredTarget,
+  relaySponsoredSelector,
+} from '@obsidion/l1-contracts/relay_sponsored_functions.js';
 
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -55,17 +58,22 @@ const CLAIM_WINDOW = 3600n;
 /** The anvil account that the prover node publishes from. Upstream's setup leaves it free without a prover node. */
 const PROVER_PUBLISHER_ACCOUNT_INDEX = 2;
 
-/** The compiled RelaySponsor of `pnpm build-contracts`. `@obsidion/contracts` does not export its artifact. */
-const SPONSOR_ARTIFACT_URL = new URL(
-  '../../../../contracts/src/artifacts/target/relay_sponsor/relay_sponsor-RelaySponsor.json',
-  import.meta.url,
-);
-
 /** An L1 function the sponsor pays for, and the most gas that a request for it can ask for. */
 export interface SponsoredFunction {
   target: Address;
   selector: number;
   maxGasLimit: bigint;
+}
+
+/**
+ * The functions of `RELAY_SPONSORED_FUNCTIONS` whose target kind `targets` gives an address for, each with the gas
+ * limit a deployment's sponsor lists for it.
+ */
+export function sponsoredFunctionsOf(targets: Partial<Record<RelaySponsoredTarget, Address>>): SponsoredFunction[] {
+  return RELAY_SPONSORED_FUNCTIONS.flatMap(fn => {
+    const target = targets[fn.target];
+    return target ? [{ target, selector: relaySponsoredSelector(fn), maxGasLimit: fn.gasLimit }] : [];
+  });
 }
 
 export interface RelayStackOptions {
@@ -116,10 +124,8 @@ export class RelayStack {
       from: l1Client.account.address,
       nonce: BigInt(await l1Client.getTransactionCount({ address: l1Client.account.address })),
     });
-    // The ledger is deployed with this package's aztec.js, not through the bindings' `deploy`: pnpm gives
-    // @aztec-relay/noir-contracts.js another instance of aztec.js, and the node cannot run the public functions of a
-    // contract that instance deployed (`AVM simulation failed: std::bad_cast`).
-    const ledgerDeployment = Contract.deploy(wallet, RelayLedgerContractArtifact, [], undefined, {
+    // The ledger and the sponsor are the artifacts that `@obsidion/contracts` pins, the ones the wallet registers.
+    const ledgerDeployment = Contract.deploy(wallet, await getRelayLedgerArtifact(), [], undefined, {
       immutablesHash: EthAddress.fromString(vault).toField(),
       deployer: opts.admin,
     });
@@ -134,10 +140,7 @@ export class RelayStack {
     const { contract: ledger } = await ledgerDeployment.send({ from: opts.admin });
     expect(ledger.address).toEqual(ledgerAddress);
 
-    const sponsorArtifact = loadContractArtifact(
-      JSON.parse(readFileSync(SPONSOR_ARTIFACT_URL, 'utf8')) as NoirCompiledContract,
-    );
-    const { contract: sponsor } = await Contract.deploy(wallet, sponsorArtifact, [
+    const { contract: sponsor } = await Contract.deploy(wallet, await getRelaySponsorArtifact(), [
       // The keys are the fields of the sponsor's `Config` and `TipCaps`.
       /* eslint-disable camelcase */
       { ledger: ledger.address, admin: opts.admin, allowance: opts.allowance, refill_period: 0n },

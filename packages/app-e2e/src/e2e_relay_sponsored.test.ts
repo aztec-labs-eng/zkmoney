@@ -14,7 +14,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { relayRequest, relayRequestMaxCost } from '@obsidion/app-client/relay_calls.js';
-import { DepositSubsidyAbi, RelayWithdrawalAdapterAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { DepositSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
@@ -35,7 +35,6 @@ import {
 } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { RELAY_GAS_LIMITS } from '../../sdk/src/services/relay/relayQuote.js';
 import { buildSipaSweepRelays } from '../../sdk/src/services/sipa/sipaIntents.js';
 import { setDepositSubsidyConfig } from './test_utils/deposit/deposit_l1.js';
 import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
@@ -44,7 +43,7 @@ import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } 
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { buildRelayExit, relayExitCalldata } from './test_utils/relay/relay_exit.js';
-import { RelayStack } from './test_utils/relay/relay_stack.js';
+import { RelayStack, sponsoredFunctionsOf } from './test_utils/relay/relay_stack.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
@@ -159,11 +158,7 @@ describe('e2e_relay_sponsored', () => {
         selector: selectorOf(DepositSubsidyAbi, 'sweepForSubsidy'),
         maxGasLimit: SWEEP_MAX_GAS_LIMIT,
       },
-      {
-        target: relay.withdrawalAdapter,
-        selector: selectorOf(RelayWithdrawalAdapterAbi, 'withdraw4'),
-        maxGasLimit: RELAY_GAS_LIMITS.withdrawal,
-      },
+      ...sponsoredFunctionsOf({ exitAdapter: relay.withdrawalAdapter }),
     ]);
     await relay.fundSponsor(SPONSOR_FUNDING);
     await portal.depositAndStore(alice, L2_DEPOSIT);

@@ -157,9 +157,6 @@ importers:
       '@aztec-relay/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/aztec-relay/yarn-project/l1-contracts
-      '@aztec-relay/noir-contracts.js':
-        specifier: workspace:*
-        version: link:../../vendor/aztec-relay/yarn-project/noir-contracts.js
       '@aztec-relay/relay-lib':
         specifier: workspace:*
         version: link:../../vendor/aztec-relay/yarn-project/relay-lib
