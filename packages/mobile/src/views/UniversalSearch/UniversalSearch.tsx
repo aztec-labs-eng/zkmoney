@@ -148,7 +148,7 @@ interface Props {
   onLogOut?(): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
-  /** Savings shows in the tab bar, so the search offers it and its moves too. */
+  /** Whether the tab bar shows Savings. */
   savings: boolean
 }
 

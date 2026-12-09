@@ -31,7 +31,7 @@ export type DateOrder = "day-first" | "month-first"
 export interface SearchOptions {
   /** The phone's order for numeric dates. Day first when absent, as the app writes its own dates. */
   dateOrder?: DateOrder
-  /** Savings shows, so the search offers its page and its moves. Without it, it offers neither. */
+  /** Whether the tab bar shows Savings. */
   savings?: boolean
 }
 
@@ -40,7 +40,7 @@ export type SearchAction = keyof typeof copy.actions
 export type SearchSetting = keyof typeof copy.settings
 
 /** Where a typed move between the wallet and Savings goes. */
-export type MovePlace = (typeof copy.moves.places)[number]
+export type MovePlace = (typeof copy.moveWords.places)[number]
 
 /**
  * What a query typed into the search spells out: a send or request, as "send 10 to @ada", "send to
@@ -166,13 +166,14 @@ function depositOf(q: string): Intent | undefined {
  */
 function moveOf(q: string): Intent | undefined {
   const [verb = "", typed = "", join, place, ...more] = q.split(" ")
-  const verbs: Readonly<Record<string, MovePlace>> = copy.moves.verbs
+  const verbs: Readonly<Record<string, MovePlace>> = copy.moveWords.verbs
   if (!Object.hasOwn(verbs, verb) || more.length > 0) return undefined
   const amount = amountOf(typed)
   if (!amount) return undefined
-  if (join !== undefined && !copy.moves.join.startsWith(join)) return undefined
-  if (place !== undefined && join !== copy.moves.join) return undefined
-  const to = place === undefined ? verbs[verb] : copy.moves.places.find((p) => p.startsWith(place))
+  if (join !== undefined && !copy.moveWords.join.startsWith(join)) return undefined
+  if (place !== undefined && join !== copy.moveWords.join) return undefined
+  const to =
+    place === undefined ? verbs[verb] : copy.moveWords.places.find((p) => p.startsWith(place))
   return to && { kind: "move", to, amount }
 }
 

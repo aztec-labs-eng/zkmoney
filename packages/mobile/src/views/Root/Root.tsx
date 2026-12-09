@@ -594,7 +594,7 @@ export function Root({
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
-  /** Opens Add to Savings or Move to Wallet, with the figure Try again on Wallet's notice gives. */
+  /** Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives. */
   const openMove = (direction: MoveDirection, amount?: string) => {
     if (!account) return
     sends.clear()

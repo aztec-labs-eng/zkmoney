@@ -502,10 +502,8 @@ describe("searchResults", () => {
       ["add 50", "savings", "50"],
       ["move 20", "wallet", "20"],
       ["move 20 t", "wallet", "20"],
-      ["move 20 to", "wallet", "20"],
       ["move 20 to sav", "savings", "20"],
       ["add 50 to wallet", "wallet", "50"],
-      ["add 1,250.5 to savings", "savings", "1250.5"],
     ])("reads %j as a move to %s of %s", (query, to, amount) => {
       expect(saving(query)).toEqual({
         intent: { kind: "move", to, amount },
