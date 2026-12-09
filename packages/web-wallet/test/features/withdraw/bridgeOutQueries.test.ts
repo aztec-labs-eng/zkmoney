@@ -22,7 +22,13 @@ const ASK: BridgeOutAsk = {
   amount: 10n ** 19n,
   proverTip: 3n,
 }
-const priced = { withdrawalFee: 100n, proverTip: 3n, acrossFee: 2n, tip: { relayerTip: 50n } }
+const priced = {
+  withdrawalFee: 100n,
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+  proverTip: 3n,
+  acrossFee: 2n,
+  tip: { relayerTip: 50n },
+}
 
 const queries = (quote: (ask: BridgeOutAsk) => Promise<BridgeOutPriced>) =>
   bridgeOutQueries(
@@ -125,7 +131,11 @@ describe("acrossBridgeOut", () => {
     const escrowFactory = vi.fn(async (tuple: typeof RETIRED) => tuple.acrossBridgeEscrowFactory)
     const facts = {
       config: { ...defaultConfig, features: { across: ACROSS } },
-      chain: { withdrawalExecutorAt: executorAt, acrossEscrowFactory: escrowFactory },
+      chain: {
+        withdrawalExecutorAt: executorAt,
+        acrossEscrowFactory: escrowFactory,
+        multiStepExecutor: async () => undefined,
+      },
     }
     const price = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n, tip: { relayerTip: 3n } }))
     const tupleOf = vi.fn(async () => RETIRED)

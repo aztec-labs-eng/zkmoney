@@ -112,9 +112,16 @@ export async function currentDeployment(
   return { portal: wiring.portal, l2Token: wiring.l2Token, executor }
 }
 
-/** A burn pays the plain executor when it pays an escrow, and the stablecoin executor when it pays its recipient. */
-export function burnPayout(legs: { swap?: unknown; escrow?: unknown }): WithdrawalPayout {
-  return legs.swap || legs.escrow ? "plain" : "stablecoin"
+/**
+ * A burn takes the plain executor's terms when it pays an escrow or runs an executor route, and the
+ * stablecoin executor's when it pays its recipient.
+ */
+export function burnPayout(legs: {
+  swap?: unknown
+  escrow?: unknown
+  multiStep?: unknown
+}): WithdrawalPayout {
+  return legs.swap || legs.escrow || legs.multiStep ? "plain" : "stablecoin"
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -144,7 +151,7 @@ export interface RescanDeps
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: ExecutorReads["withdrawalExecutorAt"]
-  /** The `MultiStepExecutor` whose unwraps a token's burns may pay. */
+  /** The `MultiStepExecutor` whose bridge-outs and unwraps a token's burns may pay. */
   multiStepExecutor: MultiStepExecutorReads["multiStepExecutor"]
   chain: WithdrawChain
 }
@@ -812,9 +819,10 @@ export interface SponsoredBurnInput {
 async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
-  const settles = input.options?.escrow
-    ? withdrawalOptions(l1, tuple)
-    : payoutOptions(l1, tuple, swap, input.stablecoin)
+  const settles =
+    input.options?.escrow || input.options?.multiStep
+      ? withdrawalOptions(l1, tuple)
+      : payoutOptions(l1, tuple, swap, input.stablecoin)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
@@ -835,7 +843,7 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const payout = burnPayout({ swap, escrow: input.options?.escrow })
+  const payout = burnPayout({ swap, ...input.options })
   const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
@@ -876,7 +884,7 @@ export async function runSponsoredBurn(
     },
     minedFigures: async (burned) => ({
       amount: burned.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: input.record?.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
   if (!result) return { record, mined: false }

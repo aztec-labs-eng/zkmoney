@@ -1614,7 +1614,7 @@ async function claimLinkToL1Flow(
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
+    ? { ...withdrawalOptions(chain.l1Client(), tuple), ...bridgeLeg.options }
     : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
@@ -1663,7 +1663,7 @@ async function claimLinkToL1Flow(
     // The batch refuses to sign unless the burn spends the whole note.
     minedFigures: async () => ({
       amount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: bridgeLeg?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   }).catch((e: unknown) => {
     throw claimWindowFailure(e)
