@@ -315,7 +315,7 @@ function Review({
   onClose(): void
   /** The move can go: priced with no problem, and its terms ticked on a move in. */
   ready: boolean
-  /** The page is pricing the move again, so the button spins until the new price is in. */
+  /** The page is pricing the move again, so the button spins, still off, until the new price is in. */
   pricing: boolean
   onConfirm(): void
   /** What went wrong the last time it was confirmed. */
@@ -336,7 +336,7 @@ function Review({
       {children}
       <Button
         title={copy.confirm[direction]}
-        isDisabled={!ready && !pricing}
+        isDisabled={!ready}
         busy={pricing}
         onPress={onConfirm}
       />
