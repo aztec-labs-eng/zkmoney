@@ -19,6 +19,10 @@ export interface OxideTupleForDeploy {
   tuple: OxideEnvTuple
   /** Where the manifest was read from. */
   manifestUrl: string
+  /** Every bridge of the pinned deployment, the pinned one included. */
+  bridges: readonly OxideEnvTuple[]
+  /** The `FPCFunderFeePool` of the pinned deployment's fees, when the manifest lists one. */
+  fpcFunderFeePool?: string
 }
 
 export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTupleForDeploy> {
@@ -29,14 +33,36 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
       `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
-  const { deployment, pinned } = pinnedOxideDeployment(await readManifest(manifestUrl), { portal })
+  const manifest = await readManifest(manifestUrl)
+  const { deployment, pinned } = pinnedOxideDeployment(manifest, { portal })
   const feeBridge = feeTokenBridge(deployment)
   if (feeBridge && feeBridge.portal.toLowerCase() !== pinned.portal.toLowerCase()) {
     throw new Error(
       `OXIDE_PORTAL ${pinned.portal} is not the fee-token bridge of deployment ${deployment.label}; pin ${feeBridge.portal}`,
     )
   }
-  return { tuple: pinned.tuple, manifestUrl }
+  const fpcFunderFeePool = feesFunder(manifest, pinned.portal)
+  return {
+    tuple: pinned.tuple,
+    manifestUrl,
+    bridges: deployment.bridges.map((bridge) => bridge.tuple),
+    ...(fpcFunderFeePool ? { fpcFunderFeePool } : {}),
+  }
+}
+
+/** `fees.fpcFunderFeePool` of the deployment that lists `portal`. The parsed tuple does not carry the fees. */
+function feesFunder(manifest: unknown, portal: string): string | undefined {
+  const deployments = (manifest as { deployments?: unknown }).deployments
+  if (!Array.isArray(deployments)) return undefined
+  const lists = (value: unknown) =>
+    typeof value === "string" && value.toLowerCase() === portal.toLowerCase()
+  const deployment = deployments.find(
+    (entry: { portal?: unknown; bridges?: { portal?: unknown }[] }) =>
+      lists(entry.portal) ||
+      (Array.isArray(entry.bridges) && entry.bridges.some((b) => lists(b?.portal))),
+  ) as { fees?: { fpcFunderFeePool?: unknown } } | undefined
+  const funder = deployment?.fees?.fpcFunderFeePool
+  return typeof funder === "string" ? funder : undefined
 }
 
 async function readManifest(pointer: string): Promise<unknown> {
