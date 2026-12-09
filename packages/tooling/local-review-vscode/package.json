@@ -160,7 +160,7 @@
       },
       {
         "command": "localPrReview.reviewStack",
-        "title": "Review Stack…",
+        "title": "Choose What to Review…",
         "category": "Local Review",
         "icon": "$(layers)"
       },
@@ -349,11 +349,6 @@
       "view/title": [
         {
           "command": "localPrReview.reviewStack",
-          "when": "view == localPrReview.changedFiles",
-          "group": "navigation@0"
-        },
-        {
-          "command": "localPrReview.setReviewWorktree",
           "when": "view == localPrReview.changedFiles",
           "group": "navigation@0"
         },

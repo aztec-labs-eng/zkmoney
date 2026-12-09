@@ -98,3 +98,63 @@ export function stackQueue<T extends { filePath: string; startLine: number }>(
       .map((thread) => ({ section, thread })),
   )
 }
+
+/** One row of the Review picker. */
+export type ReviewChoice =
+  | { kind: "heading"; label: string }
+  | { kind: "stack"; file: string; stack: StackFile; current: boolean }
+  | { kind: "worktree"; root: string; branch?: string; issue?: string; window: boolean; current: boolean }
+  | { kind: "unreadable"; file: string; error: string }
+
+/**
+ * The rows of the Review picker: the window's folder, then each umbrella, most
+ * recently reviewed first, as a row for all its PRs and a row per worktree, then
+ * the worktrees no stack names. A stack's worktree that no longer exists has no row.
+ */
+export function reviewChoices(
+  folder: string,
+  worktrees: { path: string; branch?: string }[],
+  stacks: { file: string; stack?: StackFile; error?: string }[],
+  reviewing: { stack?: string; root?: string },
+): ReviewChoice[] {
+  const branchOf = new Map(worktrees.map((w) => [w.path, w.branch]))
+  const worktree = (root: string, issue?: string): ReviewChoice => ({
+    kind: "worktree",
+    root,
+    branch: branchOf.get(root),
+    issue,
+    window: root === folder,
+    current: root === reviewing.root,
+  })
+  const readable = stacks
+    .filter((s): s is { file: string; stack: StackFile } => s.stack !== undefined)
+    .sort((a, b) => b.stack.updatedAt.localeCompare(a.stack.updatedAt))
+  const named = new Set(readable.flatMap((s) => s.stack.worktrees.map((w) => w.path)))
+  const others = worktrees.filter((w) => w.path !== folder && !named.has(w.path))
+  const broken = stacks.filter((s) => s.stack === undefined)
+  return [
+    worktree(folder),
+    ...readable.flatMap(({ file, stack }): ReviewChoice[] => [
+      { kind: "heading", label: [stack.umbrella, stack.title].filter(Boolean).join(" · ") },
+      { kind: "stack", file, stack, current: file === reviewing.stack },
+      ...stack.worktrees
+        .filter((w) => branchOf.has(w.path))
+        .map((w) => worktree(w.path, w.issue)),
+    ]),
+    ...(others.length > 0
+      ? [{ kind: "heading", label: "Other worktrees" } as const, ...others.map((w) => worktree(w.path))]
+      : []),
+    ...(broken.length > 0
+      ? [
+          { kind: "heading", label: "Unreadable stack files" } as const,
+          ...broken.map((s) => ({ kind: "unreadable", file: s.file, error: s.error ?? "" }) as const),
+        ]
+      : []),
+  ]
+}
+
+/** How the panel header names a stack under review: "ZKM-2411 · 3 PRs". */
+export function stackHeader(stack: StackFile): string {
+  const n = stack.worktrees.length
+  return `${stack.umbrella} · ${n} PR${n === 1 ? "" : "s"}`
+}

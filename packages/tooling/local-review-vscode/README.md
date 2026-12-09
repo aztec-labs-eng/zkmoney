@@ -18,10 +18,12 @@ this copy comes from at commit f1f1eeb. The original license is retained in
   grouped into staged, unstaged and untracked. *Whole branch* shows the branch
   against its base, which is the remote's default branch unless the
   `localPrReview.defaultBase` setting or **Local Review: Set Review Base** says otherwise.
-- **Any worktree.** **Local Review: Set Review Worktree** reviews another
-  worktree of the repository from this window. The panel reads that
-  worktree's branch, files and `.vscode/local-reviews`, and its header names it.
-- **Stacks.** **Local Review: Review Stack…** reviews every worktree of a
+- **One picker.** **Local Review: Choose What to Review…** lists each umbrella
+  issue with a row for all its PRs and a row per worktree, then the worktrees
+  no stack names. The panel header names what it reviews.
+- **Any worktree.** A worktree row reviews that worktree from this window. The
+  panel reads its branch, files and `.vscode/local-reviews`.
+- **Stacks.** A stack row reviews every worktree of a
   change at once. `start-review` writes one stack file per umbrella issue to
   `$(git rev-parse --git-common-dir)/local-review/stacks/<UMBRELLA-ID>.json`,
   with the worktrees in stack order and the base each one diffs against.

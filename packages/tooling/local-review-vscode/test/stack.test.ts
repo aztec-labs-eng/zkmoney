@@ -3,7 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { test } from "node:test"
-import { parseStack, readStacks, stackQueue } from "../src/stack.ts"
+import { parseStack, readStacks, reviewChoices, stackHeader, stackQueue } from "../src/stack.ts"
 
 const stack = {
   umbrella: "ZKM-2411",
@@ -67,4 +67,48 @@ test("stackQueue walks worktrees in stack order, then files, then lines", () => 
       [2, "a.ts", 0],
     ],
   )
+})
+
+test("the Review picker groups worktrees by umbrella, newest stack first", () => {
+  const older = {
+    ...stack,
+    umbrella: "ZKM-1",
+    title: "",
+    updatedAt: "2026-12-01T00:00:00Z",
+    worktrees: [{ ...stack.worktrees[0], path: "/repo/.claude/worktrees/gone", issue: "ZKM-2" }],
+  }
+  const worktrees = [
+    { path: "/repo", branch: "main" },
+    { path: "/repo/.claude/worktrees/a", branch: "grego/a" },
+    { path: "/repo/.claude/worktrees/b", branch: "grego/b" },
+    { path: "/repo/.claude/worktrees/c", branch: "grego/c" },
+  ]
+  const stacks = [
+    { file: "/s/ZKM-1.json", stack: older },
+    { file: "/s/ZKM-2411.json", stack },
+    { file: "/s/ZKM-9.json", error: "bad JSON" },
+  ]
+  const rows = reviewChoices("/repo", worktrees, stacks, { root: "/repo/.claude/worktrees/b" })
+  const show = (c: (typeof rows)[number]) =>
+    c.kind === "heading"
+      ? `-- ${c.label}`
+      : c.kind === "stack"
+        ? `stack ${c.stack.umbrella}`
+        : c.kind === "unreadable"
+          ? `unreadable ${c.file}`
+          : `worktree ${c.root}${c.issue ? ` ${c.issue}` : ""}${c.current ? " current" : ""}`
+  assert.deepEqual(rows.map(show), [
+    "worktree /repo",
+    "-- ZKM-2411 · Agent governance",
+    "stack ZKM-2411",
+    "worktree /repo/.claude/worktrees/a ZKM-2412",
+    "worktree /repo/.claude/worktrees/b ZKM-2413 current",
+    "-- ZKM-1",
+    "stack ZKM-1",
+    "-- Other worktrees",
+    "worktree /repo/.claude/worktrees/c",
+    "-- Unreadable stack files",
+    "unreadable /s/ZKM-9.json",
+  ])
+  assert.equal(stackHeader(stack), "ZKM-2411 · 2 PRs")
 })

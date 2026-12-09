@@ -30,9 +30,12 @@ import { LocalReviewTool } from "./tools/localReviewTool";
 import { ReviewFileDecorationProvider } from "./decorations/fileDecorationProvider";
 import { SuggestChangePanel } from "./views/suggestChangePanel";
 import {
+  ReviewChoice,
   StackFile,
   parseStack,
   readStacks,
+  reviewChoices,
+  stackHeader,
   stacksDir,
   worktreeTitle,
 } from "./stack";
@@ -78,7 +81,7 @@ export async function activate(context: vscode.ExtensionContext) {
   let reviewing: { stack?: string; root?: string } = {};
   let starting: Promise<void> = Promise.resolve();
   const start = () => {
-    starting = starting.then(async () => {
+    const run = starting.then(async () => {
       endSession();
       const stackFile = context.workspaceState.get<string>(REVIEW_STACK_KEY);
       if (stackFile) {
@@ -99,7 +102,7 @@ export async function activate(context: vscode.ExtensionContext) {
               base: w.base,
             })),
             stacked: true,
-            header: `stack: ${stack.umbrella}`,
+            header: stackHeader(stack),
           });
           session.push(watchStack(stackFile, stack, start));
           return;
@@ -108,12 +111,18 @@ export async function activate(context: vscode.ExtensionContext) {
       const saved = context.workspaceState.get<string>(REVIEW_ROOT_KEY);
       const root = saved && fs.existsSync(saved) ? vscode.Uri.file(saved) : folder;
       reviewing = { root: root.fsPath };
-      const label = root.fsPath === folder.fsPath ? undefined : path.basename(root.fsPath);
+      const label = path.basename(root.fsPath);
       await startSession(context, session, {
         targets: [{ root: root.fsPath }],
         stacked: false,
-        header: label && `worktree: ${label}`,
+        header: label,
       });
+    });
+    // A failed start must not block every later switch, which chains on this one.
+    starting = run.catch((e: unknown) => {
+      vscode.window.showErrorMessage(
+        `Local Review: cannot start the review: ${e instanceof Error ? e.message : String(e)}`,
+      );
     });
     return starting;
   };
@@ -140,88 +149,70 @@ export async function activate(context: vscode.ExtensionContext) {
     await start();
   };
 
-  context.subscriptions.push(
-    vscode.commands.registerCommand("localPrReview.setReviewWorktree", async () => {
-      const current = reviewing.root;
-      const items: (vscode.QuickPickItem & { root: string })[] = [
-        {
-          label: "$(window) This window",
-          description: folder.fsPath === current ? "current" : undefined,
-          detail: folder.fsPath,
-          root: folder.fsPath,
-        },
-        ...listWorktrees(folder.fsPath)
-          .filter((w) => w.path !== folder.fsPath)
-          .map((w) => ({
-            label: path.basename(w.path),
-            description: [w.branch, w.path === current ? "current" : undefined]
-              .filter(Boolean)
-              .join(" · "),
-            detail: w.path,
-            root: w.path,
-          })),
-      ];
-      const picked = await vscode.window.showQuickPick(items, {
-        placeHolder: "Worktree to review",
-        matchOnDetail: true,
-      });
-      if (!picked || isCurrent(picked)) {
-        return;
-      }
-      await switchTo(picked);
-    }),
-    vscode.commands.registerCommand("localPrReview.reviewStack", async () => {
-      const commonDir = gitCommonDir(folder.fsPath);
-      const stacks = commonDir ? readStacks(stacksDir(commonDir)) : [];
-      if (stacks.length === 0) {
-        vscode.window.showInformationMessage(
-          "Local Review: no review stacks yet. start-review writes one when it reviews several worktrees.",
-        );
-        return;
-      }
-      const items: (vscode.QuickPickItem & { stack?: string; error?: string })[] =
-        stacks.map(({ file, stack, error }) => {
-          if (!stack) {
-            return {
-              label: `$(warning) ${path.basename(file)}`,
-              description: `unreadable: ${error}`,
-              detail: file,
-              error,
-            };
-          }
-          const n = stack.worktrees.length;
+  // One picker for every target: each umbrella's whole stack or one of its
+  // worktrees, and the worktrees no stack names.
+  const pickReview = async () => {
+    const commonDir = gitCommonDir(folder.fsPath);
+    const choices = reviewChoices(
+      folder.fsPath,
+      listWorktrees(folder.fsPath),
+      commonDir ? readStacks(stacksDir(commonDir)) : [],
+      reviewing,
+    );
+    const items = choices.map((c): vscode.QuickPickItem & { choice: ReviewChoice } => {
+      const current = "current" in c && c.current ? "current" : undefined;
+      const join = (...parts: (string | undefined)[]) =>
+        parts.filter(Boolean).join(" · ") || undefined;
+      switch (c.kind) {
+        case "heading":
+          return { label: c.label, kind: vscode.QuickPickItemKind.Separator, choice: c };
+        case "stack": {
+          const n = c.stack.worktrees.length;
           return {
-            label: `$(layers) ${stack.umbrella}`,
-            description: [
-              stack.title,
-              `${n} PR${n === 1 ? "" : "s"}`,
-              file === reviewing.stack ? "current" : undefined,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            detail: file,
-            stack: file,
+            label: `$(layers) All ${n === 1 ? "1 PR" : `${n} PRs`}`,
+            description: join(c.stack.umbrella, current),
+            choice: c,
           };
-        });
-      const picked = await vscode.window.showQuickPick(items, {
-        placeHolder: "Stack to review. Set Review Worktree goes back to one worktree.",
+        }
+        case "worktree":
+          return {
+            label: c.window ? "$(window) This window" : `$(repo) ${path.basename(c.root)}`,
+            description: join(c.issue, c.branch, current),
+            detail: c.root,
+            choice: c,
+          };
+        case "unreadable":
+          return {
+            label: `$(warning) ${path.basename(c.file)}`,
+            description: `unreadable: ${c.error}`,
+            detail: c.file,
+            choice: c,
+          };
+      }
+    });
+    const picked = (
+      await vscode.window.showQuickPick(items, {
+        placeHolder: "What to review: a stack of PRs or one worktree",
         matchOnDescription: true,
         matchOnDetail: true,
-      });
-      if (!picked) {
-        return;
-      }
-      if (picked.error) {
-        vscode.window.showErrorMessage(
-          `Local Review: cannot read ${picked.detail}: ${picked.error}`,
-        );
-        return;
-      }
-      if (isCurrent(picked)) {
-        return;
-      }
-      await switchTo(picked);
-    }),
+      })
+    )?.choice;
+    if (!picked || picked.kind === "heading") {
+      return;
+    }
+    if (picked.kind === "unreadable") {
+      vscode.window.showErrorMessage(`Local Review: cannot read ${picked.file}: ${picked.error}`);
+      return;
+    }
+    const choice = picked.kind === "stack" ? { stack: picked.file } : { root: picked.root };
+    if (!isCurrent(choice)) {
+      await switchTo(choice);
+    }
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("localPrReview.setReviewWorktree", pickReview),
+    vscode.commands.registerCommand("localPrReview.reviewStack", pickReview),
     { dispose: endSession },
   );
 
