@@ -1,0 +1,13 @@
+{
+  "project": "relay",
+  "rollupVersion": "679261766",
+  "bridges": {},
+  "variables": {
+    "relayVaultAddress": "PENDING_RELAY_VAULT_ADDRESS",
+    "relayVaultCodeHash": "PENDING_RELAY_VAULT_CODE_HASH",
+    "relayExecutorAddress": "PENDING_RELAY_EXECUTOR_ADDRESS",
+    "relayExecutorCodeHash": "PENDING_RELAY_EXECUTOR_CODE_HASH",
+    "relayLedger": "PENDING_L2_RELAY_LEDGER_ADDRESS",
+    "relaySponsor": "PENDING_L2_RELAY_SPONSOR_ADDRESS"
+  }
+}

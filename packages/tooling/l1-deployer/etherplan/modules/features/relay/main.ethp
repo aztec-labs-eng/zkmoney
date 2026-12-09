@@ -1,0 +1,46 @@
+# Relay feature: the RelayWithdrawalAdapter, through which aztec-relay's RelayExecutor finalizes a withdrawal on any
+# Portal. The adapter holds no state and serves every Portal of the L2, so the feature binds no bridge.
+#
+# aztec-relay deploys the relay's own contracts: the RelayVault and the RelayExecutor on L1, and the RelayLedger on
+# L2. zk.money's L2 deployer deploys the RelaySponsor. The seed names the four, the root checks the vault against the
+# ledger and the executor, and the composer publishes them with the adapter as the deployment's `relay`.
+
+mixer = var.mixer
+
+# External contracts
+
+resource "external" "relayExecutor" {
+  address = var.relayExecutorAddress
+  code_hash = var.relayExecutorCodeHash
+}
+
+resource "external" "relayVault" {
+  address = var.relayVaultAddress
+  code_hash = var.relayVaultCodeHash
+  abi = [
+    { type = "function", name = "LEDGER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+    { type = "function", name = "EXECUTOR", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "relayVaultState" {
+  target = externals.relayVault
+  LEDGER = var.relayLedger
+  EXECUTOR = externals.relayExecutor.address
+}
+
+# Adapter
+
+resource "contract" "relayWithdrawalAdapter" {
+  artifact = "../../../../../../l1-contracts/solidity/out/RelayWithdrawalAdapter.sol/RelayWithdrawalAdapter.json"
+  source = "src/periphery/RelayWithdrawalAdapter.sol"
+  name = "RelayWithdrawalAdapter"
+  salt = derive
+  args = []
+}
+
+# Outputs
+
+output "relaySponsor" {
+  value = var.relaySponsor
+}

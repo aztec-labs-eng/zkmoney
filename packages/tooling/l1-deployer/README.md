@@ -65,6 +65,29 @@ The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/
 - **Bridges without an FPC funder.** A bridge without a ClaimFPC seed in `claim-fpcs/` deploys no FPC funder, its record and the manifest omit `fpcFunder`, `fpcBeneficiary` and `fpcBeneficiarySalt`, and its withdrawal executors still pay the jar of the fees. A forwarding table's beneficiary row needs a bridge with a funder. A pricing field that a bridge seed leaves out is `"0"`, so that subsidy pays nothing, unless the seed turns the withdrawal subsidy on: then it must give every pricing field.
 - **Not moved:** the bridge factory, Portal, TEE fleet and nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
 
+## Relay
+
+The `relay` feature (`etherplan/modules/features/relay`) makes a deployment use [aztec-relay](../../../vendor/aztec-relay/SPEC.md) for the wallet's L1 calls. It is opt-in: an environment has it when a `features/` seed of the project `relay` exists and the `deploy-oxide-periphery.yml` run lists the feature, as `features: relay`. `seeds/dev/features/relay-example.json` is the template.
+
+aztec-relay's tooling deploys the relay's own contracts, and zk.money's L2 deployer deploys the RelaySponsor ([its README](../l2-contracts-deployer/README.md#relay-sponsor)). The seed names them:
+
+| Variable | What |
+| --- | --- |
+| `relayVaultAddress`, `relayVaultCodeHash` | The L1 RelayVault and its runtime code hash (`cast codehash`) |
+| `relayExecutorAddress`, `relayExecutorCodeHash` | The L1 RelayExecutor and its runtime code hash |
+| `relayLedger` | The L2 RelayLedger |
+| `relaySponsor` | The L2 RelaySponsor, from `pnpm run:deploy --plan` of the L2 deployer |
+
+The root deploys one stateless `RelayWithdrawalAdapter` with the feature's CREATE2 salt, and checks that the vault's `LEDGER` and `EXECUTOR` are the seed's. The feature binds no bridge. Its record is a feature record like any other.
+
+The composer publishes the feature twice in the entry: under `features`, as every feature, and as the top-level `relay` section that the wallet reads (`parseRelay` in `@obsidion/core/oxide`):
+
+```json
+"relay": { "ledger": "0x<L2>", "sponsor": "0x<L2>", "vault": "0x<L1>", "executor": "0x<L1>", "exitAdapter": "0x<L1>" }
+```
+
+An entry without a relay feature has no `relay`, and its wallet keeps broadcasting through the Broadcaster. A seed that changes the ledger, the sponsor, the vault or the executor is a new revision of the feature, and the next composed entry names the new ones. Removing `relay` from an entry is a deleted value, which the publisher reports like any other.
+
 ## A local root
 
 `run_local_root` deploys this root on the L1 of a local Aztec network, for the bridges that Oxide's `run_local_bridges` deployed there (`vendor/oxide/deployer/docs/local-bridges.md`). It uses no AWS account, catalog or Etherplan backend, and the first Anvil account deploys and owns everything, as in Oxide's local run:

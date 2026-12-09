@@ -454,6 +454,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     swapFeatures: {},
     migrationFeatures: {},
     multistepFeatures: {},
+    relayFeatures: {},
     skyFeatures: {},
     fees: { main: fees.variables },
   });

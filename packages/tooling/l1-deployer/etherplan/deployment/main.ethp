@@ -258,6 +258,19 @@ module "multistep" {
   skyDaiUsdsCodeHash = each.value.skyDaiUsds.codeHash
 }
 
+# The relay names aztec-relay's contracts, which no contract of this root takes.
+module "relay" {
+  source = "../modules/features/relay"
+  for_each = var.relayFeatures
+  mixer = each.value.mixer
+  relayVaultAddress = each.value.relayVaultAddress
+  relayVaultCodeHash = each.value.relayVaultCodeHash
+  relayExecutorAddress = each.value.relayExecutorAddress
+  relayExecutorCodeHash = each.value.relayExecutorCodeHash
+  relayLedger = each.value.relayLedger
+  relaySponsor = each.value.relaySponsor
+}
+
 # The DAI Portal of Sky is the Portal of the bridge daiBridge. When daiBridge is null, it is the Portal of another
 # deployment, and the record gives its address and code hash.
 module "sky" {

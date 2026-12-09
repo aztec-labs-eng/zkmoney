@@ -8,11 +8,18 @@ import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHe
 import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { type BridgesFile, type OxideDeployment, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import {
+  type BridgesFile,
+  type OxideDeployment,
+  bridgesFileUrl,
+  oxideDeployment,
+  readBridgesFile,
+} from '../bridge/bridges_file.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName } from '../feature/feature_seed.js';
+import { type RelayFields, relayFields } from '../feature/relay_feature.js';
 import { type FeesRecord, feesUnit } from '../fees/fees.js';
 import {
   type ForwardingTableReceipt,
@@ -159,6 +166,8 @@ export type BridgeEntry = {
   features?: Record<string, FeatureFields>;
   // Present only when the deployment has fees.
   fees?: FeesFields;
+  // Present only when the deployment has a relay feature.
+  relay?: RelayFields;
 };
 
 // The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
@@ -246,7 +255,9 @@ const bridgeFieldNames = [
 export function upgradeEntry<T extends Json>(value: T): T {
   if (Array.isArray(value.bridges)) return value;
   const bridge = Object.fromEntries(bridgeFieldNames.filter(name => name in value).map(name => [name, value[name]]));
-  const rest = Object.fromEntries(Object.entries(value).filter(([name]) => !(bridgeFieldNames as readonly string[]).includes(name)));
+  const rest = Object.fromEntries(
+    Object.entries(value).filter(([name]) => !(bridgeFieldNames as readonly string[]).includes(name)),
+  );
   return { ...rest, bridges: [bridge] } as unknown as T;
 }
 
@@ -318,7 +329,12 @@ export type ComposeRefs = {
 
 // zk.money composes app deployments: the bridges of its forwarding-table rows, a channel and the name units. Oxide
 // composes the deployments of its bridges alone.
-export function parseRequest(deploymentId: string, type: string, refs: ComposeRefs, environment: string): ComposeRequest {
+export function parseRequest(
+  deploymentId: string,
+  type: string,
+  refs: ComposeRefs,
+  environment: string,
+): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue(type === 'oxide-app', `zk.money composes oxide-app deployments, not ${type}`);
   const deploymentType = type as DeploymentType;
@@ -383,7 +399,13 @@ export function resolveRecords(
   const chain = environmentChain(environment);
   const bridges: BridgeRecords[] = request.bridges.map(({ key, ref }) => {
     const bridge = readBridge(store, ref);
-    requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
+    requireCurrentRevision(
+      store,
+      bridgeUnit,
+      bridge.id,
+      ref,
+      `bridge ${bridge.id} reference is not its current revision`,
+    );
     return { key, ref, bridge, seed: parseSeed(store.fetch(bridge.seed)) };
   });
   const ids = bridges.map(item => item.bridge.id);
@@ -434,7 +456,13 @@ export function resolveRecords(
   // without an FPC funder has no ClaimFPC.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
-    requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
+    requireCurrentRevision(
+      store,
+      feesUnit,
+      fees.id,
+      request.fees!,
+      `fees ${fees.id} reference is not their current revision`,
+    );
     requireSameL2(fees, first, `fees ${fees.id} are on another L2 than the bridges`);
     requireValue(
       bridges.some(item => item.bridge.claimFpc && equalHex(item.bridge.claimFpc.beneficiary, fees.fpcBeneficiary)),
@@ -474,8 +502,20 @@ export function resolveRecords(
   const nameCore = readRecord(store, nameCoreUnit, request.nameCore);
   const forwardingTable = readRecord(store, forwardingTableUnit, request.forwardingTable);
   const operator = readRecord(store, operatorUnit, request.operator);
-  requireCurrentRevision(store, accountsUnit, accounts.id, request.accounts, "accounts reference is not the accounts' current revision");
-  requireCurrentRevision(store, nameCoreUnit, nameCore.id, request.nameCore, "name-core reference is not the name-core's current revision");
+  requireCurrentRevision(
+    store,
+    accountsUnit,
+    accounts.id,
+    request.accounts,
+    "accounts reference is not the accounts' current revision",
+  );
+  requireCurrentRevision(
+    store,
+    nameCoreUnit,
+    nameCore.id,
+    request.nameCore,
+    "name-core reference is not the name-core's current revision",
+  );
   requireCurrentRevision(
     store,
     forwardingTableUnit,
@@ -483,7 +523,13 @@ export function resolveRecords(
     request.forwardingTable,
     "forwarding-table reference is not the forwarding table's current revision",
   );
-  requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
+  requireCurrentRevision(
+    store,
+    operatorUnit,
+    operator.id,
+    request.operator,
+    "operator reference is not the operator's current revision",
+  );
   // name-core is bound to its accounts, and its SIPA factories pin the table.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
   nameCoreSipaFactories(nameCore);
@@ -505,7 +551,12 @@ export function resolveRecords(
   );
   for (const { key, ref, bridge, seed } of bridges) {
     const row = tableRows[key!]!;
-    requireSatisfied(nameCore.requires[bridgeRole(key!)], ref, bridge, `name-core binds another bridge than ${bridge.id} for row ${key}`);
+    requireSatisfied(
+      nameCore.requires[bridgeRole(key!)],
+      ref,
+      bridge,
+      `name-core binds another bridge than ${bridge.id} for row ${key}`,
+    );
     requireValue(row.bridge === bridge.id, `row ${key} serves another bridge than ${bridge.id}`);
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
     requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
@@ -519,7 +570,12 @@ export function resolveRecords(
       `the forwarding table pays the jar of ${forwardingTable.requires.fees.id}, which the deployment does not compose`,
     );
   // The operator configured its watcher from this exact name-core revision.
-  requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
+  requireSatisfied(
+    operator.requires.nameCore,
+    request.nameCore,
+    nameCore,
+    'operator serves another name-core revision',
+  );
   requireSatisfied(operator.requires.accounts, request.accounts, accounts, 'operator entry lives in other accounts');
   requireSatisfied(
     operator.requires.forwardingTable,
@@ -528,7 +584,10 @@ export function resolveRecords(
     'operator serves another forwarding table',
   );
   requireValue(sameIdentity(operator.requires.channel, channel), 'operator watches another channel than the entry');
-  requireValue(equalHex(operator.entry.forwardingTable, forwardingTable.table), 'operator entry points at another table');
+  requireValue(
+    equalHex(operator.entry.forwardingTable, forwardingTable.table),
+    'operator entry points at another table',
+  );
   return Object.assign(records, { accounts, nameCore, forwardingTable, operator });
 }
 
@@ -606,6 +665,7 @@ function feesFields(fees: FeesRecord): FeesFields {
 export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): Entry {
   const { bridges, oxide } = records;
   const first = bridges[0]!.bridge;
+  const relay = relayFields(records.features.map(({ feature }) => feature));
   const bridgeEntry: BridgeEntry = {
     deploymentId: records.request.deploymentId,
     deploymentType: records.request.deploymentType,
@@ -628,6 +688,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
       ? { features: Object.fromEntries(records.features.map(({ feature }) => [feature.id, featureFields(feature)])) }
       : {}),
     ...(records.fees ? { fees: feesFields(records.fees) } : {}),
+    ...(relay ? { relay } : {}),
   };
   if (!records.channel) return bridgeEntry;
   const channelEntry: ChannelEntry = {
@@ -639,7 +700,11 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   if (!records.accounts || !records.nameCore || !records.forwardingTable || !records.operator) return channelEntry;
   const { accounts, nameCore, forwardingTable, operator } = records;
   const sipaFactories = nameCoreSipaFactories(nameCore);
-  const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
+  const publicUrl = stringField(
+    record(operator.runtime, 'operator runtime').public_url,
+    'resolver public URL',
+    /^https:\/\/[^@]+$/,
+  );
   return {
     ...channelEntry,
     nameRegistry: accounts.contracts.nameRegistry,
@@ -716,8 +781,14 @@ function entryRequires(records: Records): Requires {
     ),
     ...(request.channel && records.channel ? { channel: dependency('exact', request.channel, records.channel) } : {}),
     ...(request.fees && records.fees ? { fees: dependency('exact', request.fees, records.fees) } : {}),
-    ...(request.accounts && records.accounts && request.nameCore && records.nameCore && request.forwardingTable &&
-    records.forwardingTable && request.operator && records.operator
+    ...(request.accounts &&
+    records.accounts &&
+    request.nameCore &&
+    records.nameCore &&
+    request.forwardingTable &&
+    records.forwardingTable &&
+    request.operator &&
+    records.operator
       ? {
           accounts: dependency('exact', request.accounts, records.accounts),
           nameCore: dependency('exact', request.nameCore, records.nameCore),
@@ -756,14 +827,18 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
     const stored = current.record.entry;
     requireValue(
       level(entry) >= level(stored),
-      `${describe(entry)} would drop what ${describe(stored)} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
+      `${describe(entry)} would drop what ${describe(
+        stored,
+      )} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
     );
     // Users hold notes of every bridge a deployment listed, so a bridge cannot leave it or move under its row. A
     // new bridge for a row is a new deployment.
     for (const role of bridgeRoles(current.record.requires)) {
       requireValue(
         sameIdentity(current.record.requires[role], requires[role]),
-        `${current.record.requires[role]!.id} is fixed for ${id} as ${role}; a new bridge for it needs a new deployment ID`,
+        `${
+          current.record.requires[role]!.id
+        } is fixed for ${id} as ${role}; a new bridge for it needs a new deployment ID`,
       );
     }
     // Withdrawals and escrows name a feature's contracts, so a feature cannot leave a deployment once listed.
@@ -878,7 +953,13 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   // The gadgets this bridge revision names run the code it recorded and point at this Portal.
   const gadgets = bridge.gadgetDeployment;
   for (const [name, contract, proof, getter, expected] of [
-    ['PlainWithdrawalExecutor', bridge.plainWithdrawalExecutor, gadgets.plainWithdrawalExecutor, 'PORTAL()(address)', portal],
+    [
+      'PlainWithdrawalExecutor',
+      bridge.plainWithdrawalExecutor,
+      gadgets.plainWithdrawalExecutor,
+      'PORTAL()(address)',
+      portal,
+    ],
     [
       'PlainWithdrawalExecutor',
       bridge.plainWithdrawalExecutor,
@@ -910,11 +991,14 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
-  if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical')) warnings.push('rollup-not-canonical');
+  if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical'))
+    warnings.push('rollup-not-canonical');
 }
 
 // The stablecoin withdrawal executor and its subsidy: the code each runs, and the contracts each points at.
-function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, string, DeploymentProof, string, string][] {
+function stablecoinWithdrawalChecks(
+  bridge: BridgeRecords['bridge'],
+): [string, string, DeploymentProof, string, string][] {
   const { stablecoinWithdrawalExecutor: executor, stablecoinWithdrawalSubsidy: subsidy, withdrawalPriceFeed } = bridge;
   const { stablecoinWithdrawalExecutor: executorProof, stablecoinWithdrawalSubsidy: subsidyProof } =
     bridge.gadgetDeployment;
@@ -1064,7 +1148,10 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to an app entry');
   const { bridge, seed } = smokeBridge(records);
   for (const role of smokeRoles)
-    requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
+    requireValue(
+      sameRef(evidence[role] as CatalogRef, records.request[role]!),
+      `smoke evidence is for another ${role} revision`,
+    );
   if (namesSkipped(evidence)) {
     requireValue(depositStatus(evidence) === 'skipped', 'a skipped names smoke cannot have funded a deposit');
     return;
@@ -1073,19 +1160,25 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   const registration = record(evidence.registration, 'smoke registration');
   const name = stringField(registration.name, 'smoke name');
   const nameHash = stringField(registration.nameHash, 'smoke name hash', bytes32);
-  requireValue(name.endsWith('.oxide.eth') && namehash(name).toLowerCase() === nameHash.toLowerCase(),
-    'smoke name hash differs from the registered name');
-  l1Receipt(rpc,
+  requireValue(
+    name.endsWith('.oxide.eth') && namehash(name).toLowerCase() === nameHash.toLowerCase(),
+    'smoke name hash differs from the registered name',
+  );
+  l1Receipt(
+    rpc,
     stringField(registration.sweepTxHash, 'registration sweep transaction', /^0x[a-fA-F0-9]{64}$/),
-    stringField(registration.sipa, 'registration SIPA', address));
+    stringField(registration.sipa, 'registration SIPA', address),
+  );
   const owner = await client.readContract({
     address: accounts.contracts.nameRegistry.toLowerCase() as Address,
     abi: metadataAbi,
     functionName: 'ownerOf',
     args: [nameHash as `0x${string}`],
   });
-  requireValue(equalHex(owner, stringField(registration.account, 'registered account', address)),
-    'the test name is owned by another account');
+  requireValue(
+    equalHex(owner, stringField(registration.account, 'registered account', address)),
+    'the test name is owned by another account',
+  );
   const resolver = nameCore.contracts.resolver;
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'public gateway URL');
   const proof = record(evidence.ccip, 'smoke CCIP proof');
@@ -1133,8 +1226,12 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
       requireValue(observed === BigInt(String(balance[point])), `token balance ${point} differs from on-chain history`);
     }
     if (equalHex(holder, sipa))
-      requireValue(BigInt(String(balance.before)) >= amount && BigInt(String(balance.after)) === 0n, 'test SIPA was not emptied');
-    else requireValue(BigInt(String(balance.after)) > BigInt(String(balance.before)), 'Portal balance did not increase');
+      requireValue(
+        BigInt(String(balance.before)) >= amount && BigInt(String(balance.after)) === 0n,
+        'test SIPA was not emptied',
+      );
+    else
+      requireValue(BigInt(String(balance.after)) > BigInt(String(balance.before)), 'Portal balance did not increase');
   }
   const l2Receipt = await deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')).getTxReceipt(
     TxHash.fromString(stringField(deposit.l2TxHash, 'L2 broadcast transaction', /^0x[a-fA-F0-9]{64}$/)),
@@ -1178,7 +1275,10 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     forwardingTable!.table as Address,
     nameCoreTableRows(nameCore!),
   );
-  requireValue(missing.length === 0, `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`);
+  requireValue(
+    missing.length === 0,
+    `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`,
+  );
   await liveSmoke(records, rpc, smoke, warnings);
 }
 
@@ -1191,7 +1291,11 @@ async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined,
   const ccip = record(smoke.ccip, 'smoke CCIP request');
   const response = await fetch(stringField(ccip.url, 'CCIP URL'), { signal: AbortSignal.timeout(30_000) });
   requireValue(response.ok, `resolver gateway returned HTTP ${response.status}`);
-  const proof = stringField(record(await response.json(), 'gateway response').data, 'gateway proof', /^0x[a-fA-F0-9]+$/);
+  const proof = stringField(
+    record(await response.json(), 'gateway response').data,
+    'gateway proof',
+    /^0x[a-fA-F0-9]+$/,
+  );
   const resolved = call(rpc, nameCore!.contracts.resolver, 'resolveWithProof(bytes,bytes)(bytes)', [
     proof,
     stringField(ccip.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/),
