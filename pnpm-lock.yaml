@@ -1600,8 +1600,8 @@ importers:
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       etherplan:
-        specifier: github:aztec-labs-eng/etherplan#v0.4.0-beta.1
-        version: https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/263367e57514feb90c425fd828c654f2b19d44c1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        specifier: github:aztec-labs-eng/etherplan#v0.4.0-beta.3
+        version: https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/ee20a947bdf0648d76cab73c65307fd4152e950d(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -8916,9 +8916,9 @@ packages:
     engines: {node: '>=22.18.0'}
     hasBin: true
 
-  etherplan@https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/263367e57514feb90c425fd828c654f2b19d44c1:
-    resolution: {tarball: https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/263367e57514feb90c425fd828c654f2b19d44c1}
-    version: 0.4.0-beta.1
+  etherplan@https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/ee20a947bdf0648d76cab73c65307fd4152e950d:
+    resolution: {tarball: https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/ee20a947bdf0648d76cab73c65307fd4152e950d}
+    version: 0.4.0-beta.3
     engines: {node: '>=22.18.0'}
     hasBin: true
 
@@ -23182,7 +23182,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  etherplan@https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/263367e57514feb90c425fd828c654f2b19d44c1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3):
+  etherplan@https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/ee20a947bdf0648d76cab73c65307fd4152e950d(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3):
     dependencies:
       '@aws-sdk/client-dynamodb': 3.1177.0
       '@aws-sdk/client-kms': 3.1177.0
