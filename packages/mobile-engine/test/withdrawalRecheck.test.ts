@@ -179,6 +179,22 @@ describe("withdrawalRecheck", () => {
     expect(await s.listed()).toEqual(["w1"])
   })
 
+  it("holds a return off for a minute after a read whose share tokens failed to load", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    let loads = 0
+    const s = session(async () => {
+      loads++
+      throw new Error("the holdings read failed")
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    const before = loads
+    expect(before, "the Session's load and the first recheck's").toBe(2)
+    s.hide()
+    s.show()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loads, "back in front within a minute of the failed load").toBe(before)
+  })
+
   it("keeps reading Main while a share token's read fails every time", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const s = session(async () => [FAILING_SHARE])

@@ -45,8 +45,8 @@ export function withdrawalRecheck(
     const rescan = first ?? deps.fresh()
     first = undefined
     const owner = account.getAddress().toString()
-    const tokens = [{ tokenService: token }, ...(await deps.shares(account))]
     try {
+      const tokens = [{ tokenService: token }, ...(await deps.shares(account))]
       await rescan(wallet, owner, tokens)
     } finally {
       readAt = deps.now()
