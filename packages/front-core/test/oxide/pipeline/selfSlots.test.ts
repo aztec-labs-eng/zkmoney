@@ -19,6 +19,7 @@ import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../../src/oxide/oxid
 import {
   createResolverWindow,
   findOwnSlot,
+  OWN_SEARCH_LOOKAHEAD,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
@@ -184,20 +185,36 @@ describe("the pasted-address search", () => {
     const published = await Promise.all([2, 3].map((slot) => ownSlot(w, today - 60, slot)))
     const salts = new Set(published.map((p) => p.salt.toString()))
     // In reach of published slot 3, out of reach of recorded slot 1.
-    const slot = 3 + SELF_SLOTS.lookahead
+    const slot = 3 + OWN_SEARCH_LOOKAHEAD
     const pasted = await ownSlot(w, today - 60, slot)
     const records = await w.records()
     const search = (fromDay: number, known: ReadonlySet<string> = salts) =>
-      findOwnSlot(keysOf(w), deployment, pasted.address, records, known, fromDay, today)
+      findOwnSlot(keysOf(w), deployment, pasted.address, records, known, fromDay, today - 58)
 
-    expect(await search(today - 90)).toMatchObject({
+    expect(await search(today - 62)).toMatchObject({
       day: today - 60,
       nonce: selfSipaNonce(slot),
       messageSecret: pasted.salt.toString(),
     })
     expect(w.l1.count({})).toBe(0)
-    expect(await search(today - 90, new Set())).toBeUndefined()
+    expect(await search(today - 62, new Set())).toBeUndefined()
     expect(await search(today - 59)).toBeUndefined()
+  })
+
+  it("finds an unpaid address past the scan's window, on a device with no record or event", async () => {
+    const w = await pipelineWorld()
+    const pasted = await ownSlot(w, today, SELF_SLOTS.lookahead)
+    const scanned = await createResolverWindow(SELF_SLOTS)(
+      keysOf(w),
+      [deployment],
+      [],
+      today * DAY_MS,
+    )
+
+    expect(scanned.map((c) => c.sipaAddress)).not.toContain(pasted.address)
+    expect(
+      await findOwnSlot(keysOf(w), deployment, pasted.address, [], new Set(), today - 1, today),
+    ).toMatchObject({ day: today, nonce: selfSipaNonce(SELF_SLOTS.lookahead) })
   })
 
   it("finds a slot past the resolver's 60 a day, on a busy day", async () => {

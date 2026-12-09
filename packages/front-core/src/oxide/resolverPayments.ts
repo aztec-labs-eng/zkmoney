@@ -462,8 +462,14 @@ export async function findSlot<D extends SipaDeployment>(
   return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
 }
 
-/** This account's own address `sipa`, searched as {@link findSlot} searches. */
-export function findOwnSlot(
+/** Slots a day the pasted-address search tries past the last known one. It is offline. */
+export const OWN_SEARCH_LOOKAHEAD = 100
+
+/**
+ * This account's own address `sipa`, searched offline from chain day `toDay` back to `fromDay`,
+ * past the slots in `records` and its `SIPA` event `salts`.
+ */
+export async function findOwnSlot(
   keys: ResolverPaymentKeys,
   deployment: SipaDeployment,
   sipa: Address,
@@ -472,7 +478,13 @@ export function findOwnSlot(
   fromDay: number,
   toDay: number,
 ): Promise<ResolverCandidate | undefined> {
-  return findSlot(SELF_SLOTS, keys, [deployment], sipa, records, salts, fromDay, toDay)
+  // A day a call: the window then holds one day's derivations.
+  const slots = { ...SELF_SLOTS, lookahead: OWN_SEARCH_LOOKAHEAD }
+  for (let day = toDay; day >= fromDay; day--) {
+    const found = await findSlot(slots, keys, [deployment], sipa, records, salts, day, day)
+    if (found) return found
+  }
+  return undefined
 }
 
 /** What a record of the account's addresses is stamped with. */
