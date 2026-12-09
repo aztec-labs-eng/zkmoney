@@ -196,6 +196,7 @@ export async function bootWallet(
       node,
       screenerFor(config.predicate, network),
     )
+    await shared.ticketKeys.load()
     const accounts = openAccounts(
       {
         wallet,

@@ -3,7 +3,14 @@
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import { memoryStore, queries, type BalanceEntry, type Page } from "@obsidion/front-core/headless"
+import {
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  queries,
+  type BalanceEntry,
+  type Page,
+} from "@obsidion/front-core/headless"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { describe, expect, it } from "vitest"
 import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
@@ -93,6 +100,7 @@ describe("mobilePage", () => {
       now: Date.now,
       visible,
       wallet: memoryStore({ status: "pending" }).readonly,
+      database: openDatabase(memoryBackend()),
       config: { network: Network.SANDBOX },
       chain: { l1Client: () => ({}), oxideDeployment: { read: async () => pinned } },
     } as unknown as Page
@@ -119,6 +127,7 @@ describe("mobilePage", () => {
       now: Date.now,
       visible,
       wallet: memoryStore({ status: "pending" }).readonly,
+      database: openDatabase(memoryBackend()),
       config: { network: Network.SANDBOX },
       chain: { l1Client: () => ({}) },
     } as unknown as Page
