@@ -3,39 +3,39 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Hex } from "viem"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
-import type { Hex } from "viem"
-import { closeTestSession, defaultConfig, pageRoot, testScreenings } from "../../support/page"
+import { depositTokenReads } from "@obsidion/wallet-features/flows/pageChain"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { useSession } from "../../../src/session/session"
+import { DepositScreen } from "../../../src/ui/deposit/DepositScreen/DepositScreen"
+import { ModalHost, ModalSteps } from "../../../src/ui/parts/Modal"
+import { singleToken } from "../../support/depositTokens"
+import { fakeCapacityStore } from "../../support/fakeCapacity"
+import { provideFakeDepositRail } from "../../support/fakeDepositRail"
+import { fakeL1Wallet, withL1Wallet } from "../../support/fakeL1Wallet"
+import { setIdentity } from "../../support/identity"
+import {
+  closeTestSession,
+  defaultConfig,
+  pageRoot,
+  testPage,
+  testScreenings,
+} from "../../support/page"
+import { testQuery } from "../../support/query"
+import { openTestSession } from "../../support/session"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
-const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
-vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
-  const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
-  const own = singleToken(MANIFEST_TOKEN, "TEST")
-  return mockLoadDepositFacts(
-    importOriginal,
-    () => own,
-    async () => ({
-      fee: "0.25",
-      token: MANIFEST_TOKEN,
-      sweepFeeAtomic: 250_000_000_000_000_000n,
-      txAmountCap: 5166n * 10n ** 18n,
-    }),
-  )
-})
-
-const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
-const { ModalHost, ModalSteps } = await import("../../../src/ui/parts/Modal")
-const { useSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
-const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
-const { testPage } = await import("../../support/page")
-const { setIdentity } = await import("../../support/identity")
-const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
+const MANIFEST_TOKEN: Hex = "0x00000000000000000000000000000000000000bb"
+const capacityFake = fakeCapacityStore({ availableAtomic: 40_000n * 10n ** 18n })
+const TOKENS = singleToken(MANIFEST_TOKEN, "TEST")
+const FACTS = {
+  fee: "0.25",
+  token: MANIFEST_TOKEN,
+  sweepFeeAtomic: 250_000_000_000_000_000n,
+  txAmountCap: 5166n * 10n ** 18n,
+}
 
 /** A profile whose Across bridge lands TEST from Base. */
 const config = {
@@ -92,6 +92,14 @@ describe("Home's deposit sheet over a bridge-in", () => {
       wallet: {},
       contractService: {},
       primed: { tuple: { token: MANIFEST_TOKEN } as never },
+    })
+    // The page reads its accepted coin and its quote from these instead of the deployment.
+    const query = testQuery()
+    Object.assign(session.page, {
+      depositTokens: depositTokenReads(query, session.page, async () => TOKENS),
+      depositQuote: query<[string, string], typeof FACTS>("depositQuote", {
+        load: async () => FACTS,
+      }),
     })
     wallet = fakeL1Wallet()
     withL1Wallet(session, wallet.wallet)
