@@ -37,7 +37,7 @@ export function AskScreen({
   engine: EngineClient
   account: WalletAccount
   onBack(): void
-  /** Opens the request sheet for them. */
+  /** Opens their chat with the request sheet over it. */
   onPick(person: Person): void
   /** Opens the request link. */
   onRequestLink(): void

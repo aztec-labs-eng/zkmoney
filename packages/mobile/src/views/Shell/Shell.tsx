@@ -108,7 +108,10 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
-  /** Opens the request sheet to a person the search offered, with the account the search found. */
+  /**
+   * Opens the chat with a person the search offered and the request sheet over it, with the
+   * account the search found.
+   */
   onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token typed into the search. */
   onDeposit(token: DepositToken): void

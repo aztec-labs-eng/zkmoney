@@ -4,7 +4,6 @@ import { createDemoEngineClient } from "../../../src/logic/demo/demoEngine.ts"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import {
-  askedOver,
   back,
   backAction,
   barTabs,
@@ -59,6 +58,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
       at({ tab: "contacts", contactsFrom: "send", person: true }),
       ["wallet", "send", "contacts", "person"],
     ],
+    ["someone over Request money", at({ tab: "ask", person: true }), ["wallet", "ask", "person"]],
   ]
   for (const [what, where, pages] of cases) assert.deepEqual(stackOf(where), pages, what)
 })
@@ -85,6 +85,7 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ],
     ["someone over Activity", at({ tab: "activity", person: true }), at({ tab: "activity" })],
     ["someone over Contacts", at({ tab: "contacts", person: true }), at({ tab: "contacts" })],
+    ["someone over Request money", at({ tab: "ask", person: true }), at({ tab: "ask" })],
   ]
   for (const [what, where, to] of cases) assert.deepEqual(back(where), to, what)
 })
@@ -132,19 +133,6 @@ test("Requests opens over Contacts, so back returns to Contacts, then to the pag
     where = back(where)
   }
   assert.deepEqual(seen, ["requests", "contacts", "send", "wallet"])
-})
-
-test("after a request, the chat opens over the tab's own page from Request money, else over the open page", () => {
-  const cases: [string, Where, Page[]][] = [
-    ["Request money over Wallet", at({ tab: "ask" }), ["wallet", "person"]],
-    ["Request money over Accounts", at({ bar: "accounts", tab: "ask" }), ["accounts", "person"]],
-    ["the search over Activity", at({ tab: "activity" }), ["wallet", "activity", "person"]],
-    ["the search over Wallet", at({}), ["wallet", "person"]],
-  ]
-  for (const [what, where, pages] of cases) {
-    const chat = { ...where, tab: askedOver(where), person: true }
-    assert.deepEqual(stackOf(chat), pages, what)
-  }
 })
 
 test("an open sheet takes back first, including one that cannot be closed", () => {

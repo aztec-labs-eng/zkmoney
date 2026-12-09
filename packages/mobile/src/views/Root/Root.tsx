@@ -49,7 +49,6 @@ import {
 } from "../../logic/signUp/signUp"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
-  askedOver,
   back,
   backAction,
   barTabs,
@@ -148,7 +147,7 @@ type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
-  | { kind: "ask"; tag: string; amount?: string; address?: string }
+  | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
@@ -574,21 +573,6 @@ export function Root({
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
-  /**
-   * A request reached the sheet's person: the chat with them opens and says so. From Request money,
-   * the chat opens over the tab's own page, which back then leads to. A person with no account to
-   * show, neither in the book nor found by the search, gets no chat.
-   */
-  const afterAsk = (sheet: PageSheet & { kind: "ask" }, amount: string) => {
-    closeSheet(sheet)
-    setLastAsk({ tag: sheet.tag, amount })
-    if (person?.tag === sheet.tag) return
-    const address = sheet.address ?? contactOf(account?.contacts, sheet.tag)?.address
-    if (!address) return
-    const under = askedOver({ bar, tab })
-    if (under !== tab) open(under)
-    openPerson({ tag: sheet.tag, address })
-  }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
@@ -609,6 +593,19 @@ export function Root({
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
+  /**
+   * Requests money from someone: their chat opens over the open page, unless it is open already,
+   * with the request sheet over it, and the chat says so once the request reaches them. Someone
+   * with no account to show, neither in the book nor found by the search, gets the sheet over the
+   * open page.
+   */
+  const openAsk = (
+    { tag, address = contactOf(account?.contacts, tag)?.address }: Person,
+    amount?: string,
+  ) => {
+    if (address && person?.tag !== tag) openPerson({ tag, address })
+    openSheet({ kind: "ask", tag, amount })
+  }
   /** Leaves the open page for the one under it. */
   const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
   /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
@@ -796,7 +793,10 @@ export function Root({
         engine={engine}
         tag={pageSheet.tag}
         initialAmount={pageSheet.amount}
-        onAsked={(amount) => afterAsk(pageSheet, amount)}
+        onAsked={(amount) => {
+          closeSheet(pageSheet)
+          setLastAsk({ tag: pageSheet.tag, amount })
+        }}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : account && pageSheet?.kind === "rename" ? (
@@ -904,7 +904,7 @@ export function Root({
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
         onRequest={openRequest}
-        onAsk={(tag, amount, address) => openSheet({ kind: "ask", tag, amount, address })}
+        onAsk={(tag, amount, address) => openAsk({ tag, address }, amount)}
         onDeposit={(token) => {
           setDepositToken(token)
           open("deposit")
@@ -967,7 +967,7 @@ export function Root({
                   onBack={() => setOver(undefined)}
                   onRemoved={openContacts}
                   onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
-                  onAsk={(tag) => openSheet({ kind: "ask", tag })}
+                  onAsk={(tag) => openAsk({ tag })}
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
                   onOpenRequest={openAsked}
@@ -1088,7 +1088,7 @@ export function Root({
                   engine={engine}
                   account={account}
                   onBack={() => open(bar)}
-                  onPick={({ tag, address }) => openSheet({ kind: "ask", tag, address })}
+                  onPick={openAsk}
                   onRequestLink={() => openRequest()}
                 />
               )}
