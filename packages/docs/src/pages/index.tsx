@@ -1,18 +1,11 @@
-import Head from "@docusaurus/Head"
-import Layout from "@theme/Layout"
-import { DownloadPage } from "../DownloadPage"
-import { DOWNLOAD_ORIGIN, HOME_DESCRIPTION, HOME_TITLE } from "../site"
+import { Redirect } from "@docusaurus/router"
+import { rootRedirectPath } from "../docsHostRoot"
 
+/**
+ * `/` holds no page of its own: it redirects by host. The build knows no host and renders the docs
+ * index's redirect.
+ */
 export default function Home() {
-  return (
-    <Layout description={HOME_DESCRIPTION}>
-      <Head>
-        <title>{HOME_TITLE}</title>
-        <meta property="og:title" content={HOME_TITLE} />
-        <link rel="canonical" href={`${DOWNLOAD_ORIGIN}/`} />
-        <meta property="og:url" content={`${DOWNLOAD_ORIGIN}/`} />
-      </Head>
-      <DownloadPage />
-    </Layout>
-  )
+  const hostname = typeof window === "undefined" ? "" : window.location.hostname
+  return <Redirect to={rootRedirectPath(hostname)} />
 }
