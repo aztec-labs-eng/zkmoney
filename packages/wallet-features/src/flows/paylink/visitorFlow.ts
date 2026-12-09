@@ -10,6 +10,7 @@ import {
   chainSeconds,
   clearTicketSignup,
   memoryStore,
+  pastUserClaimLink,
   peekTicketSignup,
   stashClaimLink,
   stashTicketSignup,
@@ -30,15 +31,15 @@ import { visitorChoice } from "../../paylink/visitorChoice"
 import type { PaymentLink } from "../../paylink/types"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
-import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import { NAME_SCHEDULE, ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
 import { ticketKnownSpent } from "./ticketSpent"
 import { linkBaseUnits } from "./ticketThresholdUnits"
 import { visitorTransition, type VisitorEvent, type VisitorState } from "./visitorTransition"
 
-/** A typed name's own schedule, base units: what a link with no ticket pays for it. */
-const NAME_SCHEDULE = {
-  fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
-  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
+/** A past user's schedule, base units: the earned grant's, which the link pays as any name's. */
+const PAST_USER_SCHEDULE = {
+  fee: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee.toString(),
+  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min.toString(),
 }
 
 /** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
@@ -162,9 +163,12 @@ export function openVisitorFlow(
     latest().analytics.ticketStarted()
   }
 
-  const begin = (paid = false): boolean => {
+  const begin = (linkPays = false): boolean => {
     const r = read()
     if (r.offer === undefined || !r.known) return false
+    // The past-user check's link pays the name its grant earned, and never spends a ticket.
+    const pastUser = pastUserClaimLink(tabStash, fragment)
+    const paid = linkPays || pastUser
     const ticket = r.canCashOut && (paid || !!r.offer)
     if (!paid && r.eligibility !== undefined && r.eligibility !== "eligible") return false
     // The link pays the name only with its amount in the marker: a later read never reaches it.
@@ -175,7 +179,14 @@ export function openVisitorFlow(
     if (ticket) {
       stashTicketSignup(tabStash, {
         fragment,
-        ...(paid || !offer
+        ...(pastUser
+          ? {
+              paid: true as const,
+              pastUser: true as const,
+              feeWaived: true as const,
+              schedule: PAST_USER_SCHEDULE,
+            }
+          : paid || !offer
           ? { paid: true as const, schedule: NAME_SCHEDULE }
           : { threshold: offer.threshold, schedule: offer.schedule }),
         ...(link.memo ? { memo: link.memo } : {}),

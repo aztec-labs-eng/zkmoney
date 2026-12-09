@@ -7,13 +7,14 @@
  */
 import { beforeEach, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { Network, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
   linkVouchers,
   memoryStore,
   peekTicketSignup,
   queries,
   service as realService,
+  stashPastUserLink,
   type ChainTime,
   type GoldenTicketOffer,
 } from "@obsidion/front-core/headless"
@@ -194,15 +195,30 @@ it("opens the ticket signup a link elsewhere sent here for, once the ticket is e
   expect(flow.state.get().signup).toBe(false)
 })
 
-it("opens the paid signup a link elsewhere sent here for when the note is below the threshold", async () => {
-  const w = world(OUT_OF_REACH)
+const { earned_tag } = REGISTRATION_SCHEDULE_DEFAULTS
+it.each([
+  ["the paid signup for a note below the threshold", OUT_OF_REACH, false, { paid: true }],
+  [
+    "the past-user check's link on its earned grant, never on the ticket it is eligible for",
+    TICKET,
+    true,
+    {
+      paid: true,
+      pastUser: true,
+      feeWaived: true,
+      schedule: { fee: earned_tag.fee.toString(), minDeposit: earned_tag.min.toString() },
+    },
+  ],
+] as const)("opens %s, sent here from elsewhere", async (_, fixture, pastUser, marker) => {
+  const w = world(fixture)
   w.inputs.sentHere = true
+  if (pastUser) stashPastUserLink(tabStash, PAYLINK_FRAGMENT)
   const { flow } = w.open()
   await w.up()
   await w.settle()
   await w.answer(1)
   expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
-  expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, paid: true })
+  expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, ...marker })
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", false)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
 })

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
@@ -8,7 +10,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
-import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
 import { Modal } from "../../parts/Modal"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -16,6 +17,7 @@ import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
+import { GoldenTicket } from "../../parts/GoldenTicket/GoldenTicket"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { openVerifyPastUserFlow } from "@obsidion/wallet-features/flows/registration/verifyPastUserFlow"
 import { l1Account } from "../../../session/l1Wallet"
@@ -60,16 +62,33 @@ function Result(props: {
   )
 }
 
+/** A signed-in pass: its welcome-back ticket and the one action under it. */
+function TicketResult(props: { ticket: ReactNode; onClose: () => void; children: ReactNode }) {
+  return (
+    <Modal
+      variant="bare"
+      className="ww-verify ww-verify--result"
+      label={copy.title}
+      onClose={props.onClose}
+    >
+      <Close onClick={props.onClose} />
+      {props.ticket}
+      {props.children}
+    </Modal>
+  )
+}
+
 /**
  * Proves a past zk.money wallet. The address is checked against the list in this browser before
- * any signature. With `tag` (a paid tag waiting on activation) a pass claims that tag at the free
- * price; otherwise Welcome back hands on to the tag pick.
+ * any signature. A pass before any account goes on to the signup on its link's page, and a pass
+ * with no link left goes on to the free name's pick. A signed-in pass shows its link as its
+ * ticket, under which it claims `tag` (a paid tag waiting on activation) at the free price or
+ * picks its free name.
  */
 export function VerifyPastUserModal(props: {
   tag?: string
   claim: ChosenNameClaim
   onChoose: () => void
-  onKeepRandom?: () => void
   onPickInstead?: () => void
   /** The account has its tag already: a pass earns only the paylink. */
   registered?: boolean
@@ -83,19 +102,23 @@ export function VerifyPastUserModal(props: {
   const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
-  const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
-    openVerifyPastUserFlow(
-      {
-        session,
-        l1Account: l1Account(session.page.l1Wallet),
-        claim: props.claim,
-        lookup: (address) => lookupPastUser(session.page.config, address),
-        registered: props.registered,
-      },
-      latest,
-    ),
+  const navigate = useNavigate()
+  const flow = useScreenFlow(
+    { connect: wallet.connect, navigate, choose: props.onChoose, tag: props.tag },
+    (latest) =>
+      openVerifyPastUserFlow(
+        {
+          session,
+          l1Account: l1Account(session.page.l1Wallet),
+          claim: props.claim,
+          lookup: (address) => lookupPastUser(session.page.config, address),
+          registered: props.registered,
+        },
+        latest,
+      ),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
+  const ticket = useStore(flow.ticket)
   // A listed address is screened before it signs, and a blocked check shows the verdict it ended on.
   const screened = useScreenedAddress(
     state.step === "blocked" ? state.account ?? null : lookup.kind === "found" ? address : null,
@@ -112,16 +135,29 @@ export function VerifyPastUserModal(props: {
     ? "refused"
     : "checking"
 
-  if (state.step === "confirmed") {
+  if (state.step === "confirmed" || state.step === "linked") {
     const { tag } = props
+    // The flow hands this pass on: to its link's page, or to the free name's pick.
+    if (state.step === "confirmed" && !tag && (!ticket || !owner)) return null
+    const art = (
+      <GoldenTicket
+        {...ticket}
+        tokenDecimals={tokenDecimalsForNetwork(session.page.config.network)}
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tag={tag ?? ""}
+        variant="welcomeBack"
+        unpaid={!ticket}
+      />
+    )
+    if (state.step === "linked") {
+      return (
+        <TicketResult ticket={art} onClose={close}>
+          <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
+        </TicketResult>
+      )
+    }
     return (
-      <Result
-        label={copy.confirmed.title}
-        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={tag ? fmt(copy.confirmed.bodyTag, { tag }) : copy.confirmed.body}
-        onClose={claiming ? () => {} : close}
-        closeButton
-      >
+      <TicketResult ticket={art} onClose={claiming ? () => {} : close}>
         {claimError !== undefined && (
           <p className="ww-invite__error" role="alert">
             {errorMessage(claimError)}
@@ -137,33 +173,7 @@ export function VerifyPastUserModal(props: {
             props.onChoose()
           }}
         />
-        {!tag && props.onKeepRandom && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-verify__link"
-            onClick={() => {
-              setVerifyOpen(false)
-              props.onKeepRandom?.()
-            }}
-          >
-            {copy.confirmed.keepRandom}
-          </button>
-        )}
-      </Result>
-    )
-  }
-
-  if (state.step === "linked") {
-    return (
-      <Result
-        label={copy.linked.title}
-        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={copy.linked.body}
-        onClose={close}
-        closeButton
-      >
-        <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
-      </Result>
+      </TicketResult>
     )
   }
 
