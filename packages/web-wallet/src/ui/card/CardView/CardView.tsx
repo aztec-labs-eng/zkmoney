@@ -67,6 +67,11 @@ export function CardView({
             </span>
             <span>{fmt(copy.view.total, { amount: figures.total })}</span>
           </div>
+          {vault?.set && vault.cardCredit > 0n && (
+            <span className={styles.small} data-testid="card-credit">
+              {fmt(copy.view.credit, { amount: figures.credit })}
+            </span>
+          )}
         </div>
       )}
       <PendingWithdrawal flow={flow} cardId={current.cardId} vault={vault} />

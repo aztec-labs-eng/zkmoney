@@ -38,7 +38,7 @@ function world(options: { registerFails?: number } = {}) {
       steps.push(`seal ${pem}`)
       return SEALED
     },
-    balances: async () => ({ available: 5n, held: 1n, cardCredit: 0n, unusedRefunds: 0n }),
+    balances: async () => ({ available: 5n, held: 1n, cardCredit: 2n, unusedRefunds: 2n }),
   } as unknown as CardVaultService
   const links: VaultLink[] = []
   const cardholder = {
@@ -67,7 +67,12 @@ describe("createCardVaults", () => {
     await vaults.setUp("rain:1")
     expect(steps).toEqual(["l2", "deploy", "add rain:1", "seal PEM", "register"])
     expect(links).toEqual([{ vault: VAULT, cardId: "rain:1", sealed: SEALED }])
-    expect(await vaults.read("rain:1")).toEqual({ set: true, available: 5n, held: 1n })
+    expect(await vaults.read("rain:1")).toEqual({
+      set: true,
+      available: 5n,
+      held: 1n,
+      cardCredit: 2n,
+    })
   })
 
   it("adds a second card to the same vault without a second deployment", async () => {

@@ -224,8 +224,16 @@ export function httpCardholderService(
     async issueCard() {
       // The read of an approved application issues the first card.
       await applicationStatus()
-      const card = await call("issueCard", (api) => api.card())
-      if (!card) throw new WalletError("card.notFound", "the services issued no card yet")
+      // Only for the December 10 2026 demo. Rain's sandbox refuses each card request, and the services then answer
+      // an approved application with no card. Name the provider, not a missing card. #85's issue call ends this.
+      const card = await call("issueCard", (api) => api.card()).catch((error: unknown) => {
+        const answer =
+          error instanceof WalletError ? (error.cause as { code?: unknown }) : undefined
+        if (answer?.code === "no_card") return undefined
+        throw error
+      })
+      if (!card)
+        throw new WalletError("card.providerFailed", "the card provider issued no card yet")
       return cardOf(card)
     },
     listTransactions: (cardId, page) =>
