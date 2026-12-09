@@ -10,10 +10,10 @@
 #   ./bootstrap.sh test        build, then run every test through CI3's parallelize
 #   ./bootstrap.sh ci-fast     as CI runs it: the build and the test engine at once (ci-full is the same for now)
 #
-# vendor/oxide is private: its submodule is fetched with OXIDE_PAT when set (CI passes it through CI3_PASS_ENV),
-# else over the developer's own git credentials.
+# vendor/oxide and vendor/zkmoney-card are private: their submodules are fetched with OXIDE_PAT when set (CI passes it
+# through CI3_PASS_ENV), else over the developer's own git credentials.
 
-# Only ci3 here: vendor/oxide needs credentials, which deps fetches with.
+# Only ci3 here: vendor/oxide and vendor/zkmoney-card need credentials, which deps fetches with.
 repo=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 if [ "$(git -C "$repo" submodule status ci3 | cut -c1)" != " " ]; then
   git -C "$repo" submodule update --init --depth 1 --quiet ci3 >&2 || exit 1
@@ -72,9 +72,10 @@ function cached {
 }
 
 # Hash patterns (ci3/cache_content_hash: last match wins). What every build reads: the lockfile, the workspace, the
-# patches, the root tsconfig, the vendored oxide pin and AZTEC_VERSION (package.json). Never a test file or a doc.
+# patches, the root tsconfig, the vendored oxide and card pins and AZTEC_VERSION (package.json). Never a test file or a
+# doc. A pattern under a submodule's directory matches nothing: only its gitlink names its content.
 roots=('^bootstrap\.sh$' '^package\.json$' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^patches/' '^tsconfig\.json$'
-  '^vendor/oxide$')
+  '^vendor/oxide$' '^vendor/zkmoney-card$')
 not_inputs=('!^.*\.(test|spec)\.[cm]?[jt]sx?$' '!^.*\.md$')
 # A package's test/ directory, which no package build reads (each builds from src): test infrastructure, such as the
 # light node, changes no package's dist. The E2E world's steps still read it.
@@ -137,8 +138,9 @@ function export_build_hashes {
 }
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
+# vendor/oxide, and vendor/zkmoney-card with its own vendor/oxide, which the card vault compiles against.
 function init_oxide {
-  [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
+  [ -z "$(git submodule status --recursive vendor/oxide vendor/zkmoney-card | cut -c1 | tr -d ' ')" ] && return
   if [ -n "${OXIDE_PAT:-}" ]; then
     # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, passed in git's environment, never
     # in a URL or an argument (CI's process log records every command's arguments).
@@ -148,10 +150,10 @@ function init_oxide {
         GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/ \
         GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
         GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')"
-      git submodule update --init --recursive vendor/oxide
+      git submodule update --init --recursive vendor/oxide vendor/zkmoney-card
     )
   else
-    git submodule update --init --recursive vendor/oxide
+    git submodule update --init --recursive vendor/oxide vendor/zkmoney-card
   fi
 }
 
@@ -265,6 +267,8 @@ function web_deps_outputs {
   echo packages/l1-contracts/src/abis
   # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
   echo packages/l1-contracts/solidity/out
+  # What @obsidion/card-build writes, with its stamp. The filters leave out the @zkmoney-card/* package that holds it.
+  if [ -d vendor/zkmoney-card/packages/wallet/dist ]; then echo vendor/zkmoney-card/packages/wallet/dist; fi
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build

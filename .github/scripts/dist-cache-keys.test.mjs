@@ -72,3 +72,17 @@ test("the web wallet preview dist cache restores every vendored oxide package th
     )
   }
 })
+
+// A hit skips the card build too, so its output comes back, and a card pin bump or a card-build change misses.
+test("the web wallet preview dist cache restores the card build and is keyed on its inputs", () => {
+  const source = action("setup-web-wallet-preview-deps")
+  const paths = cachePaths(source).map((line) => line.trim())
+  assert.ok(
+    paths.includes("vendor/zkmoney-card/packages/wallet/dist"),
+    "setup-web-wallet-preview-deps does not cache vendor/zkmoney-card/packages/wallet/dist",
+  )
+  const key = cacheKey(source)
+  for (const input of ["'vendor/zkmoney-card/**'", "'packages/card-build/scripts/**'"]) {
+    assert.ok(key.includes(input), `${input} is missing from the key`)
+  }
+})

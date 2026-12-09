@@ -27,6 +27,9 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
+#   5d. (SANDBOX_CARD=1) The card services of vendor/zkmoney-card on this network and its oxide token:
+#       a build with a stamp, then the start file of that repository (ports 5110-5115).
+#       SANDBOX_CARD_DIR names another checkout of that repository.
 #   6. (--wallet) The web wallet dev server on 5173, unless something already answers there. Behind
 #      a tunnel or proxy, SANDBOX_PUBLIC_ORIGIN in its .env.local names the public URL
 #      (.claude/skills/run/public-url.md).
@@ -429,7 +432,10 @@ export L1_TX_MONITOR_CHECK_INTERVAL_MS="${L1_TX_MONITOR_CHECK_INTERVAL_MS:-100}"
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
+# Set when this run deploys a new oxide stack: a card process from before has the registry of a dead chain (5d).
+CHAIN_DEPLOYED=0
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
+  CHAIN_DEPLOYED=1
   # The roots' runners: Oxide's deployer (run_local_bridges) and zk.money's l1-deployer (run_local_root).
   say "building the roots' deployers"
   (cd "$REPO_ROOT" && pnpm --filter @obsidion/oxide-build run build:deployer &&
@@ -630,9 +636,109 @@ if [ -n "${DISK_FREE_PID:-}" ]; then
   df -h / || true
 fi
 
+# ── 5d. Card services (SANDBOX_CARD=1) ──────────────────────────────────────
+# The card services of vendor/zkmoney-card run on this network, with its oxide token and its mock enclave
+# (vendor/zkmoney-card/design-notes/wallet-integration.md, "Sandbox"). They use the toolchain of that repository
+# (corepack pnpm 12, Node type stripping) and never join this workspace. One process runs all of them, so the ports
+# CARD_PORTS (lib.sh) stop them. card-build.sh builds the checkout. SANDBOX_CARD_DIR names
+# another checkout, for work on a branch of that repository.
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  CARD_DIR=$(card_dir) || { echo "SANDBOX_CARD_DIR ${SANDBOX_CARD_DIR:-} is not a directory"; exit 1; }
+  # card-build.sh gets the same checkout, whatever directory it runs in.
+  [ -z "${SANDBOX_CARD_DIR:-}" ] || export SANDBOX_CARD_DIR="$CARD_DIR"
+fi
+CARD_HEALTH="http://127.0.0.1:5110/health"
+CARD_JSON="$LOG_DIR/card-sandbox.json"
+# The card source (card_source_key of lib.sh) that the running card process started from.
+CARD_SOURCE="$LOG_DIR/card-sandbox.source"
+# True when the card process of this sandbox answers, it runs the card source of now (a new pin, a new commit or new
+# uncommitted changes make it old), and its registry is on this chain. After a redeploy of the chain, the registry of
+# an older process is gone.
+card_current() {
+  local registry found
+  [ "$CHAIN_DEPLOYED" = 0 ] || return 1
+  [ -n "$(card_own_pid)" ] || return 1
+  [ "$(cat "$CARD_SOURCE" 2>/dev/null)" = "$(card_source_key "$CARD_DIR" 2>/dev/null)" ] || return 1
+  curl -sf -m 3 "$CARD_HEALTH" > /dev/null 2>&1 || return 1
+  registry=$(node -p "require('$CARD_JSON').addresses.registry" 2>/dev/null) || return 1
+  found=$(curl -sf -m 5 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' \
+    -d "{\"jsonrpc\":\"2.0\",\"method\":\"node_getContract\",\"params\":[\"$registry\"],\"id\":1}") || return 1
+  [ -n "$found" ] && ! echo "$found" | grep -q '"result":null'
+}
+# The card process that a run of this script started: the PID of card-sandbox.pid, when that process is alive and
+# runs the card start file with the output file of this log directory. It can still be starting. No output: no such
+# process.
+CARD_CONTROL_PORT=5110
+card_recorded_pid() {
+  local pid
+  pid=$(cat "$LOG_DIR/card-sandbox.pid" 2>/dev/null) || return 0
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  kill -0 "$pid" 2>/dev/null || return 0
+  case "$(ps -o args= -p "$pid" 2>/dev/null)" in
+    *"node e2e/sandbox/start.ts"*"--out $CARD_JSON"*) echo "$pid" ;;
+  esac
+}
+# The card process of card_recorded_pid, when it also listens on the control port: it is up.
+card_own_pid() {
+  local pid
+  pid=$(card_recorded_pid)
+  [ -n "$pid" ] && listeners_on "$CARD_CONTROL_PORT" | grep -qx "$pid" && echo "$pid"
+  return 0
+}
+# Stops the card process of card_recorded_pid, up or still starting. SIGTERM lets it stop its wallets, which have directories to delete. Then each
+# card port must be free: the step stops no other process, and it fails when another process holds a card port.
+card_stop() {
+  local pid port holders
+  pid=$(card_recorded_pid)
+  if [ -n "$pid" ]; then
+    say "stopping the card services of an older chain or source (pid $pid)"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 60); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.5
+    done
+    kill -9 "$pid" 2>/dev/null || true
+    wait_ports_clear 10 "${CARD_PORTS[@]}" > /dev/null || true
+  fi
+  for port in "${CARD_PORTS[@]}"; do
+    holders=$(listeners_on "$port" | xargs)
+    if [ -n "$holders" ]; then
+      echo "card port $port is in use by pid $holders, which this sandbox did not start."
+      echo "Stop that process or free the port, then run again."
+      exit 1
+    fi
+  done
+}
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  if card_current; then
+    say "card services already on 5110"
+  else
+    card_stop
+    say "building the card services of $CARD_DIR (idempotent)"
+    "$HERE/card-build.sh" > "$LOG_DIR/card-build.log" 2>&1 || { echo "card build failed (see $LOG_DIR/card-build.log)"; exit 1; }
+    say "starting the card services (registry, signer, services; 1-3 min)"
+    card_source_key "$CARD_DIR" > "$CARD_SOURCE"
+    (cd "$CARD_DIR" && {
+      "${DETACH[@]}" node e2e/sandbox/start.ts --manifest "$MANIFEST" --out "$CARD_JSON" \
+        > "$LOG_DIR/card-sandbox.log" 2>&1 &
+      echo $! > "$LOG_DIR/card-sandbox.pid"
+    })
+    wait_until_pid "$(cat "$LOG_DIR/card-sandbox.pid")" "${CARD_START_SECS:-600}" curl -sf -m 3 "$CARD_HEALTH" || {
+      # A start that is still running when the wait ends would stay as an orphan.
+      card_stop > /dev/null || true
+      echo "the card services did not come up — the end of $LOG_DIR/card-sandbox.log:"
+      grep -v '^\[' "$LOG_DIR/card-sandbox.log" | tail -30 || true
+      exit 1
+    }
+  fi
+  say "card services OK (ports and addresses: $CARD_JSON)"
+fi
+
 say "endpoint summary"
 UNHEALTHY=""
-for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health"; do
+SUMMARY=("8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health")
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then SUMMARY+=("5110/health" "5111/eligibility?country=MX"); fi
+for p in "${SUMMARY[@]}"; do
   code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
@@ -661,6 +767,14 @@ WALLET_ENV=(
   "VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json"
   "VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox"
 )
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  WALLET_ENV+=(
+    "CARDHOLDER_API_TARGET=http://localhost:5111"
+    "CARD_VAULTS_TARGET=http://localhost:5113"
+    "WAITLIST_TARGET=http://localhost:5114"
+    "VITE_CARD_ENABLED=true"
+  )
+fi
 if [ "$WALLET" = 0 ]; then
   echo "Stack is up. Next (or rerun with --wallet):"
   echo "  cd packages/web-wallet"

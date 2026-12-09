@@ -21,6 +21,7 @@ on:
       - "packages/contracts/**"
       - "packages/generation-v5/**"
       - "packages/oxide-build/**"
+      - "packages/card-build/**"
       - "vendor/**"
       - "package.json"
       - "pnpm-lock.yaml"
