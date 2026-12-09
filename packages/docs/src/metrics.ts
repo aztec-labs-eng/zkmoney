@@ -44,14 +44,14 @@ const SEARCH_RESULT_PARAM = "_highlight"
 
 const MAX_SEARCH_WORDS = 6
 const MAX_WORD_LENGTH = 24
-/** Letters, as in "self-custodial", or a short name that holds a digit, as in "erc20". */
-const WORD = /^(?:\p{L}+(?:['’-]\p{L}+)*|(?=.*\p{L})[\p{L}\d]{2,6})$/u
+/** Letters, as in "self-custodial", or a short name that ends in digits, as in "erc20". */
+const WORD = /^(?:\p{L}+(?:['’-]\p{L}+)*|\p{L}{1,4}\d{1,4})$/u
 const EDGE_PUNCTUATION = /^["'(]+|[?!.,;:"')]+$/g
 
 /**
  * A search's text as stored: lowercase words, single spaces. Null unless it is one to six words,
- * each either letters only or at most six letters and digits. So no link, number, address or hash
- * is sent. A secret made of plain words still is.
+ * each letters only or up to four letters then up to four digits. That refuses links, numbers,
+ * addresses and hashes. A secret made of plain words still passes.
  */
 export function searchWords(raw: string): string | null {
   const words = raw
@@ -68,28 +68,30 @@ export function searchWords(raw: string): string | null {
 export type DocsEvent = "docs_page_viewed" | "docs_page_depth" | "docs_searched"
 export type Send = (event: DocsEvent, props: Record<string, string | boolean>) => void
 
-/** Turns one page load's reading into pings. `hasResults` asks the site search about a search. */
-export function createTracker(send: Send, hasResults: (words: string) => Promise<boolean>) {
+/** Turns one page load's reading into pings. `hasResults` asks the site search about typed text. */
+export function createTracker(send: Send, hasResults: (text: string) => Promise<boolean>) {
   let doc: string | null = null
   let marksSent = 0
   let pending = ""
   const searched = new Set<string>()
 
   function settleSearch() {
-    const words = searchWords(pending)
+    const text = pending
+    const words = searchWords(text)
     pending = ""
     if (!words || searched.has(words)) return
     searched.add(words)
     const props: Record<string, string | boolean> = { ...(doc && { doc }), query: words }
-    hasResults(words).then(
+    // The site searched the text as typed, edge punctuation included.
+    hasResults(text).then(
       (found) => send("docs_searched", { ...props, found }),
       () => send("docs_searched", props),
     )
   }
 
   return {
-    /** The router showed `pathname`, with the query string `search`. */
-    viewed(pathname: string, search: string) {
+    /** The router showed `pathname` with the query `search`. `viaHistory`: by Back or Forward. */
+    viewed(pathname: string, search: string, viaHistory = false) {
       const next = docOf(pathname)
       // The same page again is a jump to a heading or a new search term, not a page view.
       if (!next || next === doc) return
@@ -98,8 +100,9 @@ export function createTracker(send: Send, hasResults: (words: string) => Promise
       const from = doc
       doc = next
       marksSent = 0
-      // A tab's first view with the plugin's parameter is a reload or a shared link, not a result.
-      const fromSearch = from !== null && new URLSearchParams(search).has(SEARCH_RESULT_PARAM)
+      // A result link also comes back on a reload, a shared link and a Back or Forward move.
+      const fromSearch =
+        from !== null && !viaHistory && new URLSearchParams(search).has(SEARCH_RESULT_PARAM)
       send("docs_page_viewed", {
         doc,
         ...(from && { from_doc: from }),

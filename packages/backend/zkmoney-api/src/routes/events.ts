@@ -228,7 +228,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
 
 /**
  * The docs site's pages by doc id (packages/docs src/docs.ts), its search page, and any path it
- * does not serve. test/routes/docsPagesVocabulary.test.ts holds the list to the docs' own.
+ * does not serve. packages/docs test/metrics.test.ts mirrors the list.
  */
 const DOCS_PAGES = [
   "index",

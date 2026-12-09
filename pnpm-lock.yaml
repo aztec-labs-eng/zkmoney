@@ -623,9 +623,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/docs':
-        specifier: workspace:*
-        version: link:../../docs
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config

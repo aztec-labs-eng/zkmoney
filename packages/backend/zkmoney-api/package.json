@@ -27,7 +27,6 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@obsidion/docs": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",

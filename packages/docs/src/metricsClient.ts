@@ -32,7 +32,7 @@ const send: Send = (event, props) => {
 
 const tracker = createTracker(
   send,
-  async (words) => (await searchByWorker("/", "", words, 1)).length > 0,
+  async (text) => (await searchByWorker("/", "", text, 1)).length > 0,
 )
 
 function measure() {
@@ -43,6 +43,9 @@ function measure() {
   const { top, height } = article.getBoundingClientRect()
   tracker.shown(window.location.pathname, shownPercent(top, height, window.innerHeight))
 }
+
+/** Whether Back or Forward caused the route update now under way. */
+let viaHistory = false
 
 if (live) {
   let settle: number | undefined
@@ -57,6 +60,9 @@ if (live) {
     },
     true,
   )
+  window.addEventListener("popstate", () => {
+    viaHistory = true
+  })
   window.addEventListener("scroll", measure, { passive: true })
   window.addEventListener("resize", measure, { passive: true })
   document.addEventListener("visibilitychange", measure)
@@ -64,6 +70,7 @@ if (live) {
 
 export const onRouteDidUpdate: ClientModule["onRouteDidUpdate"] = ({ location }) => {
   if (!live) return
-  tracker.viewed(location.pathname, location.search)
+  tracker.viewed(location.pathname, location.search, viaHistory)
+  viaHistory = false
   window.setTimeout(measure, MEASURE_DELAY_MS)
 }

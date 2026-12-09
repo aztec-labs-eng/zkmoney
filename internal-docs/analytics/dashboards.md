@@ -593,13 +593,13 @@ The docs (`packages/docs/src/metrics.ts`) send three identifier-free pings with 
 
 | Event | When | Props |
 | --- | --- | --- |
-| `docs_page_viewed` | Each page the router shows, not a jump within a page | `doc`, `from_doc` (the page counted before it in the tab, none on the tab's first view), `from_search` (opened from a search result, never the tab's first view) |
+| `docs_page_viewed` | Each page the router shows, not a jump within a page | `doc`, `from_doc` (the page counted before it in the tab, none on the tab's first view), `from_search` (opened from a search result: never the tab's first view or a Back or Forward move) |
 | `docs_page_depth` | Once per view per depth reached, while the tab is visible | `doc`, `depth`: `25`, `50`, `75` or `100` percent of the article above the screen's bottom edge |
 | `docs_searched` | Search text that rests 1.5 seconds or is left by opening a page, once per text per page load | `doc`, `found`, `query` |
 
-`doc` is the doc id in `packages/docs/src/docs.ts`, `search` or `not_found`. A new page must join `DOCS_PAGES` in `packages/backend/zkmoney-api/src/routes/events.ts` to forward; the API's `docsPagesVocabulary` test fails until it does.
+`doc` is the doc id in `packages/docs/src/docs.ts`, `search` or `not_found`. A new page must join `DOCS_PAGES` in `packages/backend/zkmoney-api/src/routes/events.ts` to forward; `packages/docs/test/metrics.test.ts` mirrors that list and fails until its copy matches.
 
-`query` holds the search's words and stays in Postgres: the export has no rule for it, and the row is stored without the user agent. The site sends a search only when it is one to six words, each letters only or at most six letters and digits (`searchWords`). So no link, number, address or hash is stored; a secret made of plain words still is. Read the words with a floor:
+`query` holds the search's words and stays in Postgres: the export has no rule for it, and the row is stored without the user agent. The site sends a search only when it is one to six words, each letters only, or up to four letters then up to four digits, as in `erc20` (`searchWords`). That refuses links, numbers, addresses and hashes; a secret made of plain words still passes. Read the words with a floor:
 
 ```sql
 SELECT payload->>'query' AS query, count(*) AS searches,
