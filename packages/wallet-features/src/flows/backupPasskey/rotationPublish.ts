@@ -88,25 +88,26 @@ export async function publishRotationAddress(
 }
 
 /**
- * Sends the deposit address's landed broadcast again, from the block `sinceBlock` reads, or owes a
- * fresh one when the ledger lost the job; the flow decides when. False while a send is already owed.
+ * Sends the funded address's landed broadcast again, with its sweep, or owes a fresh one when the
+ * ledger lost the job. One sent since the funding repeats only when `again`.
  */
 export async function republishRotationAddress(
   session: PublishSession,
   owner: Address,
   record: BackupRotationRecord,
   sinceBlock: () => Promise<number>,
+  again: boolean,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa.toLowerCase()
   if (!sipa) return false
   const { sipaDeposits, tasks, wake } = session
+  const at = session.page.now()
   const job = (await sipaDeposits.get(sipa))?.broadcast
   if (!job) {
-    await oweRotationBroadcast(session, owner, sipa, await sinceBlock())
+    await oweRotationBroadcast(session, owner, sipa, { since: await sinceBlock(), at })
     return true
   }
-  if (job.state !== "landed") return false
-  const at = session.page.now()
+  if (job.state !== "landed" || (!again && job.fundedAt !== undefined)) return false
   const reopened = await sipaDeposits.apply(sipa, {
     type: "broadcastRepublish",
     sinceBlock: await sinceBlock(),

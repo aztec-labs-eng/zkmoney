@@ -170,7 +170,6 @@ export function DepositAddressSheet({
   publishing = false,
   withheld = false,
   paused = false,
-  creatingNote,
   address,
   paymentUri,
   canCopy,
@@ -213,8 +212,6 @@ export function DepositAddressSheet({
   withheld?: boolean
   /** Registrations are paused: the sheet says so and shows nothing to copy, scan or fund. */
   paused?: boolean
-  /** Why the address is not here yet, when it is not just slow. */
-  creatingNote?: string
   address?: string
   /** The EIP-681 transfer URI the QR encodes; absent while nothing may be scanned. */
   paymentUri?: string
@@ -276,7 +273,7 @@ export function DepositAddressSheet({
     : fmt(copy.title.waiting, { symbol })
   const subtitle =
     head === "creating"
-      ? creatingNote ?? copy.subtitle.creating
+      ? copy.subtitle.creating
       : head === "ready"
       ? fmt(copy.subtitle.ready, { symbol, chain: chainName })
       : fmt(copy.subtitle.waiting, { symbol, chain: chainName })

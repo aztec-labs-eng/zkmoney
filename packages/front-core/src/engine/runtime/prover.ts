@@ -1,8 +1,8 @@
 /**
  * The page's one prover: every proof on the page goes through it. It orders work at two levels.
  *
- * Flows: user-initiated transactions go before background proving (the SIPA pool refill, a deposit
- * address's broadcast, an upgrade's automatic step). Background proofs run one at a time, none
+ * Flows: user-initiated transactions go before background proving (a deposit address's broadcast,
+ * an upgrade's automatic step). Background proofs run one at a time, none
  * starts while a user flow is active, and a user flow waits out a background proof already past the
  * point of no return: mid-proof abort is not possible in the browser (the abort signal is read only
  * at phase boundaries, and bb.js has no cancellation API).

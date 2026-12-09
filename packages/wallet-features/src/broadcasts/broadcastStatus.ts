@@ -10,6 +10,10 @@ export type BroadcastStatus =
   | "moving"
   | "retrying"
 
+/** Whether `job` is owed and has not landed: its status line shows. */
+export const broadcastOpen = (job: SipaBroadcast | undefined): boolean =>
+  !!job && job.state !== "landed"
+
 const WAITS = { unlock: "unlock", registration: "registration", balanceMove: "moving" } as const
 
 /** `job`'s status at `now`, ms epoch. */

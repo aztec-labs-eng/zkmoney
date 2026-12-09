@@ -33,7 +33,6 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBegunOperation, type BegunOptions } from "../../operations/operations"
-import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
 import { fmt } from "../../fmt"
 import copy from "../../splits/splits.copy"
 import { requestBroadcaster } from "../contacts/inbox"
@@ -205,10 +204,7 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   const open = input.shares.some(({ payer }) => "open" in payer)
   const ready =
     open && session.sipaAddresses
-      ? await bestEffort(
-          "receive.addressUnread",
-          session.sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS),
-        )
+      ? await bestEffort("receive.addressUnread", session.sipaAddresses.requestAddress())
       : null
   const origin = ready ? (await session.sipaDeposits.get(ready.address))?.origin : undefined
   const payDetails = input.ways.length ? await payDetailsRef(session, input.ways) : undefined

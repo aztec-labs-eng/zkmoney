@@ -427,7 +427,6 @@ export function buildSipaSweepBroadcasts(
     tokens: readonly Address[]
   },
 ): ContractFunctionInteraction[] {
-  if (!params.tokens.length) throw new Error("A SIPA broadcast needs at least one token to sweep")
   return buildSipaBroadcast(
     notifier,
     broadcaster,
@@ -445,10 +444,7 @@ export function buildSipaSweepBroadcasts(
           params.chainId,
           EthAddress.fromString(token),
         ).toString() as Address,
-        condition: L1OperationCondition.balance(
-          EthAddress.fromString(token),
-          EthAddress.fromString(params.sipa),
-        ),
+        condition: L1OperationCondition.immediate(),
       }
       return params.deployed
         ? buildSipaSweepOperation(sweep)
