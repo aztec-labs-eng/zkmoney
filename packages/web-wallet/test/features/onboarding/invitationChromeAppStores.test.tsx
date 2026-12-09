@@ -2,19 +2,12 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { memoryStore } from "@obsidion/front-core"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { CurrentSessionContext } from "../../../src/session/currentSession"
+import { InvitationChrome } from "../../../src/ui/onboarding/InvitationChrome"
 
 const RP = "zk.money"
 const ADDRESS = `0x${"ab".repeat(32)}`
-const h = vi.hoisted(() => ({ session: null as unknown }))
-
-vi.mock("../../../src/session/session", () => ({ useOpenSession: () => h.session }))
-vi.mock("../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../src/ui/shell/PxeBoot/PxeBoot", () => ({
-  usePxeBoot: () => ({ bootStatus: "ready" }),
-}))
-
-const { InvitationChrome } = await import("../../../src/ui/onboarding/InvitationChrome")
 
 /** A browser whose passkey opens `ADDRESS`'s wallet. */
 const OPENING_MAP = JSON.stringify({
@@ -31,10 +24,20 @@ const OPENING_MAP = JSON.stringify({
   },
 })
 
+/** The page the frame reads: its config and a wallet that has booted. */
+const page = {
+  config: { rpId: RP, endpoints: {} },
+  wallet: memoryStore({ status: "ready" }),
+  walletWanted: memoryStore(true),
+  wantWallet: () => {},
+  endpointHolds: memoryStore(0),
+}
+
+/** An open session in memory: what this browser keeps of its passkeys, and the identity it read. */
 const session = (passkeyMap: string | null, identity: { value: unknown; loaded: boolean }) => ({
   identity: memoryStore({ ...identity, failed: false }),
   device: memoryStore({ passkeyMap }),
-  page: { config: { rpId: RP } },
+  page,
 })
 
 let root: Root
@@ -51,14 +54,14 @@ afterEach(async () => {
   container.remove()
 })
 
-const mount = () =>
+const mount = (open: unknown) =>
   act(async () =>
     root.render(
-      <InvitationChrome
-        page={{ config: { endpoints: {} }, endpointHolds: memoryStore(0) } as never}
+      <CurrentSessionContext.Provider
+        value={{ open: memoryStore(open) as never, served: undefined }}
       >
-        content
-      </InvitationChrome>,
+        <InvitationChrome page={page as never}>content</InvitationChrome>
+      </CurrentSessionContext.Provider>,
     ),
   )
 const storeLinks = () =>
@@ -68,8 +71,7 @@ const storeLinks = () =>
 
 describe("InvitationChrome store badges", () => {
   it("links both stores in a new tab when no passkey on this browser opens a wallet", async () => {
-    h.session = session(null, { value: null, loaded: true })
-    await mount()
+    await mount(session(null, { value: null, loaded: true }))
     expect(storeLinks()).toEqual([
       ["https://apps.apple.com/app/id6838345195", "_blank", "Download on the App Store"],
       [
@@ -91,8 +93,7 @@ describe("InvitationChrome store badges", () => {
     ],
     ["no session is open yet", null],
   ])("shows none while %s", async (_, open) => {
-    h.session = open
-    await mount()
+    await mount(open)
     expect(storeLinks()).toEqual([])
   })
 })
