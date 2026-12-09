@@ -75,6 +75,20 @@ export function l1WalletSpelled(
   return exact.length === 1 ? exact[0] : undefined
 }
 
+/**
+ * The saved wallets a typed send or withdrawal offers. A withdrawal offers every wallet, or those
+ * its name finds, with or without an amount. A send offers only the wallets its name finds, and
+ * only once it has an amount, so a send without one stays on tags.
+ */
+export function l1WalletsOffered(
+  l1Wallets: readonly EngineL1Wallet[],
+  typed: { withdrawal: boolean; amount?: string | undefined; name?: string | undefined },
+): readonly EngineL1Wallet[] {
+  const { withdrawal, amount, name } = typed
+  if (!withdrawal && amount === undefined) return []
+  return name ? l1WalletsNamed(l1Wallets, name) : withdrawal ? l1Wallets : []
+}
+
 /** The withdrawals to a wallet and the deposits from it, as its chat shows them. */
 export function l1WalletChat(
   items: readonly ActivityItem[],
