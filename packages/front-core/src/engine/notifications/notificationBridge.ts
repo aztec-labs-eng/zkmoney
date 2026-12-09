@@ -71,8 +71,9 @@ const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
 ])
 
 /**
- * How long a rebuilt withdrawal holds `finalizing_l1` before it shows live: longer than the one
- * tracker pass that walks an already released burn through that phase to `done`.
+ * How long a rebuilt withdrawal holds `finalizing_l1` before it shows live. The tracker saves that
+ * phase before it reads L1, so an already released burn passes through it within one pass; the
+ * bound is a guess at how long that pass takes, and on the bell's 30 s clock it lasts 30 to 60 s.
  */
 const REBUILT_RELEASING_HOLD_MS = 30_000
 
@@ -182,10 +183,11 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
 }
 
 /**
- * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live while
- * the tracker has not seen its release. The tracker must have passed it, and its burn must have
- * mined within the bell's window from a block time the rescan read. A fresh device's rescan then
- * shows no live row for an old burn, nor for a released one the tracker walks to `done` at once.
+ * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live before
+ * its release. The tracker must have passed it, and its burn must have mined within the bell's
+ * window from a block time the rescan read. A fresh device's rescan then shows no live row for an
+ * old burn's release, nor for a released one the tracker walks to `done` at once. A burn the bell
+ * already shows at `awaiting_proven` also drops out for the hold when its proof lands.
  */
 function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
   if (record.phase === "l2_mined") return false
