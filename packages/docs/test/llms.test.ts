@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest"
+import { docPages } from "../src/docs"
+import { describe as describeMarkdown, llmsFull, llmsIndex, robotsTxt } from "../src/llms"
+
+const ORIGIN = "https://docs.zk.money"
+
+describe("the derived description", () => {
+  it("takes the opening paragraph, not the heading", () => {
+    expect(describeMarkdown("# Trust model\n\nWhat zk.money protects.\n\nMore.")).toBe(
+      "What zk.money protects.",
+    )
+  })
+
+  it("flattens links, emphasis and review comments", () => {
+    expect(
+      describeMarkdown("# T\n\n<!-- TODO -->\nSee [Privacy](/docs/privacy) and **this**."),
+    ).toBe("See Privacy and this.")
+  })
+
+  it("truncates on a word boundary, never mid-word", () => {
+    // 6-character words, so a hard 155-character cut would land inside one.
+    const long = describeMarkdown(`# T\n\n${"alpha ".repeat(40)}`)
+    expect(long.length).toBeLessThanOrEqual(156)
+    expect(long.endsWith("…")).toBe(true)
+    // Every word that survived is whole.
+    for (const word of long.slice(0, -1).trim().split(" ")) expect(word).toBe("alpha")
+  })
+
+  it("skips code fences", () => {
+    expect(describeMarkdown("# T\n\n```text\ndiagram\n```\n\nReal opening.")).toBe("Real opening.")
+  })
+})
+
+describe("the crawler files", () => {
+  const [index, trust] = docPages({ faq: false }).filter((page) =>
+    ["index", "trust"].includes(page.id),
+  )
+  const pages = [
+    { page: index, markdown: "# Overview\n\nWhat it is." },
+    { page: trust, markdown: "# Trust model\n\nWho can do what." },
+  ]
+
+  it("index every page under its sidebar group, with its description", () => {
+    const text = llmsIndex(pages, ORIGIN)
+    expect(text).toContain("## Overview\n\n- [Overview](https://docs.zk.money/docs): What it is.")
+    expect(text).toContain(
+      "## About the system\n\n- [Trust model](https://docs.zk.money/docs/trust): Who can do what.",
+    )
+    expect(text).toContain("(https://docs.zk.money/llms-full.txt)")
+  })
+
+  it("carry every page's markdown in full, each under its URL", () => {
+    const text = llmsFull(pages, ORIGIN)
+    expect(text).toBe(
+      "<!-- https://docs.zk.money/docs -->\n\n# Overview\n\nWhat it is.\n" +
+        "\n---\n\n" +
+        "<!-- https://docs.zk.money/docs/trust -->\n\n# Trust model\n\nWho can do what.\n",
+    )
+  })
+
+  it("point crawlers at the sitemap", () => {
+    expect(robotsTxt(ORIGIN)).toContain("Sitemap: https://docs.zk.money/sitemap.xml")
+  })
+})

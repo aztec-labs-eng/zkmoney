@@ -22,6 +22,10 @@ import {
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
+import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { withSplitEntries } from "@obsidion/wallet-features/splits/splitFeed"
+import { useSession } from "../../../session/session"
+import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import styles from "./RequestsScreen.module.css"
 
 /**
@@ -43,7 +47,11 @@ function Requests() {
   const activationFirst = useActivationFirst()
   const { feed } = useActivityHost()
   const others = useNonContactInbox().requests.length
+  const splits = useSplits(useSession()).records
   const { sent, received, receivedCount } = selectRequests(feed, others)
+  // A split's unpaid shares list as one entry, which opens the split.
+  const receivedListed = withSplitEntries(received, splits)
+  const sentListed = withSplitEntries(sent, splits)
   const { hydrated } = feed
   const nothing =
     received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
@@ -76,8 +84,10 @@ function Requests() {
             />
             {feed.requestsUnavailable && <RequestsUnavailableNotice />}
             <div className={styles.list}>
-              {received.map((item) =>
-                item.kind === "request" ? (
+              {receivedListed.map((item) =>
+                item.kind === "split" ? (
+                  <SplitRow key={item.id} entry={item} />
+                ) : item.kind === "request" ? (
                   <RequestFeedEntry key={item.id} item={item} />
                 ) : (
                   <ActivityRow key={item.id} item={item} />
@@ -95,8 +105,10 @@ function Requests() {
               accessory={<CountBadge count={sent.length} size="sm" tone="neutral" />}
             />
             <div className={styles.list}>
-              {sent.map((item) =>
-                item.kind === "request" ? (
+              {sentListed.map((item) =>
+                item.kind === "split" ? (
+                  <SplitRow key={item.id} entry={item} />
+                ) : item.kind === "request" ? (
                   <RequestFeedEntry key={item.id} item={item} />
                 ) : (
                   <ActivityRow key={item.id} item={item} />

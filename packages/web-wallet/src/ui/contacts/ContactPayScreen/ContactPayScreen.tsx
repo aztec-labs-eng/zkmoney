@@ -71,7 +71,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const balance = useStore(balances.view)
   const main = balance.main
 
-  const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
+  const [amount, setAmount] = useState(request?.amount ?? "")
   const [note, setNote] = useState(request?.note ?? "")
   const outcome = useProvingOutcome("send")
 
@@ -144,9 +144,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             name={handle}
             onClose={back}
             // A request that names an amount opens on review: there is no amount to go back to.
-            onBack={
-              phase === "confirm" && !(request && request.amount > 0) ? flow.toAmount : undefined
-            }
+            onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
           />
           {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}

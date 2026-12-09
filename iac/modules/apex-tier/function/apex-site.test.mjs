@@ -67,3 +67,28 @@ test("answers 404 to a query that can't be a link, and never templates raw input
   assert.doesNotMatch(hostile.body, /<script>x|<b>/)
   assert.doesNotMatch(metas(hostile.body)["twitter:player"], /amount=/)
 })
+
+/** The function's answer to a short link at `uri` with `querystring`. */
+function shortLink(uri, querystring = {}) {
+  const headers = { host: { value: "staging.zk.money" } }
+  return context.handler({ request: { method: "GET", uri, querystring, headers } })
+}
+
+test("short links redirect to the wallet's pages, keeping only utm_* parameters", () => {
+  for (const [uri, page] of [
+    ["/p", "/link"],
+    ["/r", "/request"],
+    ["/s", "/split"],
+    ["/connect", "/connect"],
+    ["/pay/river", "/pay/river"],
+  ]) {
+    const response = shortLink(uri, { utm_source: { value: "x" }, other: { value: "y" } })
+    assert.equal(response.statusCode, 302, uri)
+    assert.equal(response.headers.location.value, `${WALLET}${page}?utm_source=x`, uri)
+    assert.equal(response.headers["cache-control"].value, "no-store", uri)
+  }
+})
+
+test("passes on what is not a short link", () => {
+  for (const uri of ["/s/", "/split", "/ss", "/r/x"]) assert.equal(shortLink(uri).uri, uri, uri)
+})

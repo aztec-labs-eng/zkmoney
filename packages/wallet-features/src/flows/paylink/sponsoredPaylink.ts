@@ -174,7 +174,7 @@ const CLAIM_PREPARE_TIMEOUT_MS =
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
  * merged transaction publishes nothing the two separate ones do not: the burn already pays the
- * registration address, whose public record names the account (docs/paylink/golden-ticket.md
+ * registration address, whose public record names the account (internal-docs/paylink/golden-ticket.md
  * §4.1). Off, or with no room in the batch, the address is published in a transaction of its own
  * first.
  */

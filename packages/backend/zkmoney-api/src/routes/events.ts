@@ -1222,7 +1222,16 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
+  channel: enumOf(
+    "paylink",
+    "ticket",
+    "request_link",
+    "split_link",
+    "pay_page",
+    "invite",
+    "site",
+    "none",
+  ),
   source: enumOf(
     "email",
     "x-post",
@@ -1239,7 +1248,7 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * The onboarding stream (internal-docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
  * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
  * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
  * the UTC hour.
@@ -1250,7 +1259,7 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
 > = new Map(
   Object.entries<Record<string, ForwardedPropSpec>>({
     landing_viewed: {
-      page: enumOf("signup", "login", "paylink", "request_link", "pay_page"),
+      page: enumOf("signup", "login", "paylink", "request_link", "split_link", "pay_page"),
       ...ATTRIBUTION,
     },
     onboarding_started: { entry: ENTRY, ...ATTRIBUTION },

@@ -9,6 +9,7 @@ import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/messaging/requests"
 import type { SipaOrigin } from "../../engine/deposits/sipaDeposits"
 import { WalletError } from "../../engine/errors"
+import type { PayDetailsRef } from "../payDetails/payDetailsCodec"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
@@ -43,6 +44,8 @@ export interface MintRequestLinkArgs {
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
+  /** The requester's other ways to pay that the link shows. */
+  payDetails?: PayDetailsRef
 }
 
 /** What a link carries so a payer can re-predict the SIPA that `origin` records. */
@@ -154,6 +157,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     sipaPreimage: args.sipaPreimage,
     compact: args.compact,
     sipaDeployment: args.sipaDeployment,
+    payDetails: args.payDetails,
   })
 
   const row: StoredRequest = {

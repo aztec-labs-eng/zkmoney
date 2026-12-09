@@ -30,6 +30,7 @@ export {
   type AmountChipRowProps,
 } from "./components/Buttons"
 export { Card, type CardProps } from "./components/Card"
+export { Checkbox, type CheckboxProps } from "./components/Checkbox"
 export {
   StatusPill,
   StatusBadge,
@@ -327,3 +328,9 @@ export {
   type ProtectionCardProps,
   type ProtectionLevel,
 } from "./components/ProtectionCard"
+export {
+  PrivacyFlipCard,
+  type PrivacyFlipCardProps,
+  type PrivacyView,
+} from "./components/PrivacyFlipCard"
+export { PrivatePaymentCard, type PrivatePaymentCardProps } from "./components/PrivatePaymentCard"

@@ -219,8 +219,8 @@ describe("pricing", () => {
       fee: REGISTRATION_FEE.toString(),
     })
     expect(await w.get(b.address)).toMatchObject({ phase: "sweeping", fee: FEE.toString() })
-    // One cap read for the window, one inside the one fee read.
-    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
+    // One cap read for the window; the fee read reads only the row.
+    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
   })
 
   it.each([
@@ -348,12 +348,13 @@ describe("pricing", () => {
     const [a, b] = [await w.announced(1), await w.announced(2)]
     w.pay(a.address, 5n * FEE)
     w.pay(b.address, 5n * FEE)
-    let failures = 1
+    // The pass's prefetch reads the fee first, and fails; the first event's own read fails too.
+    let failures = 2
     w.l1.failing = (c) => c.fn === "rowFor" && failures-- > 0
 
     await w.scan()
 
-    expect(w.l1.count({ fn: "rowFor" })).toBe(2)
+    expect(w.l1.count({ fn: "rowFor" })).toBe(3)
     const fees = [(await w.get(a.address))?.fee, (await w.get(b.address))?.fee]
     expect(fees.sort()).toEqual([FEE.toString(), undefined])
   })

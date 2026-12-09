@@ -101,7 +101,7 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-import { MoveFundsSheet, sharesFor } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
@@ -767,16 +767,6 @@ describe("vaultSwapSheetQuote", () => {
       net: (7975n * ONE) / 10n,
       fee: ONE / 2n,
     })
-  })
-})
-
-describe("sharesFor", () => {
-  it("prices dollars in shares at the position's rate, capping at every share", () => {
-    const position = { shares: 100n, value: 105n }
-    expect(sharesFor(position, 21n)).toBe(20n)
-    expect(sharesFor(position, 105n)).toBe(100n)
-    expect(sharesFor(position, 200n)).toBe(100n)
-    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
   })
 })
 

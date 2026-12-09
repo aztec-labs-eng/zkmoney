@@ -102,3 +102,9 @@ variable "global_otel_endpoint" {
   type        = string
   default     = null
 }
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role the services create. Null leaves the roles without one."
+  type        = string
+  default     = null
+}

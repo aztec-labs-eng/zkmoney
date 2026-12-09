@@ -9,7 +9,6 @@ import {
   savingsCsv,
   selectRequests,
   type ActivityCsvToken,
-  type FeedItem,
   type TransferPages,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -65,6 +64,9 @@ import {
   type FilterDraft,
 } from "../ActivityFilters/ActivityFilters"
 import { PAYLINKS_PATH } from "../../shell/navPaths"
+import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
+import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 
@@ -123,6 +125,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
   const walletSession = useSession()
   const { transfers, reads, page: session } = walletSession
+  const splits = useSplits(walletSession).records
   const page = useStore(pages.rows)
   const walletToken =
     useWalletToken() ??
@@ -153,9 +156,19 @@ function Activity({ pages }: { pages: TransferPages }) {
   const unclaimed = feed.items.filter(isUnclaimedLink).length
   const applied = activeFilters(filters)
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
-  const days = groupByDay<FeedItem>(list.items).map(({ day, items }) => ({
+  // A split's unpaid shares list as one entry, which opens the split.
+  const listed: readonly ListedItem[] = onSavings
+    ? list.items
+    : withSplitEntries(list.items, splits)
+  const days = groupByDay<ListedItem>(listed).map(({ day, items }) => ({
     day,
-    rows: items.map((item) => <ActivityFeedEntry key={item.id} item={item} source={source} />),
+    rows: items.map((item) =>
+      item.kind === "split" ? (
+        <SplitRow key={item.id} entry={item} />
+      ) : (
+        <ActivityFeedEntry key={item.id} item={item} source={source} />
+      ),
+    ),
   }))
 
   const apply = (next: Filters) => {

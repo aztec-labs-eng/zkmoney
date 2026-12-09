@@ -1,4 +1,11 @@
-import { CountBadge, EmptyState, NotificationRow, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  CountBadge,
+  EmptyState,
+  GradientInitialAvatar,
+  NotificationRow,
+  TopNavIconButton,
+  avatarColors,
+} from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
@@ -165,16 +172,38 @@ function EntryRow({
   onDismiss: (id: string) => void
 }) {
   const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
+  // A split share names its requester, and an owed one is paid from its row.
+  const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
   return (
     <NotificationRow
       icon={ICON[entry.icon] ?? "bell"}
+      avatar={
+        share && (
+          <GradientInitialAvatar
+            name={share.contactTag}
+            colors={avatarColors(share.contactTag)}
+            size={36}
+          />
+        )
+      }
       title={title}
       description={description}
-      time={rowTimestamp(entry.timestampMs, today)}
-      status={entry.pending ? "pending" : entry.read ? undefined : "unread"}
+      time={share ? undefined : rowTimestamp(entry.timestampMs, today)}
+      status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
+      action={
+        share?.status === "pending" && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
+            onClick={() => onOpen(entry)}
+          >
+            {copy.splitShare.pay}
+          </button>
+        )
+      }
       // Live rows have no dismiss: they leave when the work settles.
       onDismiss={entry.pending ? undefined : () => onDismiss(entry.id)}
       dismissLabel={copy.panel.dismiss}

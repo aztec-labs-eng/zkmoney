@@ -28,7 +28,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | --- | --- | --- |
 | COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving | Proving fails |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
-| `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
+| `/link`, `/request`, `/split` and `/pay/<tag>` serve `link.html`, `request.html`, `split.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
 | `.wasm.gz` served as `application/wasm` with `Content-Encoding: gzip` | Set as S3 metadata by the publish script; the browser inflates bb.js's wasm off the main thread | bb.js ungzips it itself, about 1 s slower on a phone; the desktop launcher serves it so |
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
@@ -50,11 +50,11 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `split.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
-3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
+3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html`, `split.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
-5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
+5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/split`, `/split.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
 Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
@@ -96,13 +96,13 @@ DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
-for page in index.html link.html request.html pay.html; do
+for page in index.html link.html request.html split.html pay.html; do
   aws s3api copy-object --bucket "$BUCKET" --key "$page" \
     --copy-source "$BUCKET/$page?versionId=<version-id-for-$page>" \
     --content-type "text/html; charset=utf-8" --cache-control no-cache --metadata-directive REPLACE
 done
 aws cloudfront create-invalidation --distribution-id "$DIST" \
-  --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
+  --paths / /index.html /link /link.html /request /request.html /split /split.html '/pay/*' /pay.html
 ```
 
 If the sqlite runtime changed between the two releases, restore `assets/sqlite3.wasm` and `assets/sqlite3-opfs-async-proxy.js` the same way, or use the simple way.
@@ -160,7 +160,7 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
-The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` route from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. When a `usage` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read whether its event or report arrived. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other usage paths carries no CORS header.
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other paths, screening included, carries no CORS header.
 
 | Change | How | Takes effect |
 | --- | --- | --- |
@@ -194,8 +194,8 @@ A link opens the iOS app instead of Safari only when its host's `/.well-known/ap
 
 | Host | Answered by | Paths | App |
 | --- | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
-| the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `ios_link_apps`) | `/p`, `/r`, `/connect`, `/pay/<tag>` | the same |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/split`, `/s`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `ios_link_apps`) | `/p`, `/r`, `/s`, `/connect`, `/pay/<tag>` | the same |
 
 The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
 
@@ -214,7 +214,7 @@ Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v
 
 ## PR previews
 
-A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
+A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)).
 
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |
@@ -284,7 +284,7 @@ The wildcard zone and delegation remain in use by wallet previews. Wallet viewer
 <details>
 <summary>One-time: link pages for bundles older than the link-page functions</summary>
 
-The viewer-request functions serve `/link` and `/request` from `link.html` and `request.html`. A bundle published before `packages/web-wallet/socialPreview.ts` has neither, so `/link` and `/request` return 404 on it. Before the first apply of these functions on a tier, copy each live bundle's `index.html` to the two pages. The helper keeps pages that exist and refuses an `index.html` without the payment-link card.
+The viewer-request functions serve `/link`, `/request` and `/split` from `link.html`, `request.html` and `split.html`. A bundle published before `packages/web-wallet/socialPreview.ts` has none of them, and one published before `/split` has no `split.html`, so those paths return 404 on it. Before the first apply of these functions on a tier, copy each live bundle's `index.html` to the missing pages. The helper keeps pages that exist and refuses an `index.html` without the payment-link card.
 
 ```bash
 account_is() {
@@ -296,14 +296,14 @@ account_is() {
 seed_link_pages() {
   local bucket="$1" prefix="$2" cache="$3" replace="${4:-}" live page
   local missing=()
-  for page in link.html request.html; do
+  for page in link.html request.html split.html; do
     if [ "${replace}" != replace ] &&
       aws s3api head-object --bucket "${bucket}" --key "${prefix}${page}" >/dev/null 2>&1; then
       continue
     fi
     missing+=("${page}")
   done
-  [ "${#missing[@]}" -gt 0 ] || { echo "kept s3://${bucket}/${prefix}link.html and request.html"; return 0; }
+  [ "${#missing[@]}" -gt 0 ] || { echo "kept s3://${bucket}/${prefix}link.html, request.html and split.html"; return 0; }
   live="$(mktemp)"
   aws s3api get-object --bucket "${bucket}" --key "${prefix}index.html" "${live}" >/dev/null ||
     { echo "cannot read s3://${bucket}/${prefix}index.html" >&2; rm -f "${live}"; return 1; }
@@ -347,7 +347,7 @@ account_is "${target}" &&
   seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
     --distribution-id "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
-    --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
+    --paths / /index.html /link /link.html /request /request.html /split /split.html '/pay/*' /pay.html
 ```
 
 </details>

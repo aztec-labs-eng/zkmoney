@@ -5,6 +5,10 @@ import { Icon } from "./Icon"
 export interface NotificationRowProps {
   /** The glyph on the brand disc. */
   icon: string
+  /** In the disc's place, such as the avatar of the person the notification is about. */
+  avatar?: ReactNode
+  /** A button of its own after the row, such as "Pay" on a share still owed. */
+  action?: ReactNode
   title: string
   /** The line under the title, as "$20.00 is back in your wallet". Wraps to three lines. */
   description?: ReactNode
@@ -31,6 +35,8 @@ export interface NotificationRowProps {
  */
 export function NotificationRow({
   icon,
+  avatar,
+  action,
   title,
   description,
   detail,
@@ -43,9 +49,11 @@ export function NotificationRow({
 }: NotificationRowProps) {
   const body = (
     <>
-      <span className="zkm-avatar__disc zkm-on-brand zkm-notification-row__glyph">
-        <Icon name={icon} size={18} />
-      </span>
+      {avatar ?? (
+        <span className="zkm-avatar__disc zkm-on-brand zkm-notification-row__glyph">
+          <Icon name={icon} size={18} />
+        </span>
+      )}
       <span className="zkm-notification-row__text">
         <span className="zkm-notification-row__title">{title}</span>
         {description && <span className="zkm-notification-row__desc">{description}</span>}
@@ -75,6 +83,7 @@ export function NotificationRow({
       ) : (
         <div className="zkm-notification-row__open">{body}</div>
       )}
+      {action}
       {onDismiss && (
         <button
           type="button"

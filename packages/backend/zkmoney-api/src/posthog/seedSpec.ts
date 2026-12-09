@@ -1,5 +1,5 @@
 /**
- * PostHog dashboards-as-code: every panel in docs/analytics/dashboards.md (wallet funnels) and its
+ * PostHog dashboards-as-code: every panel in internal-docs/analytics/dashboards.md (wallet funnels) and its
  * campaign companion (the ULT-773/ULT-777 waves), expressed as query-API insight definitions.
  * seed.ts upserts these into the shared project; editing this file and re-running the seed is the
  * supported way to change a seeded panel — UI edits to seeded panels are overwritten on the next
@@ -379,6 +379,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
   "paylink",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -752,7 +753,8 @@ const ACQUISITION_ROWS = `
     and {filters}`
 
 /** Links someone shared: everything but a visit with no link. */
-const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_page')"
+const REFERRED_CHANNELS =
+  "('invite', 'paylink', 'ticket', 'request_link', 'split_link', 'pay_page')"
 
 const ACQUISITION: DashboardSpec = {
   name: "Acquisition",
@@ -783,13 +785,13 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink (with ticket, a payment link that paid for the account), request_link, split_link (a split bill's link), pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
-  countIf(channel = 'paylink') as paylink,
-  countIf(channel = 'ticket') as ticket,
+  countIf(channel in ('paylink', 'ticket')) as paylink,
   countIf(channel = 'request_link') as request_link,
+  countIf(channel = 'split_link') as split_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
   countIf(channel = 'site') as site,
@@ -801,7 +803,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
+          y: ["paylink", "request_link", "split_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -851,7 +853,7 @@ group by channel, source order by accounts desc, landings desc`,
     {
       name: "Referred share of accounts",
       description:
-        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link, split_link or pay_page.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -905,7 +907,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
     description:
-      "Wallet signup timings and failures (docs/analytics/dashboards.md §1). The signup steps carry no identifier and report whatever the analytics answer, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard. Failed actions and the passkey lookup are usage events, sent only with consent.",
+      "Wallet signup timings and failures (internal-docs/analytics/dashboards.md §1). The signup steps carry no identifier and report whatever the analytics answer, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard. Failed actions and the passkey lookup are usage events, sent only with consent.",
     insights: [
       {
         name: "Wallet entries by source",
@@ -1017,7 +1019,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Signup funnel",
     description:
-      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
+      "Every signup's steps, from the Create wallet screen to the confirmed tag (internal-docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
     insights: [
       {
         name: "Signup steps by day",
@@ -1170,7 +1172,7 @@ group by day order by day desc`,
     name: "Registration deposit",
     formerNames: ["Registration deposit (deposit-to-skip)"],
     description:
-      "The deposit that registers a new account's tag (docs/analytics/dashboards.md §1b). Shown, funded, swept and lapsed are signup steps: every signup reports them once per registration, with no identifier and no address or amount, so they count events, not devices. Accepted terms and failed actions are usage events, sent only with consent.",
+      "The deposit that registers a new account's tag (internal-docs/analytics/dashboards.md §1b). Shown, funded, swept and lapsed are signup steps: every signup reports them once per registration, with no identifier and no address or amount, so they count events, not devices. Accepted terms and failed actions are usage events, sent only with consent.",
     insights: [
       {
         name: "Deposit intent at terms",
@@ -1225,7 +1227,7 @@ group by day order by day desc`,
   {
     name: "Send",
     description:
-      "Sending to a contact and paying a request (docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
+      "Sending to a contact and paying a request (internal-docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
     insights: [
       {
         name: "Contact-send funnel",
@@ -1329,7 +1331,7 @@ group by week order by week desc`,
   },
   {
     name: "Withdraw",
-    description: "Withdrawals to Ethereum (docs/analytics/dashboards.md §3).",
+    description: "Withdrawals to Ethereum (internal-docs/analytics/dashboards.md §3).",
     insights: [
       {
         name: "Withdraw funnel",
@@ -1442,7 +1444,7 @@ group by week order by week desc`,
   {
     name: "Deposit (SIPA)",
     description:
-      "Deposits to a SIPA address (docs/analytics/dashboards.md §4). The main funnel counts every plain deposit, wherever its address came from; registration deposits are on the Registration deposit dashboard. The resolve and publish events only time a derived address, used when the address pool is empty.",
+      "Deposits to a SIPA address (internal-docs/analytics/dashboards.md §4). The main funnel counts every plain deposit, wherever its address came from; registration deposits are on the Registration deposit dashboard. The resolve and publish events only time a derived address, used when the address pool is empty.",
     insights: [
       {
         name: "Deposit funnel",
@@ -1554,7 +1556,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (internal-docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1667,7 +1669,7 @@ group by week order by week desc`,
   {
     name: "Activation",
     description:
-      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics; Wallet page loads also adds the signup screens, which report without consent. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
+      "Whether a device reaches a deposit and a send, and how fast (internal-docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics; Wallet page loads also adds the signup screens, which report without consent. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
     insights: [
       {
         name: "Wallet page loads (lower bound)",
@@ -1794,7 +1796,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (internal-docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",
@@ -1879,7 +1881,7 @@ order by week`,
     name: "Health",
     formerNames: ["Cross-cutting"],
     description:
-      "Health panels for every flow (docs/analytics/dashboards.md, Health). Pin them to the flow dashboards.",
+      "Health panels for every flow (internal-docs/analytics/dashboards.md, Health). Pin them to the flow dashboards.",
     insights: [
       {
         name: "Proving health",
@@ -2417,7 +2419,7 @@ group by day order by day desc`,
   {
     name: "Passkeys",
     description:
-      "Passkey results (passkey_ceremony; docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
+      "Passkey results (passkey_ceremony; internal-docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
     insights: [
       {
         name: "Passkey attempts",
@@ -3106,7 +3108,7 @@ from (
   },
   {
     name: "Upgrade",
-    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
+    description: `The v5 to v6 upgrade in the wallet (internal-docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
@@ -3190,7 +3192,7 @@ from (
   {
     name: "Backup passkey",
     description:
-      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+      "Adding a backup passkey in the wallet (internal-docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
     insights: [
       {
         name: "Backup sheet to protected",
@@ -3417,7 +3419,7 @@ group by day order by day`,
   {
     name: "Marketing site",
     description:
-      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+      "zk.money page views, outbound clicks, film opens and sections reached (internal-docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
     insights: [
       {
         name: "Page views by source",

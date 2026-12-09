@@ -129,12 +129,13 @@ test("wallet hosts: preview credential required; API and invite paths do not exi
   }
 })
 
-test("wallet hosts: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request and /pay/<tag> pass without the credential", async () => {
+test("wallet hosts: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request, /split and /pay/<tag> pass without the credential", async () => {
   const served = [
     ["/og.png", "/previews/wallet-pr-812/og.png"],
     ["/favicon.png", "/previews/wallet-pr-812/favicon.png"],
     ["/link", "/previews/wallet-pr-812/link.html"],
     ["/request", "/previews/wallet-pr-812/request.html"],
+    ["/split", "/previews/wallet-pr-812/split.html"],
     ["/pay/alice", "/previews/wallet-pr-812/pay.html"],
     ["/manifest.webmanifest", "/previews/wallet-pr-812/manifest.webmanifest"],
     ["/apple-touch-icon.png", "/previews/wallet-pr-812/apple-touch-icon.png"],
@@ -175,6 +176,9 @@ test("wallet hosts: GET and HEAD of /og.png, the icons, the manifest, the startu
     "/requests",
     "/request/",
     "/request/x",
+    "/split/",
+    "/split/x",
+    "/split.html",
     "/pay",
     "/pay/",
     "/pay/alice/x",
@@ -196,8 +200,9 @@ test("wallet hosts: GET and HEAD of /og.png, the icons, the manifest, the startu
   // Paths nested under link pages use the SPA fallback.
   assert.equal(await uri(handler, WALLET, "/link", CREDENTIAL), "/previews/wallet-pr-812/link.html")
   assert.equal(await uri(handler, WALLET, "/request", CREDENTIAL), "/previews/wallet-pr-812/request.html")
+  assert.equal(await uri(handler, WALLET, "/split", CREDENTIAL), "/previews/wallet-pr-812/split.html")
   assert.equal(await uri(handler, WALLET, "/pay/alice", CREDENTIAL), "/previews/wallet-pr-812/pay.html")
-  for (const u of ["/link/", "/link/x", "/request/x", "/links", "/pay/", "/pay/alice/x"]) {
+  for (const u of ["/link/", "/link/x", "/request/x", "/split/x", "/links", "/pay/", "/pay/alice/x"]) {
     assert.equal(await uri(handler, WALLET, u, CREDENTIAL), "/previews/wallet-pr-812/index.html", u)
   }
   assert.equal(await uri(handler, WALLET, "/link.html", CREDENTIAL), "/previews/wallet-pr-812/link.html")

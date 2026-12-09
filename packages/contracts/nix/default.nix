@@ -1,5 +1,5 @@
 # Compiles Noir packages with the pinned Aztec toolchain, one derivation per package: contracts with its own
-# `aztec compile`, circuits with its nargo. docs/conventions/noir-nix-build.md lists what each one's key covers.
+# `aztec compile`, circuits with its nargo. internal-docs/conventions/noir-nix-build.md lists what each one's key covers.
 {
   # JSON list of { dir, args?, vk? }: a repo-relative package directory, its compile arguments and,
   # for a circuit whose verification key is pinned, vk = true, as
@@ -38,7 +38,7 @@ let
   );
   toolchainLock = lib.importJSON ./aztec-toolchain/package-lock.json;
   updateVersions = (lib.importJSON (repo + "/package.json")).scripts.update-versions;
-  bump = "; see Updating in docs/conventions/noir-nix-build.md, or build without ENABLE_NIX";
+  bump = "; see Updating in internal-docs/conventions/noir-nix-build.md, or build without ENABLE_NIX";
   pinsAgree =
     assert lib.assertMsg (lib.hasInfix "noir: ${noirVersion}\n" aztecPins)
       "nix/default.nix pins nargo ${noirVersion}, Aztec ${aztecVersion} does not${bump}";

@@ -5,10 +5,16 @@ import type { Page } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useReport } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
+import { countryNames } from "./countryNames"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import { useDomEffect } from "./useDomEffect"
 import { useScreenFlow } from "./useScreenFlow"
+
+/** A country's name in the device's language, by its ISO 3166 code. */
+export function useCountryName(): (code: string) => string {
+  return useMemo(() => countryNames(navigator.languages), [])
+}
 
 /**
  * History-aware back for ScreenNavBar arrows: pop the browser history when this isn't the first

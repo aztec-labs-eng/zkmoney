@@ -14,6 +14,7 @@ import {
   bridgeInTracker,
   createCatchUp,
   createRequests,
+  selectContactDirectory,
   createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
@@ -24,6 +25,7 @@ import {
   linkVouchers,
   liveStore,
   memoryStore,
+  UNREAD,
   mergedRows,
   newLinkVouchers,
   notificationStamps,
@@ -52,12 +54,11 @@ import {
   savingsLookup,
   sipaBroadcasts,
   type BalanceStore,
+  type ContactDirectory,
   type Contacts,
   type Loaded,
   type MoveRail,
   type AccountService,
-  type Milestone,
-  type Milestones,
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
@@ -140,6 +141,8 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
+import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
@@ -187,11 +190,6 @@ import type { OnboardingMock } from "./onboarding/signupFlow"
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
-/** A visitor has no account to ride the rail. */
-const UNREAD_RAIL: RailQuery = memoryStore({
-  status: "pending",
-  refreshing: false,
-} as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,
@@ -201,6 +199,12 @@ const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
   kind: "none",
 }).readonly
 
+const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirectory>({
+  contacts: [],
+  hydrated: true,
+  failed: false,
+}).readonly
+
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
   new Set(),
 ).readonly
@@ -208,18 +212,6 @@ const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<M
 const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = memoryStore<
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
-
-/** Whether `milestone` is reached, or its wait ran out. */
-const passed = (milestones: Milestones, milestone: Milestone): ReadonlyStore<boolean> =>
-  liveStore(milestones.reached(milestone), {
-    whileSubscribed: (set) => {
-      const unsubscribed = new AbortController()
-      void milestones
-        .after({ [milestone]: true }, unsubscribed.signal)
-        .then((over) => over && set(true))
-      return () => unsubscribed.abort()
-    },
-  })
 
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
@@ -265,7 +257,7 @@ function views(
     paylinks,
     session.operations,
     session.moves,
-    passed(milestones, "movesReplayed"),
+    milestones.passed({ movesReplayed: true }),
     {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
@@ -288,6 +280,8 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
+    requests,
+    session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -348,6 +342,7 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "requests"
   | "backupRotation"
 
 type Listed = readonly [TaskGroup, Task]
@@ -521,7 +516,7 @@ export function sessionFront(
           account,
           wallet,
           when: derived(
-            [deps.visible, passed(milestones, "firstBalance")],
+            [deps.visible, milestones.passed({ firstBalance: true })],
             (shown, read) => shown && read,
           ),
           xmtpCatchUp,
@@ -896,7 +891,7 @@ export function sessionFront(
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
-    : UNREAD_RAIL
+    : UNREAD
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -931,6 +926,8 @@ export function sessionFront(
                 sipaAddresses,
                 requests: signedIn.requests,
                 page,
+                auth: page.auth,
+                payDetails: core.payDetails,
               },
               owner,
             )
@@ -1026,6 +1023,14 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  /** What the account's other ways to pay and its split bills read; null for a visitor. */
+  const requesting = signedIn && {
+    ...session,
+    network: page.config.network,
+    requests: signedIn.requests,
+    sipaAddresses,
+    xmtpClient: messaging?.client ?? null,
+  }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1037,6 +1042,19 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("requests", [
+      ...(core.payDetails && account
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: core.payDetails,
+              auth: page.auth,
+            }),
+          ]
+        : []),
+      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+    ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
       reorg({
@@ -1054,13 +1072,19 @@ export function sessionFront(
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
-  const fasterOffer = fasterOffers(
-    page.query,
-    page.loaders?.fasterOffer ??
-      ((signal) => loadFasterWithdrawal(session.burnDurations, page, signal)),
-    page.now,
-  )
-  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => page)
+  const fasterOffer = page.loaders?.fasterOffer
+    ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now)
+    : fasterOffers(
+        page.query,
+        { speedupEstimator: page.speedupEstimator },
+        (signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        page.now,
+      )
+  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
+    wallet: page.wallet,
+    speedupEstimator: page.speedupEstimator,
+  })
   const keys = accountKeys(page.query, {
     page: page,
     auth: page.auth,
@@ -1123,8 +1147,10 @@ export function sessionFront(
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
       /** A backup add's one-key account balances, read while Home counts them. */
-      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
-        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      oneKeyBalances: oneKeyBalances(
+        page.query,
+        { wallet, contractService },
+        (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
       ),
       /** The backup entry's chain reads, read while the entry can show. */
       backupChainReads: backupChainReads(page.query, session),
@@ -1174,12 +1200,17 @@ export function sessionFront(
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** Each link's status, read again while a page follows it. */
-      linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
-        readLinkStatus(session, fragment, held, signal),
+      linkStatus: linkStatuses(
+        page.query,
+        { wallet, contractService },
+        (fragment, held: LinkStatus | undefined, signal, chain) =>
+          readLinkStatus(session, chain, fragment, held, signal),
       ),
       /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
-      linkVouchers: linkVouchers(page.query, (fragment, token) =>
-        linkVoucherUses(session, fragment, token),
+      linkVouchers: linkVouchers(
+        page.query,
+        { wallet, contractService },
+        (fragment, token, chain) => linkVoucherUses(session, chain, fragment, token),
       ),
       /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),

@@ -18,3 +18,5 @@ settles. `detail` sits under the description, such as a running send's tab line.
 Rows are full width, 12px 20px, so they go straight into the panel's list with no gap between them.
 A layout with other inline padding sets `--zkm-notification-row-pad-x` so the clear button stays
 centered on the dot.
+
+`avatar` takes the disc's place, such as the avatar of the person a notification is about, and `action` is a button of its own after the row, such as "Pay" on a split share still owed.

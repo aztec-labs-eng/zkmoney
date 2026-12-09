@@ -4,33 +4,26 @@ An Electron launcher that lets a user run the zk.money web wallet entirely on th
 with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. The user-facing docs live with the
-download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
-(published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
-(published at `/docs/how-it-works`). Edits there go live on the next page deploy.
+docs site, in `packages/docs/content/`: `download.md` links the installers (published at
+`docs.zk.money/docs/download`), `desktop.md` is the user guide (`/docs/desktop`) and
+`how-it-works.md` explains the origin trick (`/docs/how-it-works`). Edits there go live on the next
+page deploy.
 
 ## How it works
 
 Electron here is a packager and process manager only — there is no BrowserWindow. On launch the app:
 
-1. Generates a per-install self-signed TLS certificate for the configured hostname (in-process via
-   `selfsigned`, stored under the app's user-data dir) and computes its SPKI SHA-256 fingerprint.
+1. Generates a per-install self-signed TLS certificate for the local hostnames. The launcher stores it in the app's user data directory and computes its SPKI SHA-256 fingerprint.
 2. Serves the bundled wallet build (`web/`) from an HTTPS server bound to `127.0.0.1` on a random
    port, with the wallet hosting headers and routes: COOP+COEP on every response
    (`crossOriginIsolated` → SharedArrayBuffer → threaded bb.js proving), the `/svc/enclave` reverse
    proxy (the oxide TEE origin is bare-IP `http://`, which an HTTPS page can't fetch directly), and
    the SPA fallback — with `/assets/*` and extensioned paths excluded, because index.html served
    where `sqlite3.wasm` was expected hangs the PXE boot.
-3. Launches the user's installed Chrome in a dedicated profile with
-   `--host-resolver-rules=MAP <hostname>:443 127.0.0.1:<port>` and
-   `--ignore-certificate-errors-spki-list=<fingerprint>`, so Chrome renders the local bundle at the
-   real production origin.
+3. Launches Chrome in a dedicated profile. The launcher uses `--host-resolver-rules` to resolve the wallet hostname and, in production, the passkey hostname to the loopback server. It passes `--ignore-certificate-errors-spki-list=<fingerprint>` to trust the local certificate.
 4. Shuts the server down when Chrome exits.
 
-The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `auth.zk.money` credentials using the public related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
-is required — Electron's own Chromium has no iCloud Keychain / Google Password Manager passkey
-integration. The X-OAuth onboarding callback also works unchanged: account-service's registered
-redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
-launched profile.
+The page hostname is independent of the passkey RP. Production serves the wallet at `https://wallet.zk.money` and the related-origins document at `https://auth.zk.money/.well-known/webauthn`. The local document authorizes only the wallet origin. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix. Local development uses `localhost` for both. Real Chrome is required for iCloud Keychain and Google Password Manager passkey integration. The X-OAuth callback works because the account service's registered redirect URI is `<origin>/auth/x/callback` and that origin resolves to the local server inside the dedicated profile.
 
 ## Build & run
 
@@ -104,7 +97,7 @@ degrade in these ways:
 
 - **Ethereum RPC, Aztec node (plus its API key), and enclave URLs — the wallet's own endpoint editor.**
   The wallet keeps them in this Chrome profile's storage, exactly as on the web
-  (`docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
+  (`internal-docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
   here too: Settings, the pill and card link before sign-in, and "Change endpoints" on a boot error.
   The launcher neither stores nor injects them; endpoint keys an earlier release saved in
   `endpoints.json` are ignored and dropped on the next save, so users re-enter them once. None of
@@ -235,12 +228,12 @@ earlier approval can still send after a refusal or supersede, so its reported ha
 `window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
 without it.
 
-To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md).
 
 ## Security notes
 
 User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
-`desktop-download-web/content/desktop.md`. The developer-relevant ones:
+`packages/docs/content/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -327,12 +320,11 @@ downloadable).
    releases still ship.
 2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
-Users can get installers from the GitHub releases page or [download.zk.money](https://download.zk.money).
+Users can get installers from the GitHub releases page or the docs' [download page](https://docs.zk.money/docs/download).
 See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.
 
-One maintenance note: the download-verification commands live in two places —
-`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
-and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
+One maintenance note: the download page's links name the release's artifacts, so renaming one
+means updating `packages/docs/content/download.md` in the same PR.
 
 ## Follow-ups
 

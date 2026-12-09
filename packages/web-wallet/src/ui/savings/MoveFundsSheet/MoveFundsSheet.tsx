@@ -2,9 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  assetUsd,
   bestEffort,
-  holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
   type SavingsDirection,
@@ -52,24 +50,17 @@ import { OperationHandOff } from "../../operations/OperationHandOff/OperationHan
 import { ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { LimitNotice } from "../../limits/publicLimit"
-import {
-  sharesBurnLimitProblem,
-  sharesBurnMax,
-  withdrawalLimitProblem,
-  withdrawalMaxAtomic,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { apyPercent } from "../EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
 import type { MovePriceRequest } from "@obsidion/wallet-features/flows/savings/movePrice"
-import { refusedMoveFee } from "@obsidion/wallet-features/savings/moveFee"
 import {
-  holdingRow,
-  type HoldingRowView,
-  moveInLine,
-  moveLine,
-  moveLines,
-  type SavingsPosition,
-} from "@obsidion/front-core"
+  savingsMoveDirection,
+  savingsMoveDraft,
+  savingsMoveProblems,
+  type SavingsMoveInput,
+  type SavingsMoveProblem,
+} from "@obsidion/wallet-features/flows/savings/moveRules"
+import { holdingRow, type HoldingRowView, moveLine, moveLines } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { MoveSide, vaultPickerItem } from "../MoveSide/MoveSide"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
@@ -105,25 +96,25 @@ const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
 /** Why a move has no price: the fee its tips would take, in dollars, or that the fee is unavailable. */
-function priceProblem(
-  err: unknown,
-  direction: SavingsDirection,
-  position: Pick<SavingsPosition, "shares"> | null,
-  worth: bigint | undefined,
-): string {
-  const fee = refusedMoveFee(err, direction, position, worth)
-  return fee === undefined
-    ? quoteCopy.feeUnavailable
-    : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
-}
+const priceProblem = (fee: bigint | undefined): string =>
+  fee === undefined ? quoteCopy.feeUnavailable : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
 
-/** The shares worth `value` dollars, at the position's dollar value; every share for all of it. */
-export function sharesFor(
-  position: Pick<SavingsPosition, "shares" | "value">,
-  value: bigint,
-): bigint {
-  if (position.value === 0n || value >= position.value) return position.shares
-  return (value * position.shares) / position.value
+/** The amount step's line for a move's first problem; a limit shows as its own notice. */
+function problemLine(problem: SavingsMoveProblem): { text: string; testId?: string } | undefined {
+  switch (problem.kind) {
+    case "noTerms":
+      return { text: copy.noTerms, testId: "move-no-terms" }
+    case "overVault":
+      return { text: copy.overVault, testId: "move-other-vault" }
+    case "overspent":
+      return { text: copy.overspent }
+    case "feeOverspent":
+      return { text: fmt(copy.feeOverspent, { amount: usdAtomic(problem.amount) }) }
+    case "limit":
+      return undefined
+    case "price":
+      return { text: priceProblem(problem.fee) }
+  }
 }
 
 /** How deep each phase sits, so a step back swaps the other way. */
@@ -154,10 +145,10 @@ export function MoveFundsSheet({
   const session = useSession()
   const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
-  // Lines the profile no longer lists only let their shares leave.
-  const exitOnly = !moveInLine(savings) && savings.lines.length > 0
   const [way, setWay] = useState(initialDirection)
-  const direction: SavingsDirection = exitOnly ? "out" : way
+  const direction = savingsMoveDirection(savings, way)
+  // Lines the profile no longer lists only let their shares leave.
+  const exitOnly = savingsMoveDirection(savings, "in") === "out"
   const [chosen, setChosen] = useState(holdingId)
   const [amount, setAmount] = useState(initialAmount)
   const parsed = parseAmount(amount)
@@ -168,8 +159,6 @@ export function MoveFundsSheet({
   // Named without waiting for every line's shares: a move in needs none of them.
   const { holdingCopy } = session.page.config
   const row = picked && holdingRow(picked, holdingCopy)
-  const through = moveLines(savings, direction)
-  const position = picked?.position ?? null
   // The vaults a move out of the line can swap into, as the engine offers them.
   const targets = useStore(session.vaultSwapTargets, (all) =>
     direction === "out" && line ? all.get(line.id) ?? NO_TARGETS : NO_TARGETS,
@@ -180,13 +169,6 @@ export function MoveFundsSheet({
   const intoRow = intoFigures && holdingRow(intoFigures, holdingCopy)
   // The vault whose terms the move accepts: the one a move in or a switch puts funds into.
   const termsRow = direction === "in" ? row : intoRow
-  // A vault without words for its provider's terms takes no funds.
-  const unworded = termsRow !== undefined && termsRow.words === undefined
-  const assetDecimals = intoFigures
-    ? intoFigures.price?.assetDecimals
-    : position?.assetDecimals ?? picked?.price?.assetDecimals
-  // What the shares are worth, in dollars like the typed figure.
-  const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
@@ -219,63 +201,37 @@ export function MoveFundsSheet({
       : intoSymbol !== undefined
       ? fmt(copy.vaultName, { symbol: intoSymbol })
       : copy.main
-  const available = direction === "in" ? wallet.main?.atomic ?? 0n : worth ?? 0n
-  const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
-  const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
-  // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
-  const maxValue =
-    direction === "in"
-      ? withdrawalMaxAtomic(available, txAmountCap) ?? 0n
-      : position && worth !== undefined && maxShares !== undefined && position.shares > 0n
-      ? (worth * maxShares) / position.shares
-      : available
+  const moveInput: SavingsMoveInput = {
+    direction,
+    savings,
+    picked,
+    into: intoFigures,
+    main: wallet.readThisSession ? wallet.main?.atomic ?? 0n : undefined,
+    mainCap: txAmountCap,
+    sharesCap: savingsCap,
+    terms: termsRow,
+    amount: valueAtomic,
+    maxed,
+  }
+  const {
+    available,
+    max,
+    burn: burnAtomic,
+    feeOnTop,
+    priceable,
+    assetDecimals,
+    swapValue,
+  } = savingsMoveDraft(moveInput)
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
   // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
-  const maxAmount =
-    availableKnown && maxValue > 0n ? floorToCents(maxValue, DEFAULT_DECIMALS) : undefined
+  const maxAmount = max === undefined ? undefined : floorToCents(max, DEFAULT_DECIMALS)
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // What the burn removes: DAI moving in, shares moving out.
-  const burnAtomic =
-    maxed && maxAmount !== undefined
-      ? direction === "in"
-        ? maxValue
-        : maxShares
-      : valueAtomic === undefined
-      ? undefined
-      : direction === "in"
-      ? valueAtomic
-      : position && worth !== undefined
-      ? sharesFor({ shares: position.shares, value: worth }, valueAtomic)
-      : undefined
-  // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
-  const feeOnTop = direction === "in" && !maxed
-  const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
-  // A move out takes one vault's shares; past them, another vault that holds some may cover it.
-  const heldElsewhere =
-    direction === "out" && through.some((figures) => figures.line.id !== line?.id)
-  // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
-  // the shares moving out.
-  const limitProblem =
-    burnAtomic === undefined
-      ? undefined
-      : direction === "in"
-      ? withdrawalLimitProblem(burnAtomic, txAmountCap)
-      : sharesBurnLimitProblem(burnAtomic, savingsCap)
   // The lines are in the request: a quote of one route never prices another.
   const lineId = line?.id
   const intoId = intoFigures?.line.id
-  const swapValue =
-    intoId !== undefined && picked?.price && burnAtomic !== undefined
-      ? holdingUsd(burnAtomic, picked.price)
-      : undefined
   const request = useMemo<MovePriceRequest | undefined>(
     () =>
-      lineId === undefined ||
-      burnAtomic === undefined ||
-      burnAtomic <= 0n ||
-      overspent ||
-      unworded ||
-      assetDecimals === undefined
+      lineId === undefined || burnAtomic === undefined || !priceable || assetDecimals === undefined
         ? undefined
         : {
             line: lineId,
@@ -285,17 +241,7 @@ export function MoveFundsSheet({
             assetDecimals,
             ...(intoId === undefined ? {} : { into: { line: intoId, value: swapValue } }),
           },
-    [
-      lineId,
-      intoId,
-      swapValue,
-      direction,
-      burnAtomic,
-      feeOnTop,
-      assetDecimals,
-      overspent,
-      unworded,
-    ],
+    [lineId, intoId, swapValue, direction, burnAtomic, feeOnTop, assetDecimals, priceable],
   )
   const price = useLookup(
     requote && requote.request === request ? requote.again : request,
@@ -304,32 +250,18 @@ export function MoveFundsSheet({
   )
   const quoting = price.status === "waiting"
   const quoted = price.status === "answered" ? price.value : undefined
-  const priceError =
-    price.status === "failed" ? priceProblem(price.error, direction, position, worth) : undefined
-  // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
-  const feeOverspent =
-    feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
-  const grossLimitProblem =
-    feeOnTop && quoted !== undefined
-      ? withdrawalLimitProblem(quoted.amount, txAmountCap)
-      : undefined
+  const problems = savingsMoveProblems(moveInput, price)
   // One problem shows at a time, the first that applies.
-  const limitNotice =
-    unworded || overspent || feeOverspent ? undefined : limitProblem ?? grossLimitProblem
-  const shown = overspent
-    ? copy.overspent
-    : feeOverspent
-    ? fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })
-    : limitNotice
-    ? undefined
-    : amountError(amount) || priceError
-  const problem: { text: string; testId?: string } | undefined = unworded
-    ? { text: copy.noTerms, testId: "move-no-terms" }
-    : overspent && heldElsewhere
-    ? { text: copy.overVault, testId: "move-other-vault" }
-    : shown
-    ? { text: shown }
-    : undefined
+  const first = problems[0]
+  const limitNotice = first?.kind === "limit" ? first.limit : undefined
+  const typedError = amountError(amount)
+  const problem = first ? problemLine(first) : typedError ? { text: typedError } : undefined
+  const refused = problems.find((p) => p.kind === "price")
+  const priceError = refused && priceProblem(refused.fee)
+  // The review names a shortfall before the fee or with it.
+  const overspent = problems.some(
+    (p) => p.kind === "overspent" || p.kind === "overVault" || p.kind === "feeOverspent",
+  )
   const rate = row?.rate
   const intoRate = intoRow?.rate
   const gain =
@@ -368,13 +300,9 @@ export function MoveFundsSheet({
   const savingsFact = vaultFact(row)
   const valid =
     line !== undefined &&
-    !unworded &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
-    !overspent &&
-    !feeOverspent &&
-    !limitProblem &&
-    !grossLimitProblem &&
+    problems.length === 0 &&
     quoted !== undefined &&
     !quoting
   const typedUsd = usdFigure(String(Number.isFinite(parsed) ? parsed : 0))
@@ -659,7 +587,8 @@ export function MoveFundsSheet({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountLabel}</span>
               <span>
-                {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : copy.noFigure}</b>
+                {copy.available}{" "}
+                <b>{available === undefined ? copy.noFigure : usdAtomicFloor(available)}</b>
               </span>
             </span>
             <label
@@ -741,7 +670,7 @@ export function MoveFundsSheet({
                 { label: copy.estimatedTime, value: moveEstimate(timing, now) },
               ]}
             />
-            {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
+            {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
             {priceError && <span className="ww-pay__error">{priceError}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             {intoRow && <p className="ww-sheet__note">{copy.earnedRestarts}</p>}

@@ -11,6 +11,7 @@ import {
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
+import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
 import { registrationOwed, type OpenRegistrationReads } from "../registration/openRegistration"
 
 /** Whom Receive's code is for: the account's name on its network. */
@@ -40,14 +41,16 @@ export function receiveOwner(
 
 /**
  * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,
- * and the request a code mints. Null until the session has its token, SIPA addresses and code store.
+ * and the request a code mints, which shows every saved way to pay. Null until the session has its
+ * token, SIPA addresses and code store.
  */
 export function walletCodeDeps(
-  session: Pick<Session, "sipaDeposits" | "receiveCodes" | "token" | "network"> & {
-    sipaAddresses: SipaAddresses | null
-    requests: Requests
-    page: Pick<Page, "platform">
-  },
+  session: Pick<Session, "sipaDeposits" | "receiveCodes" | "token" | "network"> &
+    Pick<PayDetailsSession, "auth" | "payDetails"> & {
+      sipaAddresses: SipaAddresses | null
+      requests: Requests
+      page: Pick<Page, "platform">
+    },
   wallet: ReceiveOwner,
 ): CodeDeps | null {
   const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
@@ -75,6 +78,7 @@ export function walletCodeDeps(
           tokenSymbol: info.symbol,
           networkId,
           baseUrl: session.page.platform.links.requestOrigin(session.network),
+          payDetails: await payDetailsRef(session),
           ...args,
         },
         requests,
