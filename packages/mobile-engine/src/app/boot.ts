@@ -26,6 +26,7 @@ import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { mobilePlatform, refuse } from "../platform/mobilePlatform"
+import { barretenbergThreads } from "../platform/threads"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -48,6 +49,8 @@ export interface NativeDeps {
   prove?: NativeProve
   /** The key the page's stores are encrypted with. */
   storeKey?: StoreKey
+  /** Whether bb.js's thread workers load in this web view (`threadsLoad`). Without it, one thread. */
+  threads?: Promise<boolean>
 }
 
 /**
@@ -58,7 +61,7 @@ export interface NativeDeps {
 export async function bootWallet(
   config: EngineConfig,
   page: PageDeps,
-  { prove, storeKey }: NativeDeps,
+  { prove, storeKey, threads }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
@@ -150,6 +153,10 @@ export async function bootWallet(
     },
   )
   const proverLog = createLogger("pxe:prover")
+  // bb.js proves only where the app has no prover, so only then does the boot wait for the probe.
+  const prover = prove
+    ? new NativeChonkProver(prove, proverLog)
+    : barretenbergThreads((await threads) ?? false)
   try {
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
@@ -166,7 +173,7 @@ export async function bootWallet(
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
           store,
-          ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
+          proverOrOptions: prover,
         },
         {
           chainInfo: {

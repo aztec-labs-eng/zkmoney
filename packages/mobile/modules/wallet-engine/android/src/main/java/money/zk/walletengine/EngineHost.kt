@@ -236,6 +236,8 @@ internal class EngineHost(activity: Activity) {
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
     val streams = !ChonkProver.lowMemory(activity, activity.intent)
     WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams), origin)
+    val isolated = page.isolate(this)
+    if (debug) Log.i(TAG, "[wallet page] cross-origin isolation ${if (isolated) "allowed" else "not supported"}")
     loadUrl(EnginePage.START)
   }
 

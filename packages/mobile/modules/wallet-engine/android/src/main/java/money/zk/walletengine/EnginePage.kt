@@ -3,7 +3,13 @@ package money.zk.walletengine
 import android.content.res.AssetManager
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.FileNotFoundException
 
 /**
@@ -19,10 +25,13 @@ internal class EnginePage(private val assets: AssetManager) {
     /** The page's folder in the app's assets, copied there by `pnpm engine:sync`. */
     const val FOLDER = "engine-page"
 
+    // Android's web view ignores COOP. It isolates the page through Document-Isolation-Policy
+    // instead, once the page's origin is on the profile's allowlist (`isolate`).
     private val headers = mapOf(
       "Cross-Origin-Opener-Policy" to "same-origin",
       "Cross-Origin-Embedder-Policy" to "require-corp",
       "Cross-Origin-Resource-Policy" to "same-origin",
+      "Document-Isolation-Policy" to "isolate-and-require-corp",
     )
     // The web view runs a module script and compiles a wasm stream only under these types.
     private val types = mapOf(
@@ -47,6 +56,28 @@ internal class EnginePage(private val assets: AssetManager) {
     val segments = url.pathSegments.ifEmpty { listOf("index.html") }
     if (segments.any { it.isEmpty() || it == "." || it == ".." || it.contains('/') }) return null
     return "$FOLDER/${segments.joinToString("/")}"
+  }
+
+  /**
+   * Lets the page share memory between its threads where the web view can (WebView 153 and later),
+   * and serves the page's files to the workers that its workers start. Elsewhere the page stays on
+   * one thread. Returns whether the web view isolates the page.
+   */
+  fun isolate(web: WebView): Boolean {
+    val needs = listOf(
+      WebViewFeature.MULTI_PROFILE,
+      WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST,
+      WebViewFeature.SERVICE_WORKER_BASIC_USAGE,
+      WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST,
+    )
+    if (!needs.all(WebViewFeature::isFeatureSupported)) return false
+    // A worker that a worker starts belongs to no frame, so the web view asks the service worker
+    // client for its script, not the page's client. bb.js starts its proving threads that way.
+    ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
+      override fun shouldInterceptRequest(request: WebResourceRequest) = response(request.url)
+    })
+    WebViewCompat.getProfile(web).setCrossOriginIsolatedAllowlist(setOf(ORIGIN))
+    return true
   }
 
   /** The page's file for a request to its host; null leaves any other request to the network. */
