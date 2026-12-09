@@ -253,6 +253,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
       // The dev server reads workspace packages from their source. A build reads their dist, so the
       // shipped bundle does not depend on this.
       ...(command === "serve" ? { conditions: ["source", ...defaultClientConditions] } : {}),
+      // One copy of the Aztec libraries. The card build installs the card workspace after this one,
+      // which links vendor/zkmoney-card/packages/wallet to that workspace's own copies. A second
+      // copy has its own `Fr` class, so the base wallet's `instanceof Fr` fails on a vault key.
+      dedupe: ["@aztec-labs/aztec.js", "@aztec-labs/foundation", "@aztec-labs/stdlib"],
       alias: {
         // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
         // and no build-ordering between the packages. Styles are imported in walletBoot.tsx.
