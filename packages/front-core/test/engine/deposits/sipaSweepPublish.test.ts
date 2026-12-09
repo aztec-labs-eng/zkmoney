@@ -142,6 +142,7 @@ const publish = (
   t: OxideEnvTuple,
   params: SipaSweepParams,
   riding?: number,
+  fit?: { first: string },
 ) => {
   let broadcasterAsked = 0
   return sipaSweepPublication(p, {} as never, t, {
@@ -153,6 +154,7 @@ const publish = (
     payer: PAYER,
     sweep: params,
     ...(riding === undefined ? {} : { riding }),
+    ...(fit ? { fit } : {}),
   }).then((published) => ({
     ...published,
     calls: published.interactions as unknown as Call[],
@@ -257,6 +259,57 @@ describe("sipaSweepPublication", () => {
 
     const within = await publish(page(), tuple(RELAY), sweep(["d1", "c1", "b1"]), 1)
     expect(within.calls.length + 1).toBe(MAX_SPONSORED_CALLS)
+  })
+
+  /** The swept token of each relay call, read from its calldata fields. */
+  const sweptTokens = (calls: Call[], tokens: string[]) =>
+    calls
+      .filter(({ call }) => call.startsWith("relay"))
+      .map(({ args }) => {
+        const fields = (args[2] as Fr[]).map((f) => f.toBuffer().subarray(1))
+        const calldata = Buffer.concat(fields).toString("hex")
+        return tokens.find((byte) => calldata.includes(byte.repeat(20)))
+      })
+
+  describe("fitting an address published before its funds", () => {
+    const tokens = ["d1", "c1", "b1"]
+    const fit = { first: address("c1") }
+
+    it("names the sweeps a first relay has room for, the given token's first, then the table's order", async () => {
+      // The event, `subscribe` and one recovery post leave two calls.
+      const { calls, relayRequests } = await publish(
+        page({ subscribed: false }),
+        tuple(RELAY),
+        sweep(tokens),
+        1,
+        fit,
+      )
+
+      expect(calls.length + 1).toBe(MAX_SPONSORED_CALLS)
+      expect(sweptTokens(calls, tokens)).toEqual(["c1", "d1"])
+      expect(relayRequests).toHaveLength(2)
+    })
+
+    it("names every sweep when the tx has room for them", async () => {
+      const { calls } = await publish(page(), tuple(RELAY), sweep(tokens), 1, fit)
+
+      expect(sweptTokens(calls, tokens)).toEqual(["c1", "d1", "b1"])
+    })
+
+    it("refuses a publication with no room for one sweep", async () => {
+      await expect(
+        publish(page({ subscribed: false }), tuple(RELAY), sweep(tokens), 3, fit).catch((err) => {
+          throw code(err)
+        }),
+      ).rejects.toBe("deposit.broadcastTooLarge")
+    })
+
+    it("cuts nothing from a broadcast", async () => {
+      const { calls } = await publish(page(), tuple(), sweep(tokens), 3, fit)
+
+      // Two operations share a Broadcaster call, so three sweeps take two.
+      expect(calls).toHaveLength(3)
+    })
   })
 
   it("refuses to relay a legacy SIPA that has no code", async () => {

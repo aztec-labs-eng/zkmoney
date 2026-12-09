@@ -10,7 +10,8 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, deploymentUsesRelay } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   devicePasskeyFacts,
   rotationRecoveryEntries,
@@ -93,6 +94,21 @@ export async function oweRotationBroadcast(
 }
 
 const ended = () => new WalletError("deposit.addressRetired", "backup passkey attempt ended")
+
+/**
+ * The sweeps a rotation's broadcast names. The rotation funds its address in the fee token, and a
+ * relay takes one call per token, so on a relay deployment the broadcast names that sweep alone and
+ * fits a sponsored tx beside its recovery entries.
+ */
+export function rotationSweepRoutes<R extends { token: string }>(
+  tuple: OxideEnvTuple,
+  routes: readonly R[],
+): R[] {
+  if (!deploymentUsesRelay(tuple)) return [...routes]
+  const feeToken = bridgeUnderlying(tuple).toLowerCase()
+  const funded = routes.filter((route) => route.token.toLowerCase() === feeToken)
+  return funded.length > 0 ? funded : [...routes]
+}
 
 /**
  * The record whose deposit address the job publishes, or null once it is gone or moved. Records
@@ -198,7 +214,7 @@ export function rotationExecutor(
         intentData: encodeAddPasskeyIntentData(rotation.intent),
         proofs: encodeAddPasskeyProofs(rotation.signature),
         chainId: BigInt(config.l1ChainId),
-        routes,
+        routes: rotationSweepRoutes(tuple, routes),
       }
       const recovery = await noticeboardPostInteractions(
         wallet,

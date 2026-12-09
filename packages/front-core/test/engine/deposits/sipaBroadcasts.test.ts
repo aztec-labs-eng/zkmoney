@@ -447,6 +447,29 @@ describe("sipaBroadcasts", () => {
     expect(p.job(2)?.state).toBe("landed")
   })
 
+  it("ends a job whose calls fit no sponsored tx: it runs once, its operation fails, and the queue moves on", async () => {
+    const p = page()
+    await p.owe(1, registration)
+    await p.owe(2)
+    p.prover.next = new WalletError("deposit.broadcastTooLarge", "6 calls")
+    await p.drain()
+    clock += 24 * 60 * 60_000
+    await p.drain()
+
+    expect(p.prover.sent).toEqual([address(1), address(2)])
+    expect(p.job(1)).toBeUndefined()
+    expect(
+      p.operations.view
+        .get()
+        .records.map((op) => [op.state, op.failure?.code])
+        .sort(),
+    ).toEqual([
+      ["failed", "deposit.broadcastTooLarge"],
+      ["settled", undefined],
+    ])
+    expect(p.job(2)?.state).toBe("landed")
+  })
+
   it("saves the hash before the node can take the tx", async () => {
     const p = page()
     await p.owe(1)

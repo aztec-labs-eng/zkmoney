@@ -8,7 +8,12 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { deploymentUsesRelay, sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
+import {
+  bridgeUnderlying,
+  deploymentUsesRelay,
+  sipaFactoryFor,
+  sipaGenerationOf,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   RAIL_REGISTERED,
@@ -270,6 +275,9 @@ async function broadcastSipa(
       payer,
       sweep,
       sipaFactory,
+      // An address that holds more tokens than a tx has room for is published again while funds
+      // stay at it, and that publication names the rest.
+      fit: { first: bridgeUnderlying(tuple) },
     },
   )
   const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(

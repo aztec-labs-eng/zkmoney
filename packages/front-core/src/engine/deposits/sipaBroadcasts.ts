@@ -7,7 +7,7 @@
  * whether the broadcast already landed, and a failed one retries after a backoff, without end. Every
  * attempt runs as the job's Operation, which holds the hash the chain decides.
  */
-import { bestEffort, WalletError, toFailure } from "../errors"
+import { bestEffort, WalletError, toFailure, type Failure } from "../errors"
 import type { Database } from "../store/database"
 import type { Operations } from "../operations/operations"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
@@ -273,6 +273,9 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       if (err instanceof WalletError && err.code === "deposit.addressRetired") {
         // Nothing was lost and nothing is worth reporting: the owner moved on.
         await dropBroadcast(deps, job.address)
+      } else if (err instanceof WalletError && err.code === "deposit.broadcastTooLarge") {
+        // The same calls would not fit the next attempt's tx either. Nothing was sent.
+        await endBroadcast(deps, job.address, toFailure(err, "deposit.broadcastTooLarge"))
       } else if (current(job).state !== "sent") {
         // A sent job's tx may be on the node (a wait that timed out): the chain decides it.
         await store.apply(job.address, {
@@ -358,6 +361,28 @@ export function landBroadcast(
   return deps.db.write(async (w) => {
     await store.apply(job.address, { type: "broadcastLanded" }, w)
     if (job.operationId) await operations.apply(job.operationId, { type: "settled", at: now() }, w)
+  })
+}
+
+/**
+ * No attempt can publish the job: it leaves its record, so nothing runs it again and no other job waits behind it,
+ * and its Operation ends as failed with `failure`, in the same write.
+ */
+export function endBroadcast(
+  deps: BroadcastWrites,
+  address: string,
+  failure: Pick<Failure, "code">,
+): Promise<void> {
+  const { store, operations, now } = deps
+  return deps.db.write(async (w) => {
+    const operationId = broadcastJob(store.view.get().records, address)?.operationId
+    await store.apply(address, { type: "broadcastAbandoned" }, w)
+    if (operationId)
+      await operations.apply(
+        operationId,
+        { type: "failed", at: now(), failure: { code: failure.code } },
+        w,
+      )
   })
 }
 

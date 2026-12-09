@@ -1209,6 +1209,21 @@ export async function registrationSlice(
 }
 
 /**
+ * A registration broadcast's calls, for its claim's batch. Undefined when they fit no sponsored tx:
+ * the broadcast then goes out alone, as it does when the claim's batch has no room for it.
+ */
+export async function batchableBroadcastCalls(
+  build: () => Promise<ContractFunctionInteraction[]>,
+): Promise<ContractFunctionInteraction[] | undefined> {
+  try {
+    return await build()
+  } catch (err) {
+    if (err instanceof WalletError && err.code === "deposit.broadcastTooLarge") return undefined
+    throw err
+  }
+}
+
+/**
  * A ticket signup's registration broadcast, which its claim sends: in the claim's own batch
  * (`calls`, when `batched`), or `alone` ahead of it. A queued ledger job for the address is dropped,
  * since the claim sends it. One the ledger is proving or sent is waited out: undefined once it
@@ -1278,7 +1293,9 @@ async function registrationPublish(
     session: deps.session,
   }
   await cacheFreshClaim(sender, built.payload)
-  const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
+  const calls = batched
+    ? await batchableBroadcastCalls(() => registrationBroadcastCalls(sender, built.payload))
+    : undefined
   await own.replace()
   return {
     calls,

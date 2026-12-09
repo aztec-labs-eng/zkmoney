@@ -74,7 +74,9 @@ const {
   getCode,
   broadcasterArtifact,
   sipaDeploymentTable,
+  noticeboardPostInteractions,
 } = vi.hoisted(() => ({
+  noticeboardPostInteractions: vi.fn(),
   assertSubsidySweepsSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
   buildSipaSweepRelays: vi.fn(),
@@ -91,6 +93,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   buildSipaSweepRelays,
+  noticeboardPostInteractions,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   encodeRegistrationProofs: () => "0x",
@@ -200,6 +203,7 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     openTestSession()
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+    noticeboardPostInteractions.mockReset().mockResolvedValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     getCode.mockReset().mockResolvedValue(undefined)
     sipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
@@ -276,7 +280,15 @@ describe("createRegistrationBroadcaster funding tokens", () => {
 })
 
 describe("createRegistrationBroadcaster on a relay deployment", () => {
-  const SPONSORED = { sponsor: { address: RELAY.sponsor } }
+  /** Whether the account holds an allowance on the relay sponsor. Its first relay rides with `subscribe`. */
+  let subscribed: boolean
+  const SPONSORED = {
+    sponsor: {
+      address: RELAY.sponsor,
+      methods: { is_subscribed: () => ({ simulate: async () => ({ result: subscribed }) }) },
+    },
+    user: ACCOUNT,
+  }
   const REQUESTS = [{ id: `0x${"ab".repeat(32)}`, quote: { deadline: 1_800_082_800n } }]
   const mainnetTable = () => {
     const table = twoRows(MAINNET_DAI.toString())
@@ -299,6 +311,8 @@ describe("createRegistrationBroadcaster on a relay deployment", () => {
     openTestSession()
     feeTuple = { ...TUPLE, relay: RELAY }
     held = {}
+    subscribed = true
+    noticeboardPostInteractions.mockReset().mockResolvedValue([])
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     buildSipaSweepRelays.mockReset().mockResolvedValue({ interactions: [], requests: REQUESTS })
@@ -337,6 +351,17 @@ describe("createRegistrationBroadcaster on a relay deployment", () => {
 
     expect(tokens()).toEqual(
       [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map((token) => token.toString().toLowerCase()),
+    )
+  })
+
+  it("names the fee token and the next of the table when a first relay has room for two sweeps", async () => {
+    // The event, `subscribe` and a recovery post leave two of a sponsored tx's five calls.
+    subscribed = false
+    noticeboardPostInteractions.mockResolvedValue([{ request: async () => ({ calls: [] }) }])
+    await broadcaster(Network.MAINNET)(PAYLOAD as never)
+
+    expect(tokens()).toEqual(
+      [MAINNET_DAI, MAINNET_USDC].map((token) => token.toString().toLowerCase()),
     )
   })
 

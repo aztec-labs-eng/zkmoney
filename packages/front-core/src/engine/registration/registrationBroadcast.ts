@@ -131,7 +131,9 @@ export async function registrationBroadcastCalls(
  * {@link registrationBroadcastCalls} with the relay requests the calls make on a relay deployment.
  * A relay runs each sweep at once and takes one call per token, so there the calls name the tokens
  * the address holds enough of. An address that holds none yet, such as one a payment link funds
- * in the publishing tx, names every token its table accepts.
+ * in the publishing tx, names the tokens its table accepts: as many as the tx has room for, the
+ * fee token first. The registration's rail pays for one tx, so a token left out is not swept by
+ * a later one.
  */
 async function registrationPublication(
   deps: Omit<RegistrationBroadcasterDeps, "handle">,
@@ -205,6 +207,7 @@ async function registrationPublication(
     payer: deps.account.getAddress(),
     sweep,
     riding: recovery.length,
+    fit: { first: bridgeUnderlying(tuple) },
   })
   return { ...published, interactions: [...published.interactions, ...recovery] }
 }
