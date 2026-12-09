@@ -9,6 +9,7 @@ export type {
   WithdrawalProvenance,
   WithdrawalDeployment,
   WithdrawalRecord,
+  WithdrawalRelayExit,
 } from "./types"
 
 export {
