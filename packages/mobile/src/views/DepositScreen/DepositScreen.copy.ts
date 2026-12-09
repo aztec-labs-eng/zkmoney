@@ -1,6 +1,6 @@
 /**
  * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
- * `{sent}` and `{credited}` figures.
+ * `{sent}` and `{credited}` figures, `{tab}` the name of a tab in the tab bar.
  */
 export const copy = {
   title: "Add money",
@@ -10,7 +10,7 @@ export const copy = {
   copy: "Copy address",
   copyAgain: "Copy address again",
   copied: "Copied",
-  backToWallet: "Back to wallet",
+  backTo: "Back to {tab}",
   minutes: "About {minutes} min",
   minutesLeft: "About {minutes} min left",
   arrivesIn: "Arrives in",

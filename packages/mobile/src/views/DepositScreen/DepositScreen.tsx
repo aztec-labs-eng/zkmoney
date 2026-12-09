@@ -32,14 +32,16 @@ interface Props {
   token: DepositToken
   /** Back to Add money, where the token was picked. */
   onBack(): void
-  /** Back to the tab Add money opened over, once the deposit is on its way. */
-  onWallet(): void
+  /** The name of the tab Add money opened over, which the button after the deposit names. */
+  tabName: string
+  /** Back to that tab, once the deposit is on its way. */
+  onTab(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack, onWallet, testNetwork }: Props) {
+export function DepositScreen({ engine, token, onBack, tabName, onTab, testNetwork }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -166,7 +168,7 @@ export function DepositScreen({ engine, token, onBack, onWallet, testNetwork }: 
             />
           </View>
           <View style={styles.button}>
-            <Button title={copy.backToWallet} onPress={onWallet} />
+            <Button title={fill(copy.backTo, { tab: tabName })} onPress={onTab} />
           </View>
         </Card>
       )}

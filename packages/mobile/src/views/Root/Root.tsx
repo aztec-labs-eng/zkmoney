@@ -1098,7 +1098,8 @@ export function Root({
                   engine={engine}
                   token={depositToken}
                   onBack={() => open("addFunds")}
-                  onWallet={() => open(bar)}
+                  tabName={shellCopy.nav[bar]}
+                  onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
               )}
