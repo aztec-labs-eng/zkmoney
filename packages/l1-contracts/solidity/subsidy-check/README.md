@@ -12,7 +12,7 @@ CI runs it in the package's `check:forge`.
 
 ## Terms
 
-This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-periphery/subsidy.md#terms) and of [Payout and profit](../../../../internal-docs/oxide-periphery/relayer.md#payout-and-profit), and these terms:
+This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-periphery/subsidy.md#terms), and these terms:
 
 - **Required payout**: the smallest payout that `OperationExecutor` accepts, `gasToCover × tx.gasprice` in the payout token, rounded up.
 - **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
@@ -72,7 +72,7 @@ About the measurements:
 - Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token. A withdrawal row has an Outbox path of 20 levels, and a recipient and a gas share recipient that hold nothing.
 - Each fork suite runs with `forge-config: default.isolate = true`, so forge runs each call as its own transaction: it charges the base gas, the calldata gas and the cold accounts as the chain does, and the transaction gas is the gas used less the capped refund. Without isolation, an account that the test touched before the relay stays warm, because `vm.cool` makes only the storage cold. `setUp` fails when the suite does not run isolated.
 - The chain cover of a row is the transaction gas plus `relayerCalldataPadding`.
-- The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../../../internal-docs/oxide-periphery/relayer.md#evaluation-sequence)). The settlements check this.
+- The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds. The settlements check this.
 - The withdrawal executor can hold the bridge token, USDT and WETH when a withdrawal runs, because anyone can send tokens to it. These variants have their own rows (`donated`).
 - A withdrawal with a zero tip and a USDC withdrawal that leaves PSM dust are not variants. A withdrawal pays the wallet tip, which is more than zero. The dust changes only the amount of the tip transfer.
 - A USDC or USDT sweep of a SIPA that already holds DAI is not a variant (`idleDai`). It occurs only when someone sends DAI to the SIPA outside the intended deposit flow, and it is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains.
@@ -106,7 +106,7 @@ To add a flow, add its row to `gas.json` and the seed row that routes it, then r
 
 ## Settlements on the fork
 
-The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol`, which `gen.py` also writes, relays each flow on the mainnet fork at the production config, the way the relayer does. `test/subsidy-check/fork/RelayerCoverRule.sol` is a port of the relayer's [evaluation sequence](../../../../internal-docs/oxide-periphery/relayer.md#evaluation-sequence). These tests use real gas, so their results can be different from the corner tests. Each flow has two tests:
+The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol`, which `gen.py` also writes, relays each flow on the mainnet fork at the production config, the way the relayer does. `test/subsidy-check/fork/RelayerCoverRule.sol` is a port of the relayer's evaluation sequence. These tests use real gas, so their results can be different from the corner tests. Each flow has two tests:
 
 - **Settlement**: the relayer sends the flow at its first gas limit, as the gas rows assume, and the flow is live at the fork's ETH price and at the target. A flow that fails is a known gap in `flows.SETTLEMENT_GAP_FLOWS`. The test of a gap states whether the relayer sends it, and `flows.DEFERRED_GAP_FLOWS` lists the gaps that it defers. Each settlement fixture applies `test/subsidy-check/fork/SettlementRules.sol`: a flow that the relayer sends clears its quoted cost by 1 token-wei, and its cover at the first gas limit is inside its gas row.
 - **Farming**: a relayer that holds the payout token relays the flow. Its gain is the subsidy at the token's real value, less the gas cost. The fee nets out, because the farmer is both the depositor and the relayer. The farmer relays at the gas price where the subsidy of its priced gas reaches the cap, where its gain is largest. `SettlementRules.sol` calculates this price and requires that the farmer gets the cap. The gain must be 0 or less. A flow that gains is a known gap in `flows.FARMING_GAP_FLOWS`.
