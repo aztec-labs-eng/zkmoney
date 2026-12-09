@@ -225,6 +225,7 @@ export async function createWebMetadataMigration(params: {
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     client,
     scans: pageChain.scans,
+    relay: pageChain.sponsoredRelay,
     secretKey: keys.secretKey,
     key,
     activity: UpgradeActivity.get(platform.storage.account),

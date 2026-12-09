@@ -11,6 +11,7 @@ type RecordSigner = (userOpHash: Hex, expectedStateHash: Hex) => Promise<unknown
 const h = vi.hoisted(() => ({
   services: [] as Array<{ signRecordUpdate: RecordSigner }>,
   accountRecordState: vi.fn(async () => "other"),
+  context: vi.fn(async (..._args: unknown[]) => ({})),
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -25,7 +26,7 @@ vi.mock("@obsidion/sdk", () => ({
     nameRegistry: "0x3",
     rollupVersion: "7",
   }),
-  metadataMigrationContext: async () => ({}),
+  metadataMigrationContext: h.context,
   readNameClaimLog: vi.fn(),
   accountRecordState: h.accountRecordState,
   SipaSelfResolver: class {
@@ -136,6 +137,58 @@ describe("the migration session's approvals", () => {
     // The record moved and the nonce did not: the same user operation hash asks again.
     await (await compose(storage, alice)).record(userOpHash, `0x${"dd".repeat(32)}`)
     expect(alice.record).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the migration session's relay", () => {
+  const RELAY = { sponsor: "0xsponsor", ledger: "0xledger" }
+  const session = (current: object, relay?: (...args: unknown[]) => Promise<unknown>) => {
+    const wallet = {}
+    return {
+      wallet,
+      made: createMetadataMigrationSession({
+        wallet: wallet as never,
+        account: { getAddress: () => "0xl2" } as never,
+        contracts: {} as never,
+        tokenService: {} as never,
+        current: { portal: "0xportal", ...current } as never,
+        secretKey: {} as never,
+        client: {} as never,
+        scans: { operatorRecords: () => ({ read: async () => [] }) },
+        ...(relay ? { relay: relay as never } : {}),
+        storage: memory(),
+        lock: (fn) => fn(),
+        key: "run",
+        passkey: {
+          publicKey: { qx: "0x01", qy: "0x02" } as never,
+          signChallenge: (async () => ({})) as never,
+        },
+        deposits: { get: async () => undefined } as never,
+        source: async () => ({} as never),
+      }),
+    }
+  }
+
+  it("binds the destination's sponsor, registered for the account, to the run", async () => {
+    const sponsored = { sponsor: "registered" }
+    const relay = vi.fn(async () => sponsored)
+    h.context.mockClear()
+
+    const { wallet, made } = session({ relay: RELAY }, relay)
+    await made
+
+    expect(relay).toHaveBeenCalledWith(wallet, RELAY, "0xl2")
+    expect(h.context.mock.calls[0]![4]).toBe(sponsored)
+  })
+
+  it("registers no sponsor for a destination that broadcasts", async () => {
+    const relay = vi.fn(async () => ({}))
+    h.context.mockClear()
+
+    await session({}, relay).made
+
+    expect(relay).not.toHaveBeenCalled()
+    expect(h.context.mock.calls[0]![4]).toBeUndefined()
   })
 })
 

@@ -44,6 +44,7 @@ import {
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
 import { bestEffort, WalletError } from "../../engine/errors"
+import type { SponsoredRelays } from "../../engine/relay/sponsoredRelays"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -58,6 +59,8 @@ export interface MetadataMigrationSessionOptions {
   secretKey: Fr
   client: PublicClient
   scans: DeploymentScans
+  /** Registers the destination's relay sponsor. A destination that relays its L1 calls needs it. */
+  relay?: SponsoredRelays
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
@@ -79,6 +82,7 @@ export interface MetadataMigrationSessionOptions {
       | "registered"
       | "bootstrap"
       | "broadcaster"
+      | "relay"
       | "selfResolver"
       | "token"
       | "owner"
@@ -181,8 +185,12 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)
+  const user = o.account.getAddress()
+  // The destination's sponsor pays for the run's L1 calls from the account's allowance.
+  const relay =
+    o.current.relay && o.relay ? await o.relay(o.wallet, o.current.relay, user) : undefined
   const context = {
-    ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, o.account.getAddress())),
+    ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, user, relay)),
     selfResolver,
     owner,
     destination,
