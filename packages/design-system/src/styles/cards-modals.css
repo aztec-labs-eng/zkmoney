@@ -955,7 +955,7 @@
   width: min(280px, calc(100vw - 64px));
   padding: 12px 14px;
   border-radius: var(--radius-12);
-  background: #2b2b2b;
+  background: var(--surface-sheet-float);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   font-size: 12px;
   line-height: normal;

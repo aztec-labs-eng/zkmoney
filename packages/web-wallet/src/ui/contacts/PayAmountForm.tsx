@@ -2,7 +2,13 @@ import { amountError, decimalInput } from "../parts/format"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import balanceCopy from "../parts/balance.copy"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
+import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useOpenSession } from "../../session/session"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import copy from "@obsidion/wallet-features/contacts/PayAmountForm.copy"
+import confirmCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 
 export function PayAmountForm({
   amount,
@@ -18,6 +24,7 @@ export function PayAmountForm({
   onNote,
   onContinue,
   submitLabel,
+  sends,
 }: {
   amount: string
   note: string
@@ -34,10 +41,22 @@ export function PayAmountForm({
   onNote: (value: string) => void
   onContinue: () => void
   submitLabel?: string
+  /** The form is the send's last step: its button asks for the passkey, once the rail is up. */
+  sends?: { ready: boolean; busy: boolean }
 }) {
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
+  const unsponsored = useSponsoredActionBlock(!!sends)
   const checking = isSend && balanceUnconfirmed
-  const blocked = !validAmount || overspent || !!limitError || checking
+  const held = !!sends && (!sends.ready || sends.busy || !!unsponsored)
+  const blocked = !validAmount || overspent || !!limitError || checking || held
   const go = () => !blocked && onContinue()
+  const label = sends?.busy
+    ? busyLabel
+    : sends && !sends.ready
+    ? confirmCopy.connecting
+    : checking
+    ? balanceCopy.checking
+    : submitLabel ?? (isSend ? copy.send : copy.request)
   return (
     <div className="ww-pay__form">
       <div className="ww-pay__field">
@@ -78,11 +97,9 @@ export function PayAmountForm({
         onChange={(v) => onNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
         onSubmit={go}
       />
-      <PrimaryGradientButton
-        title={checking ? balanceCopy.checking : submitLabel ?? (isSend ? copy.send : copy.request)}
-        isDisabled={blocked}
-        onClick={onContinue}
-      />
+      {sends && <SponsoredActionNotice reason={unsponsored} />}
+      {sends && <LocalPasskeyHint />}
+      <PrimaryGradientButton title={label} isDisabled={blocked} onClick={onContinue} />
     </div>
   )
 }

@@ -17,7 +17,7 @@ export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
     icon: <CoinIcon token={{ icon: face.icon }} size={COIN} />,
     title: face.title,
     ...(face.subtitle === undefined ? {} : { detail: face.subtitle }),
-    trailing: face.rate && <RatePill size="sm" label={face.rate} />,
+    badge: face.rate && <RatePill size="xs" label={face.rate} />,
   }
 }
 

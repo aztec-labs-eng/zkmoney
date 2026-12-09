@@ -84,7 +84,14 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     const watch = new ResizeObserver(place)
     watch.observe(el)
     watch.observe(document.documentElement)
-    return () => watch.disconnect()
+    // The bar marks a wrap after its own measure, often with no size change left for `watch` to see.
+    const bar = el.closest(".zkm-top-bar")
+    const marks = new MutationObserver(place)
+    if (bar) marks.observe(bar, { attributes: true, attributeFilter: ["class"] })
+    return () => {
+      watch.disconnect()
+      marks.disconnect()
+    }
   }, [pinnable, notice?.line, subject, hint])
   const pinned = pinnable && pin !== undefined
 

@@ -11,4 +11,6 @@ export default {
   checking: "Checking @{handle}…",
   payTag: "Pay @{handle}",
   payExternal: "Pay with an Ethereum wallet instead",
+  /** The passkey banner of a send: what the passkey approves. */
+  passkeySend: "Confirm with your passkey to send {amount} to @{handle}.",
 } as const

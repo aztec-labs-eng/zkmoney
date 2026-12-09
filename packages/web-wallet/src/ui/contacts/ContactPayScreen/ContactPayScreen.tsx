@@ -1,7 +1,7 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { floorToCents, parseAmount } from "../../parts/format"
+import { floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../parts/Modal"
 import { useState } from "react"
@@ -133,7 +133,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           <span className="ww-pay__title">{copy.requestSent}</span>
         </div>
       ) : phase === "working" && isSend ? (
-        <OperationHandOff onLeave={flow.leave} />
+        <OperationHandOff
+          onLeave={flow.leave}
+          note={fmt(copy.passkeySend, { amount: usd(parsed), handle })}
+        />
       ) : phase === "working" ? (
         <PayWorking beat="preparing" title={copy.sendingRequest} note={null} />
       ) : (
@@ -169,8 +172,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               validAmount={validAmount}
               onAmount={setAmount}
               onNote={setNote}
-              onContinue={flow.toConfirm}
+              onContinue={paying || !isSend ? flow.toConfirm : () => void flow.sendNow()}
               submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
+              sends={paying || !isSend ? undefined : { ready, busy }}
             />
           )}
 

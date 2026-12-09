@@ -38,7 +38,7 @@
   overflow: hidden;
   border: 0;
   border-radius: 0 0 var(--radius-16) var(--radius-16);
-  background: var(--surface-raised);
+  background: var(--surface-sheet-float);
   box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
   font-family: var(--font-body);
   font-size: 14px;

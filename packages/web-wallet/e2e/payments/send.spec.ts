@@ -61,15 +61,15 @@ async function sendToTag(page: Page, tag: string, amount: number) {
     .click({ timeout: 60_000 })
   await expect(page.getByText(`@${tag}`).first()).toBeVisible({ timeout: 30_000 })
 
-  // Send: amount → confirm. The screen hands off at the passkey ceremony, so the proof and the
-  // mine happen with no UI attached and the assertions that follow are on state, not on a spinner.
+  // Send: the amount, then the passkey. The screen hands off at the passkey ceremony, so the proof
+  // and the mine happen with no UI attached and the assertions that follow are on state, not on a
+  // spinner.
   await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(String(amount))
   await page.getByLabel("Add note (optional)").fill("e2e dinner")
-  await page.getByRole("button", { name: "Send money" }).click()
-  const confirm = page.getByRole("dialog").getByRole("button", { name: "Send", exact: true })
-  await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  await confirm.click()
+  const send = page.getByRole("dialog").getByRole("button", { name: "Send money" })
+  await expect(send).toBeEnabled({ timeout: 120_000 })
+  await send.click()
 }
 
 test("send: a tag resolved from the registry is paid over the sponsored rail", async ({

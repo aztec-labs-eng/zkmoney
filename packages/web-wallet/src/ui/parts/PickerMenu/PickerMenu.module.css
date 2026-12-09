@@ -16,12 +16,13 @@
   overscroll-behavior: contain;
   pointer-events: auto;
 }
-/* Rows run edge to edge, so a hovered or chosen row fills the menu's width. */
+/* Rows run edge to edge, so a hovered or chosen row fills the menu's width. Inside the menu's 1px
+   border, a row's 15px puts its icon 16px in, under the card the menu hangs from. */
 .menu [role="listbox"] {
   gap: 0;
 }
 .menu [role="option"] {
-  padding: 12px 16px;
+  padding: 12px 15px;
   border-radius: 0;
 }
 .menu [role="option"]:hover,
