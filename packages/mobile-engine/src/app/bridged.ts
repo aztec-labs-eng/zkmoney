@@ -1,16 +1,19 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadRecords,
   normalizeTag,
   requestAmountBucket,
+  savingsMoveFigure,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
   type OperationRecord,
   type PaylinkRecord,
   type QueryEntry,
+  type Session,
 } from "@obsidion/front-core/headless"
 import {
   sendToContact,
@@ -30,6 +33,7 @@ import {
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
+import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
 import { withdrawalSwap, type PayoutReads } from "./withdraw"
 
@@ -41,7 +45,7 @@ export const FEE_READ_MS = 15_000
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
  * names it, before its passkey prompt. `about` says what the payment moves when its params don't:
- * a claim's or a cancel's amount is the link's.
+ * a claim's or a cancel's amount is the link's, and a Savings move's direction.
  */
 export interface BridgedPayment<K extends BusyWork> {
   flow: string
@@ -51,7 +55,7 @@ export interface BridgedPayment<K extends BusyWork> {
     /** Holds the payment at its passkey until it resolves (`sendToContact`'s `confirmGate`). */
     gate?: Promise<unknown>,
   ): Promise<BridgedActions[K]["result"]>
-  about?(params: BridgedActions[K]["params"]): { amount: string; tag?: string }
+  about?(params: BridgedActions[K]["params"]): Pick<PaymentRun, "amount" | "tag" | "move">
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -117,22 +121,33 @@ const WORK: Record<string, BusyWork> = {
   "withdraw": "withdraw",
   "paylink-claim": "claimPaylink",
   "paylink-reclaim": "cancelPaylink",
+  "savings": "moveSavings",
 }
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
  * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
- * send that paid a request pins the account it paid, so Try again pays that account or nothing.
+ * send that paid a request pins the account it paid, so Try again pays that account or nothing. A
+ * Savings move's burn names its move, which says what it took from or gave the wallet.
  */
 async function paidBy(
-  session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
+  session: Pick<CreateLinkSession, "paylinks"> &
+    Pick<WithdrawSession, "withdrawals"> &
+    Pick<Session, "moves">,
   op: OperationRecord,
 ): Promise<
-  Pick<PaymentRun, "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address"> | undefined
+  | Pick<PaymentRun, "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "move">
+  | undefined
 > {
-  if (op.flow === "withdraw") {
+  if (op.flow === "withdraw" || op.flow === "savings") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
-    return record && { amount: record.amount, address: record.recipient }
+    if (op.flow === "withdraw")
+      return record && { amount: record.amount, address: record.recipient }
+    const move = record && (await session.moves.get(record.localId))
+    const figure = move && savingsMoveFigure(move, "main")
+    return move && figure !== undefined
+      ? { amount: formatUnits(figure, DEFAULT_DECIMALS), move: move.direction }
+      : undefined
   }
   if (op.kind === "send") {
     const { amountAtomic, token, to, toTag, requestId } = op.payload
@@ -157,7 +172,11 @@ async function paidBy(
 }
 
 export function bridgedSession(
-  session: SendSession & CreateLinkSession & WithdrawSession,
+  session: SendSession &
+    CreateLinkSession &
+    WithdrawSession &
+    SavingsMoveSession &
+    Pick<Session, "moves">,
   deps: BridgedDeps,
 ): BridgedSession {
   return {
@@ -302,6 +321,11 @@ export function bridgedSession(
           void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
           return { txHash: record.l2TxHash }
         },
+      },
+      moveSavings: {
+        flow: "savings",
+        run: (move) => moveSavings(session, move),
+        about: ({ amount, direction }) => ({ amount, move: direction }),
       },
     },
   }

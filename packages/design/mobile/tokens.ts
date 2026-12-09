@@ -378,4 +378,5 @@ export const type = {
   fine: text("app-fine"),
   fineMed: text("app-fine-med"),
   micro: text("app-micro"),
+  nano: text("app-nano"),
 } as const
