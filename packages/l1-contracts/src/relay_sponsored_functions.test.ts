@@ -60,6 +60,11 @@ describe('RELAY_SPONSORED_FUNCTIONS', () => {
     expect(call.selector).toBe(relaySponsoredSelector(withdraw4));
   });
 
+  it('pays for a stablecoin payout swapped to USDT through withdraw4, not only a plain one', () => {
+    const withdraw4 = RELAY_SPONSORED_FUNCTIONS.find(fn => fn.signature.startsWith('withdraw4('))!;
+    expect(withdraw4.gasLimit).toBe(650_000n);
+  });
+
   it('sponsors each function of a target once', () => {
     const keys = RELAY_SPONSORED_FUNCTIONS.map(fn => `${fn.target}:${relaySponsoredSelectorHex(fn)}`);
     expect(new Set(keys).size).toBe(keys.length);

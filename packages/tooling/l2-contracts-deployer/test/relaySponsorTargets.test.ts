@@ -76,7 +76,7 @@ describe("sponsoredLimits", () => {
       })),
     )
     const withdraw4 = limits.find((limit) => limit.signature.startsWith("withdraw4("))!
-    expect(withdraw4).toMatchObject({ address: A("a1"), selector: 0x4d20e669, gasLimit: 250_000n })
+    expect(withdraw4).toMatchObject({ address: A("a1"), selector: 0x4d20e669, gasLimit: 650_000n })
   })
 
   it("leaves an open target out unless it is named", () => {

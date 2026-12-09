@@ -41,11 +41,13 @@ const USER_OPERATION = '(address,uint256,bytes,bytes,bytes32,uint256,bytes32,byt
  * selector and nothing else, so each function here has one address per deployment and checks its own arguments.
  */
 export const RELAY_SPONSORED_FUNCTIONS: readonly RelaySponsoredFunction[] = [
-  // Withdrawals. A plain `withdraw4` used 166k gas, and a `withdraw32` of 12 transfers used 480k.
+  // Withdrawals. A plain `withdraw4` used 166k gas, and a `withdraw32` of 12 transfers used 480k. The stablecoin
+  // executor's payload also fits `withdraw4`, so its limit covers a payout swapped to USDT with a gas share of ETH:
+  // the route's and the gas share's ceilings of `StablecoinWithdrawalSubsidy`, plus the adapter's frame.
   {
     target: 'exitAdapter',
     signature: `withdraw4(${WITHDRAWAL},bytes32[4],${WITNESS})`,
-    gasLimit: 250_000n,
+    gasLimit: 650_000n,
   },
   {
     target: 'exitAdapter',
