@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { reviewRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { ReviewCommentController } from '../comments/commentController';
 import { ApplyRequest, ReviewThread, ThreadStage } from '../types';
@@ -12,8 +11,7 @@ interface ActionItem extends vscode.QuickPickItem {
     reply?: boolean;
 }
 
-async function revealThread(thread: ReviewThread, workspaceUri?: vscode.Uri): Promise<void> {
-    if (!workspaceUri) { return; }
+async function revealThread(thread: ReviewThread, workspaceUri: vscode.Uri): Promise<void> {
     const fileUri = vscode.Uri.joinPath(workspaceUri, thread.filePath);
     const pos = new vscode.Position(thread.startLine, 0);
     try {
@@ -37,6 +35,7 @@ async function revealThread(thread: ReviewThread, workspaceUri?: vscode.Uri): Pr
 export async function runStepThrough(
     storageService: StorageService,
     commentController: ReviewCommentController,
+    workspaceUri: vscode.Uri,
     refreshViews: () => void,
     ownUser: string,
 ): Promise<void> {
@@ -53,7 +52,6 @@ export async function runStepThrough(
         return;
     }
 
-    const workspaceUri = reviewRoot();
     const total = queue.length;
 
     for (let i = 0; i < total; i++) {

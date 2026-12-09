@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { reviewRoot } from "../reviewRoot";
 import * as cp from "child_process";
 import * as fs from "fs";
 import * as os from "os";
@@ -44,9 +43,11 @@ export class GitService {
   // Ends initialize()'s wait for the repository, when the service is disposed first.
   private stopWaiting: (() => void) | undefined;
 
-  constructor(private context: vscode.ExtensionContext) {
-    this.workspaceRoot =
-      reviewRoot()?.fsPath ?? "";
+  constructor(
+    private context: vscode.ExtensionContext,
+    workspaceRoot: string,
+  ) {
+    this.workspaceRoot = workspaceRoot;
   }
 
   async initialize(): Promise<boolean> {
