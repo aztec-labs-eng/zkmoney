@@ -311,6 +311,8 @@ export const errorCatalog = {
   "deposit.sendHeld": { ...failure, words: copy["deposit.sendHeld"] },
   "deposit.holdUnsaved": { ...failure, words: copy["deposit.holdUnsaved"] },
   "deposit.broadcastFailed": { ...failure, words: copy["deposit.broadcastFailed"] },
+  "deposit.broadcastTooLarge": failure,
+  "deposit.sweepUnsponsored": failure,
   "deposit.claimUnfinished": failure,
   "deposit.addressRetired": { ...failure, words: copy["deposit.addressRetired"] },
   "deposit.addressUnpublished": { ...failure, words: copy["deposit.addressUnpublished"] },

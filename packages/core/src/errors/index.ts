@@ -279,6 +279,10 @@ export type ErrorCode =
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
+  /** A relay deployment's broadcast needs more calls than one sponsored tx carries; `detail` counts them. */
+  | "deposit.broadcastTooLarge"
+  /** A relay deployment's sponsor pays for no call that sweeps the address, such as a legacy SIPA's deploy. */
+  | "deposit.sweepUnsponsored"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
   | "deposit.addressRetired"
