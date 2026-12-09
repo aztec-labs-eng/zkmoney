@@ -37,7 +37,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildSipaSweepRelays } from '../../sdk/src/services/sipa/sipaIntents.js';
 import { setDepositSubsidyConfig } from './test_utils/deposit/deposit_l1.js';
 import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
-import { holdL1BaseFee } from './test_utils/l1/gas.js';
+import { holdL1BaseFee, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
@@ -64,12 +64,19 @@ const SIPA_DEPOSIT = 2n * TOKEN;
 const SUBSIDY = { targetRelayerProfit: TOKEN / 4n, maxSubsidyPerOperation: 100n * TOKEN, minCreditedAmount: 0n };
 const SUBSIDY_POT = 100n * TOKEN;
 
-/** The AZTEC the sponsor holds on the ledger, and what one subscriber can spend of it. */
-const SPONSOR_FUNDING = 4_000n * AZTEC;
-const ALLOWANCE = 2_000n * AZTEC;
-const TIP_CAPS = { maxRelayTip: 500n * AZTEC, maxLatencyTip: 500n * AZTEC };
-/** The sponsor's limit for a sweep through the deposit subsidy, above what the SDK asks for one. */
-const SWEEP_MAX_GAS_LIMIT = 1_200_000n;
+/**
+ * The AZTEC the sponsor holds on the ledger, and what one subscriber can spend of it. At the suite's base fee a unit
+ * of L1 gas costs 0.002 AZTEC, so a sweep's 550k gas limit with its price headroom takes 2,200 AZTEC of an allowance.
+ */
+const SPONSOR_FUNDING = 12_000n * AZTEC;
+const ALLOWANCE = 10_000n * AZTEC;
+const TIP_CAPS = { maxRelayTip: 2_000n * AZTEC, maxLatencyTip: 2_000n * AZTEC };
+/**
+ * The sponsor's limit for a sweep through this portal's deposit subsidy, which bounds the limit the SDK asks for. A
+ * first sweep of the portal's token uses about 286k gas. The relayer counts a request's whole gas limit as its cost,
+ * so a limit far above the use would hold the sweep back until the proof.
+ */
+const SWEEP_MAX_GAS_LIMIT = 330_000n;
 
 /**
  * The L1 base fee that the relay requests are quoted and run at. Without a hold, the suite's near-empty blocks take
@@ -166,6 +173,9 @@ describe('e2e_relay_sponsored', () => {
     await portal.depositAndStore(alice, L2_DEPOSIT);
     await relay.passSponsorChangeDelay();
 
+    // The Aztec L1 deploy pays tips of about 50 gwei. The relayer bids the recent tip, so blocks without tips come
+    // first: the relayer then bids anvil's 1 gwei floor, a twentieth of the base fee.
+    await setNextL1BaseFee(rollupSetup, L1_BASE_FEE_WEI, { mine: true });
     releaseBaseFee = await holdL1BaseFee(rollupSetup, L1_BASE_FEE_WEI);
     relay.startRelayer();
   }, TIMEOUT);
