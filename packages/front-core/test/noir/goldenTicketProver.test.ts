@@ -2,15 +2,17 @@
 import { describe, expect, it, vi } from "vitest"
 import { browserGoldenTicketProver } from "../../src/noir/goldenTicketProver"
 
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => ({
-  default: async () => {},
-  compressWitness: () => new Uint8Array([1]),
-  executeCircuit: async () => new Map(),
+const h = vi.hoisted(() => ({
+  acvm: {
+    default: async () => {},
+    compressWitness: () => new Uint8Array([1]),
+    executeCircuit: async () => new Map(),
+  },
+  abi: { default: async () => {}, abiEncode: () => new Map() },
 }))
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => ({
-  default: async () => {},
-  abiEncode: () => new Map(),
-}))
+
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: the base mocked web's noirProver.ts here; abiEncode and executeCircuit take no seam
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: the base mocked web's noirProver.ts here; abiEncode and executeCircuit take no seam
 
 describe("browserGoldenTicketProver", () => {
   it("reports the phases a failed proof finished and still fails", async () => {

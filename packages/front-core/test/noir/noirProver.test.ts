@@ -5,32 +5,34 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({
-  initACVM: vi.fn(async () => {}),
-  initABI: vi.fn(async () => {}),
-  api: { destroy: vi.fn(async () => {}) },
-  backend: vi.fn(),
-  generateProof: vi.fn(async () => ({ proof: new Uint8Array([7]), publicInputs: ["0x1"] })),
-  backends: [] as unknown[],
-}))
+const h = vi.hoisted(() => {
+  const initACVM = vi.fn(async () => {})
+  const backends: unknown[] = []
+  return {
+    initACVM,
+    api: { destroy: vi.fn(async () => {}) },
+    backend: vi.fn(),
+    backends,
+    acvm: {
+      default: initACVM,
+      compressWitness: () => new Uint8Array([1]),
+      executeCircuit: async () => new Map(),
+    },
+    abi: { default: async () => {}, abiEncode: () => new Map() },
+    bb: {
+      UltraHonkBackend: class {
+        constructor(_bytecode: string, api: unknown) {
+          backends.push(api)
+        }
+        generateProof = async () => ({ proof: new Uint8Array([7]), publicInputs: ["0x1"] })
+      },
+    },
+  }
+})
 
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => ({
-  default: h.initACVM,
-  compressWitness: () => new Uint8Array([1]),
-  executeCircuit: async () => new Map(),
-}))
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => ({
-  default: h.initABI,
-  abiEncode: () => new Map(),
-}))
-vi.mock("@aztec-foundation/bb.js", () => ({
-  UltraHonkBackend: class {
-    constructor(_bytecode: string, api: unknown) {
-      h.backends.push(api)
-    }
-    generateProof = h.generateProof
-  },
-}))
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: moved with this file from web-wallet's test/platform
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: moved with this file from web-wallet's test/platform
+vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: moved with this file from web-wallet's test/platform
 
 const CIRCUIT = { bytecode: btoa("bytecode"), abi: {} }
 

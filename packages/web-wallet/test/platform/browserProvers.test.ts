@@ -7,23 +7,28 @@ import { pageNoirWasm } from "@obsidion/front-core/noir"
 import { browserProvers } from "../../src/platform/browserPlatform"
 import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
 
-const h = vi.hoisted(() => ({ initSingleton: vi.fn() }))
+const h = vi.hoisted(() => {
+  const initSingleton = vi.fn()
+  return {
+    initSingleton,
+    acvm: {
+      default: async () => {},
+      compressWitness: () => new Uint8Array([1]),
+      executeCircuit: async () => new Map(),
+    },
+    abi: { default: async () => {}, abiEncode: () => new Map() },
+    bb: {
+      Barretenberg: { initSingleton },
+      UltraHonkBackend: class {
+        generateProof = async () => ({ proof: new Uint8Array([7]), publicInputs: ["0x1"] })
+      },
+    },
+  }
+})
 
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => ({
-  default: async () => {},
-  compressWitness: () => new Uint8Array([1]),
-  executeCircuit: async () => new Map(),
-}))
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => ({
-  default: async () => {},
-  abiEncode: () => new Map(),
-}))
-vi.mock("@aztec-foundation/bb.js", () => ({
-  Barretenberg: { initSingleton: h.initSingleton },
-  UltraHonkBackend: class {
-    generateProof = async () => ({ proof: new Uint8Array([7]), publicInputs: ["0x1"] })
-  },
-}))
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: the base mocked it in web's noirProver.test.ts, whose Mac cases moved here
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: the base mocked it in web's noirProver.test.ts, whose Mac cases moved here
+vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: the base mocked it in web's noirProver.test.ts, whose Mac cases moved here
 
 /** The settings of every bb.js start a ticket proof and the warm-up before it made. */
 async function startsOnPage() {
