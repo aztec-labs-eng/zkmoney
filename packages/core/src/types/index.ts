@@ -308,6 +308,25 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
   /** The SIPA contract sets earlier publishes of this entry served, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
+  /**
+   * The deployment's relay contracts. With them the wallet requests its L1 calls through the relay sponsor. Without
+   * them it broadcasts L1 operations through {@link OxideEnvTuple.l2Broadcaster}.
+   */
+  relay?: Readonly<OxideRelay>
+}
+
+/** The contracts of the relay a deployment uses: one entry's `relay` section. */
+export interface OxideRelay {
+  /** The L2 RelayLedger that keeps the sponsor's balance and sends each request to the vault. */
+  ledger: string
+  /** The L2 RelaySponsor that pays for the wallet's requests: the ledger's `app`. */
+  sponsor: string
+  /** The L1 RelayVault that pays relayers. */
+  vault: string
+  /** The L1 RelayExecutor that runs each requested call: the `msg.sender` its target sees. */
+  executor: string
+  /** The L1 adapter that a relayed withdrawal targets. Absent until the deployment serves relayed withdrawals. */
+  exitAdapter?: string
 }
 
 /**

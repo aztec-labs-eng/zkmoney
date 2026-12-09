@@ -18,6 +18,7 @@ import type {
   OxideEnvProfile,
   OxideEnvTuple,
   OxideFeature,
+  OxideRelay,
   OxideTokenImmutablesData,
 } from "../types/index.js"
 import {
@@ -358,7 +359,29 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const relay = parseRelay(entry.relay)
+  if (relay) tuple.relay = relay
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/**
+ * The entry's `relay` section. An entry without one uses the Broadcaster. A malformed one fails the entry: read as
+ * absent, it would send the wallet's L1 calls to a Broadcaster that the deployment may not serve.
+ */
+function parseRelay(value: unknown): Readonly<OxideRelay> | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError("oxide env registry: relay is not an object")
+  }
+  return Object.freeze({
+    ledger: requireNonZeroL2Address(value.ledger, "relay.ledger"),
+    sponsor: requireNonZeroL2Address(value.sponsor, "relay.sponsor"),
+    vault: requireNonZeroL1Address(value.vault, "relay.vault"),
+    executor: requireNonZeroL1Address(value.executor, "relay.executor"),
+    ...(value.exitAdapter === undefined
+      ? {}
+      : { exitAdapter: requireNonZeroL1Address(value.exitAdapter, "relay.exitAdapter") }),
+  })
 }
 
 function parseTokenImmutables(

@@ -333,3 +333,80 @@ test("loadOxideManifestTuple rejects two Across features for one bridge", async 
     /more than one across feature \(fea-across-a, fea-across-b\)/,
   )
 })
+
+const RELAY = {
+  ledger: "0x1c0f3d3e4a53f4e6b44d23a27d7a0d2c4f0e7a05b1c7c0e3d29c1f6e7f5a4b31",
+  sponsor: "0x0b7e5d9c1a4f3e2d6c8b0a9f7e5d3c1b2a4f6e8d0c2b4a6f8e0d2c4b6a8f0e21",
+  vault: "0x00000000000000000000000000000000000000b1",
+  executor: "0x00000000000000000000000000000000000000b2",
+  exitAdapter: "0x00000000000000000000000000000000000000b3",
+}
+
+function loadWithRelay(relay) {
+  return loadOxideManifestTuple({
+    manifestUrl: MANIFEST_URL,
+    portal: PORTAL,
+    network: Network.TESTNET,
+    fetchImpl: jsonFetch(manifest(relay === undefined ? {} : { relay })),
+  })
+}
+
+test("loadOxideManifestTuple reads no relay from a deployment that publishes none", async () => {
+  const tuple = await loadWithRelay(undefined)
+
+  assert.equal(tuple.relay, undefined)
+  assert.equal(
+    tuple.l2Broadcaster,
+    "0x087a42cac485b38d91202fe949fb2933f20185ba7a2fb1de860500379b1350c8",
+  )
+})
+
+test("loadOxideManifestTuple reads the deployment's relay contracts", async () => {
+  const tuple = await loadWithRelay(RELAY)
+
+  assert.deepEqual(tuple.relay, RELAY)
+})
+
+test("loadOxideManifestTuple reads a relay that serves no withdrawals", async () => {
+  const { exitAdapter: _, ...relay } = RELAY
+  const tuple = await loadWithRelay(relay)
+
+  assert.deepEqual(tuple.relay, relay)
+})
+
+test("loadOxideManifestTuple shares a schema v5 deployment's relay with each bridge", async () => {
+  const v5 = manifestV5([
+    {
+      key: "dai",
+      portal: PORTAL,
+      token: DAI,
+      l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",
+    },
+  ])
+  v5.deployments[0].relay = RELAY
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: MANIFEST_URL,
+    portal: PORTAL,
+    network: Network.TESTNET,
+    fetchImpl: jsonFetch(v5),
+  })
+
+  assert.deepEqual(tuple.relay, RELAY)
+})
+
+for (const [name, relay, error] of [
+  ["a relay that is not an object", "0x01", /relay is not an object/],
+  ["a relay without a sponsor", { ...RELAY, sponsor: undefined }, /relay\.sponsor is missing/],
+  ["a relay with an L1 address as its ledger", { ...RELAY, ledger: RELAY.vault }, /relay\.ledger/],
+  [
+    "a relay with a zero vault",
+    { ...RELAY, vault: "0x0000000000000000000000000000000000000000" },
+    /relay\.vault is the zero address/,
+  ],
+  ["a relay with a malformed executor", { ...RELAY, executor: "0x12" }, /relay\.executor/],
+  ["a relay with a malformed exit adapter", { ...RELAY, exitAdapter: "" }, /relay\.exitAdapter/],
+]) {
+  test(`loadOxideManifestTuple rejects ${name}`, async () => {
+    await assert.rejects(loadWithRelay(relay), error)
+  })
+}
