@@ -223,7 +223,7 @@ streams out of the denominator. A new wallet is first seen at its first boot aft
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
+creations the phone-route check (`phone_reach`) and the sign-up sheet's option (`choice`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
 which password-manager script wraps the page's passkey creation (`extension`, read as the row is

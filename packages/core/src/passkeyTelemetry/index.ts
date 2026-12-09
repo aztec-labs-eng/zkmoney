@@ -124,6 +124,17 @@ export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
 
+/** The options of a laptop's sign-up sheet. A creation's row names the one that ran. */
+export const PASSKEY_SHEET_CHOICES = [
+  "computer",
+  "1password",
+  "proton",
+  "phone",
+  "key",
+  "phone-or-key",
+] as const
+export type PasskeySheetChoice = (typeof PASSKEY_SHEET_CHOICES)[number]
+
 /**
  * The name of the value a failed attempt threw, from this list only; the message never travels.
  * `other` is any name outside it.
@@ -266,6 +277,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
   phone_reach: PASSKEY_PHONE_REACHES,
+  choice: PASSKEY_SHEET_CHOICES,
   error_name: PASSKEY_ERROR_NAMES,
   platform_authenticator: PASSKEY_PLATFORM_AUTHENTICATORS,
   extension: PASSKEY_EXTENSIONS,
