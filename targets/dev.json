@@ -47,7 +47,6 @@
     "allowUnprofitableRelayer": true,
     "sharedSeeds": true,
     "nightly": {
-      "branch": "main",
       "features": ["sky", "multistep"]
     },
     "l1ObserverTokenSymbols": ["TST", "sUSDS"],
