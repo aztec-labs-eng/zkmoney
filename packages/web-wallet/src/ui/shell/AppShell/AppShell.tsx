@@ -41,7 +41,7 @@ import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
-import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
+import { isPhoneIconName, PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
@@ -106,7 +106,8 @@ export function ShellRoot({ children }: { children: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: PhoneIconName; path: string }
+/** A name the phone set lacks draws from the design system's set on phones too. */
+type NavItem = { label: string; icon: PhoneIconName | IconName; path: string }
 
 /** The theme control shows the theme it switches to. */
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
@@ -119,6 +120,7 @@ const NAV_MAIN: NavItem[] = [
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
+  { label: copy.nav.games, icon: "diamond", path: "/games" },
 ]
 const NAV_PHONE: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
@@ -128,11 +130,12 @@ const NAV_PHONE: NavItem[] = [
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
+  { label: copy.nav.games, icon: "diamond", path: "/games" },
 ]
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
 const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/games",
 ).map(({ label, icon, path }) => ({ name: path, label, icon }))
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
@@ -145,6 +148,7 @@ const ACTIVATION_GATED: ReadonlySet<string> = new Set([
   "/send",
   REQUESTS_PATH,
   "/withdraw",
+  "/games",
 ])
 /**
  * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
@@ -153,6 +157,7 @@ const ACTIVATION_GATED: ReadonlySet<string> = new Set([
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
+  "/games": "link",
   [REQUESTS_PATH]: "requests",
   "/withdraw": "withdraw",
 }
@@ -363,7 +368,11 @@ export function SidebarLayout({
       aria-current={active === item.path ? "page" : undefined}
       onClick={() => go(item.path)}
     >
-      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
+      {phone && isPhoneIconName(item.icon) ? (
+        <PhoneIcon name={item.icon} />
+      ) : (
+        <Icon name={item.icon} size={24} />
+      )}
       <span>{item.label}</span>
     </button>
   )

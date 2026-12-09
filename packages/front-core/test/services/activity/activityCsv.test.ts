@@ -37,6 +37,10 @@ const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "contract_call": null,
   "create_account": null,
   "import_account": null,
+  "doubler_open": { type: "Doubler game opened", side: "sent" },
+  "doubler_bet": { type: "Doubler bet", side: "sent" },
+  "doubler_claim": { type: "Doubler winnings", side: "received" },
+  "doubler_withdraw_pot": { type: "Doubler pot withdrawn", side: "received" },
 }
 
 const TRANSACTION_STATUSES: Record<string, boolean> = {

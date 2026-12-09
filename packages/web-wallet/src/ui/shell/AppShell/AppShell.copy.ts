@@ -7,6 +7,8 @@ export default {
     requests: "Requests",
     withdraw: "Withdraw",
     activity: "Activity",
+    // Proposed copy, pending review.
+    games: "Games",
     settings: "Settings",
   },
   identity: {

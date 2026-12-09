@@ -15,6 +15,15 @@ export default {
     // Proposed: a backup passkey add's fee row until its add runs.
     backupPasskeyFee: "Backup passkey fee",
     bridgeIn: "Bridge in",
+    doublerOpen: "New double-or-nothing game",
+    doublerBet: "Double or nothing on {side}",
+    doublerWon: "Won on {side}",
+    doublerLost: "Lost on {side}",
+    doublerClaim: "Double-or-nothing winnings",
+    // Proposed copy, pending review.
+    doublerWithdrawPot: "Pot withdrawn",
+    heads: "heads",
+    tails: "tails",
   },
   badge: {
     leftOldVersion: "Left old version",

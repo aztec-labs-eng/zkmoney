@@ -1,0 +1,8 @@
+[package]
+name = "drand_check"
+type = "bin"
+authors = [""]
+
+[dependencies]
+drand_bn254 = { path = "../drand_bn254" }
+bignum = { git = "https://github.com/noir-lang/noir-bignum", tag = "v0.10.0" }

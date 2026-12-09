@@ -269,6 +269,8 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
+  /** The full fragment of the doubler link a mock opens. */
+  doubler?: string
   /** What stands in for the pay page's report of a payment made another way. */
   payReports?: RequestReports
   /**

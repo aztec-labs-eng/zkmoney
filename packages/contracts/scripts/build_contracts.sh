@@ -105,9 +105,9 @@ echo "Cleaning up all codegenCache.json files..."
 find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
-# link_locator, noticeboard: only their artifacts are used; a typed wrapper would offer a deploy
-# nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/noticeboard")
+# link_locator, noticeboard, and the doubler and its bet account: only their artifacts are used; a
+# typed wrapper would offer a deploy nobody makes.
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/noticeboard" "doubler/contracts/")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
@@ -118,6 +118,16 @@ should_skip() {
     fi
   done
   return 1  # Do not skip
+}
+
+# The directory of the Nargo workspace a package belongs to, or nothing. nargo builds a workspace member into the
+# workspace's target/, so a member compiles from there.
+workspace_root_of() {
+  local parent
+  parent=$(dirname "$1")
+  if [[ -f "$parent/Nargo.toml" ]] && grep -q '^\[workspace\]' "$parent/Nargo.toml"; then
+    echo "$parent"
+  fi
 }
 
 # Read [package].type from a Nargo.toml. Empty string if not present.
@@ -177,6 +187,11 @@ SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
+# The doubler game and its bet account only: their workspace also holds mock_oxide_token, a test stand-in that
+# ships nowhere.
+[[ -d "packages/contracts/doubler/contracts/doubler_contract" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_contract")
+[[ -d "packages/contracts/doubler/contracts/pot_doubler" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/pot_doubler")
+[[ -d "packages/contracts/doubler/contracts/doubler_bet" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_bet")
 
 # `aztec compile` arguments for a contract package.
 #
@@ -401,8 +416,16 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       # Compile the Noir contract with VERSION environment variable.
       # Retry to absorb transient github.com 5xx during nargo's git fetch of
       # Aztec / Noir dependencies (see `with_retry` header above).
-      # shellcheck disable=SC2046
-      with_retry env VERSION=$VERSION aztec compile $(compile_args "$CONTRACT_NAME")
+      WORKSPACE_ROOT=$(workspace_root_of "$PWD")
+      if [[ -n "$WORKSPACE_ROOT" ]]; then
+        # shellcheck disable=SC2046
+        (cd "$WORKSPACE_ROOT" && with_retry env VERSION=$VERSION aztec compile --package "$CONTRACT_NAME" $(compile_args "$CONTRACT_NAME"))
+        mkdir -p ./target
+        cp "$WORKSPACE_ROOT"/target/"$CONTRACT_NAME"-*.json ./target/
+      else
+        # shellcheck disable=SC2046
+        with_retry env VERSION=$VERSION aztec compile $(compile_args "$CONTRACT_NAME")
+      fi
     fi
 
     # Postprocess the Noir contract, generates the VKEYS

@@ -57,6 +57,10 @@ export type ActivityCsvType =
   | "Upgrade in"
   | "Savings deposit"
   | "Savings withdrawal"
+  | "Doubler game opened"
+  | "Doubler bet"
+  | "Doubler winnings"
+  | "Doubler pot withdrawn"
 
 /** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
 interface Counterparty {
@@ -180,6 +184,22 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   }),
   // Test-network funds with no value.
   faucet: null,
+  doubler_open: (tx, token) => ({
+    ...txBase(tx),
+    type: "Doubler game opened",
+    sent: txMoney(tx, token),
+  }),
+  doubler_bet: (tx, token) => ({ ...txBase(tx), type: "Doubler bet", sent: txMoney(tx, token) }),
+  doubler_claim: (tx, token) => ({
+    ...txBase(tx),
+    type: "Doubler winnings",
+    received: txMoney(tx, token),
+  }),
+  doubler_withdraw_pot: (tx, token) => ({
+    ...txBase(tx),
+    type: "Doubler pot withdrawn",
+    received: txMoney(tx, token),
+  }),
   [PaylinkActionEnum.PAY]: (tx, token) => ({
     ...txBase(tx),
     type: "Payment link created",

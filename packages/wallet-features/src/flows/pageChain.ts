@@ -52,6 +52,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type DoublerPayload,
   type TagResolver,
   type DepositTokens,
   type FoundPayDetails,
@@ -95,6 +96,13 @@ import {
 import type { AccountlessResolveResult } from "./requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
 import { resolveTagViaRegistry } from "./contacts/registryResolution"
+import type {
+  CreatedDoublerGame,
+  DoublerClient,
+  DoublerGameParams,
+  DoublerLink,
+  DoublerSendOptions,
+} from "@obsidion/sdk"
 
 /** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
 export interface AcrossProfile extends BridgeProfile, BridgeOutProfile {
@@ -384,6 +392,18 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A doubler link's client. */
+  doublerClient: (link: DoublerLink) => DoublerClient
+  /** Opens a new doubler game, saving it through `save` before the send. */
+  doublerOpen: (
+    game: DoublerGameParams,
+    save: (created: CreatedDoublerGame) => Promise<void>,
+    options: DoublerSendOptions,
+  ) => Promise<CreatedDoublerGame & { txHash: string }>
+  /** The side a drand round lands a flip on. */
+  doublerReveal: (round: bigint) => Promise<boolean>
+  /** The network and token a doubler operation's row files under. */
+  doublerRowBase: () => Promise<Pick<DoublerPayload, "networkId" | "token">>
   /** What a donation link's recipient has received through the zk.money portal. */
   donationTotal: (recipient: Address) => Promise<DonationTotal>
   /** A tag's Registry resolution. */

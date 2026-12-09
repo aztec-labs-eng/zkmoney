@@ -26,6 +26,9 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
   [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
+  [DEFAULT_CONTRACTS.doubler]: () => import("../artifacts/lazy/doubler_contract.js"),
+  [DEFAULT_CONTRACTS.doublerBet]: () => import("../artifacts/lazy/doubler_bet.js"),
+  [DEFAULT_CONTRACTS.potDoubler]: () => import("../artifacts/lazy/pot_doubler.js"),
   [DEFAULT_CONTRACTS.noticeboard]: () => import("../artifacts/lazy/noticeboard.js"),
 }
 

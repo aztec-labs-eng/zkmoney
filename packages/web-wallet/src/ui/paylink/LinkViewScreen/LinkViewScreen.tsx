@@ -25,7 +25,7 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
 /**
- * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
+ * `/link#fragment` for a paylink (a game's link is `LinkRoute`'s). A short link's fragment is looked up on chain first and replaced by the full
  * link, so everything past this point reads the full fragment.
  */
 export function LinkViewScreen() {

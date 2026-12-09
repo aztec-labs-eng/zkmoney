@@ -41,6 +41,25 @@ export interface PayoutPayload {
   memo?: string
 }
 
+/**
+ * What a doubler operation's row shows: opening a game (its treasury), a bet (its stake, then how it landed), or a
+ * claim (the payout it moved). The chain files no row for any of them.
+ */
+export interface DoublerPayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string. */
+  amountAtomic: string
+  /** The game's full link fragment: the row reopens it. */
+  game: string
+  /** A bet's flip and side. */
+  flip?: string
+  heads?: boolean
+  /** A bet's result, once its round revealed it. */
+  outcome?: "won" | "lost"
+  memo?: undefined
+}
+
 /** An operation that is a transfer's only record carries what its row shows. */
 export type OperationKind =
   | { kind?: undefined; payload?: undefined }
@@ -48,6 +67,11 @@ export type OperationKind =
   | { kind: "paylink-claim"; payload: PayoutPayload }
   /** A refund's row is the link's: the feed shows its state on the link. */
   | { kind: "paylink-refund"; payload: PayoutPayload }
+  | { kind: "doubler-open"; payload: DoublerPayload }
+  | { kind: "doubler-bet"; payload: DoublerPayload }
+  | { kind: "doubler-claim"; payload: DoublerPayload }
+  /** A "pot" game's pot, withdrawn by the player who holds it. */
+  | { kind: "doubler-withdraw-pot"; payload: DoublerPayload }
 
 /**
  * The fields only an operation holds. A domain record that names its operation by `operationId`
@@ -138,6 +162,8 @@ export type OperationEvent =
   | { type: "finalized" }
   /** The chain's copy of a transfer carries a memo its operation lacks. */
   | { type: "noted"; memo: string }
+  /** A bet's round revealed how it landed, before any settle. */
+  | { type: "flipLanded"; won: boolean }
   /** `quiet`: no notification reports it, e.g. a transfer that failed before its proof. */
   | {
       type: "failed"
@@ -201,8 +227,12 @@ export function operationTransition(
     }
     case "finalized":
       return r.state === "settled" && !r.finalized ? { ...r, finalized: true } : undefined
+    case "flipLanded":
+      return r.kind === "doubler-bet" && !r.payload.outcome
+        ? { ...r, payload: { ...r.payload, outcome: e.won ? "won" : "lost" } }
+        : undefined
     case "noted":
-      return r.kind && !r.payload.memo
+      return r.kind && !r.kind.startsWith("doubler-") && !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
         : undefined
     case "failed": {

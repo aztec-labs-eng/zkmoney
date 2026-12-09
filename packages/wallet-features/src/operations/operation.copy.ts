@@ -83,6 +83,58 @@ export default {
       failed: "Couldn't publish your new address",
       busy: "Waiting for your new address",
     },
+    "doubler-play": {
+      live: "Flipping",
+      settled: "Flipped",
+      failed: "Flip failed",
+      busy: "Waiting for your flip",
+    },
+    "doubler-claim": {
+      live: "Claiming your winnings",
+      settled: "Winnings received",
+      failed: "Couldn't claim your winnings",
+      busy: "Waiting for your winnings",
+    },
+    // Background: nothing lists it. It moves winnings someone else's settle left on a bet account.
+    "doubler-sweep": {
+      live: "Moving winnings",
+      failed: "Couldn't move winnings",
+      busy: "Waiting for your winnings",
+    },
+    "doubler-open": {
+      live: "Opening a game",
+      settled: "Game open",
+      failed: "Couldn't open the game",
+      busy: "Waiting for your game to open",
+    },
+    // Proposed copy, pending review.
+    "doubler-withdraw-pot": {
+      live: "Withdrawing your pot",
+      settled: "Pot withdrawn",
+      failed: "Couldn't withdraw the pot",
+      busy: "Waiting for your pot",
+    },
+    // Proposed copy, pending review.
+    "doubler-settle": {
+      live: "Settling the last flip",
+      settled: "Flip settled",
+      failed: "Couldn't settle the flip",
+      busy: "Waiting for the flip to settle",
+    },
+    // Proposed copy, pending review.
+    "doubler-expire": {
+      live: "Moving the pot into the treasury",
+      settled: "Pot moved into the treasury",
+      failed: "Couldn't move the pot",
+      busy: "Waiting for the pot to move",
+    },
+    // Proposed copy, pending review.
+    "doubler-withdraw": {
+      live: "Withdrawing treasury",
+      settled: "Treasury withdrawn",
+      failed: "Couldn't withdraw the treasury",
+      busy: "Waiting for your treasury withdrawal",
+    },
   },
   /** A failure's row text, after its summary. */
   failure: {

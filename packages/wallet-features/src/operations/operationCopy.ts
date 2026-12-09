@@ -137,6 +137,55 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     thrown: copy.migrationArrival,
     describeFailure: () => copy.migrationArrival,
   },
+  "doubler-play": {
+    ...flows["doubler-play"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "doubler-claim": {
+    ...flows["doubler-claim"],
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Background: nothing lists it. It moves winnings someone else's settle left on a bet account.
+  "doubler-sweep": {
+    ...flows["doubler-sweep"],
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "doubler-open": {
+    ...flows["doubler-open"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "doubler-withdraw-pot": {
+    ...flows["doubler-withdraw-pot"],
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "doubler-settle": {
+    ...flows["doubler-settle"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "doubler-expire": {
+    ...flows["doubler-expire"],
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "doubler-withdraw": {
+    ...flows["doubler-withdraw"],
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

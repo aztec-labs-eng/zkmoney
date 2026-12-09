@@ -103,6 +103,9 @@ export const PER_INSTANCE_CONTRACTS = [
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",
+  "doubler",
+  "doublerBet",
+  "potDoubler",
   "noticeboard",
 ] as const
 

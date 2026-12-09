@@ -34,7 +34,7 @@ import { UnlockGate } from "./ui/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./ui/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { OnboardingScreen } from "./ui/onboarding/OnboardingScreen/OnboardingScreen"
-import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
+import { LinkRoute } from "./app/LinkRoute/LinkRoute"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
@@ -55,6 +55,7 @@ import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
 import { SplitScreen } from "./ui/splits/SplitScreen/SplitScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
+import { GamesScreen } from "./ui/doubler/GamesScreen/GamesScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./ui/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen"
@@ -469,6 +470,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                           </Route>
                           {DevMock && (
                             <Route
+                              path="dev/mock/doubler/:name?"
+                              element={
+                                <Suspense fallback={null}>
+                                  <DevMock area="doubler" node={services.node} />
+                                </Suspense>
+                              }
+                            />
+                          )}
+                          {DevMock && (
+                            <Route
                               path="dev/mock/pay/:name?"
                               element={
                                 <Suspense fallback={null}>
@@ -539,6 +550,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       <Route element={<ClaimPendingGate />}>
                                         {/* A picker: each way out is gated on its own. */}
                                         <Route path="send" element={<SendScreen />} />
+                                        <Route path="games" element={<GamesScreen />} />
                                         <Route path="contacts" element={<ContactsScreen />} />
                                         <Route element={<ActionGate action="requests" />}>
                                           <Route
@@ -576,6 +588,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       </Route>
                                       <Route element={<ActionGate action="link" />}>
                                         <Route path="links/new" element={<NewLinkScreen />} />
+                                        {DevMock && (
+                                          <Route
+                                            path="dev/mock/game/:name?"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <DevMock area="game" node={services.node} />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
                                       </Route>
                                       <Route element={<ActionGate action="withdraw" />}>
                                         <Route path="withdraw" element={<WithdrawMethodScreen />}>
@@ -614,9 +636,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                               </Route>
                               {/* Link view is identity-free but needs the token or co-signer to claim. */}
                               <Route element={<BootHold />}>
-                                <Route path="link" element={<LinkViewScreen />} />
+                                <Route path="link" element={<LinkRoute />} />
                                 {/* The zk.money apex's short paylink path. */}
-                                <Route path="p" element={<LinkViewScreen />} />
+                                <Route path="p" element={<LinkRoute />} />
                               </Route>
                             </Route>
                           </Route>

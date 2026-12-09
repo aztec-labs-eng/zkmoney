@@ -398,6 +398,8 @@ type PageParts =
   | "demoDepositAddress"
   | "contractAddresses"
   | "backupPasskeyDeps"
+  | "doublerGames"
+  | "doubler"
 
 /**
  * The parts `sessionFront` builds whose `SessionParts` entry the hook that reads them declares, typed

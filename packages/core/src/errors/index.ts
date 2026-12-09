@@ -689,6 +689,33 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** A doubler link's fragment or locator payload does not decode. */
+  | "doubler.invalidLink"
+  /** A doubler link made with a class this build does not know. */
+  | "doubler.unknownClass"
+  /** The game has a flip pending, so nobody can bet until it settles. */
+  | "doubler.flipPending"
+  /** The game's drand clock or settle delay is not the one this wallet trusts, so it refuses to stake. */
+  | "doubler.unsafeGame"
+  /** The pot moved since the screen read it. */
+  | "doubler.potMoved"
+  | "doubler.noFlipPending"
+  /** The pending bet's block is not on chain yet. */
+  | "doubler.betNotFound"
+  /** The drand round that decides the flip is not published yet. */
+  | "doubler.roundNotOut"
+  /** Only the game's admin, the account that opened it, withdraws its treasury. */
+  | "doubler.notAdmin"
+  /** A treasury withdrawal of nothing, or of more than the treasury holds. */
+  | "doubler.overTreasury"
+  /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
+  | "doubler.notHolder"
+  /** The game's opening batch has not landed: it is still on its way, or it failed. */
+  | "doubler.notOpened"
+  /** A win on this pot would pay out more than the token moves in one transfer, so the wallet refuses the bet. */
+  | "doubler.overTransferCap"
+  /** A withdrawal of more than the token moves in one transfer: it is taken in parts. */
+  | "doubler.overWithdrawCap"
   /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
   | "node.identityMismatch"
   /** The prover's warm-up failed; the work that needs it starts it again. */

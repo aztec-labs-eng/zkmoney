@@ -97,6 +97,48 @@
       }
     }
   },
+  "doubler_bet": {
+    "dir": "packages/contracts/doubler/contracts/doubler_bet",
+    "source": "c073e444f354780445744d2eda4f0876ce32b467ed94526eea90b3941b9c243f",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "doubler_bet-DoublerBet.json": {
+        "sha256": "33e68d1bd6a65c7b1ca8c041fff4b01ed198c9ccaa050a7fba8d9b4e30562d08",
+        "classId": "0x0728b48f564dc023eedfbb00957fc23531e95955d4b3a928526f1d622cff8213"
+      }
+    }
+  },
+  "doubler_contract": {
+    "dir": "packages/contracts/doubler/contracts/doubler_contract",
+    "source": "82725f511dffd5f4c1b14bbfea5304dd5ccac8ff52ace290a3d7b7aeafe94316",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "doubler_contract-Doubler.json": {
+        "sha256": "3f022f96c8126183e99d7eaeeee1706a969cbeccc96ae5a6476ab8b7f5bd4bb1",
+        "classId": "0x277587e0a52b813ab4b8081ad2708714d451f476a1b928222d605cded024d24d"
+      }
+    }
+  },
   "eligibility": {
     "dir": "packages/contracts/circuits/eligibility",
     "source": "a72331bd367f9e47d7695236389f11d5f985be5d986256742161d1326c353124",
@@ -256,6 +298,27 @@
       "paylink_email-PaylinkEmail.json": {
         "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
+      }
+    }
+  },
+  "pot_doubler": {
+    "dir": "packages/contracts/doubler/contracts/pot_doubler",
+    "source": "1c72c1d6934db4be5726b92bb508cd7437c8659787449f918d972725792684dd",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "pot_doubler-PotDoubler.json": {
+        "sha256": "159afe8f08afeec81fba49a51fc28b88add2b4d061ede1e6dbb1fda38176698f",
+        "classId": "0x2d67dfad46eaf00cb6afa3fba80a6e743715b5e0c44fe42a1e6692af73d4ce85"
       }
     }
   },

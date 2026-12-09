@@ -1,0 +1,2 @@
+[workspace]
+members = ["mock_oxide_token", "doubler_contract", "pot_doubler", "doubler_bet"]

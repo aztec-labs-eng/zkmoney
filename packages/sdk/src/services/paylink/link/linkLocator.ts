@@ -31,10 +31,16 @@ export enum LinkKind {
   PayDetails = 3,
   /** A split bill: its shares and which of them are paid, republished as they change. */
   Split = 4,
+  Doubler = 5,
 }
 
 /** The kinds a short link's fragment opens. A pay-details record is only ever named by another. */
-const FRAGMENT_KINDS: ReadonlySet<number> = new Set([LinkKind.Paylink, LinkKind.Request, LinkKind.Split])
+const FRAGMENT_KINDS: ReadonlySet<number> = new Set([
+  LinkKind.Paylink,
+  LinkKind.Request,
+  LinkKind.Split,
+  LinkKind.Doubler,
+])
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345

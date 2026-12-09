@@ -1,0 +1,12 @@
+.kicker {
+  padding-top: 10px;
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.stage {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-align: center;
+}

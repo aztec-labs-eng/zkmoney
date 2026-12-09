@@ -24,6 +24,8 @@ import {
   type PaylinkRecord,
   type PaymentRequest,
   type SipaDeposit,
+  isDoublerTransaction,
+  type DoublerTransaction,
   type TokenTransaction,
   type TransactionStatus,
   type UpgradeRun,
@@ -189,6 +191,21 @@ export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): str
 
 type TxItem = Extract<FeedItem, { kind: "tx" }>
 
+/** A doubler row's title: the game opened, the bet and how it landed, or the winnings claimed. */
+function doublerLabel(tx: DoublerTransaction): string {
+  if (tx.action === "doubler_open") return copy.counterparty.doublerOpen
+  if (tx.action === "doubler_claim") return copy.counterparty.doublerClaim
+  if (tx.action === "doubler_withdraw_pot") return copy.counterparty.doublerWithdrawPot
+  const side = tx.heads ? copy.counterparty.heads : copy.counterparty.tails
+  const label =
+    tx.outcome === "won"
+      ? copy.counterparty.doublerWon
+      : tx.outcome === "lost"
+      ? copy.counterparty.doublerLost
+      : copy.counterparty.doublerBet
+  return fmt(label, { side })
+}
+
 function sendLabel(tx: TokenTransaction, contact: ContactRow | undefined): string {
   if (contact) return contactDisplayName(contact)
   if (tx.toTag) return fmt(copy.counterparty.tag, { tag: tx.toTag })
@@ -243,8 +260,11 @@ export const rowView = (item: RowItem, now: number): ActivityRowView =>
 /** A transaction item as its row and detail sheet show it. */
 export function txRowView(item: TxItem, now: number): ActivityRowView {
   const { tx, link } = item
+  const doubler = isDoublerTransaction(tx)
   const counterparty = link
     ? PAYLINK_ROW_TITLE[link.kind]
+    : doubler
+    ? doublerLabel(tx)
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
@@ -263,7 +283,13 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
     counterparty,
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+    avatarIcon: link
+      ? "link"
+      : tx.status === "pending"
+      ? "clock-outline"
+      : doubler
+      ? "coins"
+      : undefined,
     timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,

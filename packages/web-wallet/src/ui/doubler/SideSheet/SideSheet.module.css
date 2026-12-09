@@ -1,0 +1,43 @@
+.sides {
+  display: flex;
+  gap: var(--space-12);
+  margin-bottom: var(--space-16);
+}
+
+/* Scoped under .sides so the button reset's padding, background and border never win. */
+.sides .side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-12);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.2;
+  transition: box-shadow 0.15s, background 0.15s;
+}
+
+.sides .side[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--purple-400) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--purple-400);
+  color: var(--text-primary);
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-align: center;
+}
+
+.error {
+  color: var(--accent-pink);
+  font-size: 14px;
+  text-align: center;
+}

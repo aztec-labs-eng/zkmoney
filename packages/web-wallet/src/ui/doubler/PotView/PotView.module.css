@@ -1,0 +1,64 @@
+.kicker {
+  padding-top: 10px;
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.sub {
+  font-size: 17px;
+  line-height: 22px;
+}
+
+.pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: var(--radius-16);
+  background: color-mix(in srgb, var(--purple-400) 18%, transparent);
+  border: 1.5px solid var(--purple-400);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A "pot" game: who holds the pot. */
+.hold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-16);
+  background: var(--surface-secondary, color-mix(in srgb, var(--text-primary) 6%, transparent));
+  font-weight: 600;
+}
+
+.holdAmount {
+  font-variant-numeric: tabular-nums;
+}
+
+.withdrawn {
+  color: var(--accent-green);
+  font-size: 15px;
+  text-align: center;
+}
+
+.error {
+  color: var(--accent-pink);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* The game's link to pass on. */
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.link {
+  contain: inline-size;
+}

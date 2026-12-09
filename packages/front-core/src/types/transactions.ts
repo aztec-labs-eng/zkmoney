@@ -144,6 +144,28 @@ export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction 
   return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }
 
+/** Opening a doubler game, a bet on one, a won bet's claim, and a held pot's withdrawal. */
+export type DoublerAction =
+  | "doubler_open"
+  | "doubler_bet"
+  | "doubler_claim"
+  | "doubler_withdraw_pot"
+
+/** A doubler operation's row: the operation is its only record. */
+export type DoublerTransaction = BaseTransaction & {
+  action: DoublerAction
+  token: TokenInTxService
+  /** The game's full link fragment. */
+  game: string
+  /** A bet's side, and its result once its round revealed it. */
+  heads?: boolean
+  outcome?: "won" | "lost"
+}
+
+export function isDoublerTransaction(tx: Transaction): tx is DoublerTransaction {
+  return tx.action.startsWith("doubler_")
+}
+
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -158,3 +180,4 @@ export type Transaction =
   | PaylinkTransaction
   | AccountCreationTransaction
   | ContractCallTransaction
+  | DoublerTransaction

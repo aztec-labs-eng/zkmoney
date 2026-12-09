@@ -4,9 +4,14 @@
  * imports no feature.
  */
 import { WalletError } from "@obsidion/core/errors"
+import { claimSponsorContext, createDoublerGames, sponsorDeps } from "@obsidion/front-core"
+import { RAIL_REGISTERED } from "@obsidion/sdk"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { sessionDoubler } from "../ui/doubler/doublerReads"
 import type { DemoMode } from "../dev/demoFlag"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
@@ -69,6 +74,17 @@ export function webFront(page: Page, ports: FrontPorts = webPorts(page.demo)): S
     const front = { messaging: webMessaging(page), ...ports }
     const work = sessionFront(page, front, core, account, shared)
     const { wallet, contractService } = core.deps
+    const doublerGames = core.deps.signIn ? createDoublerGames({ db: core.db }) : null
+    const sponsorSession = {
+      ...core,
+      page,
+      auth: page.auth,
+      device: page.device,
+      sessionLock: page.sessionLock,
+      subscriptionChecks: work.parts.subscriptionChecks,
+      oweFpcRefuel: shared.fees.oweFpcRefuel,
+      sipaDiscovery: work.parts.sipaDiscovery,
+    }
     return {
       ...work,
       // Assigned, not spread: a spread would read every part the shared front builds on its first read.
@@ -85,6 +101,57 @@ export function webFront(page: Page, ports: FrontPorts = webPorts(page.demo)): S
         backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
         /** The contracts the settings list, read while a view subscribes. */
         contractAddresses: contractAddresses(page.query, { contractService, wallet }),
+        /** The doubler games this account opened; a visitor opens none. */
+        doublerGames,
+        /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
+        doubler: sessionDoubler({
+          query: page.query,
+          read: async () => ({
+            wallet: await wallet.ready(),
+            contractService: await contractService.ready(),
+          }),
+          signer:
+            core.account &&
+            (async () => {
+              const kit = await sponsorDeps(sponsorSession)
+              const [sponsor, teeSigner, masterSecret] = await Promise.all([
+                claimSponsorContext(kit, RAIL_REGISTERED),
+                core.teeSigner.ready(),
+                page.auth.getSecretKey(),
+              ])
+              if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+              return {
+                wallet: kit.wallet,
+                contractService: kit.contractService,
+                account: kit.account,
+                masterSecret,
+                sponsor,
+                teeSigner,
+              }
+            }),
+          games: doublerGames,
+          now: page.now,
+          seconds: page.seconds,
+          operator: core.token && {
+            operations: core.operations,
+            prover: page.prover,
+            cancelled: flowCancelled(page.platform),
+            rowBase:
+              page.loaders.doublerRowBase ??
+              (async () => {
+                const [w, info] = await Promise.all([
+                  wallet.ready(),
+                  core.token!.ready().then((t) => t.fetchTokenInformation()),
+                ])
+                const asset = resolveAssetConstants(page.config.network).DAI
+                return {
+                  networkId: w.networkId.toLowerCase(),
+                  token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+                }
+              }),
+          },
+          fakes: page.loaders,
+        }),
       }),
     }
   }

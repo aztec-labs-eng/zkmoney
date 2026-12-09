@@ -1,0 +1,8 @@
+/* A column, as a paylink's: the game's sections read left to right, as in the wallet; its pot centres itself. */
+.content {
+  display: flex;
+  flex-direction: column;
+  width: min(402px, 100%);
+  padding: 0 24px;
+  box-sizing: border-box;
+}

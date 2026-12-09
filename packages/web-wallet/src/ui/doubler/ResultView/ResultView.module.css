@@ -1,0 +1,32 @@
+.verdict {
+  padding-top: 16px;
+  font-weight: 800;
+  font-size: 44px;
+  line-height: 52px;
+  letter-spacing: -0.02em;
+}
+
+.won {
+  color: var(--accent-green);
+}
+
+.lost {
+  color: var(--accent-pink);
+}
+
+/* The URL is one long word: it must not size the page. */
+.link {
+  contain: inline-size;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: auto;
+}
+
+.note {
+  margin: 0;
+  text-align: center;
+}
