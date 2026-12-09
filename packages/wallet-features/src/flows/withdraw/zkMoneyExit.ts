@@ -1,14 +1,17 @@
 /**
  * "Pay from zk.money": the account claims its name on this version with the zero-fee record update,
  * then its sponsored broadcasts send every old-version refund to an address the user names, private
- * and with no ETH. The relayer that runs each refund takes a flat tip from it.
+ * and with no ETH. The relayer that runs each refund takes a flat tip from it. On a deployment that
+ * relays its L1 calls the relay's vault pays the relayer, so a refund carries no tip.
  */
 import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { deploymentUsesRelay } from "@obsidion/core/oxide"
 import {
   runMetadataMigration,
   WalletError,
   type OldVersionWithdrawal,
+  type PageChainCore,
   type ReadonlyStore,
   type RefundedMoves,
 } from "@obsidion/front-core/headless"
@@ -89,8 +92,20 @@ async function register(
     )
 }
 
-/** What a run reads: the records' page, and its clock. */
-export type ZkMoneyExitPage = OldVersionPage & { now: () => number; seconds: ReadonlyStore<number> }
+/** What a run reads: the records' page, the deployment it sends on, and its clock. */
+export type ZkMoneyExitPage = OldVersionPage & {
+  chain: OldVersionPage["chain"] & Pick<PageChainCore, "oxideTuple">
+  now: () => number
+  seconds: ReadonlyStore<number>
+}
+
+/**
+ * What a refund pays whoever runs it. The refunds are sent on this version's deployment: where it
+ * relays them, the L1 caller is the relay's executor, which collects no tip.
+ */
+async function refundTip(page: ZkMoneyExitPage): Promise<bigint> {
+  return deploymentUsesRelay(await page.chain.oxideTuple.read()) ? 0n : WITHDRAW_RELAYER_TIP
+}
 
 /** The refunds on their way. Throws while this browser's records don't read, which may hold some. */
 async function inFlight(page: OldVersionPage) {
@@ -132,23 +147,23 @@ export function zkMoneyExit(
         moving: { main: 0n, savings: 0n },
         tips: { main: 0n, savings: 0n },
       }
-      const skip = await inFlight(page)
+      const [skip, tip] = await Promise.all([inFlight(page), refundTip(page)])
       for (const { ws, read } of reads) {
         const batches = planFrozenSelfRefunds({
           ...read,
           candidates: read.candidates.filter((c) => !skip.has(c.id)),
-          minimumAmount: WITHDRAW_RELAYER_TIP + 1n,
+          minimumAmount: tip + 1n,
         })
         const account = ws.savings ? "savings" : "main"
         quote.moving[account] += batches.reduce((sum, batch) => sum + batch.amount, 0n)
-        quote.tips[account] += BigInt(batches.length) * WITHDRAW_RELAYER_TIP
+        quote.tips[account] += BigInt(batches.length) * tip
       }
       return quote
     },
 
     async run(sources, to, onStage, usd) {
       onStage("preparing")
-      const skip = await inFlight(page)
+      const [skip, tip] = await Promise.all([inFlight(page), refundTip(page)])
       if (sources[0]) await register(sources[0], run, page, pace)
       const records = getOldVersionWithdrawalStore(page.platform.storage.account)
       const base: OldVersionWithdrawal = {
@@ -171,19 +186,20 @@ export function zkMoneyExit(
         ]) {
           const result = await (
             await openSource(ws)
-          ).refundTo(to, WITHDRAW_RELAYER_TIP, {
+          ).refundTo(to, tip, {
             skip,
             onSent: async ({ ids, deposits, amount, txHash }) => {
               const add = (record: OldVersionWithdrawal): OldVersionWithdrawal => ({
                 ...record,
-                feeUsd: String(BigInt(record.feeUsd) + usd(ws, WITHDRAW_RELAYER_TIP)),
+                feeUsd: String(BigInt(record.feeUsd) + usd(ws, tip)),
                 refunds: [
                   ...record.refunds,
                   {
                     portal: ws.source.portal,
                     ids,
                     deposits,
-                    usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
+                    usd: String(usd(ws, amount - tip)),
+                    relayerTip: tip.toString(),
                     l2TxHash: txHash,
                     sentAt: page.now(),
                   },

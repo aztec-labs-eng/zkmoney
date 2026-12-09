@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   settle: vi.fn(),
   producing: vi.fn(),
   unread: false,
+  relay: false,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -26,7 +27,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const page = {
   now: () => Date.now(),
   seconds: { get: () => 0, subscribe: () => () => {} },
-  chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
+  chain: {
+    l1Client: () => ({ getBlockNumber: async () => 100n } as never),
+    // The deployment the refunds are sent on: this version's.
+    oxideTuple: { read: async () => (m.relay ? { relay: {} } : {}) } as never,
+  },
   platform: { storage: { account: {} as never } },
 }
 // Ethereum is read again at once rather than after a live network's interval.
@@ -92,6 +97,7 @@ beforeEach(() => {
   m.saved = []
   m.pending = []
   m.unread = false
+  m.relay = false
   m.producing.mockReset()
   m.register.mockReset().mockImplementation(async () => {
     m.order.push("register")
@@ -127,7 +133,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       allSent: true,
       feeUsd: String(TIP + 2n * TIP),
       refunds: [
-        { ids: ["m0"], usd: String(2n * TIP), sentAt: expect.any(Number) },
+        { ids: ["m0"], usd: String(2n * TIP), relayerTip: String(TIP), sentAt: expect.any(Number) },
         { ids: ["s0"], usd: String(2n * 4n * TIP), sentAt: expect.any(Number) },
       ],
     })
@@ -187,6 +193,39 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     expect(await exit().fee([main, savings])).toEqual({
       moving: { main: 5n * TIP, savings: 5n * TIP },
       tips: { main: 2n * TIP, savings: TIP },
+    })
+  })
+
+  describe("on a deployment that relays its L1 calls", () => {
+    beforeEach(() => {
+      m.relay = true
+    })
+
+    it("sends each refund with no tip and records no fee", async () => {
+      const savings = source("s", true, [5n * TIP])
+      const main = source("m", false, [3n * TIP])
+
+      const result = await exit().run([savings.ws, main.ws], TO, () => {}, usd)
+
+      expect(main.frozen.refundTo).toHaveBeenCalledWith(TO, 0n, expect.anything())
+      expect(savings.frozen.refundTo).toHaveBeenCalledWith(TO, 0n, expect.anything())
+      expect(m.saved.at(-1)).toMatchObject({
+        feeUsd: "0",
+        refunds: [
+          { ids: ["m0"], usd: String(3n * TIP), relayerTip: "0" },
+          { ids: ["s0"], usd: String(2n * 5n * TIP), relayerTip: "0" },
+        ],
+      })
+      expect(result).toMatchObject({ sent: 3n * TIP + 10n * TIP })
+    })
+
+    it("quotes no tip, and moves a refund smaller than the tip of a deployment that broadcasts", async () => {
+      const main = source("m", false, [3n * TIP, TIP, 1n])
+
+      expect(await exit().fee([main])).toEqual({
+        moving: { main: 4n * TIP + 1n, savings: 0n },
+        tips: { main: 0n, savings: 0n },
+      })
     })
   })
 })

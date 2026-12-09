@@ -65,7 +65,7 @@ export async function selfRefundOldVersionWithdrawal(
       const { operation } = await exit.runtime.build(
         { kind, ids: refund.ids },
         record.to as Address,
-        WITHDRAW_RELAYER_TIP,
+        refund.relayerTip === undefined ? WITHDRAW_RELAYER_TIP : BigInt(refund.relayerTip),
       )
       hash = await deps.channel.sendTransaction(
         operation.target.toString() as Address,

@@ -78,6 +78,17 @@ describe("processing an old-version refund from the user's wallet", () => {
     expect(saveRun).toHaveBeenCalledWith("w1", refund, HASH)
   })
 
+  it("rebuilds a refund that was sent with no tip with no tip", async () => {
+    const untipped = { ...refund, relayerTip: "0" }
+    await selfRefundOldVersionWithdrawal(record, untipped, {
+      channel,
+      open,
+      settle,
+      saveRun,
+    } as never)
+    expect(runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["b", "c"] }, TO, 0n)
+  })
+
   it("sends nothing once a relayer ran the refund", async () => {
     ranOnL1 = true
     await expect(send()).rejects.toMatchObject({ code: "withdraw.refundRan" })

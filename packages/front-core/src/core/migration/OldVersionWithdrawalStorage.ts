@@ -13,6 +13,8 @@ export interface OldVersionRefund {
   deposits?: { leafIndex: string; amount: string }[]
   /** What it sends, net of the relayer's tip, in 18-decimal USD. */
   usd: string
+  /** The tip it pays whoever runs it, in the refunded token's units. Absent: `WITHDRAW_RELAYER_TIP`. */
+  relayerTip?: string
   l2TxHash: string
   /** When its broadcast was sent. */
   sentAt?: number
