@@ -207,6 +207,46 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
   })
 
+  describe("a claimed move with no stored burn", () => {
+    const type: Record<"in" | "out", ActivityCsvRow["type"]> = {
+      in: "Savings deposit",
+      out: "Savings withdrawal",
+    }
+    const moved = (extra: Partial<MoveRecord>) =>
+      ({
+        direction: "in",
+        amount: parseUnits("10", 18),
+        phase: "claimed",
+        startTime: T0,
+        replayedFrom: "0xl2",
+        deposit: { inboxIndex: 3n, amount: parseUnits("9.5", 18), at: T0 + 1000 },
+        l1: { releaseTx: "0xrun" },
+        ...extra,
+      } as MoveRecord)
+
+    it("reports a move in as Main sending what it burned", () => {
+      expect(only({ unburnedMoves: [moved({})] })).toMatchObject({
+        timestampMs: T0,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        aztecTxHash: "0xl2",
+        ethereumTxHash: "0xrun",
+      })
+    })
+
+    it("reports a move out as Main receiving what landed", () => {
+      expect(only({ unburnedMoves: [moved({ direction: "out" })] })).toMatchObject({
+        timestampMs: T0 + 1000,
+        type: type.out,
+        received: { amount: "9.5", currency: "DAI" },
+      })
+    })
+
+    it("reports none before its deposit is claimed", () => {
+      expect(only({ unburnedMoves: [moved({ phase: "released" })] })).toBeUndefined()
+    })
+  })
+
   it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
     const unwrap = withdrawal({
       tokenSymbol: "WETH",

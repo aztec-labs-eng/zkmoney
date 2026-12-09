@@ -107,6 +107,15 @@ describe("executorRoutes", () => {
   )
 
   // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
+  it("prices a move out's whole burn, the tip it pays in shares included", async () => {
+    const routes = routesOver(fakeL1())
+    const route = await routes.read(VAULT_HOLDING)
+    const out = await routes.quote(route, "out", AMOUNT)
+    expect(out.relayerTip).toBeGreaterThan(0n)
+    expect(out.burnOut).toBeGreaterThan(out.expectedOut)
+    expect(await routes.quote(route, "in", AMOUNT)).not.toHaveProperty("burnOut")
+  })
+
   it("reads the deposit its release's route made, not one another tx made to the commitment", async () => {
     const { l1, routes, route, move, source, releasedIn } = await moveOn("in")
     await l1.deposit(move.destination, move.recipientCommitment, 9n)

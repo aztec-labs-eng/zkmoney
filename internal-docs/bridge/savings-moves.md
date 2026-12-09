@@ -27,13 +27,15 @@ Builds whose moves store is at version 2 or earlier took the first run and depos
 
 ## What a move pays
 
-A move pays three amounts, all in DAI. The port's `quote` prices them on L1 before the burn:
+An escrow move pays three amounts, all in DAI. The port's `quote` prices them on L1 before the burn:
 
 - **Protocol fee** (`withdrawalFee`): what the source bridge's withdrawal executor takes from the release, for its beneficiary (`feeBeneficiary`). See [Where the fee goes](#where-the-fee-goes).
 - **Release tip**: what the release pays the relayer that finalizes it on L1, net of the source's withdrawal subsidy.
 - **Escrow tip**: what the escrow pays whoever runs it.
 
 The burn's DAI value is the amount on a move in and the shares' redemption value on a move out. The release leaves `value - withdrawalFee - releaseTip` at the escrow, the run takes the escrow tip from it, and the destination receives the rest (`conversionOut`). The move sheet shows `value - conversionOut` as its L1 fee row, says how much of it is the protocol fee and who receives it ("Includes a $0.10 protocol fee paid to 0x…"), and shows what the destination receives. An amount that cannot cover the fees is refused with what they come to (`move.tipsExceedAmount`).
+
+A move on the executor pays one relayer tip and no protocol fee. The tip comes off the burn in the burned token, DAI moving in and shares moving out, before the route runs. Its quote's `burnOut` values a move out's whole burn, so the sheet's L1 fee row includes the tip.
 
 ## Where the fee goes
 
@@ -44,11 +46,9 @@ The route reads the source bridge's executor through the sdk's `WithdrawalExecut
 
 The executor's terms and its subsidy are immutables: the route read carries them, and every quote of the route reuses them.
 
-A move on the executor pays no protocol fee either way.
-
 ## Tips
 
-Both tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. Both quotes value DAI at one USD:
+An escrow move's two tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. Both quotes value DAI at one USD:
 
 - `quoteSkyReleaseTip` prices through the tip seam (`tipQuote.ts`) at `SKY_TIP_TOKEN`. It prices the release's measured gas (`SKY_RELEASE_GAS`; a move out's release adds the redeem and the conversion) at the relayer's quote price, adds the wallet's margin, and nets the source's withdrawal subsidy with `netOfSubsidy`. Each release nets the subsidy of the executor it runs through, read from the executor's `SUBSIDY` (sdk `readExecutorSubsidy`): Main's DAI subsidy on a move in, the Sky executor's own on a move out, which also pays in DAI. The front-core quote takes the netted tip as it is and subtracts no subsidy itself.
 - `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas with `RoutedPriceOracle`.
@@ -75,4 +75,4 @@ When the deployment's executor has the `erc4626`, `skyConverter` and `portalDepo
 
 Both rails burn zk-sUSDS, so a fresh device tells their moves apart by the burn's recovery memo and where it pays: an escrow move names a listed Sky factory and is replayed by the escrow rail, while an executor move names a vault move, pays the executor and is replayed by the executor rail.
 
-A recovered swap out of Savings pays sUSDS shares on L1 to the recovery address, not DAI as a recovered move out does.
+A recovered move out or swap out of Savings on the executor pays sUSDS shares on L1 to the recovery address. A recovered escrow move out pays DAI.
