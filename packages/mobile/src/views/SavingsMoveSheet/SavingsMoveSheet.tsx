@@ -118,7 +118,13 @@ export function SavingsMoveSheet({
   /** The move as this ask last saw it, kept should iOS end the page, which empties its Stores. */
   const [last, setLast] = useState<EnginePayment>()
   const ask = moveAsk(direction, form)
-  const quoted = useSavingsMoveQuote(engine, ask, quoteSource(balance, lines))
+  // From its confirm until the page replies, the move keeps the price its review showed.
+  const quoted = useSavingsMoveQuote(
+    engine,
+    ask,
+    quoteSource(balance, lines),
+    !!mine && !went?.result,
+  )
   const { quote } = quoted
   const shown = quote ?? quoted.last
   const priced = reviewed ?? shown
