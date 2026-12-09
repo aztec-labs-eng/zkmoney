@@ -1,9 +1,19 @@
 import * as vscode from 'vscode';
 import { GitService } from '../git/gitService';
 
+/** Where the documents of one worktree come from. */
+interface ContentSource {
+    gitService: GitService;
+    // Resolves a file's CURRENT reviewed-snapshot content. The `?snapshot=1` URI is
+    // stable per path; firing a change on it (via refresh) makes the quick-diff
+    // gutter recompute after a hunk is marked reviewed.
+    snapshot: (filePath: string) => Promise<string>;
+}
+
 /**
  * Provides file content from a specific git ref via a custom URI scheme.
- * URI format: git-local-review://authority/{filePath}?ref={branch}
+ * URI format: git-local-review://{worktree key}/{filePath}?ref={branch}
+ * The authority names the worktree under review, so one provider serves them all.
  *
  * Served as a read-only file system rather than a TextDocumentContentProvider:
  * VS Code can leave a content-provider document it released and re-acquired in
@@ -14,28 +24,28 @@ import { GitService } from '../git/gitService';
 export class GitFileContentProvider implements vscode.FileSystemProvider {
     private _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     readonly onDidChangeFile = this._onDidChangeFile.event;
-    // Resolves a file's CURRENT reviewed-snapshot content (set by extension.ts). The
-    // `?snapshot=1` URI is stable per path; firing a change on it (via refresh)
-    // makes the quick-diff gutter recompute after a hunk is marked reviewed.
-    private snapshotResolver: ((filePath: string) => Promise<string>) | undefined;
+    private sources = new Map<string, ContentSource>();
     // Reported as every file's mtime and bumped by refresh: VS Code skips re-reading
     // a changed file whose mtime and size are both unchanged, which an edit that
     // keeps the length would otherwise hit.
     private mtime = Date.now();
 
-    constructor(private gitService: GitService) {}
-
-    setSnapshotResolver(resolver: (filePath: string) => Promise<string>): void {
-        this.snapshotResolver = resolver;
+    /** Serve the documents whose URI authority is `key`. */
+    addSource(key: string, source: ContentSource): void {
+        this.sources.set(key, source);
     }
 
     private async readContent(uri: vscode.Uri): Promise<string> {
         const filePath = uri.path.startsWith('/') ? uri.path.slice(1) : uri.path;
         const params = new URLSearchParams(uri.query);
+        const source = this.sources.get(uri.authority);
+        if (!source) {
+            return '';
+        }
 
         // `?snapshot=1`: the file's live reviewed snapshot R (quick-diff original side).
-        if (params.get('snapshot') && this.snapshotResolver) {
-            return this.snapshotResolver(filePath);
+        if (params.get('snapshot')) {
+            return source.snapshot(filePath);
         }
 
         // A `?blob=<sha>` URI serves a content-addressed blob directly (a reviewed
@@ -43,7 +53,7 @@ export class GitFileContentProvider implements vscode.FileSystemProvider {
         // side review diff.
         const blob = params.get('blob');
         if (blob) {
-            return this.gitService.getBlobContent(blob);
+            return source.gitService.getBlobContent(blob);
         }
 
         const ref = params.get('ref');
@@ -51,7 +61,7 @@ export class GitFileContentProvider implements vscode.FileSystemProvider {
             return '';
         }
 
-        return this.gitService.getFileContent(ref, filePath);
+        return source.gitService.getFileContent(ref, filePath);
     }
 
     async readFile(uri: vscode.Uri): Promise<Uint8Array> {

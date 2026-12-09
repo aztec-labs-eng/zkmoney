@@ -13,8 +13,32 @@ interface ThreadData {
     filePath: string;
 }
 
+/**
+ * The one comment controller of the extension. Every worktree under review puts its
+ * threads on it, and `rangesFor` asks the worktree that owns a document where it
+ * takes comments.
+ */
+export function createReviewController(
+    rangesFor: (document: vscode.TextDocument) => vscode.Range[]
+): vscode.CommentController {
+    const controller = vscode.comments.createCommentController(
+        'localPrReview',
+        'Local Review'
+    );
+
+    // GitHub-like empty-box prompt.
+    controller.options = {
+        prompt: 'Leave a comment',
+        placeHolder: 'Leave a comment',
+    };
+    controller.commentingRangeProvider = {
+        provideCommentingRanges: rangesFor,
+    };
+    return controller;
+}
+
+/** The threads of one worktree's review, shown on the shared comment controller. */
 export class ReviewCommentController {
-    private controller: vscode.CommentController;
     private threads = new Map<string, vscode.CommentThread>();
     // Thread ids whose anchored code is GONE from the working tree (edited / deleted /
     // applied away). They get NO working-file (file://) instance — their inline home is
@@ -28,50 +52,38 @@ export class ReviewCommentController {
     constructor(
         private storageService: StorageService,
         private avatarDir: vscode.Uri,
+        private controller: vscode.CommentController,
         private root: vscode.Uri
-    ) {
-        this.controller = vscode.comments.createCommentController(
-            'localPrReview',
-            'Local Review'
-        );
+    ) {}
 
-        // GitHub-like empty-box prompt.
-        this.controller.options = {
-            prompt: 'Leave a comment',
-            placeHolder: 'Leave a comment',
-        };
-
-        const self = this;
-        this.controller.commentingRangeProvider = {
-            provideCommentingRanges(document: vscode.TextDocument): vscode.Range[] {
-                if (document.uri.scheme === 'git-local-review') {
-                    // Use a large range to avoid race with async content loading
-                    const lastLine = Math.max(document.lineCount - 1, 100000);
-                    return [new vscode.Range(0, 0, lastLine, 0)];
-                }
-                // The before/index pane of VS Code's NATIVE uncommitted-unstaged diff
-                // (git.openChange) is a `git:` document. Claim it (for reviewable
-                // files) so a comment about deleted code can sit on the red removed
-                // lines there — without giving up the native diff's stage arrows.
-                if (document.uri.scheme === 'git') {
-                    const relativePath = gitUriToRelPath(self.root, document.uri);
-                    if (relativePath && (self.reviewableFiles.has(relativePath) || self.hasThreadsForFile(relativePath))) {
-                        const lastLine = Math.max(document.lineCount - 1, 100000);
-                        return [new vscode.Range(0, 0, lastLine, 0)];
-                    }
-                }
-                // Allow comments on working-tree files that are part of the active review
-                if (document.uri.scheme === 'file') {
-                    const relativePath = relativeToRoot(self.root, document.uri);
-                    // Check both the explicit set and whether this file has existing threads
-                    if (self.reviewableFiles.has(relativePath) || self.hasThreadsForFile(relativePath)) {
-                        const lastLine = Math.max(document.lineCount - 1, 0);
-                        return [new vscode.Range(0, 0, lastLine, 0)];
-                    }
-                }
-                return [];
-            },
-        };
+    /** Where `document`, a document of this worktree, takes comments. */
+    commentingRanges(document: vscode.TextDocument): vscode.Range[] {
+        if (document.uri.scheme === 'git-local-review') {
+            // Use a large range to avoid race with async content loading
+            const lastLine = Math.max(document.lineCount - 1, 100000);
+            return [new vscode.Range(0, 0, lastLine, 0)];
+        }
+        // The before/index pane of VS Code's NATIVE uncommitted-unstaged diff
+        // (git.openChange) is a `git:` document. Claim it (for reviewable
+        // files) so a comment about deleted code can sit on the red removed
+        // lines there — without giving up the native diff's stage arrows.
+        if (document.uri.scheme === 'git') {
+            const relativePath = gitUriToRelPath(this.root, document.uri);
+            if (relativePath && (this.reviewableFiles.has(relativePath) || this.hasThreadsForFile(relativePath))) {
+                const lastLine = Math.max(document.lineCount - 1, 100000);
+                return [new vscode.Range(0, 0, lastLine, 0)];
+            }
+        }
+        // Allow comments on working-tree files that are part of the active review
+        if (document.uri.scheme === 'file') {
+            const relativePath = relativeToRoot(this.root, document.uri);
+            // Check both the explicit set and whether this file has existing threads
+            if (this.reviewableFiles.has(relativePath) || this.hasThreadsForFile(relativePath)) {
+                const lastLine = Math.max(document.lineCount - 1, 0);
+                return [new vscode.Range(0, 0, lastLine, 0)];
+            }
+        }
+        return [];
     }
 
     /**
@@ -667,6 +679,11 @@ export class ReviewCommentController {
         return undefined;
     }
 
+    /** Whether `thread` is one of this worktree's live threads. */
+    owns(thread: vscode.CommentThread): boolean {
+        return [...this.threads.values()].includes(thread);
+    }
+
     /** The stored thread id behind a live comment thread, if it has one. */
     threadIdOf(thread: vscode.CommentThread): string | undefined {
         return ((thread as any).__threadData as ThreadData | undefined)?.threadId;
@@ -747,7 +764,6 @@ export class ReviewCommentController {
 
     dispose(): void {
         this.clearAllThreads();
-        this.controller.dispose();
     }
 }
 

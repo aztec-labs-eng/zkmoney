@@ -22,6 +22,10 @@ export interface DiffHunk {
   newLines: string[];
 }
 
+// Suffix for temp blob/base files. One counter for every GitService, so the
+// worktrees of a stack never write the same file.
+let tmpCounter = 0;
+
 export class GitService {
   private repo: GitRepository | undefined;
   private workspaceRoot: string;
@@ -36,9 +40,6 @@ export class GitService {
   readonly onDidChangeState = this._onDidChangeState.event;
   private _lastBranch: string | undefined;
   private _lastCommit: string | undefined;
-  // Monotonic suffix for temp blob/base files, so concurrent writeBlob/getHunks
-  // calls within the same millisecond don't collide on a filename.
-  private tmpCounter = 0;
   private stateListener: vscode.Disposable | undefined;
   // Ends initialize()'s wait for the repository, when the service is disposed first.
   private stopWaiting: (() => void) | undefined;
@@ -416,13 +417,6 @@ export class GitService {
     );
   }
 
-  getFileUri(ref: string, filePath: string): vscode.Uri {
-    // Use git show to create a URI for the file at a specific ref
-    return vscode.Uri.parse(
-      `git-local-review://authority/${filePath}?ref=${encodeURIComponent(ref)}`,
-    );
-  }
-
   async getFileContent(ref: string, filePath: string): Promise<string> {
     try {
       return await this.execGit(`show ${ref}:${filePath}`);
@@ -538,7 +532,7 @@ export class GitService {
   ): Promise<string> {
     const tmp = path.join(
       os.tmpdir(),
-      `lpr-blob-${process.pid}-${this.tmpCounter++}`,
+      `lpr-blob-${process.pid}-${tmpCounter++}`,
     );
     await fs.promises.writeFile(tmp, content);
     try {
@@ -570,7 +564,7 @@ export class GitService {
     }
     const tmp = path.join(
       os.tmpdir(),
-      `lpr-base-${process.pid}-${this.tmpCounter++}`,
+      `lpr-base-${process.pid}-${tmpCounter++}`,
     );
     await fs.promises.writeFile(tmp, baseContent);
     try {
@@ -672,7 +666,7 @@ export class GitService {
     base: string,
     theirs: string,
   ): Promise<{ content: string; clean: boolean }> {
-    const stamp = `${process.pid}-${this.tmpCounter++}`;
+    const stamp = `${process.pid}-${tmpCounter++}`;
     const paths = {
       ours: path.join(os.tmpdir(), `lpr-merge-ours-${stamp}`),
       base: path.join(os.tmpdir(), `lpr-merge-base-${stamp}`),

@@ -2,7 +2,7 @@
   "name": "local-pr-review",
   "displayName": "Local Review",
   "description": "Review your own code changes locally with inline comments — no GitHub or remote needed.",
-  "version": "0.7.16",
+  "version": "0.7.17",
   "publisher": "nventuro",
   "author": "Nicolás Venturo",
   "icon": "resources/icon.png",
@@ -157,6 +157,12 @@
         "title": "Set Review Worktree…",
         "category": "Local Review",
         "icon": "$(repo)"
+      },
+      {
+        "command": "localPrReview.reviewStack",
+        "title": "Choose What to Review…",
+        "category": "Local Review",
+        "icon": "$(layers)"
       },
       {
         "command": "localPrReview.applyAndClose",
@@ -342,7 +348,7 @@
       ],
       "view/title": [
         {
-          "command": "localPrReview.setReviewWorktree",
+          "command": "localPrReview.reviewStack",
           "when": "view == localPrReview.changedFiles",
           "group": "navigation@0"
         },
@@ -555,6 +561,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "package": "pnpm run compile && pnpm --config.ignore-scripts=true dlx @vscode/vsce@3.7.1 package --no-dependencies -o local-pr-review.vsix",
+    "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "typecheck": "tsc -p ./ --noEmit",
     "watch": "tsc -watch -p ./"
   },
