@@ -8,7 +8,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
+import { deploymentUsesRelay, sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   RAIL_REGISTERED,
@@ -40,6 +40,7 @@ import {
   type Service,
   readSipaDeployed,
   getSipaSweepRoutes,
+  sweepableSipaRoutes,
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
@@ -163,7 +164,9 @@ async function broadcastLanded(
  * Sponsors the L2 broadcast that tells the relayer the address exists. Re-derives from the slot
  * rather than taking the first derivation: the second derivation is independent, which makes the
  * equality check below a real check. An address that no longer re-derives, or has no slot on this
- * device, publishes from its record instead; nothing else is published under it.
+ * device, publishes from its record instead; nothing else is published under it. A relay runs each
+ * sweep at once, so on a relay deployment the broadcast names only the tokens a sweep can move now,
+ * and an address that holds none has nothing to publish.
  */
 async function broadcastSipa(
   wallet: ObsidionWallet,
@@ -199,7 +202,7 @@ async function broadcastSipa(
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
-  const [deployed, routes] = await Promise.all([
+  const [deployed, accepted] = await Promise.all([
     readSipaDeployed(publicClient, address),
     getSipaSweepRoutes(
       opts.session.page,
@@ -210,6 +213,17 @@ async function broadcastSipa(
       sipaFactory,
     ),
   ])
+  const routes = deploymentUsesRelay(tuple)
+    ? await sweepableSipaRoutes(
+        opts.session.page,
+        publicClient,
+        tuple,
+        { address, args: sipaArgs, factory: sipaFactory },
+        "deposit",
+        accepted,
+      )
+    : accepted
+  if (routes.length === 0) throw new WalletError("deposit.addressRetired", "no funds to sweep")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertSubsidySweepsSipa(publicClient, {
       routes,
@@ -296,6 +310,11 @@ export function slotExecutor(
   session: SlotSession,
 ): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
+    // A relay holds no sweep for funds: a job nobody funded waits for the scan to see them.
+    waits: async (job) =>
+      job.fundedAt === undefined && deploymentUsesRelay(await session.page.chain.oxideTuple.read())
+        ? broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "funds")
+        : undefined,
     landed: (job) => broadcastLanded(session, wallet, job.address, job.republishSince),
     send: async (job, attempt) => {
       const { sipaDeposits, sipaKeys } = session

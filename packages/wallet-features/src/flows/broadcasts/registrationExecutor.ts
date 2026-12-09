@@ -25,12 +25,13 @@ import {
   type Page,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
+import { deploymentUsesRelay } from "@obsidion/core/oxide"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
 import { buildPageDetectionDeps } from "../registration/registrationFront"
-import type { AskRules } from "../../registration/registrationAsk"
+import { registrationOffer, type AskRules } from "../../registration/registrationAsk"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
@@ -156,6 +157,22 @@ export function registrationExecutor(
     registrationAt(knownRegistrations(session.registrations), job.address)
 
   return {
+    // A relay runs the sweep at once, so the broadcast waits for the deposit it sweeps. Two never
+    // wait: a payment link's claim funds the address in the tx that publishes it, and an address
+    // held back until its broadcast lands (`selectRegistrationAddressWithheld`) is funded after it.
+    waits: async (job) => {
+      const record = recordOf(job)
+      const unfunded =
+        record &&
+        !isTerminalRegistrationPhase(record.phase) &&
+        record.fundedAt === undefined &&
+        record.nonDiscoverable !== true &&
+        record.backup?.nonDiscoverable !== true &&
+        registrationOffer(record.terms).funding !== "paylink"
+      return unfunded && deploymentUsesRelay(await session.page.chain.oxideTuple.read())
+        ? broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "funds")
+        : undefined
+    },
     landed: async (job) => {
       const record = recordOf(job)
       if (!record) return false

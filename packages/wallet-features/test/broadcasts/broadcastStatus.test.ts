@@ -22,6 +22,7 @@ it("names what a deferred broadcast waits for", () => {
   expect(broadcastStatus(job({ wait: "unlock" }), 0)).toBe("unlock")
   expect(broadcastStatus(job({ wait: "registration" }), 0)).toBe("registration")
   expect(broadcastStatus(job({ wait: "balanceMove" }), 0)).toBe("moving")
+  expect(broadcastStatus(job({ wait: "funds" }), 0)).toBe("funds")
 })
 
 it("reads a failed or backed-off broadcast as retrying until its retry time passes", () => {

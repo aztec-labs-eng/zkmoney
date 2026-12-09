@@ -43,7 +43,8 @@ export function BroadcastStatusRow({
     )
   const status = broadcastStatus(job, now)
   if (status === "published") return null
-  const working = status !== "unlock" && status !== "registration" && status !== "moving"
+  const working =
+    status !== "unlock" && status !== "registration" && status !== "moving" && status !== "funds"
   const line = status === "proving" ? (stage ? STAGE[stage] : copy.proving) : copy[status]
   return (
     <div className="ww-send-to__note" data-testid="broadcast-status" data-status={status}>

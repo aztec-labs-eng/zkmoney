@@ -33,6 +33,8 @@ const TUPLE = {
   l2Token: `0x${"01".repeat(32)}`,
   rollupVersion: "1",
 } as OxideEnvTuple
+/** The same deployment once its L1 operations go through the relay. */
+const RELAY = { ...TUPLE, relay: {} } as OxideEnvTuple
 const WALLET = { networkId: "0xnet" } as ObsidionWallet
 const attempt = { onTxHash: async () => {} }
 /** A wallet whose keys are not unlocked. */
@@ -70,6 +72,20 @@ describe("a deposit address's broadcast", () => {
     } as SipaDepositFields)
     return session
   }
+
+  it("waits for funds on a relay deployment until the address is funded", async () => {
+    const session = await owing({ primed: { tuple: RELAY } })
+    const executor = slotExecutor(WALLET, session)
+    expect(await executor.waits!(job)).toMatchObject({
+      deferred: { until: expect.any(Number), wait: "funds" },
+    })
+    expect(await executor.waits!({ ...job, fundedAt: 1 })).toBeUndefined()
+  })
+
+  it("waits for no funds where the relayer holds the sweep for them", async () => {
+    const session = await owing()
+    expect(await slotExecutor(WALLET, session).waits!(job)).toBeUndefined()
+  })
 
   it("waits for an unlock while the session's SIPA keys are not ready", async () => {
     const session = await owing()
@@ -121,9 +137,12 @@ describe("a backup passkey rotation's broadcast", () => {
 
 describe("a registration's broadcast", () => {
   /** The current session over `values`, owing the broadcast of a pending registration. */
-  async function owing(values: Parameters<typeof openTestSession>[0]) {
+  async function owing(
+    values: Parameters<typeof openTestSession>[0],
+    fields: Parameters<typeof pendingRecord>[0] = {},
+  ) {
     const session = openTestSession(values)
-    const record = pendingRecord({ broadcast: false })
+    const record = pendingRecord({ broadcast: false, ...fields })
     await seedRegistration(record)
     await loadRecords(session.registrations.view)
     const job = {
@@ -133,6 +152,41 @@ describe("a registration's broadcast", () => {
     } as BroadcastJobOf<"registration">
     return { session, job }
   }
+
+  /** What the registration's broadcast waits for before any attempt, on `tuple`'s deployment. */
+  async function waiting(tuple: OxideEnvTuple, fields: Parameters<typeof pendingRecord>[0] = {}) {
+    const { session, job } = await owing({ primed: { tuple } }, fields)
+    const executor = registrationExecutor(
+      WALLET,
+      {} as RegistrationRebuildFront,
+      session as unknown as RegistrationBroadcastStores,
+      fixed("contractService", {} as never),
+    )
+    return executor.waits!(job)
+  }
+
+  it("waits for its deposit on a relay deployment", async () => {
+    expect(await waiting(RELAY)).toMatchObject({
+      deferred: { until: expect.any(Number), wait: "funds" },
+    })
+  })
+
+  it("waits for no deposit once it is funded", async () => {
+    expect(await waiting(RELAY, { fundedAt: 1 })).toBeUndefined()
+  })
+
+  it("waits for no deposit where the relayer holds the sweep for it", async () => {
+    expect(await waiting(TUPLE)).toBeUndefined()
+  })
+
+  it("never waits for funds when its address is held back until the broadcast lands", async () => {
+    expect(await waiting(RELAY, { nonDiscoverable: true })).toBeUndefined()
+  })
+
+  it("never waits for funds when a payment link's claim funds it", async () => {
+    const terms = { paylinkFunded: true, paylinkId: "0x01" } as never
+    expect(await waiting(RELAY, { terms })).toBeUndefined()
+  })
 
   it("waits for an unlock while the wallet is locked", async () => {
     const { session, job } = await owing({ auth: locked })
