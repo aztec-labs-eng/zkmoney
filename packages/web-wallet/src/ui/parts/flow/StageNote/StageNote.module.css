@@ -33,8 +33,8 @@
 }
 .note[data-tone="wait"],
 .note[data-tone="pending"] {
-  border-color: rgba(var(--ink-rgb), 0.12);
-  background: rgba(var(--ink-rgb), 0.06);
+  border-color: var(--border-sheet-card);
+  background: var(--surface-sheet-card);
   color: var(--text-primary);
 }
 /* The tone's sign: a warning sign or a blinking dot, cross-faded in one slot. */

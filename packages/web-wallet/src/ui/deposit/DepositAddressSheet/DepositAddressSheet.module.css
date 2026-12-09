@@ -14,7 +14,8 @@
   box-sizing: border-box;
   padding: 20px;
   border-radius: 12px;
-  background: var(--surface-raised);
+  background: var(--surface-sheet-card);
+  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
 }
 .qrWrap {
   position: relative;
@@ -134,7 +135,8 @@
   width: 100%;
   box-sizing: border-box;
   border-radius: 12px;
-  background: var(--surface-raised);
+  background: var(--surface-sheet-card);
+  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
   text-align: left;
 }
 :global(.zkm-btn-reset).limitsHead {

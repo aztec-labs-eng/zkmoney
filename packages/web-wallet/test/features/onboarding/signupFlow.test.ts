@@ -228,6 +228,14 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
   })
 
+  it("opens the passkey step under an own tag once the sheet's Continue picks it", async () => {
+    const { flow, io } = await open(undefined, "drawn", {}, true)
+    await flow.chooseOwnTag("mine")
+    expect(flow.state.get()).toMatchObject({ step: "create", handle: "mine", chosenTag: "mine" })
+    await flush()
+    expect(io.makePasskey).toHaveBeenCalledOnce()
+  })
+
   it("says it couldn't pick a tag when a shuffle's draw fails", async () => {
     const drawTag = vi
       .fn<() => Promise<{ tag: string; grantToken: string }>>()

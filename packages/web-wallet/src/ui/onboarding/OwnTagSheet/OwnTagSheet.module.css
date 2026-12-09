@@ -20,7 +20,10 @@
 .price[data-free] {
   background: var(--gradient-brand);
 }
-/* The foot belongs to the button above it, not another 40px row. */
+/* The feet sit 12px under the button and together, not 24px rows apart. */
 .sheet :global(.ww-invite-modal-foot) {
+  margin-top: -12px;
+}
+.sheet :global(.ww-invite-modal-foot + .ww-invite-modal-foot) {
   margin-top: -24px;
 }

@@ -1242,7 +1242,7 @@ export function OnboardingScreen({
           submitLabel={copy.continue}
           onVerify={() => pastUser.setOpen(true)}
           onClose={() => flow.picking(false)}
-          onPick={flow.pickOwnTag}
+          onPick={flow.chooseOwnTag}
           onLogIn={flow.logIn}
         />
       )}

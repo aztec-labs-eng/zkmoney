@@ -53,13 +53,15 @@
   gap: 12px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: var(--surface-raised);
+  background: var(--surface-sheet-card);
+  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
 }
 .note {
   margin: 0;
   padding: 12px 16px;
   border-radius: 12px;
-  background: var(--surface-raised);
+  background: var(--surface-sheet-card);
+  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.35;

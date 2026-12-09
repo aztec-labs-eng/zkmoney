@@ -116,7 +116,12 @@ export function SpeedChoicePill({
         {!settled && <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />}
       </button>
       {open && !settled && !disabled && (
-        <div id={listboxId} className="ww-deposit__picker" role="listbox" {...named}>
+        <div
+          id={listboxId}
+          className="zkm-menu-surface ww-deposit__picker"
+          role="listbox"
+          {...named}
+        >
           {options.map((option) => (
             <button
               key={option.id}

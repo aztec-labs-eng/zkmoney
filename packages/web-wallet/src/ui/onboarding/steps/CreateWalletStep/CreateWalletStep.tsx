@@ -60,7 +60,7 @@ export function CreateWalletLanding({
             {notice.message}
           </p>
         )}
-        {busy ? null : loginFirst ? (
+        {loginFirst ? (
           <p className="ww-invite__footer">
             {copy.newHere}{" "}
             <TextLink onClick={onCreate} testId="create-wallet" inline>
@@ -70,7 +70,7 @@ export function CreateWalletLanding({
         ) : (
           <p className="ww-invite__footer">
             {copy.haveAccount}{" "}
-            <TextLink onClick={onLogIn} testId="have-wallet" inline>
+            <TextLink onClick={onLogIn} testId="have-wallet" disabled={busy} inline>
               {copy.logIn}
             </TextLink>
           </p>

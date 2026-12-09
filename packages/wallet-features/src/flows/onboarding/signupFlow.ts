@@ -2142,6 +2142,11 @@ export function openSignupFlow<P extends CreateTypes>(
       showPasskey(backup)
     }),
     pickOwnTag,
+    /** The own-tag sheet's Continue: the pick, then the passkey sheet under it. */
+    chooseOwnTag: async (name: string) => {
+      await pickOwnTag(name)
+      createChosenAccount()
+    },
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),
     cancelModalOp,

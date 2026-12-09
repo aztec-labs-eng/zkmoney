@@ -102,7 +102,7 @@ export function DepositCoinModal({
                 {open && (
                   <div
                     id={listboxId}
-                    className={`ww-deposit__picker ${styles.list}`}
+                    className={`zkm-menu-surface ww-deposit__picker ${styles.list}`}
                     role="listbox"
                     aria-labelledby={labelId}
                   >
