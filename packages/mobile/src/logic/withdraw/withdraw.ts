@@ -1,4 +1,10 @@
-import type { ActivityItem, EngineL1Wallet, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContacts,
+  EngineL1Wallet,
+  L1WalletName,
+  WithdrawCoin,
+} from "@obsidion/mobile-engine/protocol"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
@@ -33,6 +39,23 @@ export function l1WalletNamed(
 ): EngineL1Wallet {
   const name = l1WalletAt(l1Wallets, address)?.name ?? ensNames?.[address.toLowerCase()]
   return { address, ...(name && { name }) }
+}
+
+/** The zero address a token mint reports as a deposit's sender, which is no wallet to save. */
+const isZeroAddress = (address: string) => /^0x0{40}$/i.test(address)
+
+/**
+ * What a wallet's page saves on its one tap: the wallet under its ENS name, else unnamed. None for a
+ * saved wallet, and none while the book reads, since saving a saved wallet would rename it.
+ */
+export function l1WalletToSave(
+  contacts: EngineContacts | undefined,
+  ensNames: Readonly<Record<string, string>> | undefined,
+  address: string,
+): L1WalletName | undefined {
+  if (!contacts?.complete || isZeroAddress(address) || l1WalletAt(contacts.l1Wallets, address))
+    return undefined
+  return { address, name: ensNames?.[address.toLowerCase()] ?? "" }
 }
 
 /** Letters and digits only, so "etherfi" finds "ether.fi Cash". */

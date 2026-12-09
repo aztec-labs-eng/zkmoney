@@ -915,6 +915,7 @@ export function Root({
             over?.kind === "l1Wallet" && account ? (
               <L1WalletScreen
                 key={over.address}
+                engine={engine}
                 account={account}
                 address={over.address}
                 onBack={() => setOver(undefined)}
