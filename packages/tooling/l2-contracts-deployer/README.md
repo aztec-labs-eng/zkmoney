@@ -41,6 +41,9 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `claimFpc`                   | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)     |
 | `claimFpc:configure`         | One-shot configure; a live instance with drifted config fails loud                      |
 | `fund:*`                     | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)  |
+| `relaySponsor`               | Deploy the RelaySponsor (only with `RELAY_LEDGER`; see [Relay sponsor](#relay-sponsor)) |
+| `relaySponsor:tipCaps`       | Raise the sponsor's tip caps to the inputs                                              |
+| `relaySponsor:gas:*`         | Raise the sponsor's gas limit of one sponsored L1 function                              |
 
 ## Options
 
@@ -89,6 +92,62 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `APPLE_AUD`                              | Apple Sign-In audience                                         | Default: xyz.obsidion.mobile                         |
 | `MANIFEST_SLICE_PATH`                    | Where the run writes its contracts envelope                    | Set by the pipeline, paired with the next            |
 | `DEPLOY_SOURCE_COMMIT`                   | Commit the profile entry is keyed by                           | Set by the pipeline, paired with the previous        |
+
+## Relay sponsor
+
+With `RELAY_LEDGER` set, the run also deploys a `RelaySponsor`, the L2 contract that pays for the wallet's requests to [aztec-relay](../../../vendor/aztec-relay/SPEC.md). Without it the graph is as before. aztec-relay's own tooling deploys the RelayLedger, the RelayVault and the RelayExecutor, and this run takes their addresses.
+
+| Variable                        | Description                                                                         | Default (testnet and sandbox; mainnet has none) |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `RELAY_LEDGER`                  | The L2 RelayLedger. Turns the step on                                               | -                                               |
+| `RELAY_VAULT`                   | The L1 RelayVault. The run checks that its `LEDGER` and `EXECUTOR` are the two here | required                                        |
+| `RELAY_EXECUTOR`                | The L1 RelayExecutor                                                                | required                                        |
+| `RELAY_SPONSOR_ALLOWANCE`       | The AZTEC of a full allowance, in wei                                               | 100 AZTEC                                       |
+| `RELAY_SPONSOR_REFILL_PERIOD`   | Seconds until a spent allowance is full again; `0` never refills                    | 86400                                           |
+| `RELAY_SPONSOR_MAX_RELAY_TIP`   | The most a request can pay as its relay tip, in wei                                 | 10 AZTEC                                        |
+| `RELAY_SPONSOR_MAX_LATENCY_TIP` | The most a request can pay as its latency tip, in wei                               | 0                                               |
+| `RELAY_SPONSOR_ADMIN`           | The sponsor's admin, when it is not the deployer's admin account                    | the admin account                               |
+| `RELAY_EXIT_ADAPTER`            | The RelayWithdrawalAdapter, while the oxide manifest does not list it               | the manifest's `relay` feature                  |
+| `RELAY_SPONSOR_OPEN_TARGETS`    | Open targets to sponsor, comma-separated: `entryPoint`                              | none                                            |
+
+**The address.** The sponsor's address is fixed by its artifact, the admin account, the `--version` slot, the ledger, the admin, the allowance and the refill period. Change one and the next run deploys another sponsor, which has no balance and which no manifest names. The tip caps are not in the address: the sponsor starts with caps of zero and the run raises them.
+
+**What it sponsors.** The sponsor pays for a call when its admin has set a gas limit for the call's L1 address and function selector, and it checks nothing else. `RELAY_SPONSORED_FUNCTIONS` in `@obsidion/l1-contracts/relay_sponsored_functions.js` is the one table of the sponsored functions and their gas limits. The run reads the addresses of each target kind from the oxide manifest (`src/relay/relaySponsorTargets.ts`) and sets one limit per address and function:
+
+| Target kind             | Addresses                                                        | Functions                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `exitAdapter`           | `relayWithdrawalAdapter` of the `relay` feature                  | `withdraw4`, `withdraw32`, `withdraw128`                                                                  |
+| `depositSubsidy`        | Each bridge's `depositSubsidy`, of a set with a factory per type | `sweepForSubsidy`, `deployAndSweepForSubsidy`                                                             |
+| `intentDepositSubsidy`  | Each bridge's `depositSubsidy`, of a set with the intent factory | `sweepForSubsidy`, the intent `deployAndSweepForSubsidy`                                                  |
+| `migrationSourcePortal` | `sourcePortal` of each `migration` feature                       | `refundFrozenNotes`, `refundFrozenDeposits`, `refundUnprocessedDeposit`, the legacy `refundFrozenDeposit` |
+| `fpcFunderFeePool`      | `fees.fpcFunderFeePool`                                          | `depositAsFeeJuice`                                                                                       |
+| `entryPoint` (open)     | `entryPoint`                                                     | `handleOps`                                                                                               |
+
+The run logs each kind that the manifest gives no address for, and sets nothing for it. A sweep is sponsored only through the deposit subsidy of its bridge: a SIPA has an address per user, so the sponsor cannot name it. A bridge without a deposit subsidy and a legacy SIPA have no sponsored sweep.
+
+**Open targets.** `EntryPoint.handleOps` runs any user operation of any account, so a sponsor that pays for it pays the L1 gas of any call that someone wraps in a user operation, up to the gas limit and their allowance. It is off unless `RELAY_SPONSOR_OPEN_TARGETS=entryPoint` is set. Multicall3 is not in the table for the same reason.
+
+**Nothing goes down.** The admin can only raise a gas limit or a tip cap, and nothing removes a sponsored function. A raise takes effect one hour after its transaction. A rerun skips a raise that is in effect or pending. Lowering a value in the table or in the inputs changes nothing on a live sponsor.
+
+**Order.** The sponsor's limits name the RelayWithdrawalAdapter, which the L1 deployer's `relay` feature deploys, and that feature's seed names the sponsor. So:
+
+1. `pnpm run:deploy -n testnet --plan` with the `RELAY_*` inputs prints the sponsor's address as `relaySponsor`, and sends nothing.
+2. Write the `relay` feature seed with that address and deploy it with the L1 deployer ([its README](../l1-deployer/README.md#relay)). The published manifest entry then has the `relay` section and the adapter.
+3. `pnpm run:deploy -n testnet` with the same inputs deploys the sponsor and sets every limit.
+4. Fund the sponsor: `pnpm fund:relay-sponsor` ([below](#fund-the-relay-sponsor)).
+
+### Fund the relay sponsor
+
+`scripts/fundRelaySponsor.ts` deposits AZTEC for the sponsor in the L1 RelayVault and credits it on the L2 RelayLedger. Anyone can do both, for any sponsor. It refuses L1 chain 1 without `--allow-mainnet`.
+
+```bash
+export ADMIN_SECRET_KEY="0x..."   # the account that sends the L2 credit; any account can
+export L1_PRIVATE_KEY="0x..."     # holds the AZTEC; off mainnet the script mints from the fee-asset faucet when short
+pnpm fund:relay-sponsor --network testnet --sponsor 0x... --ledger 0x... --vault 0x... --amount 400 \
+  --sponsoredFpcAddress 0x...     # Aztec's Sponsored FPC, which pays the credit tx
+```
+
+The script prints the deposit as soon as it is mined. If the credit fails, rerun with `--creditOnly '<the printed JSON>'`, which sends no L1 transaction.
 
 ## Redeploying a changed contract
 
