@@ -50,6 +50,7 @@ Every workflow takes a deploy target, runs in the GitHub environment `oxide-peri
 | `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest |
 | `oxide-periphery-relayer.yml` | Releases one relayer: image, release, keys, start, verified record |
 | `oxide-periphery-observer.yml` | Releases the L1 observer by image digest |
+| `nightly-dev.yml` | Every night, plans the unit IDs of `dev` (`plan_nightly_ids`), then calls `deploy-oxide-periphery.yml`, which also takes `workflow_call`, and deploys the dev wallet ([nightly-dev.md](../../../internal-docs/oxide-periphery/nightly-dev.md)) |
 | `release-oxide-relayer.yml` | Publishes the public `azteclabs/oxide-relayer` image on `relayer/vX.Y.Z` tags, from the `release` environment |
 
 The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/<target>/deploy/*`); `test_secrets_manifest` keeps that list equal to the root's `env.json`.
@@ -65,7 +66,7 @@ The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/
 - **Bridges without an FPC funder.** A bridge without a ClaimFPC seed in `claim-fpcs/` deploys no FPC funder, its record and the manifest omit `fpcFunder`, `fpcBeneficiary` and `fpcBeneficiarySalt`, and its withdrawal executors still pay the jar of the fees. A forwarding table's beneficiary row needs a bridge with a funder.
 - **Bridge gadget settings.** zk.money's `bridge-gadgets/` seeds hold the settings of each bridge's withdrawal executors and subsidies, which started as a copy of the values in Oxide's bridge seeds. The root takes everything else about a bridge from the bridges file that the run pins by SHA-256: the underlying token, the Portal, the L2 token, the transaction cap (the L2 token's `maxNoteAmount`) and the L2. A run names no bridge factory. A bridge with the withdrawal subsidy off gets zero withdrawal pricing and no deposit subsidy. The Portal's rate and global limit are immutables that its code hash fixes; name-core reads the global limit of the fee token's Portal on chain.
 - **Oxide's seed in a bridge record.** Some bridge records, v6-dev's and v6-staging's among them, republished Oxide's deployment seed of the bridge under `deployments/seeds/bridges/<id>/`, and it is one of their fixed values. Each later revision of such a bridge keeps it, so the bridge keeps its ID (`src/bridge/bridge_receipt.ts`). No other bridge has one, and nothing reads it.
-- **Not moved:** the bridge factory, Portal, TEE fleet and nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
+- **Not moved:** the bridge factory, Portal and TEE fleet, Oxide's nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
 
 ## Relay
 

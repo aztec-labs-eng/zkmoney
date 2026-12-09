@@ -14,6 +14,7 @@ import {
   bridgeInTracker,
   createCatchUp,
   createRequests,
+  selectContactDirectory,
   createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
@@ -53,6 +54,7 @@ import {
   savingsLookup,
   sipaBroadcasts,
   type BalanceStore,
+  type ContactDirectory,
   type Contacts,
   type Loaded,
   type MoveRail,
@@ -139,6 +141,8 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
+import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
@@ -194,6 +198,12 @@ const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = 
 
 const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
   kind: "none",
+}).readonly
+
+const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirectory>({
+  contacts: [],
+  hydrated: true,
+  failed: false,
 }).readonly
 
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
@@ -271,6 +281,8 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
+    requests,
+    session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -331,6 +343,7 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "requests"
   | "backupRotation"
 
 type Listed = readonly [TaskGroup, Task]
@@ -930,6 +943,8 @@ export function sessionFront(
                 sipaAddresses,
                 requests: signedIn.requests,
                 page,
+                auth: page.auth,
+                payDetails: core.payDetails,
               },
               owner,
             )
@@ -1025,6 +1040,14 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  /** What the account's other ways to pay and its split bills read; null for a visitor. */
+  const requesting = signedIn && {
+    ...session,
+    network: page.config.network,
+    requests: signedIn.requests,
+    sipaAddresses,
+    xmtpClient: messaging?.client ?? null,
+  }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1036,6 +1059,19 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("requests", [
+      ...(core.payDetails && account
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: core.payDetails,
+              auth: page.auth,
+            }),
+          ]
+        : []),
+      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+    ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
       reorg({

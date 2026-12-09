@@ -29,7 +29,6 @@ export default {
   unreadable: "This payment-request link could not be read.",
   openFailed: "Couldn't open this request. Check your connection and reload.",
   payTag: "Pay @{tag}",
-  anyAmount: "Any amount",
   shareTitle: "Pay @{tag}",
   payWithZkMoney: "Pay with zk.money",
   logIn: "Log in",
@@ -47,4 +46,12 @@ export default {
   shareLink: "Share link",
   payWithZkMoneyInstead: "Pay with zk.money instead",
   alreadyHaveAccount: "Already have zk.money?",
+  /** The paid page's pill once the payer said they paid another way. Proposed copy, pending review. */
+  youPaidTag: "You paid @{tag} {amount}",
+  payPrivately: "Pay privately next time",
+  /** The paid page's card: a private payment as the people outside it see it. */
+  from: "From",
+  to: "To",
+  privatePayment: "Private payment · Today",
+  onlyYouSee: "Only you and the recipient can see this",
 } as const

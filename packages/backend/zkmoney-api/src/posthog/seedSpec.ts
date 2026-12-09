@@ -379,6 +379,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
   "paylink",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -752,7 +753,8 @@ const ACQUISITION_ROWS = `
     and {filters}`
 
 /** Links someone shared: everything but a visit with no link. */
-const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_page')"
+const REFERRED_CHANNELS =
+  "('invite', 'paylink', 'ticket', 'request_link', 'split_link', 'pay_page')"
 
 const ACQUISITION: DashboardSpec = {
   name: "Acquisition",
@@ -783,13 +785,13 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink (with ticket, a payment link that paid for the account), request_link, split_link (a split bill's link), pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
-  countIf(channel = 'paylink') as paylink,
-  countIf(channel = 'ticket') as ticket,
+  countIf(channel in ('paylink', 'ticket')) as paylink,
   countIf(channel = 'request_link') as request_link,
+  countIf(channel = 'split_link') as split_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
   countIf(channel = 'site') as site,
@@ -801,7 +803,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
+          y: ["paylink", "request_link", "split_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -851,7 +853,7 @@ group by channel, source order by accounts desc, landings desc`,
     {
       name: "Referred share of accounts",
       description:
-        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link, split_link or pay_page.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,

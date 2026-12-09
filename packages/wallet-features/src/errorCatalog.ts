@@ -167,6 +167,8 @@ export const errorCatalog = {
   "request.decimalsMismatch": failure,
   "request.linkInvalid": failure,
   "request.deploymentUnread": failure,
+  "payDetails.invalid": failure,
+  "split.invalid": failure,
   "receive.addressUnread": failure,
   "receive.cardUnsaved": { ...failure, words: copy["receive.cardUnsaved"] },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },

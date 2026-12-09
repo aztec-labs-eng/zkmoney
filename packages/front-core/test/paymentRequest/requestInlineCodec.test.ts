@@ -332,6 +332,57 @@ describe("requestInlineCodec", () => {
     })
   })
 
+  describe("pay details slot", () => {
+    const SEED = `0x${"7b".repeat(16)}`
+    const payDetails = { seed: SEED, methods: [3, 1, 200] }
+
+    it("round-trips the record's seed and the methods in the order named", () => {
+      const packet = { ...fullPacket(), payDetails }
+      expect(decodeRequestInline(encodeRequestInline(packet))).toEqual(packet)
+    })
+
+    it("refuses on encode no methods, an id outside 1-255, a repeated id or a short seed", () => {
+      for (const ref of [
+        { seed: SEED, methods: [] },
+        { seed: SEED, methods: [0] },
+        { seed: SEED, methods: [256] },
+        { seed: SEED, methods: [2, 2] },
+        { seed: `0x${"7b".repeat(15)}`, methods: [1] },
+      ]) {
+        expect(() => encodeRequestInline({ ...minimalPacket(), payDetails: ref })).toThrow(
+          expect.objectContaining({ code: "invariant" }),
+        )
+      }
+    })
+
+    it("round-trips on a compact Receive code", () => {
+      const code = {
+        requestId: randomCodeRequestId(),
+        requesterTag: "joe",
+        amountAtomic: 0n,
+        networkId: "",
+        compact: true,
+        payDetails,
+      }
+      expect(decodeRequestInline(encodeRequestInline(code))).toEqual(code)
+    })
+
+    it("rejects a seed with no ids, an id of zero, a repeated id or a value that is not bytes", () => {
+      const seed = fieldBytes(SEED)
+      for (const value of [
+        seed,
+        Buffer.concat([seed, Buffer.from([0])]),
+        Buffer.concat([seed, Buffer.from([4, 4])]),
+        Buffer.concat([seed, Buffer.from(Array.from({ length: 33 }, (_, i) => i + 1))]),
+        "seed",
+      ]) {
+        const entries = v3Entries()
+        entries.set(15, value)
+        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
+      }
+    })
+  })
+
   describe("versioning", () => {
     it("round-trips tokenDecimals", () => {
       const packet = { ...minimalPacket(), amountAtomic: 5n, tokenDecimals: 18 }
