@@ -1172,6 +1172,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
           move.intoHoldingId === undefined ? [[localId, move.direction] as const] : [],
         ),
       ),
+      unburnedMoves: holdingMoves.items.flatMap(({ move, burn }) =>
+        !burn && move.intoHoldingId === undefined ? [move] : [],
+      ),
       requests: sources.requests,
       bridgeIns: sources.bridgeIns.records,
     },

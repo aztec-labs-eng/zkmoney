@@ -97,7 +97,12 @@ export interface ActivityCsvSources {
   links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
   /** The direction of the move in or out of Savings each burn funds, by the burn's local id. */
-  moveBurns?: ReadonlyMap<string, MoveDirection>
+  moveBurns: ReadonlyMap<string, MoveDirection>
+  /**
+   * Moves in or out of Savings with no stored burn: a fresh device rebuilds an executor move, but
+   * not its burn's record.
+   */
+  unburnedMoves: readonly MoveRecord[]
   requests: readonly PaymentRequest[]
   /** What paid the deposits from another chain. */
   bridgeIns: readonly BridgeInRecord[]
@@ -302,7 +307,7 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     bridgeIns: sources.bridgeIns,
     chainName: sources.chainName,
     readsFills: sources.readsFills,
-    moveBurns: sources.moveBurns ?? new Map(),
+    moveBurns: sources.moveBurns,
   }
   const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
   const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
@@ -314,7 +319,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     return row && TRANSACTION_SETTLED[tx.status] ? [row(tx, sources.walletToken)] : []
   })
   const itemRows = sources.items.flatMap((item) => ITEM_KIND[item.kind](item, ctx))
-  return [...txRows, ...itemRows].sort((a, b) => a.timestampMs - b.timestampMs)
+  const moveRows = sources.unburnedMoves.flatMap((move) => unburnedMoveRow(move, ctx))
+  return [...txRows, ...itemRows, ...moveRows].sort((a, b) => a.timestampMs - b.timestampMs)
 }
 
 /**
@@ -471,6 +477,31 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
+}
+
+/** Main's side of a claimed move: the DAI it burned moving in, or the DAI that landed moving out. */
+function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): ActivityCsvRow[] {
+  if (move.phase !== "claimed" || !move.deposit) return []
+  const { symbol, decimals } = walletToken
+  const hashes = {
+    aztecTxHash: move.replayedFrom,
+    ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
+  }
+  return [
+    move.direction === "in"
+      ? {
+          timestampMs: move.startTime,
+          type: "Savings deposit",
+          sent: money(move.amount, decimals, symbol),
+          ...hashes,
+        }
+      : {
+          timestampMs: move.deposit.at,
+          type: "Savings withdrawal",
+          received: money(move.deposit.amount, decimals, symbol),
+          ...hashes,
+        },
+  ]
 }
 
 /** What a batch's refund took off the old version. The migration executor takes no fee. */

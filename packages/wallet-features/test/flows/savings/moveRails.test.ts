@@ -134,18 +134,25 @@ describe("moveRails", () => {
     }
   })
 
-  it("binds the executor rail only when the profile lists a vault on it", () => {
-    const deployment = withVault()
-    expect(bind(deployment, ["fea-sky-v6b"])).toEqual({
-      rails: [{ rail: "skyEscrow", holdings: ["fea-sky-v6b"] }],
-      executorPorts: 0,
-    })
-    expect(bind(deployment, ["fea-vault-psm-v6b"])).toEqual({
-      rails: [
-        { rail: "executor", holdings: ["fea-vault-psm-v6b"] },
-        { rail: "skyEscrow", holdings: ["fea-sky-v6b"] },
-      ],
-      executorPorts: 1,
+  const SKY_ONLY = [{ rail: "skyEscrow", holdings: ["fea-sky-v6b"] }]
+  it.each([
+    ["a vault, with only Sky listed", false, ["fea-sky-v6b"], SKY_ONLY],
+    [
+      "a vault, with the vault listed",
+      false,
+      ["fea-vault-psm-v6b"],
+      [{ rail: "executor", holdings: ["fea-vault-psm-v6b"] }, ...SKY_ONLY],
+    ],
+    [
+      "Sky's view, with only Sky listed",
+      true,
+      ["fea-sky-v6b"],
+      [{ rail: "executor", holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"] }, ...SKY_ONLY],
+    ],
+  ])("binds the executor rail only for a listed holding on it: %s", (_, view, listed, rails) => {
+    expect(bind(withVault(view), listed)).toEqual({
+      rails,
+      executorPorts: rails.length - 1,
     })
   })
 
@@ -161,16 +168,6 @@ describe("moveRails", () => {
       },
       { rail: "skyEscrow", holdings: ["fea-sky-v6b"], listed: ["fea-sky-v6b"] },
     ])
-  })
-
-  it("binds the executor rail for a listed Sky holding with no vault listed", () => {
-    expect(bind(withVault(true), ["fea-sky-v6b"])).toEqual({
-      rails: [
-        { rail: "executor", holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"] },
-        { rail: "skyEscrow", holdings: ["fea-sky-v6b"] },
-      ],
-      executorPorts: 1,
-    })
   })
 
   it("offers Sky and a vault as each other's swap targets, whether the manifest or the profile names the vault", () => {

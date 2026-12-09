@@ -208,6 +208,42 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
   })
 
+  describe("a claimed move with no stored burn", () => {
+    const moved = (extra: Partial<MoveRecord>) =>
+      ({
+        direction: "in",
+        amount: parseUnits("10", 18),
+        phase: "claimed",
+        startTime: T0,
+        replayedFrom: "0xl2",
+        deposit: { inboxIndex: 3n, amount: parseUnits("9.5", 18), at: T0 + 1000 },
+        l1: { releaseTx: "0xrun" },
+        ...extra,
+      } as MoveRecord)
+
+    it("reports a move in as Main sending what it burned", () => {
+      expect(only({ unburnedMoves: [moved({})] })).toMatchObject({
+        timestampMs: T0,
+        type: "Savings deposit",
+        sent: { amount: "10", currency: "DAI" },
+        aztecTxHash: "0xl2",
+        ethereumTxHash: "0xrun",
+      })
+    })
+
+    it("reports a move out as Main receiving what landed", () => {
+      expect(only({ unburnedMoves: [moved({ direction: "out" })] })).toMatchObject({
+        timestampMs: T0 + 1000,
+        type: "Savings withdrawal",
+        received: { amount: "9.5", currency: "DAI" },
+      })
+    })
+
+    it("reports none before its deposit is claimed", () => {
+      expect(only({ unburnedMoves: [moved({ phase: "released" })] })).toBeUndefined()
+    })
+  })
+
   it.each(["DAI", "OXDAI"])(
     "sends what arrived, with the rest of the gross burned as the fee, in DAI for a %s record",
     (tokenSymbol) => {

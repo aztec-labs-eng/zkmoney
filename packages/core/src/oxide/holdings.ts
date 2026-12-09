@@ -1,6 +1,7 @@
 // A holding is a private balance on its own bridge, moved to and from its base's bridge. The
 // pinned deployment's features say which holdings exist: a `sky` feature is Sky's savings and a
-// `position` feature is a vault, both moved through the deployment's one `multistep` executor. A
+// `position` feature is a vault, both moved through the deployment's one `multistep` executor.
+// Sky's savings move through an escrow per move where that executor lacks their adapters. A
 // savings portal the profile names under its own id is a vault too. The profile's `holdings` say
 // which the wallet shows. A profile that names none shows Sky's savings on the pinned bridge,
 // unless its savings portals leave them out.

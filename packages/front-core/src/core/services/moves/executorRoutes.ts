@@ -182,6 +182,9 @@ export function executorRoutes(
         expectedOut: quote.expectedOut,
         minOut: quote.minOut,
         withdrawalFee: 0n,
+        ...(direction === "out" && quote.routed > 0n
+          ? { burnOut: (quote.expectedOut * amount) / quote.routed }
+          : {}),
       }
     },
 

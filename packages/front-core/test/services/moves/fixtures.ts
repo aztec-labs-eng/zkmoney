@@ -444,7 +444,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
      * `ahead`: another account submits the release in a tx of its own, which logs a vault event and
      * a deposit to the commitment, each of `ahead`, before the portal's call; `forged`: that tx
      * then calls the executor's `recover` with a portal of its own, which logs `Recovered` of the
-     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment.
+     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment. `held`: the
+     * vault and the portal a move in lands in, `VAULT`'s unless given.
      */
     executorRun: async (
       direction: MoveDirection,
@@ -457,6 +458,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead,
         forged,
         behind,
+        held = { vault: VAULT, portal: VAULT_PORTAL },
       }: {
         assets: bigint[]
         deposited: bigint
@@ -465,6 +467,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead?: bigint
         forged?: Address
         behind?: bigint
+        held?: { vault: Address; portal: Address }
       },
     ) => {
       const call = ahead === undefined ? 0 : 2
@@ -474,8 +477,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       if (release) paysExecutor(tx, release.portal, call)
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
-        vaultEvents.push({ ...tx, vault: VAULT, eventName, assets: amount, logIndex })
-      const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
+        vaultEvents.push({ ...tx, vault: held.vault, eventName, assets: amount, logIndex })
+      const portal = direction === "in" ? held.portal : DAI_PORTAL
       if (ahead !== undefined) {
         vaultEvent(ahead, 0)
         logDeposit(tx, portal, recipientCommitment, ahead, 1)

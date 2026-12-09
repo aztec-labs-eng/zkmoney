@@ -111,12 +111,42 @@ describe("a swap between Sky's savings and a vault", () => {
     expect(await world.account.balance(VAULT_HOLDING.held)).toBe(RUN.deposited)
   })
 
-  it("moves Sky's savings in and out on the executor", async () => {
+  it("moves Sky's savings in and out on the executor, and a fresh device replays both", async () => {
     const world = await skyWorld({ balances: { [DAI_PORTAL]: AMOUNT, [SUSDS_PORTAL]: AMOUNT } })
     const into = await world.service.add(SKY, AMOUNT, "op-1")
     expect(into).toMatchObject({ rail: "executor", destination: getAddress(SUSDS_PORTAL) })
     const out = await world.service.withdraw(SKY, AMOUNT, "op-2")
     expect(out).toMatchObject({ rail: "executor", destination: getAddress(DAI_PORTAL) })
+    for (const [move, portal] of [
+      [into, DAI_PORTAL],
+      [out, SUSDS_PORTAL],
+    ] as const) {
+      const withdrawalId = await world.withdrawalId(move)
+      if (!withdrawalId) throw new Error(`move ${move.id} has no withdrawal`)
+      await world.l1.executorRun(move.direction, move.recipientCommitment, {
+        assets: [RUN.took],
+        deposited: RUN.deposited,
+        release: { portal, withdrawalId },
+        held: { vault: SUSDS, portal: SUSDS_PORTAL },
+      })
+    }
+    await world.settle()
+    for (const move of [into, out])
+      expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
+
+    // `VAULT` shares Sky's base bridge, so its route reads the move in's burn too.
+    const other = await skyWorld({ l1: world.l1, account: world.account })
+    expect(await other.replay()).toMatchObject({ written: 2, skipped: 0 })
+    const replayed = new Map((await other.moves.view.get()).records.map((m) => [m.nonce, m]))
+    for (const [move, direction] of [
+      [into, "in"],
+      [out, "out"],
+    ] as const)
+      expect(replayed.get(move.nonce)).toMatchObject({
+        rail: "executor",
+        holdingId: SKY,
+        direction,
+      })
   })
 
   it("recovers a stuck swap out of Sky as sUSDS, on the executor", async () => {

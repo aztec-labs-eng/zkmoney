@@ -256,13 +256,21 @@ export async function replayPass(
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
+  // One rail that fails never keeps the next from replaying.
+  const failures: unknown[] = []
   for (const bound of ports.rails.get()) {
+    signal.throwIfAborted()
     const head = () => (read ??= bound(({ routes }) => routes.head()))
-    const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
-    result.written += rail.written
-    result.unread ||= rail.unread
-    result.skipped += rail.skipped
+    try {
+      const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
+      result.written += rail.written
+      result.unread ||= rail.unread
+      result.skipped += rail.skipped
+    } catch (error) {
+      failures.push(error)
+    }
   }
+  if (failures.length > 0) throw failures[0]
   return result
 }
 

@@ -32,6 +32,8 @@ export default {
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's funds",
+  /** The token a stuck move out recovers, while its holding's share symbol is unread. */
+  shares: "shares",
   failed: {
     move: "Move failed",
     swap: "Swap failed",

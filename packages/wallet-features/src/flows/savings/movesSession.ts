@@ -1,7 +1,7 @@
 /**
- * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it or the
- * account holds one, the executor rail, over the pinned deployment's holdings, and this browser's
- * account. Each burn runs as one user operation through the withdrawal burn sequence.
+ * The session's moves ports: the executor rail, when the profile lists a holding on it or the
+ * account holds one, then the Sky escrow rail, over the pinned deployment's holdings, and this
+ * browser's account. Each burn runs as one user operation through the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -115,7 +115,7 @@ export function movesPorts(
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = deployment.holdings.filter(isSky)
-      const onRail = onExecutor(deployment.holdings)
+      const executorHoldings = onExecutor(deployment.holdings)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = {
@@ -136,7 +136,16 @@ export function movesPorts(
       return {
         rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, sky, onRail, recoveryAccount },
+          {
+            session,
+            wallet,
+            account,
+            main,
+            contractService,
+            sky,
+            executorHoldings,
+            recoveryAccount,
+          },
           secret,
           pinned.portal,
         ),
@@ -164,7 +173,7 @@ type RailRoutes = {
 
 /**
  * The rails the session binds: the executor's first, so new moves use it, then Sky's escrow rail.
- * The executor's only when `listed` has a holding on it or the account `holdsOnRail`, so a session
+ * The executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
  * with neither builds no executor port and makes no executor read. Only a listed holding takes a
  * move in: an unlisted vault's funds can only leave.
  */
@@ -172,27 +181,27 @@ export function moveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
   routes: RailRoutes,
-  holdsOnRail: boolean,
+  holdsOnExecutor: boolean,
 ): BoundRail[] {
   const ids = new Set(listed.map((h) => h.id))
   const sky = bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })
   const executor = onExecutor(holdings)
-  if (!executor.some((holding) => ids.has(holding.id)) && !holdsOnRail) return [sky]
+  if (!executor.some((holding) => ids.has(holding.id)) && !holdsOnExecutor) return [sky]
   return [bindRail({ routes: routes.executor(), holdings: executor, listed: ids }), sky]
 }
 
 /**
  * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * shares of one of `onRail`.
+ * shares of one of `executorHoldings`.
  */
-const holdsOnRail = (
-  onRail: readonly ExecutorHolding[],
+const holdsOnExecutor = (
+  executorHoldings: readonly ExecutorHolding[],
   moves: readonly MoveRecord[],
   balances: RecordSet<BalanceEntry>,
   scope: string,
 ) =>
   moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
-  onRail.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
+  executorHoldings.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
 
 /** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
@@ -217,11 +226,12 @@ export function liveMoveRails(
     scope: string
   },
 ): ReadonlyStore<readonly BoundRail[]> {
-  const onRail = onExecutor(holdings)
+  const executorHoldings = onExecutor(holdings)
   const held = derived(
     [account.moves, account.balances, account.sighted],
     (moves, balances, sighted) =>
-      (sighted && onRail.length > 0) || holdsOnRail(onRail, moves.records, balances, account.scope),
+      (sighted && executorHoldings.length > 0) ||
+      holdsOnExecutor(executorHoldings, moves.records, balances, account.scope),
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
@@ -268,7 +278,7 @@ interface AccountParts {
   main: TokenService
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
-  onRail: readonly ExecutorHolding[]
+  executorHoldings: readonly ExecutorHolding[]
   recoveryAccount: Address
 }
 
@@ -277,7 +287,7 @@ function browserAccount(
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, onRail } = parts
+  const { session, wallet, account, main, sky, executorHoldings } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
@@ -288,7 +298,7 @@ function browserAccount(
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
-    const holding = [...sky, ...onRail].find((h) => h.id === request.holdingId)
+    const holding = [...sky, ...executorHoldings].find((h) => h.id === request.holdingId)
     const price =
       direction === "out" && holding
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
@@ -433,7 +443,7 @@ function browserAccount(
       })
       const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
       if (rail === "executor") {
-        const executors = [...new Set(onRail.map((h) => h.executor.address as Address))]
+        const executors = [...new Set(executorHoldings.map((h) => h.executor.address as Address))]
         const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
         return executorMoveBurns(scan, source.blockTimestampMs)
       }

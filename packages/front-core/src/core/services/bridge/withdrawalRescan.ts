@@ -23,7 +23,7 @@ import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
- * Whether a burn funds a Savings move: a Sky burn's memo names it, and any other pays the move
+ * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
  * executor of one of the deployment's `holdings`.
  */
 export const isMoveBurn = (
@@ -32,11 +32,10 @@ export const isMoveBurn = (
 ): boolean =>
   burn.sky !== undefined ||
   holdings.some(
-    (holding) => moveExecutor(holding)?.address.toLowerCase() === burn.executor.toLowerCase(),
+    (holding) =>
+      holding.rail === "executor" &&
+      holding.executor.address.toLowerCase() === burn.executor.toLowerCase(),
   )
-
-const moveExecutor = (holding: Holding) =>
-  holding.rail === "executor" ? holding.executor : holding.executorView?.executor
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
@@ -57,8 +56,6 @@ export interface WithdrawalRescanDeps {
   chainName?: (chainId: number) => string | undefined
   /** Told what the scan found, for the console of a device whose history is being rebuilt. */
   report?: (summary: WithdrawalRescanSummary) => void
-  /** Whether a burn funds a Savings move, for `report`. A Sky memo when absent. */
-  isMove?: (event: ScannedWithdrawEvent) => boolean
 }
 
 export interface WithdrawalRescanSummary {
@@ -91,8 +88,6 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
   const created: WithdrawalRecord[] = []
-  let savingsMoves = 0
-  const isMove = deps.isMove ?? ((event: ScannedWithdrawEvent) => event.sky !== undefined)
   try {
     for (const event of missing) {
       const blockTime = await deps.source.blockTimestampMs(event.blockNumber)
@@ -100,9 +95,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
       const rebuilt = rebuiltRecord(event, startTime, deps, blockTime === undefined)
       // A record the flow saved meanwhile holds the hash and wins.
       const { record, adopted } = await deps.store.adopt(rebuilt)
-      if (!adopted) continue
-      created.push(record)
-      if (isMove(event)) savingsMoves++
+      if (adopted) created.push(record)
     }
   } finally {
     end?.()
@@ -112,7 +105,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
     events: events.length,
     unknown: missing.length,
     created,
-    savingsMoves,
+    savingsMoves: created.filter((record) => record.skyMove).length,
   })
   return created
 }
