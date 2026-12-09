@@ -19,6 +19,7 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   RAIL_REGISTERED,
+  RELAYED_WITHDRAW_RELAYER_TIP,
   createWithdrawEventSource,
   nextOperationId,
   planSwapOnWithdraw,
@@ -82,6 +83,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { relaysExits } from "./relayExit"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -297,6 +299,11 @@ export type WithdrawSession = Session &
 export interface WithdrawDeps {
   screener: AddressScreener
   session: WithdrawSession
+  /**
+   * The session runs the Task that requests a relayed burn's release (`relayExitTask`). With it, a burn to its
+   * recipient on a deployment with a relay exit adapter is relayed; without it, every burn broadcasts its request.
+   */
+  relayExits?: boolean
 }
 type WithdrawKit = WithdrawDeps & AccountKit
 
@@ -711,7 +718,19 @@ async function submitSponsoredWithdrawalFlow(
     ctx.tuple,
     proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, ...splitLeg(leg), swapCommit, proverTip }
+  const legs = splitLeg(leg)
+  // A swap escrow's run cannot wait for a relayed release, so a burn that pays one broadcasts.
+  const relayExit = legs.swap ? undefined : relaysExits(ctx.tuple, deps)
+  const burn = {
+    recipient,
+    recipientAlias,
+    amount,
+    ...legs,
+    swapCommit,
+    // A relayed burn offers no prover tip.
+    proverTip: relayExit ? 0n : proverTip,
+    relayExit,
+  }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
@@ -759,6 +778,11 @@ export interface SponsoredBurnInput {
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
+  /**
+   * The relay exit adapter of a relayed burn. The burn offers no tip and broadcasts nothing, and `relayExitTask`
+   * requests its release. Only for a burn to its recipient: no swap leg and no escrow.
+   */
+  relayExit?: Address
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
@@ -771,7 +795,7 @@ async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: Spon
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...settles, ...input.options },
+    withdrawal: { ...settles, ...input.options, ...(input.relayExit ? { relayed: true } : {}) },
     proverTip: input.proverTip,
   }
 }
@@ -789,6 +813,9 @@ export async function runSponsoredBurn(
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const payout = burnPayout({ swap, escrow: input.options?.escrow })
+  const relayerTip = (
+    input.relayExit ? RELAYED_WITHDRAW_RELAYER_TIP : WITHDRAW_RELAYER_TIP
+  ).toString()
   const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
@@ -804,7 +831,8 @@ export async function runSponsoredBurn(
       recipientAlias: recipientAlias?.trim() || undefined,
       amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip,
+      ...(input.relayExit ? { relayExit: { adapter: input.relayExit } } : {}),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       tokenSymbol,
@@ -829,7 +857,7 @@ export async function runSponsoredBurn(
     },
     minedFigures: async (burned) => ({
       amount: burned.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip,
     }),
   })
   if (!result) return { record, mined: false }

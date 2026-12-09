@@ -170,6 +170,31 @@ describe("quoteRelay", () => {
     expect(quote.relayTip).toBe(12n)
   })
 
+  it("offers the first prover a latency tip that is due within its own lifetime", () => {
+    const sponsor = { maxGasLimit: 10_000_000n, tipCaps: { maxRelayTip: 1n, maxLatencyTip: 50n } }
+    const quote = quoteRelay("withdrawal", PRICING, sponsor, {
+      latency: { tip: 30n, ttlSeconds: 1800n },
+    })
+
+    expect(quote.latencyTip).toBe(30n)
+    expect(quote.latencyDeadline).toBe(NOW + 1800n)
+    expect(quote.latencyDeadline).toBeLessThanOrEqual(quote.deadline)
+  })
+
+  it("lowers a latency tip to the sponsor's cap, and offers none when the cap is zero", () => {
+    const latency = { tip: 80n, ttlSeconds: 1800n }
+    const capped = quoteRelay(
+      "withdrawal",
+      PRICING,
+      { maxGasLimit: 1n, tipCaps: { maxRelayTip: 1n, maxLatencyTip: 50n } },
+      { latency },
+    )
+    const none = quoteRelay("withdrawal", PRICING, { maxGasLimit: 1n, tipCaps: CAPS }, { latency })
+
+    expect(capped.latencyTip).toBe(50n)
+    expect([none.latencyTip, none.latencyDeadline]).toEqual([0n, 0n])
+  })
+
   it("gives each request its own salt", () => {
     const sponsor = { maxGasLimit: 1n, tipCaps: CAPS }
     expect(quoteRelay("recordUpdate", PRICING, sponsor).salt).not.toEqual(
@@ -184,6 +209,12 @@ describe("quoteRelay", () => {
       { maxGasLimit: 1n, tipCaps: CAPS },
       { ttlSeconds: 24n * 3600n },
       /lives at most/,
+    ],
+    [
+      "a latency tip due after the request's deadline",
+      { maxGasLimit: 1n, tipCaps: { maxRelayTip: 1n, maxLatencyTip: 50n } },
+      { ttlSeconds: 600n, latency: { tip: 1n, ttlSeconds: 601n } },
+      /latency tip is due within/,
     ],
   ])("refuses %s", (_, sponsor, opts, error) => {
     expect(() => quoteRelay("recordUpdate", PRICING, sponsor, opts)).toThrow(error)
@@ -221,6 +252,31 @@ describe("sponsoredRelayInteractions", () => {
     expect(requests[0]!.id).not.toBe(requests[1]!.id)
     // Both operations call one L1 function, so its limit is read once.
     expect(reads.filter((read) => read.startsWith("get_max_gas_limit"))).toHaveLength(1)
+  })
+
+  it("quotes a request with its own lifetime and latency tip", async () => {
+    const { sponsor } = sponsorStub({
+      limits,
+      caps: { max_relay_tip: 10n ** 20n, max_latency_tip: 40n },
+    })
+
+    const { interactions, requests } = await sponsoredRelayInteractions(relayOf(sponsor), [
+      {
+        operation: operation(),
+        kind: "withdrawal",
+        quoteOptions: { ttlSeconds: 7200n, latency: { tip: 40n, ttlSeconds: 900n } },
+      },
+    ])
+
+    expect(requests[0]!.quote).toMatchObject({
+      deadline: NOW + 7200n,
+      latencyTip: 40n,
+      latencyDeadline: NOW + 900n,
+    })
+    expect((interactions as unknown as RelayCall[])[0]!.params).toMatchObject({
+      latency_tip: 40n,
+      latency_deadline: NOW + 900n,
+    })
   })
 
   it("subscribes a user who holds no allowance, before the first request", async () => {

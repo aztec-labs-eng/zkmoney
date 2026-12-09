@@ -14,6 +14,10 @@ export type RelayOperationKind =
   | "addPasskeySweep"
   | "recordUpdate"
   | "migration"
+  | "withdrawal"
+  | "withdrawalSwap"
+  | "withdrawalMultiStep"
+  | "withdrawalLarge"
 
 /**
  * The gas limit a request of each kind asks for, before the sponsor's own limit for the L1 function bounds it. The
@@ -26,6 +30,12 @@ export type RelayOperationKind =
  * - A record update: `USER_OP_VERIFICATION_GAS` and `RECORD_UPDATE_CALL_GAS` of the user operation, plus the
  *   EntryPoint's own frame.
  * - A migration: the largest `migrationGasCeiling` of `MigrationSubsidy`, a frozen notes refund.
+ * - A withdrawal through the `RelayWithdrawalAdapter`, by what its executor does:
+ *   - `withdrawal`: the plain executor, or the stablecoin executor paying DAI. `withdraw4` measures 167k.
+ *   - `withdrawalSwap`: the stablecoin executor swapping to USDC or USDT, with a gas share of ETH. The limit is the
+ *     USDT route's and the gas share's ceilings of `StablecoinWithdrawalSubsidy`, plus the adapter's frame.
+ *   - `withdrawalMultiStep`: a `MultiStepExecutor` payload in `withdraw32`. Twelve transfers measure 480k.
+ *   - `withdrawalLarge`: a payload that needs `withdraw128`, which measures up to 1.8M.
  */
 export const RELAY_GAS_LIMITS: Readonly<Record<RelayOperationKind, bigint>> = {
   depositSweep: 550_000n,
@@ -33,7 +43,17 @@ export const RELAY_GAS_LIMITS: Readonly<Record<RelayOperationKind, bigint>> = {
   addPasskeySweep: 800_000n,
   recordUpdate: 1_150_000n,
   migration: 3_400_000n,
+  withdrawal: 250_000n,
+  withdrawalSwap: 650_000n,
+  withdrawalMultiStep: 800_000n,
+  withdrawalLarge: 2_500_000n,
 }
+
+/**
+ * How long a relayer may run a relayed withdrawal. The allowance gets a request that never ran back only after its
+ * deadline and the vault's claim window, so the lifetime is half of the longest one.
+ */
+const WITHDRAWAL_RELAY_TTL_SECONDS = 12n * 3600n
 
 /** How long a relayer may run a request of each kind, in seconds. */
 export const RELAY_TTL_SECONDS: Readonly<Record<RelayOperationKind, bigint>> = {
@@ -44,6 +64,11 @@ export const RELAY_TTL_SECONDS: Readonly<Record<RelayOperationKind, bigint>> = {
   // These run at once. A request that still reverts after an hour is one that the chain moved past.
   recordUpdate: 3600n,
   migration: 3600n,
+  // A withdrawal cannot run before the proof of its burn's epoch, which can take hours when provers are slow.
+  withdrawal: WITHDRAWAL_RELAY_TTL_SECONDS,
+  withdrawalSwap: WITHDRAWAL_RELAY_TTL_SECONDS,
+  withdrawalMultiStep: WITHDRAWAL_RELAY_TTL_SECONDS,
+  withdrawalLarge: WITHDRAWAL_RELAY_TTL_SECONDS,
 }
 
 /**
@@ -78,6 +103,16 @@ const ETH_PER_FEE_ASSET_PRECISION = 10n ** 12n
 export interface RelayTipCaps {
   maxRelayTip: bigint
   maxLatencyTip: bigint
+}
+
+/**
+ * What a request offers the first prover of its checkpoint, so that a call that waits for a proof runs sooner. The
+ * prover gets `tip` when its proof lands within `ttlSeconds` of the L1 block the quote was read at.
+ */
+export interface RelayLatencyOffer {
+  /** AZTEC. The quote lowers it to the sponsor's `max_latency_tip`. */
+  tip: bigint
+  ttlSeconds: bigint
 }
 
 /** What L1 charges now: the inputs of every quote of one batch. */
@@ -126,29 +161,46 @@ const min = (a: bigint, b: bigint) => (a < b ? a : b)
  * - `maxAztecPerGas`: the current price with {@link RELAY_GAS_PRICE_HEADROOM_PERCENT}.
  * - `relayTip`: {@link RELAY_TIP_GAS} at the current price, or the sponsor's cap when that is lower.
  * - `deadline`: {@link RELAY_TTL_SECONDS} after the L1 block of `pricing`.
- * - No latency tip: only a call that waits for a proof has use for one.
+ * - `latencyTip` and `latencyDeadline`: zero without `latency`, since only a call that waits for a proof has use for
+ *   a tip. With it, the tip is `latency.tip`, or the sponsor's cap when that is lower, and the deadline is
+ *   `latency.ttlSeconds` after the L1 block of `pricing`. A tip that the cap lowers to zero offers nothing.
  *
  * `maxGasLimit` is the sponsor's `get_max_gas_limit` for the call's target and selector. `ttlSeconds` and `salt`
  * replace the defaults.
  */
+/** What replaces a quote's defaults. */
+export interface RelayQuoteOptions {
+  ttlSeconds?: bigint
+  salt?: Fr
+  latency?: RelayLatencyOffer
+}
+
 export function quoteRelay(
   kind: RelayOperationKind,
   pricing: RelayPricing,
   sponsor: { maxGasLimit: bigint; tipCaps: RelayTipCaps },
-  opts: { ttlSeconds?: bigint; salt?: Fr } = {},
+  opts: RelayQuoteOptions = {},
 ): RelayQuote {
   if (sponsor.maxGasLimit <= 0n) throw new Error("The relay sponsor set no gas limit for the call")
   const ttl = opts.ttlSeconds ?? RELAY_TTL_SECONDS[kind]
   if (ttl <= 0n || ttl > MAX_RELAY_TTL_SECONDS) {
     throw new Error(`A relay request lives at most ${MAX_RELAY_TTL_SECONDS} seconds (got ${ttl})`)
   }
+  const latencyTip = opts.latency ? min(opts.latency.tip, sponsor.tipCaps.maxLatencyTip) : 0n
+  if (latencyTip < 0n) throw new Error("A latency tip is not negative")
+  // The sponsor refuses a tip whose deadline is after the request's: the vault refunds only after both.
+  if (latencyTip > 0n && (opts.latency!.ttlSeconds <= 0n || opts.latency!.ttlSeconds > ttl)) {
+    throw new Error(
+      `A latency tip is due within the request's ${ttl} seconds (got ${opts.latency!.ttlSeconds})`,
+    )
+  }
   return {
     gasLimit: min(RELAY_GAS_LIMITS[kind], sponsor.maxGasLimit),
     maxAztecPerGas: (pricing.aztecPerGas * RELAY_GAS_PRICE_HEADROOM_PERCENT + 99n) / 100n,
     relayTip: min(RELAY_TIP_GAS * pricing.aztecPerGas, sponsor.tipCaps.maxRelayTip),
     deadline: pricing.l1Timestamp + ttl,
-    latencyTip: 0n,
-    latencyDeadline: 0n,
+    latencyTip,
+    latencyDeadline: latencyTip > 0n ? pricing.l1Timestamp + opts.latency!.ttlSeconds : 0n,
     salt: opts.salt ?? Fr.random(),
   }
 }

@@ -56,6 +56,11 @@ export function isDemotable(phase: WithdrawalPhase): boolean {
   return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
 }
 
+/** A relayed burn's exit with no request sent, so that one is sent again. Nothing for another burn. */
+function unrequested(record: WithdrawalRecord): Pick<WithdrawalRecord, "relayExit"> | undefined {
+  return record.relayExit && { relayExit: { adapter: record.relayExit.adapter } }
+}
+
 /** The first terminal entry's time sticks. */
 function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord {
   return WITHDRAWAL_TERMINAL_PHASES.has(record.phase) && !record.endTime
@@ -98,7 +103,8 @@ export function withdrawalTransition(
       }
     case "demoted":
       if (!isDemotable(record.phase)) return undefined
-      // `finalizeTxHash` names a release of the burn the reorg invalidated.
+      // `finalizeTxHash` names a release of the burn the reorg invalidated, and so does a relay request: its
+      // signature anchors at the archive of a checkpoint that is gone.
       return event.droppedBurn
         ? {
             ...record,
@@ -109,6 +115,7 @@ export function withdrawalTransition(
             burnDroppedAt: undefined,
             failure: { code: "withdrawal.reorged" },
             finalizeTxHash: undefined,
+            ...unrequested(record),
           }
         : {
             ...record,
@@ -118,6 +125,7 @@ export function withdrawalTransition(
             burnDroppedAt: undefined,
             phaseEnteredAt: now,
             finalizeTxHash: undefined,
+            ...unrequested(record),
           }
     case "revived":
       if (record.phase !== "failed" || !record.droppedBurn) return undefined

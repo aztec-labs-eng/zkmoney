@@ -35,7 +35,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex, PublicClient } from "viem"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type {
   PlainWithdrawalContext,
@@ -47,6 +47,7 @@ import {
   type SwapRecovery,
 } from "../../oxide/escrow/swapOnWithdraw.js"
 import { assertRouteOnExecutor } from "../../oxide/holdings/holdingDeployment.js"
+import type { PlannedRelayExit } from "../../oxide/withdrawal/relayExit.js"
 import { encodeWithdrawalMemo, memoDerivesEscrow, type EscrowMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<
@@ -59,6 +60,7 @@ export type WithdrawalDeployment = Pick<
   | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
   | "swapEscrowFactoryV2"
+  | "relay"
 >
 
 export interface WithdrawalOptions {
@@ -96,6 +98,13 @@ export interface WithdrawalOptions {
    * finalization request. Absent, a burn to its recipient pays the plain executor, as a backup funding does.
    */
   stablecoin?: StablecoinPayout
+  /**
+   * A later tx requests the burn's release from the deployment's relay, as `buildRelayExitRequest` builds it. The
+   * burn's tx broadcasts no finalization request, and the burn offers no relayer tip: the relay vault pays the relayer,
+   * and the relay's exit adapter names no tip recipient. It needs the deployment's `relay.exitAdapter`, and is refused
+   * beside a swap or an escrow, whose run the relay cannot wait for.
+   */
+  relayed?: boolean
 }
 
 /**
@@ -132,8 +141,13 @@ export interface PlannedPayout {
   plainWithdrawal: PlainWithdrawalContext
   /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
-  /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
-  finalizationRequest: FinalizationRequestBroadcastParams
+  /**
+   * Where the burn tx broadcasts the finalization request, so a relayer can release the burn. Absent on a relayed
+   * burn.
+   */
+  finalizationRequest?: FinalizationRequestBroadcastParams
+  /** What the relay request that releases a relayed burn targets. Absent on a burn that broadcasts its request. */
+  relayExit?: PlannedRelayExit
   /** The burn's recovery memo: its escrow's args or its vault move, so a rescan rebuilds it. */
   memo: Buffer
   /** The L1 operations that run the burn's escrow, broadcast in the burn tx. */
@@ -145,9 +159,23 @@ export interface PlannedWithdrawal
   operation: WithdrawOperation
 }
 
-/** The user payload a wallet burn to `recipient` commits to; it offers `WITHDRAW_RELAYER_TIP`. */
-export function plainUserPayload(recipient: EthAddress): Buffer {
-  return encodePlainWithdrawalPayload({ recipient, relayerTip: WITHDRAW_RELAYER_TIP })
+/** The relayer tip a relayed burn offers: the relay vault pays the relayer. */
+export const RELAYED_WITHDRAW_RELAYER_TIP = 0n
+
+/** The relay's exit adapter when `tuple` serves relayed withdrawals. */
+export function relayExitAdapterOf(tuple: Pick<OxideEnvTuple, "relay">): Address | undefined {
+  return tuple.relay?.exitAdapter as Address | undefined
+}
+
+/**
+ * The user payload a wallet burn to `recipient` commits to. It offers `WITHDRAW_RELAYER_TIP`, or the tip a relayed
+ * burn names.
+ */
+export function plainUserPayload(
+  recipient: EthAddress,
+  relayerTip: bigint = WITHDRAW_RELAYER_TIP,
+): Buffer {
+  return encodePlainWithdrawalPayload({ recipient, relayerTip })
 }
 
 /**
@@ -158,11 +186,13 @@ const DAI_RECOVERY_SALT = Fr.ZERO
 
 /**
  * The user payload a burn to `recipient` through the stablecoin withdrawal executor commits to, DAI when no `payout`
- * names a swap; it offers `WITHDRAW_RELAYER_TIP`. An email link's proof binds it before the burn is planned.
+ * names a swap; it offers `WITHDRAW_RELAYER_TIP`, or the tip a relayed burn names. An email link's proof binds it
+ * before the burn is planned.
  */
 export function stablecoinUserPayload(
   recipient: EthAddress,
   payout: StablecoinPayout = { route: "DAI" },
+  relayerTip: bigint = WITHDRAW_RELAYER_TIP,
 ): Buffer {
   const swapped = isSwappedPayout(payout)
   const recovery = swapped
@@ -174,11 +204,11 @@ export function stablecoinUserPayload(
     daiForGas: swapped ? payout.daiForGas ?? 0n : 0n,
     minOut: swapped ? payout.minOut : 0n,
     recoveryCommitment: recovery.toString() as Hex,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip,
   })
 }
 
-/** What a burn moves: `proverTip` defaults to zero. */
+/** What a burn moves: `proverTip` defaults to zero, and a relayed burn offers none. */
 export interface PlannedBurn {
   from: AztecAddress
   recipient: EthAddress
@@ -192,6 +222,9 @@ export interface PlannedBurn {
  * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
  * names and broadcasts the escrow's run too. A vault move pays the `MultiStepExecutor` `recipient` names, and is
  * refused beside an escrow or a swap.
+ *
+ * A relayed burn (`options.relayed`) broadcasts nothing and offers no tip. It returns `relayExit` in place of
+ * `finalizationRequest`: with the burn's tx hash, that is what `buildRelayExitRequest` releases it from.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -204,9 +237,19 @@ export async function planPayout(
   if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
     throw new Error("The withdrawal token differs from its source deployment")
   }
+  const relayAdapter = options.relayed ? relayedExitAdapter(tuple, burn, options) : undefined
   if (options.stablecoin) {
-    return planStablecoinPayout(wallet, service, tuple, burn, options, options.stablecoin)
+    return planStablecoinPayout(
+      wallet,
+      service,
+      tuple,
+      burn,
+      options,
+      options.stablecoin,
+      relayAdapter,
+    )
   }
+  if (relayAdapter) return planRelayedPayout(tuple, burn, options, relayAdapter)
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
@@ -317,6 +360,77 @@ export async function planPayout(
   }
 }
 
+/**
+ * The exit adapter of a relayed burn. Throws when the deployment serves no relayed withdrawal, or the burn is one that
+ * a relay request cannot release.
+ */
+function relayedExitAdapter(
+  tuple: WithdrawalDeployment,
+  burn: PlannedBurn,
+  options: WithdrawalOptions,
+): Address {
+  const adapter = relayExitAdapterOf(tuple)
+  if (!adapter) throw new Error("The withdrawal deployment relays no withdrawal")
+  // An escrow's factory returns without a revert while the escrow is unfunded, so a relayer would run the escrow's
+  // request once, before the release, and never again.
+  if (options.swap || options.escrow) {
+    throw new WalletError("invariant", "a relayed burn pays no escrow")
+  }
+  // The portal pays the prover tip to the prover of the burn's epoch. A relayed burn pays for a fast proof with the
+  // latency tip of its relay request.
+  if ((burn.proverTip ?? 0n) !== 0n) {
+    throw new WalletError("invariant", "a relayed burn offers no prover tip")
+  }
+  return adapter
+}
+
+/** A relayed burn that pays the plain withdrawal executor, or a vault move's `MultiStepExecutor`. */
+async function planRelayedPayout(
+  tuple: WithdrawalDeployment,
+  burn: PlannedBurn,
+  options: WithdrawalOptions,
+  adapter: Address,
+): Promise<PlannedPayout> {
+  if (!tuple.plainWithdrawalExecutor) {
+    throw new Error("The withdrawal deployment has no plain withdrawal executor")
+  }
+  const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
+  const plainWithdrawal = {
+    executor,
+    fee: await readPlainWithdrawalFee(options.l1, executor),
+    relayed: true,
+  }
+  const relayExit = (paid: EthAddress): PlannedRelayExit => ({
+    adapter,
+    portal: tuple.portal as Address,
+    executor: getAddress(paid.toString()),
+  })
+  if (!options.multiStep) {
+    return {
+      executor,
+      plainWithdrawal,
+      userPayload: plainUserPayload(burn.recipient, RELAYED_WITHDRAW_RELAYER_TIP),
+      relayExit: relayExit(executor),
+      memo: Buffer.alloc(0),
+      broadcasts: [],
+    }
+  }
+  assertVaultMove(burn, options, options.multiStep)
+  const { operation } = options.multiStep
+  // The adapter names no tip recipient, and the executor would send a tip to the zero address.
+  if (decodeMultiStepPayload(operation.userPayload).relayerTip !== RELAYED_WITHDRAW_RELAYER_TIP) {
+    throw new WalletError("invariant", "a relayed vault move offers no relayer tip")
+  }
+  return {
+    executor: operation.executor,
+    plainWithdrawal,
+    userPayload: operation.userPayload,
+    relayExit: relayExit(operation.executor),
+    memo: operation.recoveryMemo ?? Buffer.alloc(0),
+    broadcasts: [],
+  }
+}
+
 /** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
 async function planStablecoinPayout(
   wallet: ObsidionWallet,
@@ -325,26 +439,32 @@ async function planStablecoinPayout(
   burn: PlannedBurn,
   options: WithdrawalOptions,
   payout: StablecoinPayout,
+  relayAdapter?: Address,
 ): Promise<PlannedPayout> {
   if (options.escrow || options.swap || options.multiStep) {
     throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
   }
   const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
-  if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
+  if (
+    !stablecoinWithdrawalExecutor ||
+    !stablecoinWithdrawalSubsidy ||
+    !(l2Broadcaster || relayAdapter)
+  ) {
     throw new Error(
       "The withdrawal deployment has no stablecoin withdrawal executor, subsidy or broadcaster",
     )
   }
   const [broadcaster, executor] = await Promise.all([
-    registerBroadcaster(wallet, service, l2Broadcaster),
+    relayAdapter ? undefined : registerBroadcaster(wallet, service, l2Broadcaster!),
     readStablecoinWithdrawalExecutor(
       options.l1,
       EthAddress.fromString(stablecoinWithdrawalExecutor),
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
-  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does.
-  const finalizationRequest = {
+  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does. A relayed burn
+  // broadcasts none: its relay request calls the portal through the exit adapter, past the subsidy.
+  const finalizationRequest = broadcaster && {
     broadcaster,
     portal: EthAddress.fromString(tuple.portal),
     target: executor.subsidy,
@@ -364,7 +484,7 @@ async function planStablecoinPayout(
     from: burn.from,
     executor,
     recipient: burn.recipient,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip: relayAdapter ? RELAYED_WITHDRAW_RELAYER_TIP : WITHDRAW_RELAYER_TIP,
     amount: burn.amount,
     proverTip: burn.proverTip ?? 0n,
     ...swapped,
@@ -372,9 +492,22 @@ async function planStablecoinPayout(
   })
   return {
     executor: executor.address,
-    plainWithdrawal: { executor: executor.address, fee: executor.fee },
+    plainWithdrawal: {
+      executor: executor.address,
+      fee: executor.fee,
+      ...(relayAdapter ? { relayed: true } : {}),
+    },
     userPayload: operation.userPayload,
-    finalizationRequest,
+    ...(finalizationRequest ? { finalizationRequest } : {}),
+    ...(relayAdapter
+      ? {
+          relayExit: {
+            adapter: relayAdapter,
+            portal: tuple.portal as Address,
+            executor: getAddress(executor.address.toString()),
+          },
+        }
+      : {}),
     memo: operation.recoveryMemo ?? Buffer.alloc(0),
     broadcasts: [],
   }
@@ -392,7 +525,8 @@ export function nestedWithdrawal(
     userPayload: payout.userPayload,
     amount: burn.amount,
     proverTip: burn.proverTip,
-    buildFinalizationRequestCall: finalizationRequestCallFor(payout.finalizationRequest),
+    buildFinalizationRequestCall:
+      payout.finalizationRequest && finalizationRequestCallFor(payout.finalizationRequest),
     recoveryMemo: payout.memo,
   }
 }
@@ -405,8 +539,15 @@ export async function planWithdrawal(
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
-    await planPayout(wallet, service, token, burn, options)
+  const {
+    executor,
+    plainWithdrawal,
+    userPayload,
+    finalizationRequest,
+    memo,
+    broadcasts,
+    relayExit,
+  } = await planPayout(wallet, service, token, burn, options)
   return {
     operation: {
       kind: "withdraw",
@@ -415,12 +556,14 @@ export async function planWithdrawal(
       userPayload,
       amount: burn.amount,
       proverTip: burn.proverTip ?? 0n,
-      buildFinalizationRequestCall: finalizationRequestCallFor(finalizationRequest),
+      buildFinalizationRequestCall:
+        finalizationRequest && finalizationRequestCallFor(finalizationRequest),
       recoveryMemo: memo,
       authwitNonce: burn.authwitNonce,
     },
     plainWithdrawal,
     broadcasts,
+    ...(relayExit ? { relayExit } : {}),
   }
 }
 

@@ -41,8 +41,10 @@ export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
 
 export {
+  RELAYED_WITHDRAW_RELAYER_TIP,
   plainUserPayload,
   registerBroadcaster,
+  relayExitAdapterOf,
   stablecoinUserPayload,
 } from "./withdrawal/plainWithdrawal.js"
 export type {
