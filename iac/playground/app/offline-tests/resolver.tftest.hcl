@@ -153,4 +153,86 @@ run "serve_pinned_runtime" {
     )
     error_message = "The release must expose its operator, pin the image to the source cut and give the resolver no runtime AWS credentials."
   }
+  assert {
+    condition = (
+      aws_lb_listener_rule.resolver[0].priority == 201 &&
+      aws_route53_record.resolver["A"].name == "resolver-migr-a.plyg.zk.money" &&
+      alltrue([
+        for secret in jsondecode(aws_ecs_task_definition.resolver[0].container_definitions)[0].secrets :
+        startswith(secret.valueFrom, "arn:aws:ssm:eu-west-2:123456789012:parameter/obsidion/plyg/deployments/migr-a/")
+      ])
+    )
+    error_message = "The first app must use its own listener rule, DNS record and secret namespace."
+  }
+}
+
+run "serve_sibling_on_same_foundation" {
+  command = plan
+
+  variables {
+    deployment                   = "migr-b"
+    deployment_listener_priority = 1402
+    service_domain               = "migr-b.plyg.zk.money"
+    playground_resolver = {
+      runtime = {
+        name_registry_address   = "0x0000000000000000000000000000000000000011"
+        resolver_address        = "0x0000000000000000000000000000000000000012"
+        deposit_token_addresses = ["0x0000000000000000000000000000000000000013"]
+        operator_address        = "0x0000000000000000000000000000000000000014"
+        source_commit           = "1111111111111111111111111111111111111111"
+        image_digest            = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  }
+
+  override_resource {
+    target          = module.app_tier.aws_acm_certificate.alb
+    override_during = plan
+    values = {
+      arn = "arn:aws:acm:eu-west-2:123456789012:certificate/00000000-0000-0000-0000-000000000004"
+      domain_validation_options = [{
+        domain_name           = "*.migr-b.plyg.zk.money"
+        resource_record_name  = "_a.migr-b.plyg.zk.money"
+        resource_record_type  = "CNAME"
+        resource_record_value = "_b.acm-validations.aws."
+      }]
+    }
+  }
+  override_resource {
+    target          = module.app_tier.aws_acm_certificate.edge
+    override_during = plan
+    values = {
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000005"
+      domain_validation_options = [{
+        domain_name           = "*.migr-b.plyg.zk.money"
+        resource_record_name  = "_a.migr-b.plyg.zk.money"
+        resource_record_type  = "CNAME"
+        resource_record_value = "_b.acm-validations.aws."
+      }]
+    }
+  }
+
+  assert {
+    condition = (
+      aws_ecs_service.resolver[0].cluster == run.serve_pinned_runtime.resolver_runtime.cluster_arn &&
+      aws_ecs_service.resolver[0].name != run.serve_pinned_runtime.resolver_runtime.service_name &&
+      output.resolver_public_url == "https://resolver-migr-b.plyg.zk.money" &&
+      output.resolver_public_url != run.serve_pinned_runtime.resolver_public_url &&
+      aws_lb_listener_rule.resolver[0].listener_arn == "arn:aws:elasticloadbalancing:eu-west-2:123456789012:listener/app/playground/abc/def" &&
+      aws_lb_listener_rule.resolver[0].priority == 202 &&
+      aws_route53_record.resolver["A"].name == "resolver-migr-b.plyg.zk.money"
+    )
+    error_message = "The sibling must share the playground foundation without reusing the first resolver's service or route."
+  }
+  assert {
+    condition = toset([
+      for secret in jsondecode(aws_ecs_task_definition.resolver[0].container_definitions)[0].secrets :
+      secret.valueFrom
+      ]) == toset([
+      "arn:aws:ssm:eu-west-2:123456789012:parameter/obsidion/plyg/deployments/migr-b/resolver-service/CIRCUIT_PRIVATE_KEY",
+      "arn:aws:ssm:eu-west-2:123456789012:parameter/obsidion/plyg/deployments/migr-b/resolver-service/DATABASE_URL",
+      "arn:aws:ssm:eu-west-2:123456789012:parameter/obsidion/plyg/deployments/migr-b/common/L1_RPC_URL",
+    ])
+    error_message = "The sibling task must read only its own database, circuit key and RPC parameters."
+  }
 }

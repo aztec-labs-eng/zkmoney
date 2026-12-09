@@ -2,6 +2,7 @@ import { L1ContractsNames } from '@aztec-labs/ethereum/l1-contract-addresses';
 import { Agent } from '@aztec-labs/foundation/json-rpc/undici';
 import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -340,6 +341,105 @@ test('planning requires the variable file bytes pinned by the playground root in
   assert.throws(() => peripheryContextCommand(['root-inputs', environment, inputs]), /variable file SHA-256 mismatch/);
   writeFileSync(inputs, JSON.stringify({ ...evidence, varFileSha256: undefined }));
   assert.throws(() => peripheryContextCommand(['root-inputs', environment, inputs]), /root variable file SHA-256/);
+});
+
+test('two dispatches from one bridge fixture bind periphery inputs to separate playgrounds', t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'playground-handoff-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const original = process.env.PERIPHERY_RESOLVED_TARGET;
+  t.after(() => {
+    if (original === undefined) delete process.env.PERIPHERY_RESOLVED_TARGET;
+    else process.env.PERIPHERY_RESOLVED_TARGET = original;
+  });
+  const url = 'https://global-dev.oxide.dev.zk.money/v6/global-dev/bridges/releases.json';
+  const sample = bridgesFile({ portalOwner: owner, portal }).deployments[0]!;
+  const deployments = [
+    { name: 'migr-a', id: 'dep-first', portals: [portal, `0x${'c'.repeat(40)}`] },
+    { name: 'migr-b', id: 'dep-second', portals: [`0x${'d'.repeat(40)}`, `0x${'e'.repeat(40)}`] },
+  ];
+  const release = JSON.stringify({
+    schemaVersion: '5',
+    deployments: deployments.map(({ id, portals }) => ({
+      ...sample,
+      deploymentType: 'oxide-bridge',
+      deploymentId: id,
+      bridges: ['dai', 'susds'].map((key, i) => ({
+        ...sample.bridges[0]!,
+        key,
+        bridgeId: `brg-${key}-${id.slice(4)}`,
+        portal: portals[i],
+      })),
+    })),
+  });
+  const preload = path.join(directory, 'fetch.mjs');
+  writeFileSync(preload, `globalThis.fetch = async url => {
+    if (url !== ${JSON.stringify(url)}) throw new Error('Unexpected fetch: ' + url);
+    return new Response(${JSON.stringify(release)});
+  };`);
+  const dispatch = ({ name, id }: (typeof deployments)[number], attempt: string) => {
+    const out = path.join(directory, attempt);
+    const outputs = path.join(directory, `${attempt}.outputs`);
+    const scope = `plyg-${name}`;
+    const result = spawnSync(
+      'bash', ['packages/tooling/deployctl/bin/deployctl', 'playground', 'dispatch', out],
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          NODE_OPTIONS: `--import=${preload}`,
+          GITHUB_REF: 'refs/heads/main',
+          GITHUB_OUTPUT: outputs,
+          OPERATION: 'prepare',
+          DEPLOYMENT: name,
+          BRIDGE_URL: url,
+          BRIDGE_DEPLOYMENT: id,
+          PLYG_AWS_ACCOUNT_ID: process.env.PLYG_AWS_ACCOUNT_ID,
+          PLYG_AWS_REGION: process.env.PLYG_AWS_REGION,
+          PLYG_STATE_BUCKET: process.env.PLYG_STATE_BUCKET,
+        },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const target = path.join(out, `${scope}.json`);
+    const bytes = readFileSync(target);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    assert.equal(readFileSync(outputs, 'utf8').split('\n')[0], `sha256=${sha256}`);
+    return { target, bytes, scope, sha256 };
+  };
+
+  const [a, b] = deployments.map(spec => {
+    const artifact = dispatch(spec, spec.name);
+    process.env.PERIPHERY_RESOLVED_TARGET = artifact.target;
+    const context = playgroundPeriphery(artifact.scope)!;
+    const bridge = rootBridgesFile(artifact.scope);
+    const selected = oxideDeployment(bridge, context.source.deploymentId);
+    assert.equal(selected.deploymentId, spec.id);
+    assert.deepEqual(Object.values(selected.bridges).map(row => row.portal.toLowerCase()), spec.portals);
+    assert.equal(context.destination.resolverDomain, `resolver-${spec.name}.plyg.zk.money`);
+    assert.equal(peripheryStateKey(artifact.scope), `iac/envs/plyg/deployments/${spec.name}/terraform.tfstate`);
+    assert.equal(targetPath(artifact.scope, 'ssmPath'), `/obsidion/plyg/deployments/${spec.name}/periphery`);
+    assert.equal(bridge.bytes.toString(), release);
+
+    const varFile = path.join(directory, `${spec.name}.ethpvars`);
+    const vars = `daiPortal = "${spec.portals[0]}"\n`;
+    writeFileSync(varFile, vars);
+    const inputs = path.join(directory, `${spec.name}.inputs.json`);
+    writeFileSync(inputs, JSON.stringify({
+      environment: artifact.scope,
+      varFile,
+      varFileSha256: createHash('sha256').update(vars).digest('hex'),
+      externalBindings: { bridgesFile: { url: bridge.url, sha256: bridge.sha256 } },
+    }));
+    const printed = t.mock.method(console, 'log', () => {});
+    peripheryContextCommand(['root-inputs', artifact.scope, inputs]);
+    assert.equal(printed.mock.calls[0]?.arguments[0], varFile);
+    printed.mock.restore();
+    return { ...artifact, inputs };
+  });
+  assert.notEqual(a!.sha256, b!.sha256);
+  assert.throws(() => peripheryContextCommand(['root-inputs', b!.scope, a!.inputs]), /another periphery destination/);
+  assert.deepEqual(dispatch(deployments[0]!, 'retry').bytes, a!.bytes);
 });
 
 test('preflight and commands authenticate at the protected deploy endpoint without exporting it', async t => {
