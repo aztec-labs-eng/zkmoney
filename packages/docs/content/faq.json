@@ -3,84 +3,84 @@
     "id": "what-is-zk-money",
     "status": "published",
     "question": "What is zk.money?",
-    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a locally-run desktop app. Your funds are held privately on the [Aztec Network](/docs/glossary#aztec-network), so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum, pay people via their [tags](/docs/glossary#tag), share [payment links](/docs/glossary#payment-link), and withdraw back to Ethereum at any time. As a completely self-custodial wallet, users hold their own keys, and there is no privileged admin role in the system."
-  },
-  {
-    "id": "same-zk-money-as-before",
-    "status": "published",
-    "question": "Is this the same zk.money as before?",
-    "answer": "Same name, but a new product on a new architecture. The original zk.money was a private DeFi app on Aztec Connect, which stopped accepting deposits in 2023 and shut down in March 2024. Accounts and funds do not carry over."
-  },
-  {
-    "id": "network-and-tokens",
-    "status": "published",
-    "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys never leave your device. Your balance is held in DAI. You can deposit USDC, USDT or DAI on Ethereum, and USDC and USDT are swapped to DAI on the way in. You can also deposit from other networks, such as Base, Arbitrum and Avalanche, through a bridge. Withdrawals go to an Ethereum address as DAI, USDC, USDT or ETH, or to another network as USDC or USDT."
+    "answer": "zk.money is an open-source, non-custodial wallet for sending and receiving crypto privately. It runs in a browser as the web wallet or on a computer as the desktop app.\n\nBalances are held privately on the [Aztec Network](/docs/glossary#aztec-network). Amounts and activity are not public. Deposits from Ethereum are public, like every Ethereum transaction. No zk.money service holds a user's keys or can move a user's money."
   },
   {
     "id": "who-can-see-my-payments",
     "status": "published",
     "question": "Who can see my payments?",
-    "answer": "Deposits and withdrawals to Ethereum are public by design, as they would be for any Ethereum transaction. Within the zk.money system, no one can see your transactions.\n\nAmounts, sender, recipient and balances are private on the [Aztec Network](/docs/glossary#aztec-network), and that includes zk.money itself; no operator can see or redirect your funds. The only other thing that is public by design is your [tag](/docs/glossary#tag), so people can pay you to your tag, but knowing your tag does not allow anyone to see your transaction history whatsoever."
+    "answer": "Payments inside zk.money are private. Amounts, sender, recipient and balances are not public.\n\nDeposits and withdrawals are public on Ethereum, like every Ethereum transaction. A [tag](/docs/glossary#tag) is public too: anyone who knows it can look up the addresses behind it, but not the balance or activity.\n\n[Privacy](/docs/privacy) sets out what each party can see."
   },
   {
-    "id": "is-my-tag-private",
+    "id": "network-and-tokens",
     "status": "published",
-    "question": "Is my tag private?",
-    "answer": "Your [tag](/docs/glossary#tag) is a public handle, so people can pay you by name. Everything you do with it stays private: your amounts, your balance, your payment history, and who you transact with.\n\nTags are first come, first served. zk.money starts you with a free random tag, and you can choose any name that is not taken instead; a small number of names are reserved by the zk.money team."
+    "question": "What network is zk.money built on, and which tokens can I use?",
+    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a private Layer 2 on Ethereum. Every transaction is proven on your device, and your keys never leave it. Balances are held in DAI.\n\nDeposits accept DAI, USDC or USDT on Ethereum. USDC and USDT are swapped to DAI on the way in. Withdrawals go to Ethereum as DAI, USDC, USDT or ETH, or to another network as USDC or USDT.\n\n[Deposit](/docs/deposit) and [Withdraw](/docs/withdraw) cover both routes, including deposits from Base, Arbitrum and Avalanche."
   },
   {
-    "id": "reserved-names",
+    "id": "same-zk-money-as-before",
     "status": "published",
-    "question": "Why does zk.money say a name is reserved?",
-    "answer": "A small number of names are reserved by the zk.money team, and the sign-up flow will not issue them.\n\nA reserved name can be claimed only by messaging the zk.money account on X, [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved tag. If the handle matches, you are sent a claim link for that tag. \n\nEvery other tag is first come, first served."
-  },
-  {
-    "id": "can-zk-money-freeze-my-account",
-    "status": "published",
-    "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, but your existing balance can still be withdrawn.\n\nDeploying a [portal contract](/docs/glossary#oxide-portal) renounces administrative ownership of it, so nobody holds admin power over a portal. Portals can be frozen by anyone if the Aztec Network migrates to a new rollup instance, but a [freeze](/docs/glossary#freeze) only stops new deposits from coming in, and does not stop funds coming out (for example, for a migration to the new rollup).\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an Oxide instance."
+    "question": "Is this the same zk.money as before?",
+    "answer": "The name is the same, but this is a new product on a new architecture. The original zk.money was a private DeFi app on Aztec Connect. It stopped accepting deposits in 2023 and shut down in March 2024. Accounts and balances do not carry over."
   },
   {
     "id": "seed-phrase-and-lost-passkey",
     "status": "published",
     "question": "Is there a seed phrase? What if I lose my passkey?",
-    "answer": "No seed phrase, your passkey is your key. If your password manager syncs it, your other devices keep a copy. You can also add a [backup passkey](/docs/passkeys#backup-passkeys). If you lose a device, sign in with either passkey on a [supported setup](/docs/passkeys#which-passkeys-work). If you lose every passkey, no one can recover your wallet."
-  },
-  {
-    "id": "browser-cannot-find-passkey",
-    "status": "draft",
-    "question": "Why doesn't this browser find my passkey?",
-    "answer": "A browser can only offer a [passkey](/docs/glossary#passkey) it can reach. When it cannot reach yours, it usually offers a QR code: scan it with the phone that holds your passkey. A passkey in Google Password Manager also needs Chrome signed in to the same Google account. [Problems at sign-in](/docs/passkeys#sign-in-problems) covers each case."
-  },
-  {
-    "id": "what-is-a-payment-link",
-    "status": "published",
-    "question": "What is a payment link?",
-    "answer": "A [payment link](/docs/glossary#payment-link) holds funds: you lock an amount, share the link, and whoever you send it to claims it. When the link carries one of your sponsored transactions, they need no zk.money account and can claim to zk.money or to any Ethereum address. Otherwise they log in or sign up to zk.money to claim.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
-  },
-  {
-    "id": "receive-from-non-users",
-    "status": "published",
-    "question": "Can I receive funds from someone who does not use zk.money?",
-    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit gets a new address. An address you already shared keeps working, but use each one only once for the best privacy. Only transactions originating from, or withdrawing to, Ethereum or another public chain you bridge from or to are public.\n\nThere are two ways to skip handing out an address. Send a [request link](/docs/glossary#payment-request), and whoever opens it pays you from there. Or, in an Ethereum wallet that uses ENS CCIP, someone can type your [tag](/docs/glossary#tag) as bob.zk.money and the resolver derives a fresh deposit address behind it, so the payment reaches you privately."
-  },
-  {
-    "id": "refund-a-payment-link",
-    "status": "published",
-    "question": "How do I refund a payment link?",
-    "answer": "Until somebody claims a [payment link](/docs/glossary#payment-link) you can take the funds back: cancel it before the expiry, or reclaim it after. A link is never both claimed and refunded — the first of the two to land is the only one that counts.\n\n[Receive and send](/docs/receive-and-send) has the windows, the timing, and what a refund needs."
-  },
-  {
-    "id": "paid-the-wrong-person",
-    "status": "published",
-    "question": "What if I pay the wrong person?",
-    "answer": "Payments are final. zk.money shows you the resolved recipient before you confirm, so check carefully. To pay someone you do not fully trust, send a payment link instead. If they never claim the payment link, you get the funds back."
+    "answer": "No. Your [passkey](/docs/glossary#passkey) is your key, and there is no seed phrase. A password manager that syncs it keeps a copy on your other devices. A [backup passkey](/docs/passkeys#backup-passkeys) gives you a second way in.\n\nIf you lose every passkey, no one can recover the wallet. zk.money holds no copy."
   },
   {
     "id": "fees",
     "status": "published",
     "question": "Does zk.money charge fees?",
-    "answer": "There is a small fee on deposits and withdrawals, taken out of the total deposited or withdrawn amount. Part of each fee goes directly towards topping up a standalone [fee-paying contract](/docs/glossary#fee-paying-contract) that covers network fees for everyone using zk.money, which is why what you do inside zk.money is free: up to 100 transactions a day, with no account data collected. The rest pays the Ethereum gas of moving your funds in and out. The free cover is subject to change in the future.\n\nA deposit costs $0.40 and a withdrawal costs $0.20; [Limits](/docs/limits) breaks both down.\n\nYour first deposit claims your [tag](/docs/glossary#tag). The random tag zk.money gives you is free: zk.money asks for a $1 deposit, $0.50 of it is network funding, and the rest is your opening balance. To choose your own tag and pay for it, zk.money asks for $5, which covers the tag price, the $0.50 network funding and your opening balance. Choosing your own tag is free if you prove that you own a wallet from the prior zk.money system that sunset in 2024, or if one person claims a zk.money tag through your invite link. USDC and USDT are swapped to DAI on the way in, so the opening balance moves with the swap rate."
+    "answer": "Deposits cost $0.40 and withdrawals cost $0.20, taken out of the amount. Part of each fee tops up the [fee-paying contract](/docs/glossary#fee-paying-contract), which covers network fees inside zk.money. The rest pays the Ethereum network fee for moving money in and out.\n\nNetwork fees inside zk.money are covered for up to 100 transactions a day per user. This cover can change.\n\nThe first deposit also claims a [tag](/docs/glossary#tag). zk.money asks for $1 with a free random tag, or $5 to choose your own. [Get started](/docs/get-started) explains what each deposit covers, and [Limits](/docs/limits) breaks down every fee."
+  },
+  {
+    "id": "is-my-tag-private",
+    "status": "published",
+    "question": "Is my tag private?",
+    "answer": "No. A [tag](/docs/glossary#tag) is a public handle, so people can send money to it by name. Anyone who knows it can look up the addresses behind it. They cannot see the balance, amounts or activity.\n\nTags are first come, first served. zk.money gives you a free random tag to start, and you can choose any name that is not taken. A small number of names are reserved."
+  },
+  {
+    "id": "reserved-names",
+    "status": "published",
+    "question": "Why does zk.money say a name is reserved?",
+    "answer": "A small number of names are reserved by the zk.money team, and sign-up will not issue them.\n\nTo claim one, message [@zk_money](https://x.com/zk_money) on X from the account whose handle exactly matches the tag. If it matches, you get a claim link. Every other tag is first come, first served."
+  },
+  {
+    "id": "what-is-a-payment-link",
+    "status": "published",
+    "question": "What is a paylink?",
+    "answer": "A [paylink](/docs/glossary#payment-link) is a link that holds money. You lock an amount, share the link, and the person who opens it claims the money. Treat it like cash: while it is claimable, anyone who has the link can claim it.\n\nIf the paylink carries a sponsored transaction, the recipient needs no zk.money account and can claim into a zk.money balance or to any Ethereum address. Otherwise they sign in or sign up to claim.\n\nIf no one claims it, you can take the money back. A paylink can never be both claimed and refunded. [Receive and send](/docs/receive-and-send) covers the windows and timing.\n\nA [request link](/docs/glossary#payment-request) is the reverse: it asks someone to send you money and holds nothing until they do."
+  },
+  {
+    "id": "receive-from-non-users",
+    "status": "published",
+    "question": "Can I receive money from someone who does not use zk.money?",
+    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange. They do not need a zk.money account. The deposit moves into your private balance automatically.\n\nEach deposit gets a new address. An address you already shared keeps working, but use it only once for the best privacy.\n\nTo avoid handing out an address, send a [request link](/docs/glossary#payment-request), and whoever opens it can send you money. Or, in an Ethereum wallet that supports ENS CCIP, they can type your [tag](/docs/glossary#tag) as bob.zk.money, and the [resolver](/docs/glossary#oxide-resolver) derives a fresh deposit address behind it."
+  },
+  {
+    "id": "refund-a-payment-link",
+    "status": "published",
+    "question": "How do I refund a paylink?",
+    "answer": "Until someone claims a [paylink](/docs/glossary#payment-link), you can take the money back: cancel it before the expiry, or reclaim it after. A paylink can never be both claimed and refunded. The first of the two to land is the only one that counts.\n\n[Receive and send](/docs/receive-and-send) has the windows, the timing and what a refund needs."
+  },
+  {
+    "id": "paid-the-wrong-person",
+    "status": "published",
+    "question": "What if I send money to the wrong person?",
+    "answer": "Payments are final. zk.money shows the resolved recipient before you confirm, so check carefully. To send money to someone you do not fully trust, use a paylink instead. If they never claim it, you get the money back."
+  },
+  {
+    "id": "can-zk-money-freeze-my-account",
+    "status": "published",
+    "question": "Can zk.money freeze my account or stop me withdrawing?",
+    "answer": "No. Only you can spend or move your money. zk.money services can go down or refuse service, but an existing balance can still be withdrawn.\n\nNo one can freeze a portal on demand. Anyone can freeze it after the Aztec Network moves to a new rollup. A [freeze](/docs/glossary#freeze) stops new deposits only; money still comes out.\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an instance. [Trust model](/docs/trust) and [Exiting zk.money](/docs/exit) explain each role and the exits."
+  },
+  {
+    "id": "browser-cannot-find-passkey",
+    "status": "draft",
+    "question": "Why doesn't this browser find my passkey?",
+    "answer": "A browser can only offer a [passkey](/docs/glossary#passkey) it can reach. When it cannot reach yours, it usually offers a QR code: scan it with the phone that holds the passkey. A passkey in Google Password Manager also needs Chrome signed in to the same Google account.\n\n[Problems at sign-in](/docs/passkeys#sign-in-problems) covers each case."
   }
 ]
