@@ -29,12 +29,23 @@ export function groupByDay(
   return [...groups]
 }
 
-/** The web wallet's Activity filters. An unpaid request moves no funds, so it is neither way. */
+/**
+ * The web wallet's Activity filters, and the open paylinks. An unpaid request moves no funds, so it
+ * is neither way. A paylink this account made is open while whoever holds its link can claim it or
+ * the account can take it back.
+ */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
   const unpaid = item.kind === "request" && !item.paid
   if (filter === "Sent") return item.direction === "out" && !unpaid
   if (filter === "Received") return item.direction === "in" && !unpaid
   if (filter === "Pending") return item.pending
+  if (filter === "Paylinks")
+    return (
+      item.kind === "paylink" &&
+      item.created &&
+      item.state !== "failed" &&
+      (item.url !== undefined || item.cancellable === true)
+    )
   return true
 }
 

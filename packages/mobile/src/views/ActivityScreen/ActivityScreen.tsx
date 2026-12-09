@@ -27,16 +27,19 @@ export const ROWS_PER_PAGE = 50
 export function ActivityScreen({
   activity,
   limit,
+  initialFilter = "All",
   onOpen,
   onBack,
 }: {
   activity?: EngineActivity
   /** How many rows to show, newest first. */
   limit: number
+  /** The filter the page opens on, as the search's Paylinks opens it on the open paylinks. */
+  initialFilter?: ActivityFilter
   onOpen(item: ActivityItem): void
   onBack(): void
 }) {
-  const [filter, setFilter] = useState<ActivityFilter>("All")
+  const [filter, setFilter] = useState<ActivityFilter>(initialFilter)
   const items = activity?.items ?? []
   const now = Date.now()
   const groups = groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
@@ -71,6 +74,8 @@ export function ActivityScreen({
           <Text tone="secondary" align="center">
             {items.length === 0
               ? copy.empty
+              : filter === "Paylinks"
+              ? copy.emptyPaylinks
               : fill(copy.emptyFilter, { filter: filters.filters[filter].toLowerCase() })}
           </Text>
         </View>
