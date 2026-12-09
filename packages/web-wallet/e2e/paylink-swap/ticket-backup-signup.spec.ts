@@ -8,7 +8,7 @@ import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   readWalletKey,
   FLOW_TIMEOUT,
 } from "../support/browser"
@@ -52,7 +52,7 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
   await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
+  await openCreatedPaylink(page)
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   await mineBlocks(2)

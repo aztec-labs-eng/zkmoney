@@ -17,7 +17,7 @@ import {
   addVirtualAuthenticator,
   unlockIfLocked,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   readAccountRecords,
   readWalletKey,
   walletEntries,
@@ -115,7 +115,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       timeout: 180_000,
     })
     await page.getByRole("button", { name: "Create paylink" }).click()
-    await raceErrorModal(page, "Date created", 600_000)
+    await openCreatedPaylink(page, 600_000)
 
     // The share screen hands off before the create mines, and the redeemed deposit can already
     // satisfy the balance check below. Wait for the create's receipt-backed success so the

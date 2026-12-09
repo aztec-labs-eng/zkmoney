@@ -5,7 +5,7 @@ import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   bellEntries,
   readAccountRecords,
   FLOW_TIMEOUT,
@@ -44,7 +44,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
   await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
+  await openCreatedPaylink(page)
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")

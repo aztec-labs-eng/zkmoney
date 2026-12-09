@@ -6,7 +6,7 @@ import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   FLOW_TIMEOUT,
   storedRecords,
   walletEntries,
@@ -52,7 +52,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
     await page.getByRole("button", { name: "Review", exact: true }).click()
     await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
     await page.getByTestId("paylink-create").click()
-    await raceErrorModal(page, "Date created")
+    await openCreatedPaylink(page)
     await page.getByRole("button", { name: "Copy paylink" }).click()
     const link = await page.evaluate(() => navigator.clipboard.readText())
     expect(link).toContain("/link#")

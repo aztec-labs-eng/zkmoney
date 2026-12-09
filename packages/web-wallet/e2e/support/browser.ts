@@ -366,6 +366,24 @@ export async function raceErrorModal(page: Page, successText: string | RegExp, t
 }
 
 /**
+ * After a paylink create: the sheet closes onto Paylinks as the passkey ceremony ends, and the link
+ * lists there once its deposit lands. Opens the newest row's detail sheet, failing fast on an error.
+ */
+export async function openCreatedPaylink(page: Page, timeout = 300_000) {
+  const row = page
+    .getByTestId("paylinks")
+    .getByRole("button", { name: "Open payment details" })
+    .first()
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  await row.or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(`paylink create surfaced an error: ${(await bodyText(page)).slice(0, 400)}`)
+  }
+  await row.click()
+  await raceErrorModal(page, "Date created", 30_000)
+}
+
+/**
  * The e2e build's handle on the active rollup's wallet database (`walletStorage.ts`). Keys carry no
  * rollup prefix; `ready` resolves once the store has opened.
  */

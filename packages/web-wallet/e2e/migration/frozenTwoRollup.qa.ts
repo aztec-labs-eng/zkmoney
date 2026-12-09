@@ -23,7 +23,7 @@ import {
   addVirtualAuthenticator,
   assertionCount,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   bellEntries,
   readAccountRecords,
   readWalletKey,
@@ -799,7 +799,7 @@ async function createPaylink(page: Page, amount: string): Promise<void> {
     timeout: 180_000,
   })
   await page.getByRole("button", { name: "Create paylink" }).click()
-  await raceErrorModal(page, "Date created", 600_000)
+  await openCreatedPaylink(page, 600_000)
   const mine = pacedMiner()
   await expect
     .poll(
