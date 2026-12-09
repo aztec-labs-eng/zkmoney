@@ -10,6 +10,7 @@ import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
 import {
   linkLike,
+  type MovePlace,
   searchResults,
   type SearchAction,
   type SearchResults,
@@ -82,6 +83,14 @@ const ICONS: Record<SearchAction, IconName> = {
   addMoney: "arrow-down-circle",
   paylinks: "link",
   yourCode: "at",
+  accounts: "home",
+  savings: "chart-line-up",
+  addToSavings: "arrow-down-left-bold",
+  moveToWallet: "arrow-up-right-bold",
+}
+const MOVE_ICONS: Record<MovePlace, IconName> = {
+  savings: ICONS.addToSavings,
+  wallet: ICONS.moveToWallet,
 }
 const SETTING_ICONS: Record<SearchSetting, IconName> = {
   hideBalance: "eye-off",
@@ -124,6 +133,8 @@ interface Props {
   onAsk(tag: string, amount?: string): void
   /** Opens the deposit address of a token Add money lists. */
   onDeposit(token: DepositToken): void
+  /** Opens Add to Savings or Move to Wallet for a typed move, with its amount. */
+  onMove(to: MovePlace, amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
   /** Whether Wallet hides the balance, which the search's Hide balance switch changes in place. */
@@ -137,6 +148,8 @@ interface Props {
   onLogOut?(): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
+  /** Whether the tab bar shows Savings. */
+  savings: boolean
 }
 
 /** The top bar's search: people, activity, pages, a typed send or request, and a pasted code. */
@@ -155,6 +168,7 @@ export function UniversalSearch({
   onRequest,
   onAsk,
   onDeposit,
+  onMove,
   onDetail,
   onAction,
   hidden,
@@ -163,6 +177,7 @@ export function UniversalSearch({
   onNotifications,
   onLogOut,
   disabled,
+  savings,
 }: Props) {
   const [query, setQuery] = useState("")
   /** The field's text as the last change left it, which the next change is compared with. */
@@ -188,6 +203,7 @@ export function UniversalSearch({
     ? { intent: withdrawal, people: [], activity: [], actions: [], settings: [] }
     : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now, {
         dateOrder: DATE_ORDER,
+        savings,
       })
   const { intent } = found
   const pay = intent?.kind === "send" || intent?.kind === "request" ? intent : undefined
@@ -216,6 +232,7 @@ export function UniversalSearch({
       ? l1Wallets
       : []
   const paylink = intent?.kind === "paylink" ? intent.amount : undefined
+  const move = intent?.kind === "move" ? intent : undefined
   const deposits = useDepositTokens(engine, intent?.kind === "deposit")
   const { tokens } = deposits
   const typedToken = intent?.kind === "deposit" ? intent.token : undefined
@@ -237,7 +254,7 @@ export function UniversalSearch({
   const registry = registryRow({
     query,
     intent: pay,
-    offered: offers.length + toL1Wallets.length + toDeposit.length > 0 || !!paylink,
+    offered: offers.length + toL1Wallets.length + toDeposit.length > 0 || !!paylink || !!move,
     matched,
     lookup,
   })
@@ -281,6 +298,8 @@ export function UniversalSearch({
   }
   const sendPaylink = (amount: string) => leave(() => onPay({ kind: "link", amount }))
   const deposit = (token: DepositToken) => leave(() => onDeposit(token))
+  const moveTo = ({ to, amount }: { to: MovePlace; amount: string }) =>
+    leave(() => onMove(to, amount))
   const submit = () => {
     const target = enterTarget(pay, offers)
     const l1Wallet =
@@ -289,6 +308,7 @@ export function UniversalSearch({
       toDeposit.find((t) => t.symbol.toLowerCase() === typedToken) ??
       (toDeposit.length === 1 ? toDeposit[0] : undefined)
     if (paylink) sendPaylink(paylink)
+    else if (move) moveTo(move)
     else if (token) deposit(token)
     else if (target) take(target)
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
@@ -334,6 +354,13 @@ export function UniversalSearch({
           icon="link"
           title={fmt(copy.paylink, { amount: shownAmount(paylink) })}
           onPress={() => sendPaylink(paylink)}
+        />
+      )}
+      {move && (
+        <IntentRow
+          icon={MOVE_ICONS[move.to]}
+          title={fmt(copy.move[move.to], { amount: shownAmount(move.amount) })}
+          onPress={() => moveTo(move)}
         />
       )}
       {toDeposit.map((token, index) => (
