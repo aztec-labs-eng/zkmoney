@@ -39,7 +39,7 @@ const NOW = 1_800_000_000n
 const ETH_PER_AZTEC = 2n * 10n ** 7n
 const AZTEC_PER_GAS = (10n * GWEI * 10n ** 12n) / ETH_PER_AZTEC + 1n
 const PRICING = { aztecPerGas: AZTEC_PER_GAS, l1Timestamp: NOW }
-const CAPS = { maxRelayTip: 10n ** 20n, maxLatencyTip: 0n }
+const CAPS = { maxRelayTip: 10n ** 21n, maxLatencyTip: 0n }
 
 /** An L1 client that serves the latest block and the rollup's AZTEC price. */
 function l1Client(opts: { baseFee?: bigint | null; ethPerAztec?: bigint } = {}): PublicClient {
@@ -66,7 +66,7 @@ function sponsorStub(
   const {
     subscribed = true,
     limits = {},
-    caps = { max_relay_tip: 10n ** 20n, max_latency_tip: 0n },
+    caps = { max_relay_tip: 10n ** 21n, max_latency_tip: 0n },
   } = state
   const reads: string[] = []
   const simulated = (name: string, result: unknown) => ({

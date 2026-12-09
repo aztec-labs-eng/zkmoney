@@ -56,10 +56,20 @@ export const MAX_RELAY_TTL_SECONDS = 23n * 3600n
 export const RELAY_GAS_PRICE_HEADROOM_PERCENT = 200n
 
 /**
- * The gas the relay tip pays for at the current price: what the executor does not measure around the call. That is
- * its own batch frame, the request's share of the claim on the vault, and the priority fee.
+ * The gas the relay tip pays for at the current price. The vault pays a relayer for the gas the executor measures
+ * around the call, at the base fee. The tip pays for the rest of what aztec-relay's relayer counts as its cost, and
+ * the relayer leaves a request unrun while the payout is below that cost:
+ *
+ * - the claim on the vault, for which it sets aside 175k gas (`CLAIM_GAS_ALLOWANCE`);
+ * - the batch frame of its transaction around the call, about 65k gas;
+ * - the gas of the request's limit that the call does not use: the relayer counts the gas it must supply, the limit
+ *   plus a 63rd, not the gas the call burns;
+ * - its priority fee on all of that gas.
+ *
+ * So a request runs at once only when its gas limit is close to what its call uses. A sponsor keeps it close by
+ * listing a tight limit for each L1 function, which bounds the limit a quote asks for.
  */
-export const RELAY_TIP_GAS = 150_000n
+export const RELAY_TIP_GAS = 400_000n
 
 /** `getEthPerFeeAsset` gives the price of one AZTEC in ETH with this precision. */
 const ETH_PER_FEE_ASSET_PRECISION = 10n ** 12n
