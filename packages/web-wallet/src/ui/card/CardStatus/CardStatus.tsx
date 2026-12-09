@@ -71,7 +71,7 @@ export function CardVaultFailed({
 export function CardPending() {
   return (
     <div className={`${styles.column} ${styles.center}`} data-testid="card-pending">
-      <Spinner size={64} />
+      <Spinner size={40} />
       <h3 className={styles.heading}>{copy.pending.heading}</h3>
       <p className={styles.body}>{copy.pending.body}</p>
       <div style={{ textAlign: "left", alignSelf: "stretch" }}>

@@ -60,7 +60,7 @@ function CardRoute({ card }: { card: CardPage }) {
   })()
   return (
     <div
-      className={`ww-panel ${screen.kind === "card" && !phone ? styles.wide : ""}`}
+      className={`ww-panel ${styles.panel} ${screen.kind === "card" && !phone ? styles.wide : ""}`}
       data-testid="card-screen"
       data-screen={screen.kind}
     >

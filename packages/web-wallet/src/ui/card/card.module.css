@@ -5,6 +5,30 @@
   gap: 16px;
   padding-bottom: 24px;
 }
+/* Desktop: the Card panel sits in the middle of the content column, with a tighter head so that a
+   step of the application fits a laptop window without a scroll. */
+@media (min-width: 641px) {
+  :global(.ww-panel).panel {
+    align-self: center;
+  }
+  .panel :global(.ww-panel__head) {
+    padding-top: 24px;
+  }
+  :global(.ww-panel__scroll).screen {
+    padding-top: 20px;
+  }
+}
+/* The card art of the application: a picture, not the panel's width. */
+.art {
+  width: 100%;
+  max-width: 260px;
+  align-self: center;
+}
+/* A picker near the panel's bottom edge opens its list upward, where the panel has room. */
+.pickerUp > div:last-child {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
 /* A desktop panel wide enough for the card beside its table. */
 .wide {
   width: 100%;
