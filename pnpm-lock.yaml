@@ -1030,6 +1030,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/card-build':
+        specifier: workspace:*
+        version: link:../card-build
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness

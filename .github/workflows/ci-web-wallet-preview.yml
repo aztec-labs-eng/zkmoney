@@ -55,7 +55,7 @@ jobs:
 
       - name: Init oxide and card submodules
         env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          OXIDE_PAT: ${{ secrets.CARD_SUBMODULE_PAT || secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -143,7 +143,7 @@ jobs:
 
       - name: Init oxide and card submodules
         env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          OXIDE_PAT: ${{ secrets.CARD_SUBMODULE_PAT || secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -163,7 +163,7 @@ jobs:
 
       - uses: ./.github/actions/setup-generation-v5
         with:
-          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          oxide-pat: ${{ secrets.CARD_SUBMODULE_PAT || secrets.OXIDE_SUBMODULE_PAT }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
@@ -190,6 +190,14 @@ jobs:
           VITE_METRICS_ENVIRONMENT: staging
           # Staging has no swap stack; previews still show the fresh-address screens for review.
           VITE_FRESH_ADDRESS_SHOWCASE: "true"
+          # The card flows of a staging preview run against the dev card services, which sit on the
+          # staging pool, with the provider simulator for the test buttons. A prod-backed preview has none.
+          VITE_CARD_ENABLED: ${{ env.TARGET != 'prod-preview' && 'true' || '' }}
+          VITE_CARD_MODE: dev-services
+          VITE_CARD_API_URL: https://card-api.dev.zk.money
+          VITE_CARD_CONTROL_URL: https://card-sim.dev.zk.money
+          VITE_CARD_REGISTRY: "0x0a88bc5a063934334dd1fcd638276f057a780d124c3ddcbb6f0b6088cab84d6b"
+          VITE_CARD_SERVICE_ACCOUNT: "0x0cdece61388e9164e46060bd651499834abdcdc292082f5b9af3bf50f1f39f13"
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"

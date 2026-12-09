@@ -180,13 +180,18 @@ export function selectCardDetail(
   }
 }
 
-/** A vault's figures in dollars, the cents dropped as the Savings figures drop them. */
-export function vaultFigures(vault: { available: bigint; held: bigint }) {
+/**
+ * A vault's figures in dollars, the cents dropped as the Savings figures drop them. `available` is what
+ * the card can spend: the withdrawable funds and the card credit of refunds.
+ */
+export function vaultFigures(vault: { available: bigint; held: bigint; cardCredit?: bigint }) {
   const usd = (atomic: bigint) => usdAtomicFloor(atomic, DEFAULT_DECIMALS)
+  const credit = vault.cardCredit ?? 0n
   return {
-    available: usd(vault.available),
+    available: usd(vault.available + credit),
     held: usd(vault.held),
-    total: usd(vault.available + vault.held),
+    total: usd(vault.available + credit + vault.held),
+    credit: usd(credit),
   }
 }
 

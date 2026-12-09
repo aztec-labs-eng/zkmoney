@@ -85,6 +85,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@obsidion/card-build": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/generation-v5": "workspace:*",
     "@obsidion/l1-sim": "workspace:*",

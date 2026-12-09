@@ -11,17 +11,6 @@ import { useSession } from "../../../session/session"
 import styles from "../card.module.css"
 import copy from "./CardSandboxTools.copy"
 
-/** The control routes of the false card provider (vendor/zkmoney-card), at the dev server's mount. */
-async function control(path: string, body: object): Promise<Record<string, unknown>> {
-  const response = await fetch(`/svc/card-control${path}`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  })
-  const text = await response.text()
-  if (!response.ok) throw new WalletError("unknown", `${path} answered ${response.status} ${text}`)
-  return JSON.parse(text) as Record<string, unknown>
-}
-
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 /** Whole cents of a typed dollar amount, or nothing when it is not one. */
@@ -33,9 +22,11 @@ function centsOf(typed: string): number | undefined {
 }
 
 /**
- * Test shortcuts of a card sandbox, under the Card screen: the zkPassport step without a phone, the
- * provider's decision, and a merchant's purchase, settlement and refund. `CardScreen` shows it only
- * on a profile with `cardSandbox`, whose services are the stand-ins of the local sandbox.
+ * Test shortcuts of a card sandbox or of a dev tier's provider simulator, under the Card screen:
+ * the zkPassport step without a phone, the provider's decision, and a merchant's purchase,
+ * settlement and refund. `CardScreen` shows it only where the build names such services. The
+ * simulator asks for HTTP Basic: the panel asks the person for its user and password once, and
+ * the page keeps them in memory (`cardControl`).
  */
 export function CardSandboxTools({
   card,
@@ -49,6 +40,15 @@ export function CardSandboxTools({
   current: Card | undefined
 }) {
   const { page } = useSession()
+  const config = page.config.card
+  const controls = card.control
+  const control = (path: string, body: object) => {
+    if (!controls) throw new WalletError("unknown", "this build names no card control routes")
+    return controls.post(path, body)
+  }
+  const [needsLogin, setNeedsLogin] = useState(() => controls?.needsCredentials() === true)
+  const [user, setUser] = useState("")
+  const [password, setPassword] = useState("")
   const device = useStore(page.device)
   const step = useStore(flow.state, (s) => s.step)
   const verifying = useStore(flow.state, (s) => s.busy === "verify")
@@ -65,6 +65,8 @@ export function CardSandboxTools({
     } catch (error) {
       setSaid({ text: errorMessage(error), failed: true })
     }
+    // A refusal of the credentials forgets them, so the panel asks again.
+    setNeedsLogin(controls?.needsCredentials() === true)
     setBusy(undefined)
   }
 
@@ -76,7 +78,23 @@ export function CardSandboxTools({
       if (!cardholderId) throw new WalletError("account.locked")
       const answer = await control("/sandbox/decide", { cardholderId, approved })
       card.application.refresh()
-      return fmt(copy.decided, { status: String(answer.status) })
+      return fmt(config?.controlBasic ? copy.confirmed : copy.decided, {
+        status: String(answer.status),
+      })
+    })
+
+  // DEMO HACK, only for the December 10 2026 demo: Rain's sandbox issues no card, so the provider simulator attaches
+  // an old test card of the sandbox to the approved application (zkmoney-card `e2e/sandbox/demo_attach_card.ts`).
+  const attach = () =>
+    run("attach", async () => {
+      const cardholderId =
+        device.credentialId &&
+        recordAddress(device.passkeyMap, page.config.rpId, device.credentialId)
+      if (!cardholderId) throw new WalletError("account.locked")
+      const answer = await control("/sandbox/attach-card", { cardholderId })
+      card.application.refresh()
+      card.cards.refresh()
+      return fmt(copy.attached, { last4: String(answer.last4) })
     })
 
   const simulate = (name: "authorize" | "settle" | "refund", body: object, cents: number) =>
@@ -92,7 +110,41 @@ export function CardSandboxTools({
     })
 
   const cents = centsOf(amount)
+  const login = needsLogin && (
+    <>
+      <p className={styles.small}>{copy.loginNote}</p>
+      <TextField label={copy.user} value={user} onChange={setUser} />
+      <TextField label={copy.password} type="password" value={password} onChange={setPassword} />
+      <PrimaryGradientButton
+        title={copy.login}
+        buttonStyle="secondary"
+        testId="card-sandbox-login"
+        isDisabled={!user || !password}
+        onClick={() => {
+          controls?.setCredentials(user, password)
+          setPassword("")
+          setNeedsLogin(false)
+          setSaid(undefined)
+        }}
+      />
+    </>
+  )
   const tools = (() => {
+    // DEMO HACK, only for the December 10 2026 demo: see `attach`.
+    if (kind === "setup" && !current && config?.controlBasic)
+      return (
+        <>
+          <p className={styles.small}>{copy.attachNote}</p>
+          <PrimaryGradientButton
+            title={copy.attach}
+            buttonStyle="secondary"
+            testId="card-sandbox-attach"
+            isLoading={busy === "attach"}
+            isDisabled={!!busy}
+            onClick={() => void attach()}
+          />
+        </>
+      )
     if (kind === "apply" && step === "steps")
       return (
         <PrimaryGradientButton
@@ -107,21 +159,24 @@ export function CardSandboxTools({
       return (
         <>
           <PrimaryGradientButton
-            title={copy.approve}
+            title={config?.controlBasic ? copy.confirm : copy.approve}
             buttonStyle="secondary"
             testId="card-sandbox-approve"
             isLoading={busy === "approve"}
             isDisabled={!!busy}
             onClick={() => void decide(true)}
           />
-          <PrimaryGradientButton
-            title={copy.decline}
-            buttonStyle="secondary"
-            testId="card-sandbox-decline"
-            isLoading={busy === "decline"}
-            isDisabled={!!busy}
-            onClick={() => void decide(false)}
-          />
+          {/* Rain's sandbox decides from the last name: nothing can decline after the fact. */}
+          {!config?.controlBasic && (
+            <PrimaryGradientButton
+              title={copy.decline}
+              buttonStyle="secondary"
+              testId="card-sandbox-decline"
+              isLoading={busy === "decline"}
+              isDisabled={!!busy}
+              onClick={() => void decide(false)}
+            />
+          )}
         </>
       )
     if (kind === "card" && current)
@@ -169,12 +224,12 @@ export function CardSandboxTools({
       )
     return null
   })()
-  if (!tools) return null
+  if (!tools && !login) return null
   return (
     <div className={`${styles.box} ${styles.column}`} data-testid="card-sandbox-tools">
       <b>{copy.title}</b>
-      <p className={styles.small}>{copy.note}</p>
-      {tools}
+      <p className={styles.small}>{config?.controlBasic ? copy.simulatorNote : copy.note}</p>
+      {login || tools}
       {said && (
         <p className={said.failed ? styles.error : styles.small} role="status">
           {said.text}

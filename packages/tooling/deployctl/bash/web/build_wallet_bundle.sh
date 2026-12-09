@@ -25,6 +25,19 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V6_NODE_URL for playground}"
   export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
   export VITE_ZKMONEY_API_URL=""
+  # Card services this deployment's wallet calls across origins (docs/named-deployments.md): a card
+  # sandbox, or the real dev services with a provider simulator (PLYG_CARD_MODE=dev-services).
+  if [ "${PLYG_CARD_ENABLED:-}" = true ]; then
+    case "${PLYG_CARD_MODE:-sandbox}" in
+      sandbox | dev-services) ;;
+      *) echo "PLYG_CARD_MODE must be sandbox or dev-services, not ${PLYG_CARD_MODE}" >&2; exit 1 ;;
+    esac
+    export VITE_CARD_ENABLED=true VITE_CARD_MODE="${PLYG_CARD_MODE:-sandbox}"
+    export VITE_CARD_API_URL="${PLYG_CARD_API_URL:?Set PLYG_CARD_API_URL with PLYG_CARD_ENABLED}"
+    export VITE_CARD_CONTROL_URL="${PLYG_CARD_CONTROL_URL:-}"
+    export VITE_CARD_REGISTRY="${PLYG_CARD_REGISTRY:-}"
+    export VITE_CARD_SERVICE_ACCOUNT="${PLYG_CARD_SERVICE_ACCOUNT:-}"
+  fi
 fi
 DIST="packages/web-wallet/dist"
 SOURCE_MAPS="packages/web-wallet/dist-source-maps"

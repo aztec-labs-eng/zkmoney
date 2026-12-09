@@ -18,9 +18,8 @@ describe("the HTTP cardholder service on the sandbox", () => {
     const service = httpCardholderService(
       {
         cardholderApiUrl: `${DEV_SERVER}/svc/card`,
-        cardVaultsUrl: `${DEV_SERVER}/svc/card-vaults`,
         waitlistUrl: `${DEV_SERVER}/svc/waitlist`,
-        sandbox: true,
+        auth: "sandbox",
       },
       { fetch, caller: () => caller },
     )

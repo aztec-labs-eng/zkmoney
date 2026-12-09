@@ -225,7 +225,15 @@ async function balancesWhen(
   return balances
 }
 
-describe("card vault of an alpha account", () => {
+/**
+ * SKIPPED since the card submodule moved to the User-Provider Proxy (`/card/...`): this suite drives
+ * the first card services (vault grants, `POST /vaults` of the card service, a vault per card ID),
+ * which the card repo's sandbox no longer runs. The vault service now makes one vault per account,
+ * adds each card with `add_card`, and registers it with sealed keys (`cardVaults.test.ts` covers
+ * the order; `web-wallet/test/card/devServices.sandbox.test.ts` covers the services). A rewrite
+ * needs the sandbox on the Aztec L2 (`SANDBOX_L2=aztec`).
+ */
+describe.skip("card vault of an alpha account", () => {
   let teeSigner: RegisteredTeeSigner
   let first: Session
   let cardId: string
@@ -341,7 +349,7 @@ describe("card vault of an alpha account", () => {
   })
 })
 
-describe("the card vaults port over the vault service", () => {
+describe.skip("the card vaults port over the vault service", () => {
   cardVaultsContract(async () => {
     const teeSigner = await loadTeeSigner(ENCLAVE_URL, card.addresses.portal as Hex, l1())
     const session = await openSession(teeSigner, newPerson())

@@ -4,6 +4,7 @@ import type { Service } from "../engine/runtime/service"
 import type {
   Card,
   CardApplicationStatus,
+  CardControl,
   CardholderService,
   CardIdentity,
   CardTransactionDetails,
@@ -27,6 +28,8 @@ export interface CardPorts {
   cardholder: Service<CardholderService>
   vaults: Service<CardVaults>
   identity: Service<CardIdentity>
+  /** The control routes of a card sandbox or a provider simulator, for the Sandbox tools. */
+  control?: CardControl
 }
 
 export interface CardReads {

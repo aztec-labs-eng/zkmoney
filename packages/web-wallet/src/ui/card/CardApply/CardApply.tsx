@@ -32,6 +32,7 @@ export function CheckLine({ children }: { children: string }) {
 export function BlankCardArt() {
   return (
     <CardArt
+      className={styles.art}
       brand={copy.cardArt.brand}
       number="•••• •••• •••• ••••"
       footLeft={copy.cardArt.virtual}
@@ -57,7 +58,6 @@ export function CardApply({ card, flow }: { card: CardPage; flow: CardFlow }) {
           <BlankCardArt />
           <h3 className={styles.heading}>{copy.country.heading}</h3>
           <p className={styles.body}>{copy.country.body}</p>
-          <p className={styles.label}>{copy.country.label}</p>
           <CountryPicker value={s.country} onPick={flow.pick} />
           {failure("check")}
           <PrimaryGradientButton
@@ -105,6 +105,7 @@ function ChoicePicker({
   value,
   placeholder,
   testId,
+  up,
   onPick,
 }: {
   label: string
@@ -112,6 +113,8 @@ function ChoicePicker({
   value: string | undefined
   placeholder: string
   testId: string
+  /** The list opens above the field. */
+  up?: boolean
   onPick: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -119,7 +122,7 @@ function ChoicePicker({
   const trigger = useRef<HTMLButtonElement>(null)
   const picked = items.find((item) => item.id === value)
   return (
-    <div className={styles.picker} ref={anchor}>
+    <div className={`${styles.picker} ${up ? styles.pickerUp : ""}`} ref={anchor}>
       <button
         type="button"
         ref={trigger}
@@ -171,6 +174,7 @@ function CountryPicker({
       value={value}
       placeholder={copy.country.label}
       testId="card-country-picker"
+      up
       onPick={onPick}
     />
   )

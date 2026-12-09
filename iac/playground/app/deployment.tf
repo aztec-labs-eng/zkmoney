@@ -62,6 +62,7 @@ module "app_tier" {
   address_registry_bucket_name         = "obsidion-plyg-${var.deployment}-address-registry"
   enable_zkmoney_api                   = var.enable_zkmoney_api
   enable_config_service                = true
+  share_cors_policy                    = true
   web_wallet_proxy_lambda_zip_path     = "../../scripts/lambda-stub.zip"
   enable_web_wallet                    = true
   web_wallet_basic_auth_required       = false

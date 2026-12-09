@@ -13,6 +13,7 @@ import {
   selectCardDetail,
   selectCardRows,
   selectCardScreen,
+  vaultFigures,
   waitlistRegionOf,
 } from "../../src/card/cardView"
 
@@ -26,7 +27,7 @@ const card = (cardId: string, status: Card["status"] = "active"): Card => ({
   status,
   locked: false,
 })
-const set: CardVaultState = { set: true, available: 1n, held: 0n }
+const set: CardVaultState = { set: true, available: 1n, held: 0n, cardCredit: 0n }
 
 describe("selectCardScreen", () => {
   it.each<
@@ -100,9 +101,9 @@ describe("oldVaultView", () => {
     ["the read is out", pending, "loading"],
     ["the first read failed", failed, "failed"],
     ["no vault", ready({ set: false }), "empty"],
-    ["nothing left", ready({ set: true, available: 0n, held: 0n }), "empty"],
-    ["only held funds", ready({ set: true, available: 0n, held: 3740n }), "funds"],
-    ["available funds", ready({ set: true, available: 1n, held: 0n }), "funds"],
+    ["nothing left", ready({ set: true, available: 0n, held: 0n, cardCredit: 0n }), "empty"],
+    ["only held funds", ready({ set: true, available: 0n, held: 3740n, cardCredit: 0n }), "funds"],
+    ["available funds", ready({ set: true, available: 1n, held: 0n, cardCredit: 0n }), "funds"],
   ])("shows %s as %s", (_, state, kind) => {
     expect(oldVaultView(state).kind).toBe(kind)
   })
@@ -175,5 +176,23 @@ describe("selectCardDetail", () => {
     expect(settled.description).toBe(extra.description)
     // The settled date, then the merchant's two fields.
     expect(settled.settlement.map(([, value]) => value).slice(1)).toEqual(["#702", "9-5"])
+  })
+})
+
+describe("vaultFigures", () => {
+  const DOLLAR = 10n ** 18n
+  it("counts the card credit of refunds as available and in the total", () => {
+    const figures = vaultFigures({
+      available: 475n * (DOLLAR / 100n),
+      held: 0n,
+      cardCredit: 25n * (DOLLAR / 100n),
+    })
+    expect(figures.available).toBe("$5.00")
+    expect(figures.total).toBe("$5.00")
+    expect(figures.credit).toBe("$0.25")
+  })
+
+  it("reads no card credit as none", () => {
+    expect(vaultFigures({ available: DOLLAR, held: DOLLAR }).total).toBe("$2.00")
   })
 })

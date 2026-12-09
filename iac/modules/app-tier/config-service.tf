@@ -9,6 +9,7 @@ module "config_service" {
   bucket_name         = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
   aliases             = ["cdn.${var.service_domain_zone}"]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  cors_policy_id      = var.share_cors_policy ? module.address_registry.cors_policy_id : null
 }
 
 resource "aws_route53_record" "config_service" {

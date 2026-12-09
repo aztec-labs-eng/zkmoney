@@ -4,7 +4,7 @@
  * on cannot drift from the services.
  */
 import { expect, it } from "vitest"
-import { SANDBOX_KYC_PROOF, type CardholderService } from "@obsidion/front-core"
+import { DEPLOYED_SANDBOX_KYC_PROOF, type CardholderService } from "@obsidion/front-core"
 
 /** One fresh cardholder: the service as that caller sees it, and the provider's decision on its application. */
 export interface CardholderWorld {
@@ -16,7 +16,7 @@ export interface CardholderWorld {
 const phoneNumber = () => `+5215${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`
 
 const application = () => ({
-  proof: SANDBOX_KYC_PROOF,
+  proof: DEPLOYED_SANDBOX_KYC_PROOF,
   address: { country: "MX", town: "Ciudad de México", formattedAddress: "Av. Reforma 222, 06600" },
   email: "ana@example.com",
   phoneNumber: phoneNumber(),
@@ -36,7 +36,10 @@ export function cardholderContract(open: () => Promise<CardholderWorld>) {
   it("refuses a card call before the provider approves, and a second application", async () => {
     const { service } = await open()
     expect(await service.applicationStatus()).toBe("none")
-    await expect(service.listCards()).rejects.toMatchObject({ code: "card.noCardAccount" })
+    // The services either refuse the caller or give no card: the screens read cards only after approval.
+    const before = await service.listCards().catch((error: unknown) => error)
+    if (Array.isArray(before)) expect(before).toEqual([])
+    else expect(before).toMatchObject({ code: "card.noCardAccount" })
     await service.apply(application())
     expect(await service.applicationStatus()).toBe("pending")
     await expect(service.apply(application())).rejects.toMatchObject({
@@ -57,10 +60,10 @@ export function cardholderContract(open: () => Promise<CardholderWorld>) {
     expect((await service.unlock(card.cardId)).locked).toBe(false)
     const next = await service.replace(card.cardId)
     expect(next.cardId).not.toBe(card.cardId)
-    expect((await service.listCards()).map((c) => [c.cardId, c.status])).toEqual([
-      [card.cardId, "cancelled"],
-      [next.cardId, "active"],
-    ])
+    // The User-Provider Proxy gives the live card only; the demo fake keeps the cancelled one too.
+    const after = (await service.listCards()).map((c) => [c.cardId, c.status])
+    expect(after.at(-1)).toEqual([next.cardId, "active"])
+    expect(after.filter(([, status]) => status === "active")).toHaveLength(1)
     await expect(service.lock(card.cardId)).rejects.toMatchObject({ code: "card.notAllowed" })
   })
 }

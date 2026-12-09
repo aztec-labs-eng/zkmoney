@@ -27,7 +27,7 @@ function CardRoute({ card }: { card: CardPage }) {
   const replacement = useStore(flow.state, (s) => s.replacement)
   const screen = useCardScreen(card)
   const phone = usePhoneLayout()
-  const sandbox = useSession().page.config.card?.sandbox === true
+  const sandbox = useSession().page.config.card?.tools === true
   const body = (() => {
     if (replacement?.to)
       return (
@@ -60,7 +60,7 @@ function CardRoute({ card }: { card: CardPage }) {
   })()
   return (
     <div
-      className={`ww-panel ${screen.kind === "card" && !phone ? styles.wide : ""}`}
+      className={`ww-panel ${styles.panel} ${screen.kind === "card" && !phone ? styles.wide : ""}`}
       data-testid="card-screen"
       data-screen={screen.kind}
     >
@@ -76,7 +76,7 @@ function CardRoute({ card }: { card: CardPage }) {
             card={card}
             flow={flow}
             kind={screen.kind}
-            current={screen.kind === "card" ? screen.card : undefined}
+            current={screen.kind === "card" || screen.kind === "setup" ? screen.card : undefined}
           />
         )}
       </div>

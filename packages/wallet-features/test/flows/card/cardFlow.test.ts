@@ -21,7 +21,7 @@ const NEW: Card = { cardId: "new", last4: "9307", status: "active", locked: fals
 function world(overrides: Partial<CardholderService> = {}) {
   let cards: Card[] = [OLD]
   const vaults = new Map<string, CardVaultState>([
-    ["old", { set: true, available: 500n, held: 0n }],
+    ["old", { set: true, available: 500n, held: 0n, cardCredit: 0n }],
   ])
   const unused = () => Promise.reject(new Error("not in this test"))
   const cardholder: CardholderService = {
@@ -42,13 +42,13 @@ function world(overrides: Partial<CardholderService> = {}) {
       ]
       return NEW
     },
-    vaultGrant: unused,
     registerVault: unused,
     ...overrides,
   }
   const vaultPort: CardVaults = {
     read: async (cardId) => vaults.get(cardId) ?? { set: false },
-    setUp: async (cardId) => void vaults.set(cardId, { set: true, available: 0n, held: 0n }),
+    setUp: async (cardId) =>
+      void vaults.set(cardId, { set: true, available: 0n, held: 0n, cardCredit: 0n }),
     deposit: unused,
     withdraw: async (cardId, amount) => {
       const vault = vaults.get(cardId)
@@ -115,10 +115,20 @@ describe("openCardFlow", () => {
       ["old", "cancelled"],
       ["new", "active"],
     ])
-    expect(await card.vault(NEW.cardId).read()).toEqual({ set: true, available: 0n, held: 0n })
+    expect(await card.vault(NEW.cardId).read()).toEqual({
+      set: true,
+      available: 0n,
+      held: 0n,
+      cardCredit: 0n,
+    })
     await flow.withdraw(OLD.cardId, 500n)
     expect(flow.state.get().replacement).toBeUndefined()
-    expect(await card.vault(OLD.cardId).read()).toEqual({ set: true, available: 0n, held: 0n })
+    expect(await card.vault(OLD.cardId).read()).toEqual({
+      set: true,
+      available: 0n,
+      held: 0n,
+      cardCredit: 0n,
+    })
   })
 
   it("reports a move as done only when it ran, so a form never closes on a skipped one", async () => {

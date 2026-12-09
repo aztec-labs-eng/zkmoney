@@ -46,7 +46,9 @@ export function CardFundsModal({
   const [amount, setAmount] = useState("")
   const atomic = atomicOf(amount)
   const primary = balance.main?.atomic ?? 0n
+  // A withdrawal moves only `available`: the card credit of refunds stays for card purchases.
   const inVault = vault?.set ? vault.available : 0n
+  const credit = vault?.set && direction === "deposit" ? vault.cardCredit : 0n
   const source = direction === "deposit" ? primary : inVault
   const over = atomic !== undefined && atomic > source
   const usd = (value: bigint) => vaultFigures({ available: value, held: 0n }).available
@@ -54,7 +56,7 @@ export function CardFundsModal({
   const balanceSide = { who: copy.addFunds.from, figure: usd(primary) }
   const vaultSide = {
     who: fmt(copy.addFunds.to, { last4: current.last4 }),
-    figure: fmt(copy.addFunds.vaultBalance, { amount: usd(inVault) }),
+    figure: fmt(copy.addFunds.vaultBalance, { amount: usd(inVault + credit) }),
   }
   const [from, to] = direction === "deposit" ? [balanceSide, vaultSide] : [vaultSide, balanceSide]
   const task = direction
