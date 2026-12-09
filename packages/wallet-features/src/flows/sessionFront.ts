@@ -716,6 +716,11 @@ export function sessionFront(
       runnable: derived([bound], runnableRails),
       vaultSwaps: derived([bound], vaultSwapTargets),
     }
+    // The deployment's holdings, read before each scan: they tell which burns fund a move.
+    let deployed: readonly Holding[] = []
+    const readDeployed = async () => {
+      deployed = (await page.chain.holdings.read()).holdings
+    }
     const rescanDeps: RescanDeps = {
       store: withdrawals,
       deployment: () => page.chain.oxideTuple.read(),
@@ -727,11 +732,16 @@ export function sessionFront(
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
       now: page.now,
+      isMove: (burn) => isMoveBurn(burn, deployed),
     }
-    const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
+    const rescanCurrent = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
+    // Only the report's count reads `deployed` here, so a failed read never stops the rescan.
+    const rescan: typeof rescanCurrent = async (...args) => {
+      await bestEffort("unknown", readDeployed())
+      return rescanCurrent(...args)
+    }
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
-    let deployed: readonly Holding[] = []
+    // claim them.
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,
       keep: (burn) => !isMoveBurn(burn, deployed),
@@ -903,7 +913,7 @@ export function sessionFront(
               return complete
             },
             burns: async ({ wallet, token }, address) => {
-              deployed = (await page.chain.holdings.read()).holdings
+              await readDeployed()
               return previousRescan(wallet, address, [{ tokenService: token }])
             },
           }),

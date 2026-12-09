@@ -30,7 +30,7 @@ const AMOUNT = 1_000n * 10n ** 18n
 const TO = getAddress(`0x${"0d".repeat(20)}`)
 const RUN = { redeemed: 1_040n, took: 1_040n, deposited: 990n }
 
-/** Sky's escrow rail and the executor's, which swaps Sky's holding to and from `VAULT`. */
+/** The executor's rail, with Sky's holding and `VAULT`, then Sky's escrow rail. */
 const skyWorld = (opts: WorldOptions = {}) =>
   moveWorld({
     rail: "both",
@@ -81,7 +81,7 @@ describe("a swap between Sky's savings and a vault", () => {
     }
   })
 
-  it("runs on the executor both ways, while Sky's moves in and out stay on its escrows", async () => {
+  it("runs on the executor both ways", async () => {
     const world = await skyWorld()
     const out = await world.service.vaultSwap(SKY, V, AMOUNT, "op-1")
     expect(out).toMatchObject({
@@ -109,9 +109,14 @@ describe("a swap between Sky's savings and a vault", () => {
       expect(await world.read(move.id)).toMatchObject({ phase: "claimed", assets: RUN.took })
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(RUN.deposited)
     expect(await world.account.balance(VAULT_HOLDING.held)).toBe(RUN.deposited)
+  })
 
-    expect(await world.service.add(SKY, 100n, "op-3")).toMatchObject({ rail: "skyEscrow" })
-    expect(await world.service.withdraw(SKY, 90n, "op-4")).toMatchObject({ rail: "skyEscrow" })
+  it("moves Sky's savings in and out on the executor", async () => {
+    const world = await skyWorld({ balances: { [DAI_PORTAL]: AMOUNT, [SUSDS_PORTAL]: AMOUNT } })
+    const into = await world.service.add(SKY, AMOUNT, "op-1")
+    expect(into).toMatchObject({ rail: "executor", destination: getAddress(SUSDS_PORTAL) })
+    const out = await world.service.withdraw(SKY, AMOUNT, "op-2")
+    expect(out).toMatchObject({ rail: "executor", destination: getAddress(DAI_PORTAL) })
   })
 
   it("recovers a stuck swap out of Sky as sUSDS, on the executor", async () => {
@@ -129,7 +134,8 @@ describe("a swap between Sky's savings and a vault", () => {
 
   it("tells a fresh device's swaps out of Sky from its escrow moves out, by the rail that reads each burn", async () => {
     const world = await skyWorld()
-    const escrowOut = await world.service.withdraw(SKY, 100n, "op-1")
+    const before = await moveWorld({ l1: world.l1, account: world.account })
+    const escrowOut = await before.service.withdraw(SKY, 100n, "op-1")
     const out = await world.service.vaultSwap(SKY, V, AMOUNT / 2n, "op-2")
     const back = await world.service.vaultSwap(V, SKY, AMOUNT, "op-3")
     await runVaultSwap(world, out)

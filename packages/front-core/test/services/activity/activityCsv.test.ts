@@ -199,6 +199,14 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
+  it.each([
+    ["in", "Savings deposit"],
+    ["out", "Savings withdrawal"],
+  ] as const)("reports a burn funding a move %s by the move's direction", (direction, type) => {
+    const moveBurns = new Map([["wdraw_1", direction]])
+    expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
+  })
+
   it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
     const unwrap = withdrawal({
       tokenSymbol: "WETH",
