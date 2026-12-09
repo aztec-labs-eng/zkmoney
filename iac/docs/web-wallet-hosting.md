@@ -33,7 +33,8 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | `.wasm.gz` served as `application/wasm` with `Content-Encoding: gzip` | Set as S3 metadata by the publish script; the browser inflates bb.js's wasm off the main thread | bb.js ungzips it itself, about 1 s slower on a phone; the desktop launcher serves it so |
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
 | No Content-Security-Policy | A strict CSP blocks wasm proving | Proving fails |
-| Hashed `/assets/*` cached forever; HTML and the unhashed `sqlite3.wasm` and `sqlite3-opfs-async-proxy.js` no-cache | Releases take effect at once | Stale runtime across releases |
+| Hashed `/assets/*` cached forever; the unhashed `sqlite3.wasm` and `sqlite3-opfs-async-proxy.js` no-cache | Releases take effect at once | Stale runtime across releases |
+| HTML pages no-store | Releases take effect at once, and iOS Safari never keeps a wallet page, with the wallet's database files open, in its back/forward cache | On iOS, after a logout or a link out and back, the tab's next page waits forever on "The other tab hasn't released the wallet yet" |
 | Basic auth, when enabled, exempts link previews and metrics | Chat apps can render links; metrics flow | Links render as bare URLs; metrics get 401 |
 
 `/svc/account` and `/svc/enclave` are dev-server proxies only. Deployed builds call account-service and the Oxide enclave by absolute URL.
@@ -52,7 +53,7 @@ The script:
 
 1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
-3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
+3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then the HTML pages (no-store): `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
 5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
@@ -72,7 +73,7 @@ The production GitHub Environment's deployment branch policy must allow `main`. 
 
 ```sh
 H=wallet.$ZONE
-curl -sI https://$H/ | grep -iE 'cross-origin-(opener|embedder)-policy|cache-control'   # same-origin, require-corp, no-cache
+curl -sI https://$H/ | grep -iE 'cross-origin-(opener|embedder)-policy|cache-control'   # same-origin, require-corp, no-store
 curl -sI https://$H/assets/sqlite3.wasm | grep -i content-type                          # application/wasm
 curl -sI https://$H/assets/nope.wasm | head -1                                          # 404
 curl -sI https://$H/settings | grep -i content-type                                     # text/html
@@ -99,7 +100,7 @@ aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-item
 for page in index.html link.html request.html pay.html; do
   aws s3api copy-object --bucket "$BUCKET" --key "$page" \
     --copy-source "$BUCKET/$page?versionId=<version-id-for-$page>" \
-    --content-type "text/html; charset=utf-8" --cache-control no-cache --metadata-directive REPLACE
+    --content-type "text/html; charset=utf-8" --cache-control no-store,max-age=0 --metadata-directive REPLACE
 done
 aws cloudfront create-invalidation --distribution-id "$DIST" \
   --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
@@ -323,7 +324,7 @@ Staging (canonical wallet, then every wallet preview in both preview buckets):
 ```bash
 if account_is staging; then
   bucket="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/bucket)"
-  seed_link_pages "${bucket}" "" no-cache
+  seed_link_pages "${bucket}" "" "no-store,max-age=0"
   for b in "${bucket}" "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/bucket)"; do
     for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
       --query 'CommonPrefixes[].Prefix' --output text); do
@@ -336,7 +337,7 @@ fi
 Prod, before the release tag whose run first applies these functions:
 
 ```bash
-account_is prod && seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh prod web-wallet/bucket)" "" no-cache
+account_is prod && seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh prod web-wallet/bucket)" "" "no-store,max-age=0"
 ```
 
 Rolling back to a release older than the link pages: after its `index.html` is live, replace the pages from it and invalidate.
@@ -344,7 +345,7 @@ Rolling back to a release older than the link pages: after its `index.html` is l
 ```bash
 target=prod
 account_is "${target}" &&
-  seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" "no-store,max-age=0" replace &&
   aws cloudfront create-invalidation --no-cli-pager \
     --distribution-id "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
     --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
