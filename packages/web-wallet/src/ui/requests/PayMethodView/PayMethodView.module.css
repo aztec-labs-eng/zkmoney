@@ -6,7 +6,7 @@
   overflow-wrap: anywhere;
 }
 
-.copy {
+:global(.zkm-btn-reset).copy {
   display: inline-flex;
   flex: none;
   padding: 4px;

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   Checkbox,
   GradientInitialAvatar,
-  GradientText,
+  SecondaryPage,
   Icon,
   IconCircle,
   PrimaryGradientButton,
@@ -93,24 +93,15 @@ export function SplitFormScreen() {
       errorCopy(new WalletError(s.failure.code, undefined, { data: s.failure.data }))) ||
       copy.notCreated)
 
-  const head = (title: string, onBack: () => void) => (
-    <div className="ww-panel__head ww-modal__head">
-      <span className="ww-modal__head-slot">
-        <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={onBack} />
-      </span>
-      <span className="ww-modal__head-title">
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-      </span>
-      <span className="ww-modal__head-slot" />
-    </div>
-  )
   const panel = (title: string, onBack: () => void, body: ReactNode) => (
-    <div className="ww-panel ww-receive">
-      {head(title, onBack)}
-      <div className={`ww-panel__scroll ww-receive__body ${styles.body}`}>{body}</div>
-    </div>
+    <SecondaryPage
+      title={title}
+      back={{ label: copy.back, onClick: onBack }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className={`ww-receive__body ${styles.body}`}>{body}</div>
+    </SecondaryPage>
   )
 
   if (s.step === "payWays") return panel(editorCopy.title, flow.back, <PayWaysEditor />)

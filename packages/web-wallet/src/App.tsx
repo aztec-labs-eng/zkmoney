@@ -597,6 +597,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             "/connect",
                                             "/contacts/:idOrTag/*",
                                             "/receive",
+                                            "/splits/*",
+                                            "/pay-ways",
                                           ]}
                                           enablePhoneScan
                                         />

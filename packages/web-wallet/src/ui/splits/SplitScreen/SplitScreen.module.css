@@ -44,7 +44,7 @@
   font-weight: 700;
   color: var(--accent-green);
 }
-.rowAction {
+:global(.zkm-btn-reset).rowAction {
   flex: none;
   height: 32px;
   padding: 0 14px;

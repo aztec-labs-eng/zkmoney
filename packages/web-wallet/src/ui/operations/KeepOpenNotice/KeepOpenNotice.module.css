@@ -154,14 +154,30 @@
   transform: none;
   animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
+/* On a desktop it keeps to the top edge: short of room beside the actions, the hint wraps under the
+   subject rather than the bar giving the tab a line of its own. */
+.tab.inline:not(.phone) {
+  width: auto;
+  white-space: normal;
+}
+.tab.inline:not(.phone) .text {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.tab.inline:not(.phone) strong {
+  flex: 0 1 auto;
+}
 /* Drawn at the top edge over its room in the bar, which a hidden copy holds. */
 .tab.inline.pinned {
   position: fixed;
   top: 0;
   z-index: 30;
 }
+/* The copy holds only the room's width: the tab hangs over the page, so the bar keeps its height. */
 .room {
   visibility: hidden;
+  height: 0;
+  padding-block: 0;
 }
 .tab.inline[data-line="safe"] {
   animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,

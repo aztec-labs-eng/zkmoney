@@ -58,6 +58,7 @@
     .ww-invite-modal-badge,
     .ww-share-modal__badge,
     .ww-noncontacts-entry__count,
+    .ww-noncontacts__action--primary,
     .ww-deposit__connect-icon,
     .ww-qr-card,
     .ww-paylink-info .zkm-step-row__bullet,
@@ -7477,4 +7478,70 @@ details[open] .ww-withdraw__warning-chevron {
     top: 16px;
     left: 16px;
   }
+}
+
+/* The split and other-ways-to-pay pages' shared pieces: a blue text action, the link card's code
+   and words, and a request row's pill action. */
+.zkm-btn-reset.ww-receive__full {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-400);
+}
+.ww-request-anyone__code {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px;
+  border-radius: 22px;
+  background: var(--surface-sheet-card);
+  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
+}
+.zkm-btn-reset.ww-request-anyone__qr {
+  flex: none;
+  width: 176px;
+  height: 176px;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--qr-surface);
+  line-height: 0;
+}
+/* On the white light card the tile needs an edge to read as the tappable code. */
+:root[data-theme="light"] .zkm-btn-reset.ww-request-anyone__qr {
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.ww-request-anyone__qr svg {
+  width: 100%;
+  height: 100%;
+}
+.ww-request-anyone__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-request-anyone__text b {
+  font-size: 17px;
+  color: var(--text-primary);
+}
+.ww-shell .zkm-btn-reset.ww-noncontacts__action {
+  padding: 8px 24px;
+  border-radius: 9999px;
+  background: var(--surface-sheet-pill);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-shell .zkm-btn-reset.ww-noncontacts__action--primary {
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
 }

@@ -243,7 +243,7 @@ export function ReceiveScreen() {
         {session.splits && (
           <button
             type="button"
-            className={`zkm-btn-reset ww-receive__full ${styles.split}`}
+            className={`zkm-btn-reset ${styles.split}`}
             onClick={() =>
               navigate("/splits/new", {
                 state: {
