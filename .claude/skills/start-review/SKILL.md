@@ -71,8 +71,9 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
     `/address-review`.
   - Stack (only if `find` printed more than one worktree): list each as
     `<issue> <branch> (base <base>)`. The options are all of them
-    (recommended) and this worktree only. On this worktree only, delete the
-    stack file, so `/address-review` stays in this worktree.
+    (recommended) and this worktree only. On this worktree only, run `find`
+    again with `--issues <this sub-issue>`. The stack file then names only
+    this worktree, so the panel and `/address-review` stay in it.
   - Scope (only if several scopes have content, and not in a stack review).
   - Refactor (only if the guidelines pass runs and the branch name, commit
     subjects and PR title leave it unclear): is this branch part of the web
@@ -283,9 +284,9 @@ Record the reviewed commit and branch. The hook on `gh pr create` refuses a PR w
 `echo "$(git rev-parse HEAD) $(git branch --show-current)" > "$(git rev-parse --git-path local-review-head)"`.
 
 Then remind: run **Local Review: Refresh**, go through To do (**Step through** in
-the Comments view), then `/address-review`. After a stack review, first run
-**Local Review: Review Stack…** and pick the umbrella, so one panel shows every
-worktree's threads. A pass returning zero findings is a
+the Comments view), then `/address-review`. If the panel shows another
+review, run **Local Review: Choose What to Review…** and pick the umbrella's
+**All PRs** row, or this worktree's row under it. A pass returning zero findings is a
 fine outcome — report it, don't force findings.
 
 ## Guidelines
