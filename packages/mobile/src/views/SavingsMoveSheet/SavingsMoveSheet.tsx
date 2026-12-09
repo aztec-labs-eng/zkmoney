@@ -61,7 +61,7 @@ import { copy as payCopy } from "../PaySheet/PaySheet.copy"
 interface Props {
   engine: EngineClient
   direction: MoveDirection
-  /** The figure it opens with, as Try again on Wallet's notice gives it. */
+  /** The figure it opens with, as Try again on Wallet's notice or a typed move gives it. */
   amount?: string
   /** Savings' vaults, whose rates the heads name. */
   lines?: readonly EngineSavingsLine[]
