@@ -1,15 +1,20 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { createDemoEngineClient } from "../../../src/logic/demo/demoEngine.ts"
+import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import {
   back,
   backAction,
   barTabs,
   isBarTab,
+  landed,
+  openingTab,
   stackOf,
   type Holds,
   type Page,
   type Where,
 } from "../../../src/logic/stack/stack.ts"
+import { wayIn } from "../../../src/logic/wayIn/wayIn.ts"
 
 const at = (over: Partial<Where>): Where => ({
   bar: "wallet",
@@ -169,6 +174,30 @@ test("only Accounts, Wallet and Savings are the tab bar's: Activity opens over t
     (["accounts", "wallet", "savings", "activity", "send", "settings"] as const).filter(isBarTab),
     ["accounts", "wallet", "savings"],
   )
+})
+
+test("the app opens on Accounts, and on Wallet while the way in draws there", () => {
+  const now = Date.UTC(2026, 11, 9, 12)
+  assert.equal(openingTab(wayIn(undefined, IDLE, now)), "wallet", "a launch before the page posts")
+  for (const stage of ["boot", "passkey", "account", "balance"] as const) {
+    assert.equal(openingTab({ stage }), "wallet", stage)
+  }
+  assert.equal(openingTab({ stage: "done" }), "accounts")
+  const demo = createDemoEngineClient().getState()
+  assert.equal(openingTab(wayIn(demo, IDLE, now)), "accounts", "the demo")
+})
+
+test("as the way in ends, Wallet's own page turns to Accounts, and a page or sheet over it stays", () => {
+  assert.deepEqual(landed(at({}), FREE), at({ bar: "accounts", tab: "accounts" }))
+  const stays: [Where, Holds][] = [
+    [at({}), { ...FREE, sheet: true }],
+    [at({ person: true }), FREE],
+    [at({ tab: "send" }), FREE],
+    [at({ tab: "activity" }), FREE],
+    [at({ bar: "accounts", tab: "accounts" }), FREE],
+    [at({ bar: "accounts", tab: "request" }), FREE],
+  ]
+  for (const [where, holds] of stays) assert.deepEqual(landed(where, holds), where)
 })
 
 test("the bar holds Savings last, only while it shows", () => {

@@ -1,3 +1,5 @@
+import type { WayIn } from "../wayIn/wayIn.ts"
+
 /** The app's pages: each tab's own, and the pages that open over a tab's page. */
 export type Tab =
   | BarTab
@@ -25,6 +27,23 @@ export const isBarTab = (tab: Tab): tab is BarTab =>
 /** The tab bar's tabs in its order: Savings last, while it shows. */
 export const barTabs = (savings: boolean): readonly BarTab[] =>
   savings ? ["accounts", "wallet", "savings"] : ["accounts", "wallet"]
+
+/**
+ * The tab the app opens on: Accounts, or Wallet while the way in, which draws on Wallet, still
+ * runs. `landed` takes Wallet to Accounts once the way in ends.
+ */
+export const openingTab = ({ stage }: Pick<WayIn, "stage">): BarTab =>
+  stage === "done" ? "accounts" : "wallet"
+
+/**
+ * Where the app goes as the way in ends with the account's first balance: Wallet's own page, where
+ * the way in drew, turns to Accounts. Wallet stays while a page or a sheet the person opened is
+ * over it.
+ */
+export function landed(where: Where, { sheet }: Pick<Holds, "sheet">): Where {
+  if (where.tab !== "wallet" || where.person || sheet) return where
+  return { ...where, bar: "accounts", tab: "accounts" }
+}
 
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
