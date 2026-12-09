@@ -31,6 +31,8 @@ export function serviceMounts(setting: Setting): Record<string, string> {
     // The card services of vendor/zkmoney-card, which SANDBOX_CARD=1 starts. The registration mount comes
     // before `/svc/card`: the proxy takes the first mount whose path starts the request path.
     "/svc/card-vaults": setting("CARD_VAULTS_TARGET", "http://localhost:5113"),
+    // The control routes of the false card provider, which the sandbox tools of the Card screen call.
+    "/svc/card-control": setting("CARD_CONTROL_TARGET", "http://localhost:5110"),
     "/svc/card": setting("CARDHOLDER_API_TARGET", "http://localhost:5111"),
     "/svc/waitlist": setting("WAITLIST_TARGET", "http://localhost:5114"),
   }
