@@ -1,7 +1,7 @@
 # Deploys zk.money's Oxide periphery and the wallet to the dev target every night from main
 # (internal-docs/oxide-periphery/nightly-dev.md): it plans the unit IDs against the deployment that Oxide's v6-dev
-# bridges/current.json names, deploys the periphery and publishes the app manifest, releases the relayer and the L1
-# observer, and deploys every layer of the dev wallet. A failed run posts to the channel that the repository variable
+# bridges/current.json names, deploys the periphery and publishes the app manifest, and deploys every layer of the
+# dev wallet. A failed run posts to the channel that the repository variable
 # NIGHTLY_ALERTS_SLACK_CHANNEL names.
 name: Nightly dev deploy
 
@@ -37,10 +37,8 @@ jobs:
       operator_id: ${{ steps.plan.outputs.operator_id }}
       fees_id: ${{ steps.plan.outputs.fees_id }}
       features: ${{ steps.plan.outputs.features }}
-      relayer_id: ${{ steps.plan.outputs.relayer_id }}
       portal: ${{ steps.plan.outputs.portal }}
       manifest_url: ${{ steps.plan.outputs.manifest_url }}
-      major_version: ${{ steps.plan.outputs.major_version }}
     env:
       AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
       AWS_REGION: eu-west-2
@@ -90,7 +88,6 @@ jobs:
           set -euo pipefail
           cd "$DEPLOYER"
           node dist/cli.js plan_nightly_ids "$RUNNER_TEMP/nightly-plan.json"
-          echo "major_version=$MAJOR_VERSION" >> "$GITHUB_OUTPUT"
           {
             echo '### Nightly plan'
             echo '```json'
@@ -125,29 +122,9 @@ jobs:
       version_bump: patch
     secrets: inherit
 
-  relayer:
-    name: Release the relayer
-    needs: [plan, periphery]
-    uses: ./.github/workflows/oxide-periphery-relayer.yml
-    with:
-      target: dev
-      relayer_id: ${{ needs.plan.outputs.relayer_id }}
-      major_version: ${{ needs.plan.outputs.major_version }}
-      portal: ${{ needs.plan.outputs.portal }}
-    secrets: inherit
-
-  observer:
-    name: Release the L1 observer
-    needs: [plan, relayer]
-    uses: ./.github/workflows/oxide-periphery-observer.yml
-    with:
-      target: dev
-      major_version: ${{ needs.plan.outputs.major_version }}
-    secrets: inherit
-
   wallet:
     name: Deploy the dev wallet
-    needs: [plan, observer]
+    needs: [plan, periphery]
     uses: ./.github/workflows/deploy-new-version.yml
     with:
       target: dev
@@ -161,7 +138,7 @@ jobs:
 
   notify:
     name: Post the failure to Slack
-    needs: [plan, periphery, relayer, observer, wallet]
+    needs: [plan, periphery, wallet]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -172,8 +149,7 @@ jobs:
           CHANNEL: ${{ vars.NIGHTLY_ALERTS_SLACK_CHANNEL }}
           ONCALL_GROUP: S0C6WET84RX
           RESULTS: >-
-            plan ${{ needs.plan.result }}, periphery ${{ needs.periphery.result }}, relayer ${{ needs.relayer.result }},
-            observer ${{ needs.observer.result }}, wallet ${{ needs.wallet.result }}
+            plan ${{ needs.plan.result }}, periphery ${{ needs.periphery.result }}, wallet ${{ needs.wallet.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           text="<!subteam^$ONCALL_GROUP> The nightly dev deploy failed: $RESULTS. $RUN_URL"

@@ -73,8 +73,7 @@ export type NightlyPlan = {
   featureIds: Record<string, string>;
   forwardingTableId: string;
   deploymentId: string;
-  relayerId: string;
-  // The Portal that the relayer and the wallet pin: that of the first bridge key of Oxide's deployment, in sorted order.
+  // The Portal that the wallet pins: that of the first bridge key of Oxide's deployment, in sorted order.
   portal: string;
 };
 
@@ -129,7 +128,6 @@ function appendsTo(
 // - rop: its accounts and the operator.
 // - fee: the L1, the L2, the Portal owner, the ClaimFPC that it funds, the fee asset, the converter and the pool terms
 //   other than the minimum.
-// - rly: the L1 and the L2.
 // Two units can stay:
 // - ftb: the current table stays while it has this night's owner, L2 and beneficiary row, this build's initcode gives
 //   its address, and the night only appends to it (appendsTo). Otherwise its digest covers the name owner, the L2, the
@@ -230,7 +228,6 @@ export function planNightlyIds(
           features: featureIds,
           replaces: current?.id ?? null,
         }),
-    relayerId: hashedId('rly', { chain, rollupVersion }),
     portal: oxide.bridges[firstKey!]!.portal.toLowerCase(),
   };
 }
@@ -342,7 +339,7 @@ function pairs(values: Record<string, string>): string {
 }
 
 // plan_nightly_ids OUTPUT_FILE: chooses the unit IDs of the target's nightly deployment (planNightlyIds) and writes
-// them, with the inputs of deploy-oxide-periphery.yml, the relayer and the Portal that the relayer and the wallet pin,
+// them, with the inputs of deploy-oxide-periphery.yml and the Portal that the wallet pins,
 // to OUTPUT_FILE and to GITHUB_OUTPUT when it is set. It reads TARGET_ENVIRONMENT, RELEASE_BUCKET (the unit records),
 // MANIFEST_BUCKET (the app manifest) and MAJOR_VERSION, the environment's AWS settings, Oxide's bridges files and the
 // build's contract artifacts.
@@ -394,7 +391,6 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     operator_id: plan.operatorId,
     fees_id: plan.feesId,
     features: pairs(plan.featureIds),
-    relayer_id: plan.relayerId,
     portal: plan.portal,
     manifest_url: `https://${site.domain}/manifest/v${majorVersion}/${environment}/releases.json`,
   };

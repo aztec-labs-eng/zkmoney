@@ -85,7 +85,6 @@ function unitIds(plan: NightlyPlan): Record<string, string> {
     fee: plan.feesId,
     ftb: plan.forwardingTableId,
     dep: plan.deploymentId,
-    rly: plan.relayerId,
     ...Object.fromEntries(Object.entries(plan.featureIds).map(([key, id]) => [`fea-${key}`, id])),
   };
 }
@@ -128,13 +127,13 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
   assert.deepEqual(planNightlyIds(config, inputs(), null), first);
   for (const [name, id] of Object.entries(unitIds(first))) {
     assert.match(id, /^[a-z-]+-[0-9a-f]{8}$/, name);
-    if (name !== 'rly') assert.equal(seedName(environment, id), name);
+    assert.equal(seedName(environment, id), name);
   }
   assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals' });
   assert.deepEqual(planNightlyIds(config, inputs(), published(first, inputs())), first);
 });
 
-test("the relayer and the wallet pin the Portal of the first bridge key of Oxide's deployment", () => {
+test("the wallet pins the Portal of the first bridge key of Oxide's deployment", () => {
   assert.equal(planNightlyIds(config, inputs(), null).portal, hex('d', 40));
 });
 
@@ -154,7 +153,7 @@ test('a changed fixed input moves its unit and the units that depend on it, and 
       given => (given.oxide.bridges.dai = { ...given.oxide.bridges.dai!, id: 'brg-dai-two', portal: hex('7', 40) }),
       ['dep', 'fea-sky', 'ftb'],
     ],
-    ['L2', given => (given.oxide.rollupVersion = '1'), ['chn', 'dep', 'fea-multistep', 'fea-sky', 'fee', 'ftb', 'rly']],
+    ['L2', given => (given.oxide.rollupVersion = '1'), ['chn', 'dep', 'fea-multistep', 'fea-sky', 'fee', 'ftb']],
   ];
   for (const [name, change, units] of cases) {
     const { plan, next } = night(change);

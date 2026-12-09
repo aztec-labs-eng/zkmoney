@@ -6,9 +6,7 @@
 
 1. **Plan.** `plan_nightly_ids` (`packages/tooling/l1-deployer/src/nightly/plan_nightly_ids.ts`) chooses every unit ID and writes them to the step summary and the `nightly-dev-plan-<run>` artifact.
 2. **Periphery.** `deploy-oxide-periphery.yml` deploys the root, the resolver and its operator, composes the app deployment and publishes the app manifest (`publication: manifest`).
-3. **Relayer.** `oxide-periphery-relayer.yml` releases the relayer of the L2, pinned to the planned Portal.
-4. **Observer.** `oxide-periphery-observer.yml` releases the L1 observer.
-5. **Wallet.** `deploy-new-version.yml` deploys every layer of `dev`, with the environment app manifest (`https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json`) and the planned Portal as `OXIDE_PORTAL`.
+3. **Wallet.** `deploy-new-version.yml` deploys every layer of `dev`, with the environment app manifest (`https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json`) and the planned Portal as `OXIDE_PORTAL`.
 
 Each step runs only after the one before succeeds. A failed step posts to the channel in the repository variable `NIGHTLY_ALERTS_SLACK_CHANNEL`, mentioning the Oxide on-call group.
 
@@ -35,7 +33,6 @@ Oxide's deployment and bridge IDs are given. Every zk.money unit's ID is `<seed>
 | `fee` | The L1, the L2, the Portal owner, the ClaimFPC, the fee asset, the converter, and the pool terms other than the minimum |
 | `ftb` | The name owner, the L2, the beneficiary row, the table's initcode, the rows, and the table it replaces |
 | `dep` | Its accounts, its bridges and features, and the deployment it replaces |
-| `rly` | The L1 and the L2 |
 
 Two units can keep their current ID:
 
@@ -44,7 +41,7 @@ Two units can keep their current ID:
 
 A replacement's digest covers the ID it replaces, so a later night never returns to an earlier ID. A failed night changes no ID: the next night reads the same current deployment and plans the same IDs.
 
-The relayer and the wallet pin the Portal of the first bridge key of Oxide's deployment, in sorted order.
+The wallet pins the Portal of the first bridge key of Oxide's deployment, in sorted order.
 
 ## Rotating IDs
 

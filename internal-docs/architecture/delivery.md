@@ -43,7 +43,7 @@ Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check
 
 ## Dev deployments
 
-`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, releases the relayer and the L1 observer, then calls `Deploy zkMoney` for `dev` with every layer. A failed run posts to Slack. [Nightly dev deployment](../oxide-periphery/nightly-dev.md) describes it. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
+`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, then calls `Deploy zkMoney` for `dev` with every layer. A failed run posts to Slack. [Nightly dev deployment](../oxide-periphery/nightly-dev.md) describes it. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
 
 ## Staging deployments
 
