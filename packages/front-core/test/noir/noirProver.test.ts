@@ -30,9 +30,9 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: moved with this file from web-wallet's test/platform
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: moved with this file from web-wallet's test/platform
-vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: moved with this file from web-wallet's test/platform
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
 
 const CIRCUIT = { bytecode: btoa("bytecode"), abi: {} }
 

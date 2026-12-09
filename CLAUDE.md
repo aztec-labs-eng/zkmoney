@@ -48,7 +48,7 @@ Noir, contract codegen or the artifact loader          → contracts
 calls contract.methods.X() or models on-chain types    → sdk
 Store, Service, Query, Coordinator, Runtime, HTTP client → front-core
 opens the PXE store or wallet database over OPFS       → front-core/opfs
-proves Noir circuits                                   → front-core/noir
+browser Noir prover                                    → front-core/noir
 Selector, screen flow, Task, copy, formatting, use*.ts → wallet-features
 browser-only adapters or wallet UI                     → web-wallet
 deploys or funds L2 contracts as an operator           → tooling/l2-contracts-deployer
