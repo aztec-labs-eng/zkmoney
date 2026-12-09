@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -20,7 +20,6 @@ import {
   GlassCircleButton,
   Icon,
   PrimaryGradientButton,
-  Spinner,
 } from "@obsidion/web-ds"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
@@ -36,6 +35,7 @@ import {
 } from "../../parts/format"
 import { useProvingOutcome } from "../../parts/hooks"
 import { Modal } from "../../parts/Modal"
+import flowCopy from "../../parts/flow/flow.copy"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { Warning } from "../../parts/Warning"
 import {
@@ -378,10 +378,26 @@ export function MoveFundsSheet({
     quoted !== undefined &&
     !quoting
   const typedUsd = usdFigure(String(Number.isFinite(parsed) ? parsed : 0))
-  const figure = (value: bigint | undefined) =>
-    quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
-  const exact = (value: bigint | undefined) =>
-    quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
+  // While a quote is in flight the route's last figures stay, shimmering, as Withdraw's fee does.
+  const route = `${direction}:${lineId ?? ""}:${intoId ?? ""}`
+  const [last, setLast] = useState<{ route: string; quote: NonNullable<typeof quoted> }>()
+  if (quoted && (last?.quote !== quoted || last.route !== route)) setLast({ route, quote: quoted })
+  const shownQuote = quoted ?? (quoting && last?.route === route ? last.quote : undefined)
+  const loading = (text: string) => (
+    <span className="ww-available" aria-busy="true">
+      {text}
+    </span>
+  )
+  const quoteFigure =
+    (format: (value: bigint) => string) =>
+    (value: bigint | undefined): ReactNode =>
+      quoting
+        ? loading(value === undefined ? flowCopy.feeZero : format(value))
+        : value === undefined
+        ? copy.noFigure
+        : format(value)
+  const figure = quoteFigure(usdAtomicFloor)
+  const exact = quoteFigure(usdAtomic)
 
   // Both amount steps show these alike.
   const limitLine = limitNotice && (
@@ -394,18 +410,22 @@ export function MoveFundsSheet({
   )
   const protocolFee = (
     <ProtocolFeeNote
-      fee={quoting ? undefined : quoted?.quote.withdrawalFee}
-      beneficiary={quoted?.quote.feeBeneficiary}
+      fee={shownQuote?.quote.withdrawalFee}
+      beneficiary={shownQuote?.quote.feeBeneficiary}
     />
   )
 
-  // The protocol fee's line, under the L1 fee it is part of; none while quoting or with no such fee.
-  const feeNote = !quoting && quoted?.quote.withdrawalFee ? protocolFee : undefined
+  // The protocol fee's line, under the L1 fee it is part of; none with no such fee.
+  const feeNote = shownQuote?.quote.withdrawalFee ? protocolFee : undefined
   // What the move costs in all on a move in, or what lands on a move out.
-  const total = (shown: (value: bigint | undefined) => string) =>
+  const total = (format: (value: bigint | undefined) => ReactNode) =>
     feeOnTop
-      ? { label: fmt(copy.pays, { account: from }), value: shown(quoted?.value) }
-      : { label: fmt(copy.receives, { account: to }), value: `≈ ${figure(quoted?.net)}` }
+      ? { label: fmt(copy.pays, { account: from }), value: format(shownQuote?.value) }
+      : {
+          label: fmt(copy.receives, { account: to }),
+          value:
+            shownQuote === undefined && !quoting ? copy.noFigure : <>≈ {figure(shownQuote?.net)}</>,
+        }
   const run = async () => {
     if (!valid || quoted === undefined || !line) return
     outcome.start("building")
@@ -683,18 +703,9 @@ export function MoveFundsSheet({
               </span>
             )}
             <FactBox
-              facts={[{ label: copy.l1Fee, value: figure(quoted?.fee), note: feeNote }]}
+              facts={[{ label: copy.l1Fee, value: figure(shownQuote?.fee), note: feeNote }]}
               summary={[total(figure)]}
             />
-            {quoting && (
-              <p
-                className="ww-sheet__note"
-                role="status"
-                style={{ display: "flex", alignItems: "center", gap: 6 }}
-              >
-                <Spinner size={12} color="currentColor" /> {copy.gettingFee}
-              </p>
-            )}
             {rateNote && (
               <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
             )}
@@ -719,8 +730,11 @@ export function MoveFundsSheet({
                   label: copy.to,
                   value: direction === "in" || intoRow ? vaultFact(intoRow ?? row) : to,
                 },
-                { label: copy.amount, value: exact(feeOnTop ? quoted?.net : quoted?.value) },
-                { label: copy.l1Fee, value: exact(quoted?.fee), note: feeNote },
+                {
+                  label: copy.amount,
+                  value: exact(feeOnTop ? shownQuote?.net : shownQuote?.value),
+                },
+                { label: copy.l1Fee, value: exact(shownQuote?.fee), note: feeNote },
               ]}
               summary={[
                 total(exact),

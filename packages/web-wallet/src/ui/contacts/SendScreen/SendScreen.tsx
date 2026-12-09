@@ -12,12 +12,16 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
+import { contactKindOf } from "../contactKinds"
+import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import type { WithdrawLocationState } from "../../../session/routeStates"
@@ -59,6 +63,9 @@ export function SendScreen() {
   const deps = usePaylinkDeps(session)
   // Undefined while this visit's allowance read is in flight.
   const voucher = useStore(deps ? voucherAvailable : UNREAD, selectNewLinkVoucher)
+  const withdrawOpen = useActionVerdict(session, "withdraw", session.page.demo.active()) === "open"
+  const bridge = useBridgeOutRoutes()
+  const [withdrawTo, setWithdrawTo] = useState<WithdrawFlowEntry>()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -68,19 +75,35 @@ export function SendScreen() {
     openActionGuard,
   ).press
 
-  // An Ethereum contact opens its page; everyone else, a typed @tag included, opens Send to them.
-  const pick = (c: Pick<ContactRowData, "id" | "addressKind">) => {
-    const base = `/contacts/${encodeURIComponent(c.id)}`
-    navigate(c.addressKind === "ethereum-l1" ? base : `${base}/send`)
-  }
-  const sendToAddress = (recipient: Address, etherfi: boolean) =>
+  const sendToAddress = (recipient: Address, etherfi: boolean, name?: string) =>
     guard("withdraw", () =>
       navigate("/withdraw", {
         state: {
-          withdraw: { recipient, atAmount: true, ...(etherfi && { etherfi: true }) },
+          withdraw: {
+            recipient,
+            atAmount: true,
+            ...(name !== undefined && { name }),
+            ...(etherfi && { etherfi: true }),
+          },
         } satisfies WithdrawLocationState,
       }),
     )
+  // An Ethereum contact opens the withdrawal to it over this page, or through the route's gate when
+  // it waits on something first; everyone else, a typed @tag included, opens Send to them.
+  const pick = (c: ContactRowData) => {
+    if (c.addressKind !== "ethereum-l1") {
+      navigate(`/contacts/${encodeURIComponent(c.id)}/send`)
+      return
+    }
+    const etherfi = contactKindOf(c) === "app"
+    if (!withdrawOpen) return sendToAddress(c.address as Address, etherfi, c.name)
+    setWithdrawTo({
+      recipient: c.address as Address,
+      name: c.name,
+      atAmount: true,
+      ...(etherfi && { etherfi: true }),
+    })
+  }
 
   return (
     <SecondaryPage title={copy.title} back={{ label: copy.back, onClick: back }} width="wide">
@@ -129,6 +152,14 @@ export function SendScreen() {
           </>
         )}
       </div>
+      {withdrawTo && bridge.routesKnown && (
+        <WithdrawFlow
+          entry={withdrawTo}
+          routes={bridge.routes}
+          l1ChainId={session.page.config.l1ChainId}
+          onClose={() => setWithdrawTo(undefined)}
+        />
+      )}
       {info && (
         <PaylinkInfoModal
           offerHide

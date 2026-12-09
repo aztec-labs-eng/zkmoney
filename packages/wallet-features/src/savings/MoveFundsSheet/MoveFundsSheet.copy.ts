@@ -59,7 +59,8 @@ export default {
   },
   earnedRestarts:
     "Your earnings so far stay in your balance. Earned starts again in the new vault.",
-  gettingFee: "Getting fee…",
+  /** A figure not known yet, as an unpaid request's Payment ID. */
+  noFigure: "--",
   rate: "{apy} APY",
   separator: " · ",
   review: "Review",

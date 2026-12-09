@@ -781,20 +781,22 @@ describe("sharesFor", () => {
 })
 
 describe("MoveFundsSheet, notes", () => {
-  it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
+  it("shimmers the fee while a quote is in flight, keeping the last one, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    expect(host.textContent).toContain(`${copy.l1Fee}$--`)
-    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
+    const loading = () => host.querySelectorAll('[aria-busy="true"]').length
+    expect(host.textContent).toContain(`${copy.l1Fee}${copy.noFigure}`)
+    expect(loading()).toBe(0)
     type("10")
-    expect(host.textContent).toContain("Getting fee…")
-    expect(host.querySelector(".zkm-spinner-icon")).not.toBeNull()
-    expect(host.textContent).not.toContain("$--")
+    expect(loading()).toBeGreaterThan(0)
+    expect(host.textContent).not.toContain(copy.noFigure)
     expect(button("Review").disabled).toBe(true)
     await settle()
-    expect(host.textContent).not.toContain("Getting fee…")
-    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
+    expect(loading()).toBe(0)
     expect(host.textContent).toContain(`${copy.l1Fee}$2.00`)
     expect(button("Review").disabled).toBe(false)
+    type("12")
+    expect(loading()).toBeGreaterThan(0)
+    expect(host.textContent).toContain(`${copy.l1Fee}$2.00`)
   })
 
   it("names the protocol fee within the L1 fee, and who it pays, on both steps", async () => {

@@ -26,7 +26,7 @@
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
   --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
-  --surface-sheet: #212121; /* AppTheme.sheetSurface — bottom sheets */
+  --surface-sheet: #141418; /* Figma 3294:25165, sheets and modals */
   --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
   --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
   --surface-strong: rgba(255, 255, 255, 0.2); /* tabBarActive / addFunds button bg */
@@ -1257,6 +1257,14 @@
   gap: 12px;
   width: 100%;
   padding: 4px 0;
+}
+/* The avatar and name as their own button, beside a trailing control. */
+.zkm-contact-row__open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
 }
 .zkm-contact-row__text {
   display: flex;

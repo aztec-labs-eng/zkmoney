@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
@@ -7,6 +8,7 @@ import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
+import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
@@ -23,6 +25,7 @@ export function RequestContactPicker({
   dimmed?: boolean
   onRequest: (tag: string) => void
 }) {
+  const navigate = useNavigate()
   const { contacts } = useContactDirectory()
   const sources = useStore(useSession().contactActivity)
   const [query, setQuery] = useState("")
@@ -49,14 +52,17 @@ export function RequestContactPicker({
         tag={tag}
         name={name}
         colors={avatarColors(tag)}
-        onClick={() => !sending && onRequest(target)}
+        onOpen={() => navigate(`/contacts/${encodeURIComponent(target)}`)}
+        openLabel={fmt(copy.openChat, { tag: `@${target}` })}
         trailing={
-          <span
-            className={`zkm-gradient-button ${styles.requestPickAsk}`}
+          <button
+            type="button"
+            className={`zkm-btn-reset zkm-hover zkm-pressable zkm-gradient-button ${styles.requestPickAsk}`}
             data-dimmed={dimmed || undefined}
+            onClick={() => !sending && onRequest(target)}
           >
             {sending === target ? copy.sending : copy.request}
-          </span>
+          </button>
         }
       />
     )

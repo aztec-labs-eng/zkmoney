@@ -89,6 +89,11 @@ export interface ContactRowProps {
   avatarStyle?: CSSProperties
   /** Custom trailing content; defaults to the row chevron. */
   trailing?: ReactNode
+  /** In place of `onClick`: only the avatar and name open the contact, and the row itself is not
+   *  a button, so `trailing` can hold its own. */
+  onOpen?: () => void
+  /** Names what `onOpen` does, such as "Open chat with @ada". */
+  openLabel?: string
   className?: string
 }
 
@@ -126,6 +131,8 @@ export function ContactRow({
   onClick,
   avatarStyle,
   trailing,
+  onOpen,
+  openLabel,
   className,
 }: ContactRowProps) {
   const {
@@ -134,12 +141,8 @@ export function ContactRow({
     initialSource,
     labeled: hasLabel,
   } = contactRowLabels({ tag, name, isL1 })
-  return (
-    <button
-      type="button"
-      className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")}
-      onClick={onClick}
-    >
+  const who = (
+    <>
       <GradientInitialAvatar name={initialSource} colors={colors} size={44} style={avatarStyle} />
       <span className="zkm-contact-row__text">
         <GradientText
@@ -151,6 +154,30 @@ export function ContactRow({
         </GradientText>
         <span className="zkm-contact-row__subtitle">{subtitle}</span>
       </span>
+    </>
+  )
+  if (onOpen && !onClick)
+    return (
+      <div className={["zkm-contact-row", className].filter(Boolean).join(" ")}>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-contact-row__open"
+          aria-label={openLabel}
+          onClick={onOpen}
+        >
+          {who}
+        </button>
+        <span className="zkm-row-spacer" />
+        {trailing ?? <RowChevron />}
+      </div>
+    )
+  return (
+    <button
+      type="button"
+      className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")}
+      onClick={onClick}
+    >
+      {who}
       <span className="zkm-row-spacer" />
       {trailing ?? <RowChevron />}
     </button>
