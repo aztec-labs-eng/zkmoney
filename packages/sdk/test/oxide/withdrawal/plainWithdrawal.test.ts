@@ -69,4 +69,28 @@ describe("assertWalletWithdrawals", () => {
       )
     },
   )
+
+  it.each([
+    ["plain", (tip?: bigint) => plainUserPayload(recipient, tip)],
+    ["stablecoin", (tip?: bigint) => stablecoinUserPayload(recipient, { route: "DAI" }, tip)],
+  ])(
+    "takes a relayed %s withdrawal only without a broadcast and without a relayer tip",
+    (_, payload) => {
+      const context = { executor, fee: 10n, relayed: true }
+      const burn = { ...withdraw(1_000n), executor }
+
+      expect(() =>
+        assertWalletWithdrawals([{ ...burn, userPayload: payload(0n) }], context),
+      ).not.toThrow()
+      expect(() => assertWalletWithdrawals([{ ...burn, userPayload: payload() }], context)).toThrow(
+        /no relayer tip/,
+      )
+      expect(() =>
+        assertWalletWithdrawals(
+          [{ ...burn, userPayload: payload(0n), buildFinalizationRequestCall }],
+          context,
+        ),
+      ).toThrow(/broadcasts no finalization request/)
+    },
+  )
 })

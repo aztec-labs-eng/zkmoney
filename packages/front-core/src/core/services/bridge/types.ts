@@ -49,6 +49,20 @@ export interface WithdrawalDeployment {
   executor?: Hex
 }
 
+/** How a relayed burn is released: what its relay request targets, and the request once it is sent. */
+export interface WithdrawalRelayExit {
+  /** The relay's exit adapter, which the request calls. */
+  adapter: Address
+  /** The L2 tx that requested the release. Saved before the node takes the tx. */
+  requestTxHash?: Hex
+  /** The relay request's id, which the relay vault and a relayer know it by. */
+  requestId?: Hex
+  /** The L1 time (seconds, as a string) after which no relayer runs the request. */
+  deadline?: string
+  /** No relay request can release the burn, so only the user's own release does. Holds the reason's code. */
+  unavailable?: string
+}
+
 /** The record schema {@link WithdrawalStorage} writes: version 2 stamps `deployment.executor`. */
 export const WITHDRAWAL_RECORD_VERSION = 2
 
@@ -293,6 +307,12 @@ export interface WithdrawalRecord {
    * link's keys read.
    */
   finalizationRequest?: Hex
+
+  /**
+   * The burn broadcast no finalization request: a relay request of a later L2 tx releases it. Set before the burn
+   * signs. Absent on a burn whose own tx broadcast its request.
+   */
+  relayExit?: WithdrawalRelayExit
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string

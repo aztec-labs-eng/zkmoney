@@ -154,6 +154,18 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/l1-contracts':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/l1-contracts
+      '@aztec-relay/noir-contracts.js':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/noir-contracts.js
+      '@aztec-relay/relay-lib':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relay-lib
+      '@aztec-relay/relayer':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relayer
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -1480,6 +1492,9 @@ importers:
       '@aztec-labs/world-state':
         specifier: 6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/relay-lib':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relay-lib
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../backend/account-service
@@ -2103,6 +2118,31 @@ importers:
         specifier: ^0.16.1
         version: 0.16.2
 
+  vendor/aztec-relay/yarn-project/l1-contracts:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.20
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
+  vendor/aztec-relay/yarn-project/noir-contracts.js:
+    dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: 6.0.0
+        version: 6.0.0(typescript@5.7.3)
+    devDependencies:
+      '@aztec-labs/builder':
+        specifier: 6.0.0
+        version: 6.0.0(typescript@5.7.3)
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.20
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   vendor/aztec-relay/yarn-project/relay-lib:
     dependencies:
       '@aztec-labs/aztec.js':
@@ -2114,6 +2154,52 @@ importers:
       '@aztec-labs/stdlib':
         specifier: 6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+    devDependencies:
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.4.1
+      '@swc/core':
+        specifier: ^1.10.12
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.36
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.20
+      jest:
+        specifier: ^30.0.0
+        version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
+  vendor/aztec-relay/yarn-project/relayer:
+    dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: 6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@aztec-labs/stdlib':
+        specifier: 6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/l1-contracts':
+        specifier: workspace:^
+        version: link:../l1-contracts
+      '@aztec-relay/noir-contracts.js':
+        specifier: workspace:^
+        version: link:../noir-contracts.js
+      '@aztec-relay/relay-lib':
+        specifier: workspace:^
+        version: link:../relay-lib
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -14240,6 +14326,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec-labs/builder@6.0.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec-labs/foundation': 6.0.0
+      '@aztec-labs/stdlib': 6.0.0(typescript@5.7.3)
+      commander: 12.1.0
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec-labs/cli@6.0.0(5uz6d7ycnmwo5j3ko7v4kf6asy)':
     dependencies:
       '@aztec-foundation/l1-artifacts': 6.0.0
@@ -15420,7 +15519,7 @@ snapshots:
 
   '@aztec-labs/stdlib@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aws-sdk/client-s3': 3.1063.0
+      '@aws-sdk/client-s3': 3.1177.0
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-foundation/noir-noirc_abi': 6.0.0
       '@aztec-labs/blob-lib': 6.0.0
@@ -15450,7 +15549,7 @@ snapshots:
 
   '@aztec-labs/stdlib@6.0.0(typescript@5.7.3)':
     dependencies:
-      '@aws-sdk/client-s3': 3.1063.0
+      '@aws-sdk/client-s3': 3.1177.0
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-foundation/noir-noirc_abi': 6.0.0
       '@aztec-labs/blob-lib': 6.0.0

@@ -88,5 +88,10 @@ packages:
   # deploy path imports it.
   - vendor/oxide/deployer
   # aztec-relay's request encoding: the calls, the ids and the calldata split that the wallet's relay requests share with
-  # its relayers. Its other packages (the relayer, the L1 contracts and the e2e suite) stay out of the workspace.
+  # its relayers.
   - vendor/aztec-relay/yarn-project/relay-lib
+  # aztec-relay's relayer with the L1 ABIs and the RelayLedger bindings it reads, for @obsidion/app-e2e only.
+  # `packages/tooling/sandbox-env/scripts/e2e-world/prepare-aztec-relay.sh` builds them. Its e2e suite stays out.
+  - vendor/aztec-relay/yarn-project/l1-contracts
+  - vendor/aztec-relay/yarn-project/noir-contracts.js
+  - vendor/aztec-relay/yarn-project/relayer

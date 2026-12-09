@@ -261,4 +261,20 @@ describe("withdrawalTransition: what each event writes", () => {
       ),
     ).toBe(false)
   })
+
+  it.each([{ type: "demoted" }, { type: "demoted", droppedBurn: true }] as const)(
+    "$type (dropped: $droppedBurn) forgets a relayed burn's request, whose anchor the reorg removed",
+    (event) => {
+      const adapter = "0x00000000000000000000000000000000000000ad"
+      const requested = {
+        ...record("awaiting_proven"),
+        relayExit: { adapter, requestTxHash: "0x01", requestId: "0x02", deadline: "9" },
+      } as WithdrawalRecord
+
+      expect(withdrawalTransition(requested, event, NOW)!.relayExit).toEqual({ adapter })
+      expect(withdrawalTransition(record("awaiting_proven"), event, NOW)).not.toHaveProperty(
+        "relayExit",
+      )
+    },
+  )
 })
