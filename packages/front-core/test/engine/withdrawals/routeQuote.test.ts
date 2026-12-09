@@ -3,8 +3,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+const quoteStablecoinPayout = vi.hoisted(() => vi.fn())
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  quoteStablecoinPayout,
+}))
+
 import {
   directQuote,
+  routeFee,
   simulateSwapForTuple,
   type WithdrawalQuoteState,
 } from "../../../src/engine/withdrawals/routeQuote"
@@ -37,6 +44,21 @@ describe("directQuote", () => {
       },
       estimate: { amountOut: 5n, decimals: 18 },
     })
+  })
+
+  it("prices a relayed burn at the executor's fee alone: no relayer tip and no prover tip", () => {
+    expect(directQuote(executor, 2n, 5n, true)).toEqual({
+      status: "ready",
+      fee: {
+        withdrawalFee: FEE,
+        withdrawalRelayerTip: 0n,
+        swapRelayerTip: 0n,
+        proverTip: 0n,
+        floorAtomic: FEE,
+      },
+      estimate: { amountOut: 5n, decimals: 18 },
+    })
+    expect(routeFee(2n, { fee: FEE }, undefined, false).floorAtomic).toBe(RELEASE + 2n)
   })
 
   it("loads while the executor is read, and closes without one or once its read failed", () => {
@@ -115,5 +137,73 @@ describe("simulateSwapForTuple", () => {
     expect(simulate).toHaveBeenCalledOnce()
     expect(quote.fee).toEqual(fee())
     expect(quote.estimate).toEqual({ amountOut: 3n * 10n ** 16n, decimals: 18 })
+  })
+
+  const stablecoinPage = {
+    config: { l1Chain: { id: 1 }, l1RpcUrl: "http://l1.test" },
+    chain: {
+      withdrawalExecutorAt: (address: Address) => ({
+        read: async () => ({ address, fee: FEE, portal: PORTAL }),
+      }),
+    },
+  }
+  const usdc = (relayed: boolean) =>
+    simulateSwapForTuple(
+      { output: "USDC", amountAtomic: 100n * 10n ** 18n, proverTip: 7n, relayed },
+      tuple as never,
+      stablecoinPage as never,
+    )
+
+  it("quotes a swapped payout with the release's relayer tip and the burn's prover tip", async () => {
+    quoteStablecoinPayout.mockReset().mockResolvedValue({ amountOut: 99_000_000n, gasOut: 0n })
+
+    const quote = await usdc(false)
+
+    expect(quote.fee).toMatchObject({
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: 7n,
+      floorAtomic: RELEASE + 7n,
+    })
+    expect(quoteStablecoinPayout.mock.calls[0]![1]).toMatchObject({
+      relayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: 7n,
+    })
+  })
+
+  it("quotes a relayed swapped payout with neither tip, as its burn carries neither", async () => {
+    quoteStablecoinPayout.mockReset().mockResolvedValue({ amountOut: 99_900_000n, gasOut: 0n })
+
+    const quote = await usdc(true)
+
+    expect(quote.fee).toMatchObject({
+      withdrawalRelayerTip: 0n,
+      proverTip: 0n,
+      floorAtomic: FEE,
+    })
+    expect(quoteStablecoinPayout.mock.calls[0]![1]).toMatchObject({
+      relayerTip: 0n,
+      proverTip: 0n,
+    })
+    expect(quote.estimate).toEqual({ amountOut: 99_900_000n, decimals: 6 })
+  })
+
+  it("keeps an ETH swap's tips whatever the deployment relays: its escrow is not relayed", async () => {
+    const simulate = vi.fn(async () => ({ relayerTip: TIP, amountOut: 1n, decimals: 18 }))
+    const page = {
+      chain: {
+        swapSimulator: () => ({ ready: async () => ({ simulate }) }),
+        withdrawalExecutorAt: (address: Address) => ({
+          read: async () => ({ address, fee: FEE, portal: PORTAL }),
+        }),
+      },
+    }
+
+    const quote = await simulateSwapForTuple(
+      { output: "ETH", amountAtomic: 100n * 10n ** 18n, relayed: true },
+      tuple as never,
+      page as never,
+    )
+
+    expect(quote.fee).toEqual(fee())
   })
 })

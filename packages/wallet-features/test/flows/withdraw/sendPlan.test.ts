@@ -1,6 +1,6 @@
 /**
- * Which of a plan's sends asks for a relayed release. Only the burn to its recipient does: a bridge's and a fresh
- * address's burns pay an escrow, whose run cannot wait for a relay.
+ * Which of a plan's sends asks for a relayed release. A burn to its recipient does. A bridge's burn pays an escrow,
+ * whose run cannot wait for a relay.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -22,7 +22,9 @@ vi.mock("../../../src/flows/withdraw/freshAddressGateway", async (importOriginal
   submitFreshAddressWithdrawal: gateways.submitFreshAddressWithdrawal,
 }))
 
-const { sendPlan } = await import("../../../src/flows/withdraw/withdrawScreenFlow")
+const { sendPlan, screenRelaysExits } = await import(
+  "../../../src/flows/withdraw/withdrawScreenFlow"
+)
 
 const session = {} as never
 const screener = {} as never
@@ -62,10 +64,23 @@ describe("a withdraw plan's send", () => {
     expect(gateways.submitSponsoredWithdrawal).not.toHaveBeenCalled()
   })
 
-  it("asks for none of a fresh address's burn", async () => {
+  it("asks for a relayed release of a fresh address's burn, which also pays its recipient", async () => {
     await sendPlan(session)(plan({ fresh: true, route: { kind: "direct" } }), screener, () => {})
 
-    expect(depsOf(gateways.submitFreshAddressWithdrawal)).toEqual({ screener, session })
+    expect(depsOf(gateways.submitFreshAddressWithdrawal)).toEqual({
+      screener,
+      session,
+      relayExits: true,
+    })
     expect(gateways.submitSponsoredWithdrawal).not.toHaveBeenCalled()
+  })
+
+  it("says whether the screen's burn is relayed on a deployment", () => {
+    const adapter = `0x${"ea".repeat(20)}`
+    expect(screenRelaysExits({ relay: { exitAdapter: adapter } } as never)).toBe(true)
+    expect(screenRelaysExits({ relay: {} } as never)).toBe(false)
+    expect(screenRelaysExits({})).toBe(false)
+    expect(screenRelaysExits(null)).toBe(false)
+    expect(screenRelaysExits(undefined)).toBe(false)
   })
 })

@@ -164,6 +164,41 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.stablecoin).toMatchObject({ route: "USDC", daiForGas: GAS, nonce })
   })
 
+  it("relays the burn through the deployment's exit adapter when the session requests releases, with no tips", async () => {
+    const adapter = `0x${"ea".repeat(20)}`
+    assignReads(openTestSession().page.chain, {
+      oxideTuple: async () => ({ ...SWAP_TUPLE, relay: { exitAdapter: adapter } }),
+    })
+    const d = { ...deps(), relayExits: true }
+
+    const record = await submitFreshAddressWithdrawal(
+      d,
+      { ...INPUT, quote: { ...QUOTE, proverTip: 5n } },
+      vi.fn(),
+    )
+
+    expect(record.relayExit).toEqual({ adapter })
+    expect(record.relayerTip).toBe("0")
+    const [[, , , opts]] = exitCalls(d)
+    expect(opts.withdrawal).toMatchObject({ relayed: true })
+    expect(opts.proverTip ?? 0n).toBe(0n)
+  })
+
+  it("broadcasts the burn's request when the session requests no releases", async () => {
+    assignReads(openTestSession().page.chain, {
+      oxideTuple: async () => ({
+        ...SWAP_TUPLE,
+        relay: { exitAdapter: `0x${"ea".repeat(20)}` },
+      }),
+    })
+    const d = deps()
+
+    const record = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
+
+    expect(record.relayExit).toBeUndefined()
+    expect((exitCalls(d)[0]![3].withdrawal as { relayed?: boolean }).relayed).toBeUndefined()
+  })
+
   it("lands DAI with a gas share as a payout the wallet can recover, with no minimum", async () => {
     const d = deps()
     const quote = { ...QUOTE, amountOut: parseUnits("120", 18), decimals: 18 }

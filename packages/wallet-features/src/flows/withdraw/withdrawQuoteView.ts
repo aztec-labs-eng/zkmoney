@@ -120,6 +120,11 @@ export interface WithdrawContext {
   fresh: boolean
   /** The screening cleared the recipient. */
   cleared: boolean
+  /**
+   * The deployment's relay releases a burn to its recipient on Ethereum. Such a burn pays no relayer tip and takes
+   * no speed tip, so it is quoted without them and offers no Faster.
+   */
+  relayExits?: boolean
   offer?: FasterWithdrawal
   eta?: WithdrawalEta
   /** The first speed quote is out. */
@@ -242,9 +247,11 @@ export function withdrawAsks(
       : state.gasAtomic
   const gasAtomic = gasApplied ? chipAtomic : 0n
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
-  // Speed: Faster whenever an offer stands, unless picked otherwise.
-  const { offer } = ctx
-  const speed = state.speed ?? (offer ? "faster" : "standard")
+  // ETH pays a swap escrow and a bridge chain pays its escrow, which no relay releases.
+  const relayed = !!ctx.relayExits && onL1 && coin !== "ETH"
+  // Speed: Faster whenever an offer stands, unless picked otherwise. A relayed burn has no offer.
+  const offer = relayed ? undefined : ctx.offer
+  const speed = relayed ? "standard" : state.speed ?? (offer ? "faster" : "standard")
   const settled = !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
@@ -274,12 +281,16 @@ export function withdrawAsks(
     speed,
     settled,
     pricedTip,
+    relayed,
+    /** The speed offer the burn can take: none for a relayed burn. */
+    offer,
     /** The burn's quote on Ethereum: From and the gas share. A bridge chain reads only the executor. */
     swapAsk: {
       receiveAsset: onL1 ? coin : ("DAI" as const),
       amountAtomic: onL1 && fundsAtomic !== undefined ? fundsAtomic + gasAtomic : undefined,
       proverTip: pricedTip,
       daiForGas,
+      relayed,
     },
     /** The same burn without the gas share, live on the gas and review steps; else direct DAI. */
     gaslessAsk: {
@@ -287,6 +298,7 @@ export function withdrawAsks(
       amountAtomic: gaslessLive ? fundsAtomic : undefined,
       proverTip: pricedTip,
       daiForGas: 0n,
+      relayed,
     },
     gaslessLive,
   }
@@ -326,8 +338,7 @@ export function selectWithdrawQuote(
 ) {
   const asks = withdrawAsks(state, quotes, balance)
   const { wallet, txAmountCap } = balance
-  const { onL1, route, coin, fundsAtomic, gasAtomic, toDecimals, pricedTip, settled } = asks
-  const { offer } = quotes
+  const { onL1, route, coin, fundsAtomic, gasAtomic, toDecimals, pricedTip, settled, offer } = asks
   const quote = quotes.swap
   const gaslessQuote = asks.gaslessLive ? quotes.gasless : quote
   const asset = withdrawalReceiveAsset(coin)
@@ -474,7 +485,8 @@ export function selectWithdrawQuote(
     !belowFee &&
     receivedAtomic !== undefined &&
     priced &&
-    !quotes.speedLoading &&
+    // A relayed burn takes no speed tip, so it waits for no speed quote.
+    (asks.relayed || !quotes.speedLoading) &&
     !problem &&
     !overspent &&
     !ethOnContract &&

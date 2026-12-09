@@ -27,6 +27,7 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import { accountKitOf } from "@obsidion/front-core/headless"
+import { relaysExits } from "./relayExit"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
@@ -94,6 +95,8 @@ export async function submitFreshAddressWithdrawal(
         daiForGas,
       )
       const { swap, stablecoin } = splitLeg(leg)
+      // A swap escrow's run cannot wait for a relayed release, so a burn that pays one broadcasts.
+      const relayExit = swap ? undefined : relaysExits(ctx.tuple, deps)
       const burn = {
         recipient,
         recipientAlias,
@@ -101,7 +104,9 @@ export async function submitFreshAddressWithdrawal(
         swap,
         stablecoin,
         swapCommit: swap && quote,
-        proverTip,
+        // A relayed burn offers no prover tip.
+        proverTip: relayExit ? 0n : proverTip,
+        relayExit,
       }
       return runSponsoredBurn(op, kit, ctx, burn, onStage)
     },

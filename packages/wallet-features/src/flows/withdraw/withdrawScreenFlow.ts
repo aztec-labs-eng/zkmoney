@@ -1,5 +1,6 @@
 import { getAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -36,6 +37,7 @@ import {
 } from "./bridgeOutQuote"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
+import { relaysExits } from "./relayExit"
 import {
   submitSponsoredWithdrawal,
   type WithdrawSession,
@@ -154,6 +156,16 @@ export function withdrawInitial(
   }
 }
 
+/**
+ * What the screen's burns to their recipient ask of their gateways: a relayed release, where the session's
+ * deployment names a relay exit adapter. The session's `relayExit` Task requests the release.
+ */
+const SCREEN_EXITS = { relayExits: true } as const
+
+/** Whether the screen's burn to its recipient is relayed on `tuple`'s deployment. */
+export const screenRelaysExits = (tuple: Pick<OxideEnvTuple, "relay"> | null | undefined) =>
+  !!tuple && relaysExits(tuple, SCREEN_EXITS) !== undefined
+
 /** The gateway a plan's route takes. */
 export function sendPlan(session: WithdrawScreenSession) {
   return (
@@ -172,7 +184,7 @@ export function sendPlan(session: WithdrawScreenSession) {
       )
     if (plan.fresh)
       return submitFreshAddressWithdrawal(
-        deps,
+        { ...deps, ...SCREEN_EXITS },
         {
           ...recipient,
           amountAtomic: plan.amountAtomic,
@@ -183,10 +195,8 @@ export function sendPlan(session: WithdrawScreenSession) {
         },
         onStage,
       )
-    // The burn to its recipient is the one a relay releases, where the session's deployment names a
-    // relay exit adapter. The session's `relayExit` Task requests the release.
     return submitSponsoredWithdrawal(
-      { ...deps, relayExits: true },
+      { ...deps, ...SCREEN_EXITS },
       plan.recipient,
       plan.burnAtomic,
       onStage,
@@ -284,7 +294,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     if (view.direct) {
       // The last render priced the fee at the speed and route it showed, which may have moved since.
       // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
-      const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
+      const terms = await deps.executorTerms.read(signal)
+      const { floorAtomic: fee } = routeFee(pricedTip, terms, undefined, view.relayed)
       return { received: from - fee, fee }
     }
     const quote = await deps
@@ -295,6 +306,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         recipient: s().chosen?.recipient,
         proverTip: pricedTip,
         daiForGas: 0n,
+        relayed: view.relayed,
       })
       .read(signal)
     return quote.estimate && { received: quote.estimate.amountOut, fee: quote.fee.floorAtomic }

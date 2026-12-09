@@ -57,6 +57,7 @@ export const swapsTo = (key: SwapArgs) => key.output !== "DAI" || (key.daiForGas
 export const sameRoute = (a: RouteKey, b: RouteKey) =>
   a.source === b.source &&
   a.output === b.output &&
+  !!a.relayed === !!b.relayed &&
   (a.daiForGas ?? 0n) > 0n === (b.daiForGas ?? 0n) > 0n
 
 /** The fee a route's last simulation priced, kept while it runs again or after it failed. */

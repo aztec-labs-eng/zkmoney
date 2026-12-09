@@ -44,6 +44,7 @@ export function useSwapSimulation({
   executor,
   proverTip = 0n,
   daiForGas = 0n,
+  relayed = false,
   quotes,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -59,6 +60,8 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the executor swaps to ETH for the recipient; even DAI is then a swapped payout. */
   daiForGas?: bigint
+  /** The deployment's relay releases the burn, which then carries no relayer tip and no prover tip. */
+  relayed?: boolean
   /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>
 }): WithdrawalQuoteState {
@@ -73,8 +76,9 @@ export function useSwapSimulation({
       recipient,
       proverTip,
       daiForGas,
+      relayed,
     }),
-    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas],
+    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas, relayed],
   )
   const { key, before } = useDebouncedKey(typed, SWAP_DEBOUNCE_MS)
   // Testnet has no swap stack; sandbox and mainnet both deploy one.
@@ -86,7 +90,8 @@ export function useSwapSimulation({
   const carry = before && sameRoute(before, typed) && !feeOf(read) ? before : undefined
   const earlier = useStore(quoted(carry))
 
-  if (!swapsTo(typed)) return directQuote(executor === null ? null : feeRead, proverTip, amount)
+  if (!swapsTo(typed))
+    return directQuote(executor === null ? null : feeRead, proverTip, amount, relayed)
   if (!swappable || !priced(typed)) return { status: "unavailable" }
   return shownQuote(typed, { key, state: read }, carry && { key: carry, state: earlier })
 }

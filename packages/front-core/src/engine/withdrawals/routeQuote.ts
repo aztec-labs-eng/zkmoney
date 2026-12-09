@@ -6,6 +6,7 @@ import type { Service } from "../runtime/service"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  RELAYED_WITHDRAW_RELAYER_TIP,
   stablecoinPayoutDecimals,
   SwapTipExceedsInputError,
   quoteStablecoinPayout,
@@ -23,12 +24,12 @@ export interface WithdrawalFee {
   withdrawalFee: bigint
   /** Who the executor pays `withdrawalFee` to. Absent when it names nobody. */
   feeBeneficiary?: Address
-  /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
+  /** What the withdrawal executor pays whoever finalizes the release on L1. Zero on a relayed burn. */
   withdrawalRelayerTip: bigint
   /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
    *  Zero on the direct route, which runs no swap. */
   swapRelayerTip: bigint
-  /** What the portal pays the first prover of the burn's checkpoint. */
+  /** What the portal pays the first prover of the burn's checkpoint. Zero on a relayed burn. */
   proverTip: bigint
   /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
   floorAtomic: bigint
@@ -71,6 +72,11 @@ export type SwapArgs = {
   proverTip?: bigint
   /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
+  /**
+   * The deployment's relay releases the burn. The relay's vault pays whoever runs the release, so the burn offers
+   * no relayer tip and no prover tip. An ETH route pays a swap escrow, which no relay releases.
+   */
+  relayed?: boolean
 }
 /** The page's reads a route's quote takes: its L1 client's config, and its executor and swap reads. */
 export interface RouteQuoteReads {
@@ -92,20 +98,30 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
 /** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
-/** A route's whole fee at `proverTip`: the executor's fee, the tips, and a swap's relayer tip. */
+/** What a burn offers whoever finalizes its release: nothing when the deployment's relay releases it. */
+const releaseTip = (relayed?: boolean) =>
+  relayed ? RELAYED_WITHDRAW_RELAYER_TIP : WITHDRAW_RELAYER_TIP
+
+/**
+ * A route's whole fee at `proverTip`: the executor's fee, the tips, and a swap's relayer tip. A `relayed` burn
+ * carries the executor's fee alone.
+ */
 export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,
   tip?: RelayerTipEstimate,
+  relayed?: boolean,
 ): WithdrawalFee {
   const swapRelayerTip = tip?.relayerTip ?? 0n
+  const withdrawalRelayerTip = releaseTip(relayed)
+  const burnProverTip = relayed ? 0n : proverTip
   return {
     withdrawalFee,
     ...(beneficiary ? { feeBeneficiary: beneficiary } : {}),
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    withdrawalRelayerTip,
     swapRelayerTip,
-    proverTip,
-    floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + swapRelayerTip,
+    proverTip: burnProverTip,
+    floorAtomic: withdrawalFee + withdrawalRelayerTip + burnProverTip + swapRelayerTip,
   }
 }
 
@@ -154,16 +170,16 @@ export async function simulateSwapForTuple(
 
 /**
  * A swapped payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the direct
- * route, and the estimate is what the executor's swaps pay the recipient now.
+ * route, and the estimate is what the executor's swaps pay the recipient now. A relayed payout carries no tip.
  */
 async function quoteStablecoinRoute(
   args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
   tuple: OxideEnvTuple,
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
-  const proverTip = args.proverTip ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
-  const fee = routeFee(proverTip, executor)
+  const fee = routeFee(args.proverTip ?? 0n, executor, undefined, args.relayed)
+  const { proverTip } = fee
   const exact =
     args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic
       ? args.amountAtomic
@@ -177,7 +193,7 @@ async function quoteStablecoinRoute(
     daiForGas,
     amount: exact,
     proverTip,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip: fee.withdrawalRelayerTip,
     recipient: args.recipient ?? REFERENCE_RECIPIENT,
   })
   return {
@@ -191,19 +207,20 @@ async function quoteStablecoinRoute(
 }
 
 /**
- * The direct route: the typed amount lands, and the fee is the executor's fee plus the fixed tips.
- * Unavailable without an executor or once its read failed.
+ * The direct route: the typed amount lands, and the fee is the executor's fee plus the fixed tips, or the executor's
+ * fee alone on a `relayed` burn. Unavailable without an executor or once its read failed.
  */
 export function directQuote(
   executor: QueryState<ExecutorTerms> | null,
   proverTip: bigint,
   amountAtomic: bigint | undefined,
+  relayed?: boolean,
 ): WithdrawalQuoteState {
   if (!executor || executor.status === "failed") return { status: "unavailable" }
   if (executor.status === "pending") return { status: "loading" }
   return {
     status: "ready",
-    fee: routeFee(proverTip, executor.value),
+    fee: routeFee(proverTip, executor.value, undefined, relayed),
     estimate: echoEstimate(amountAtomic),
   }
 }

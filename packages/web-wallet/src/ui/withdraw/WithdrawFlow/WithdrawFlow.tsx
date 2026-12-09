@@ -142,6 +142,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import {
   openWithdrawFlow,
+  screenRelaysExits,
   withdrawFlowDeps,
   withdrawInitial,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
@@ -386,6 +387,7 @@ export function WithdrawFlow({
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
     cleared: screened.cleared,
+    relayExits: screenRelaysExits(tuple),
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
@@ -1011,7 +1013,8 @@ export function WithdrawFlow({
         }
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
+            {/* A relayed burn takes no speed tip, so it has one speed. */}
+            {!v.relayed && <SpeedCards choice={speedChoice} outcome={speedOutcome} />}
             {blockers}
           </>
         }

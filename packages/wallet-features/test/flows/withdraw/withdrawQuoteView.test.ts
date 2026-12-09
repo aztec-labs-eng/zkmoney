@@ -335,3 +335,91 @@ describe("selectWithdrawQuote", () => {
     expect(v.guessFrom(dai("10"))).toBe(dai("10.1"))
   })
 })
+
+describe("a burn that the deployment's relay releases", () => {
+  const offer = { proverTip: dai("0.5"), tippedEtaSeconds: 600, standardEtaSeconds: 2400 }
+  /** A relayed route's quote: the executor's fee alone. */
+  const relayedQuote = (amountOut?: bigint, decimals = 18): WithdrawalQuoteState => ({
+    status: "ready",
+    fee: {
+      withdrawalFee: dai("0.05"),
+      withdrawalRelayerTip: 0n,
+      swapRelayerTip: 0n,
+      proverTip: 0n,
+      floorAtomic: dai("0.05"),
+    },
+    ...(amountOut !== undefined && { estimate: { amountOut, decimals } }),
+  })
+  const relaying = (over: Partial<WithdrawQuotes> = {}) =>
+    quotes({
+      relayExits: true,
+      offer: offer as never,
+      eta: { standardSeconds: 2400 } as never,
+      swap: relayedQuote(dai("20")),
+      gasless: relayedQuote(dai("20")),
+      ...over,
+    })
+
+  it.each(["DAI", "USDC"] as const)(
+    "asks for %s on Ethereum with no tips, and offers no Faster",
+    (coin) => {
+      const s = typed("20", { route: { chainId: L1, coin }, speed: "faster" })
+      const v = selectWithdrawQuote(s, relaying({ swap: relayedQuote(dai("20")) }), {
+        wallet: wallet(),
+      })
+
+      expect(v.relayed).toBe(true)
+      expect(v.offer).toBeUndefined()
+      expect(v.swapAsk).toMatchObject({ relayed: true, proverTip: 0n })
+      expect([v.speed, v.pricedTip, v.proverTip, v.fast]).toEqual(["standard", 0n, 0n, false])
+      // The standard estimate still shows.
+      expect(v.etaSeconds).toBe(2400)
+    },
+  )
+
+  it("takes only the executor's fee out of From", () => {
+    const v = selectWithdrawQuote(typed("20"), relaying(), { wallet: wallet() })
+
+    expect(v.feeAtomic).toBe(dai("0.05"))
+    expect(v.receivedAtomic).toBe(dai("19.95"))
+    expect(v.plan()).toMatchObject({ speed: "standard", proverTip: 0n })
+  })
+
+  it("continues without a speed quote, which it takes none of", () => {
+    const loading = relaying({ offer: undefined, speedLoading: true })
+
+    expect(selectWithdrawQuote(typed("20"), loading, { wallet: wallet() }).valid).toBe(true)
+    // A burn that broadcasts still waits for its speed quote.
+    const broadcast = quotes({ speedLoading: true, swap: quoted("0.1", dai("20")) })
+    expect(selectWithdrawQuote(typed("20"), broadcast, { wallet: wallet() }).valid).toBe(false)
+  })
+
+  it("keeps the tips and the Faster offer of an ETH swap, whose escrow no relay releases", () => {
+    const s = typed("20", { route: { chainId: L1, coin: "ETH" } })
+    const v = selectWithdrawQuote(s, relaying(), { wallet: wallet() })
+
+    expect(v.relayed).toBe(false)
+    expect(v.offer).toBe(offer)
+    expect(v.swapAsk).toMatchObject({ receiveAsset: "ETH", relayed: false })
+    expect(v.speed).toBe("faster")
+  })
+
+  it("keeps the tips and the Faster offer of a bridge-out", () => {
+    const s = typed("20", { route: { chainId: BASE, coin: "USDC" } })
+    const v = selectWithdrawQuote(s, relaying(), { wallet: wallet() })
+
+    expect(v.relayed).toBe(false)
+    expect(v.offer).toBe(offer)
+    // The release a bridge's escrow waits for is priced with its relayer tip.
+    expect(v.swapAsk).toMatchObject({ receiveAsset: "DAI", relayed: false })
+  })
+
+  it("offers Faster on a deployment with no relay exit adapter", () => {
+    const v = selectWithdrawQuote(typed("20"), relaying({ relayExits: false }), {
+      wallet: wallet(),
+    })
+
+    expect(v.relayed).toBe(false)
+    expect(v.offer).toBe(offer)
+  })
+})
