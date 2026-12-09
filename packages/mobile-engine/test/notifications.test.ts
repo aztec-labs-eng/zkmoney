@@ -16,6 +16,7 @@ import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
 import type { ContactAsk } from "../src/app/requestNotices"
+import type { NotificationItem } from "../src/protocol"
 
 const HASH = `0x${"ab".repeat(32)}`
 
@@ -39,7 +40,7 @@ const receive = (target: NotificationEntry["target"]): NotificationEntry => ({
 })
 
 describe("notificationItem", () => {
-  it("words an entry as the web's bell does, and names the transaction its row opens", () => {
+  it("words an entry as the web's bell does, and names the row it opens by its transaction", () => {
     const entry = receive({ type: "transfer.txDetail", txHash: HASH })
     expect(notificationItem(entry)).toEqual({
       id: entry.id,
@@ -49,22 +50,38 @@ describe("notificationItem", () => {
       icon: "arrow.down.left",
       pending: false,
       read: false,
-      txHash: HASH,
+      opens: { tx: HASH },
     })
   })
 
-  it("names a withdrawal's L2 transaction", () => {
-    const target = {
-      type: "bridge.txDetail",
-      bridgeKind: "withdrawal",
-      sourceId: "w1",
-      l2TxHash: HASH,
-    } as const
-    expect(notificationItem(receive(target)).txHash).toBe(HASH)
+  it.each<{ target: NotificationEntry["target"]; opens: NotificationItem["opens"] }>([
+    { target: { type: "paylink.claimed", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "paylink.reclaimable", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "reorg.txDetail", txHash: HASH }, opens: { tx: HASH } },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "0xab:3" },
+      opens: { deposit: "0xab:3" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" },
+      opens: { withdrawal: "w1" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1", l2TxHash: HASH },
+      opens: { withdrawal: "w1", tx: HASH },
+    },
+    { target: { type: "request.share", requestId: "r1" }, opens: { request: "r1" } },
+  ])("names the row the web opens for $target.type: $opens", ({ target, opens }) => {
+    expect(notificationItem(receive(target)).opens).toEqual(opens)
   })
 
-  it("names no transaction for an entry that opens none", () => {
-    expect(notificationItem(receive({ type: "migration.run" }))).not.toHaveProperty("txHash")
+  it.each([
+    { type: "migration.run" },
+    { type: "upgrade.run", run: "runs/1" },
+    { type: "bridgeIn.detail", id: HASH },
+    { type: "transfer.pending" },
+  ] as const)("names no row for an entry the app has none for: $type", (target) => {
+    expect(notificationItem(receive(target))).not.toHaveProperty("opens")
   })
 })
 
