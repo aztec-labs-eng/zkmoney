@@ -36,6 +36,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md): the L1 name and account contracts.
 - [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md): the resolver gateway deployment.
 - [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md): the inter-rollup migration tests.
+- [`oxide-periphery/nightly-dev.md`](oxide-periphery/nightly-dev.md): the nightly deployment of the periphery and the wallet to dev, and how it chooses unit IDs.
 
 ## Paylinks and messaging
 

@@ -11,7 +11,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
 | staging | A merge to `main` publishes the wallet. Other layers deploy on dispatch of `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
-| dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
+| dev | `Nightly dev deploy` from `main` at 03:00 UTC, or a dispatch of `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
@@ -21,6 +21,8 @@ flowchart LR
   merge --> stg["Deploy Staging Wallet<br/>deploy-web-wallet.yml"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
+  merge -->|"03:00 UTC"| nightly["Nightly dev deploy<br/>nightly-dev.yml"]
+  nightly --> dev
   merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
@@ -38,6 +40,10 @@ For infrastructure, CI3 runs `.github/scripts/tf-check.sh`, and `ci-infra.yml` a
 | `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra prepare --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
 
 Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check` (fmt and validate of every root but `accounts/prod`) plus the staging plan, which runs the same code.
+
+## Dev deployments
+
+`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, releases the relayer and the L1 observer, then calls `Deploy zkMoney` for `dev` with every layer. A failed run posts to Slack. [Nightly dev deployment](../oxide-periphery/nightly-dev.md) describes it. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
 
 ## Staging deployments
 
