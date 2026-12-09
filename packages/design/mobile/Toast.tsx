@@ -16,7 +16,7 @@ export function Toast({ message }: ToastProps) {
   const styles = useStyles()
   const { color } = usePalette()
   return (
-    <View style={styles.toast} accessibilityRole="alert">
+    <View style={styles.toast}>
       <Icon name="check" size={size.noteIcon} color={color.toastText} />
       <Announced variant="bodyBold" style={styles.words}>
         {message}

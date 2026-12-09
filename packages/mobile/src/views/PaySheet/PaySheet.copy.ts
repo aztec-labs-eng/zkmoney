@@ -51,7 +51,7 @@ export const copy = {
   /** Under an amount over what can be spent, `{balance}` in dollars. */
   overspent: "You have {balance}. Enter a lower amount.",
   /** The same, while the wallet page's eye hides the balance. */
-  overspentHidden: "That's more than your balance. Enter a lower amount.",
+  overspentHidden: "That's more than you have available. Enter a lower amount.",
   /** From the tap until the passkey answers, or until an ask to a contact has gone. */
   wait: {
     beat: { ...paymentCopy.beat, requesting: "Asking…" },

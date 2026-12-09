@@ -96,13 +96,15 @@ export function AskScreen({
         </>
       )}
       <View style={styles.rest} />
-      <ListRow
-        dashed
-        leading={<Disc icon="link" shape="tile" size={size.optionMark} />}
-        title={copy.notOn.title}
-        subtitle={copy.notOn.line}
-        onPress={onRequestLink}
-      />
+      {!!account.tag && (
+        <ListRow
+          dashed
+          leading={<Disc icon="link" shape="tile" size={size.optionMark} />}
+          title={copy.notOn.title}
+          subtitle={copy.notOn.line}
+          onPress={onRequestLink}
+        />
+      )}
     </>
   )
 }

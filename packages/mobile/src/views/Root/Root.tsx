@@ -139,8 +139,8 @@ const ASKED_SHOWN_MS = 4_000
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
- * request to a contact from their page, a contact's or saved wallet's rename, an open request's from
+ * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, an
+ * ask to a contact, a contact's or saved wallet's rename, an open request's from
  * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
  * the account, or a move to or from Savings with the figure it opens with.
  */
@@ -575,18 +575,19 @@ export function Root({
     open("contacts")
   }
   /**
-   * An ask reached the sheet's person: the chat with them opens and says so. From Ask for money, the
-   * chat opens over the tab's own page, which back then leads to. A person with no account to show,
-   * neither in the book nor found by the search, gets no chat.
+   * An ask reached the sheet's person: the chat with them opens and says so. From Ask for money,
+   * the chat opens over the tab's own page, which back then leads to. A person with no account to
+   * show, neither in the book nor found by the search, gets no chat.
    */
   const afterAsk = (sheet: PageSheet & { kind: "ask" }, amount: string) => {
     closeSheet(sheet)
     setLastAsk({ tag: sheet.tag, amount })
     if (person?.tag === sheet.tag) return
-    if (!sheet.address && !contactOf(account?.contacts, sheet.tag)) return
+    const address = sheet.address ?? contactOf(account?.contacts, sheet.tag)?.address
+    if (!address) return
     const under = askedOver({ bar, tab })
     if (under !== tab) open(under)
-    openPerson({ tag: sheet.tag, address: sheet.address })
+    openPerson({ tag: sheet.tag, address })
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.

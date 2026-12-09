@@ -38,8 +38,8 @@ interface Props {
 
 /**
  * A sheet's amount step: its head, the amount on its tile, the message, what went wrong, and the
- * button that goes on. Send's pay sheet and the ask to a contact are both this step, so they read and
- * work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
+ * button that goes on. Send's pay sheet and the ask to a contact are both this step, so they read
+ * and work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
  */
 export function AmountForm({
   title,
