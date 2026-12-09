@@ -979,19 +979,12 @@ async function sweptDeposit(l1: PublicClient, sipa: Address) {
 }
 
 /**
- * A deposit address whose broadcast never lands, with the context's sends to A failing. The pool
- * holds at most one address broadcast earlier, and the first view takes it, so the second view
- * derives one.
+ * A deposit address whose broadcast never lands, with the context's sends to A failing: an address
+ * is broadcast only once it is funded.
  */
 async function unannouncedDepositAddress(page: Page): Promise<Address> {
-  let sipa: Address | undefined
-  for (let view = 0; view < 2; view++) {
-    // The screen keeps its address while mounted.
-    await navigateTo(page, "Home")
-    await navigateTo(page, "Deposit")
-    sipa = (await waitForDepositAddress(page)) as Address
-  }
-  return sipa!
+  await navigateTo(page, "Deposit")
+  return (await waitForDepositAddress(page)) as Address
 }
 
 /** Confirms the upgrade on its sheet and taps each passkey prompt until both runs are done. */

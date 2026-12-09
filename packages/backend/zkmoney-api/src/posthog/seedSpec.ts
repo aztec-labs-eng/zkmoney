@@ -96,8 +96,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_resolve_stage",
   "address_resolve_succeeded",
   "address_resolve_failed",
-  "address_published",
-  "address_publish_failed",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
@@ -1442,7 +1440,7 @@ group by week order by week desc`,
         name: "Address source",
         formerNames: ["Address source — pool vs generate"],
         description:
-          "Addresses shown, by address_source: a landed pool address (pool), one from a pool fill still proving (filling), or one derived because the pool was empty (derived). Older builds send pooled instead.",
+          "Addresses shown, by address_source. Every address is derived; older builds also send pool, filling or pooled.",
         query: trends([ev("deposit_address_shown", { label: "Addresses shown" })], {
           breakdown: ["address_source"],
         }),
@@ -1456,14 +1454,13 @@ group by week order by week desc`,
         }),
       },
       {
-        name: "Derive fallback",
-        formerNames: ["Generate fallback"],
+        name: "Address derivation",
+        formerNames: ["Generate fallback", "Derive fallback"],
         description:
-          "A coin picked when the pool had no address, so one is derived and published. Older builds also counted every screen open here.",
+          "A coin picked while the screen holds no address, so one is derived. Older builds derived only when their pool was empty.",
         query: funnel([
           ev("address_resolve_started", { label: "Resolve started" }),
           ev("address_resolve_succeeded", { label: "Address resolved" }),
-          ev("address_published", { label: "Address published" }),
         ]),
       },
       {
@@ -1485,28 +1482,10 @@ group by week order by week desc`,
         ),
       },
       {
-        name: "Publish latency",
-        description: "Time to publish a generated address.",
-        query: trends([
-          ev("address_published", {
-            math: "median",
-            mathProperty: "duration_ms",
-            label: "Median ms",
-          }),
-          ev("address_published", {
-            math: "p90",
-            mathProperty: "duration_ms",
-            label: "90th percentile ms",
-          }),
-        ]),
-      },
-      {
-        name: "Resolve/publish failures",
-        description: "Failed resolves and publishes of a derived address.",
-        query: trends([
-          ev("address_resolve_failed", { label: "Resolve failed" }),
-          ev("address_publish_failed", { label: "Publish failed" }),
-        ]),
+        name: "Resolve failures",
+        formerNames: ["Resolve/publish failures"],
+        description: "Failed resolves of a derived address.",
+        query: trends([ev("address_resolve_failed", { label: "Resolve failed" })]),
       },
       {
         name: "Recovered and self-swept deposits",

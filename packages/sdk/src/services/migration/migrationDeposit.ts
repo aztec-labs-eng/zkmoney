@@ -2,18 +2,11 @@ import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
-import { isContractDeployed } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 import { notifySipaRecipient, type SipaNotifier } from "@obsidion/app-client/sipa_event_calls.js"
 import { concat, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { computeStealthRecipientHash } from "../../oxide/token/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
-import {
-  assertSubsidySweepsSipa,
-  buildSipaSweepBroadcasts,
-  OxideSipaIntent,
-  sipaFactoryOf,
-  type SipaOperationBroadcaster,
-} from "../sipa/sipaIntents.js"
+import type { SipaOperationBroadcaster } from "../sipa/sipaIntents.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
 import { MAX_NONCE } from "../sipa/sipaStealth.js"
 
@@ -128,49 +121,18 @@ export async function migrationDirectAnnouncementCalls(
   return (await announcement.request()).calls
 }
 
-/** The calls that announce `resolved` to its recipient and broadcast its sweep. */
+/**
+ * The call that announces `resolved`, the account's receive address, to it on L2. Nothing funds the
+ * address here, so no sweep is broadcast: a batch that needs a call of its own carries this one.
+ */
 export async function migrationDepositCalls(
-  c: MigrationDestinationContext,
-  resolved: SelfResolvedSipa,
+  c: Pick<MigrationDestinationContext, "token" | "recipient">,
+  { sipaArgs, intent, resolution }: SelfResolvedSipa,
 ): Promise<FunctionCall[]> {
-  const { sipaAddress: sipa, sipaArgs, intent, resolution } = resolved
-  if ("recoveryAddress" in sipaArgs) {
-    throw new Error("A migration deposit commits to the account's recovery commitment")
-  }
-  // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
-  const route = {
-    token: c.destination.token,
-    portal: c.destination.portal,
-    depositSubsidy: c.destination.depositSubsidy,
-  }
-  const deployed = await isContractDeployed(c.client, sipa)
-  if (!deployed) {
-    await assertSubsidySweepsSipa(c.client, {
-      routes: [route],
-      sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-      intent: OxideSipaIntent.Deposit,
-      deployArgs: sipaArgs,
-      intentData: intent.intentData,
-      sipa,
-    })
-  }
-  const interactions = buildSipaSweepBroadcasts(c.token, c.broadcaster, {
-    recipient: c.recipient,
+  const announcement = notifySipaRecipient(c.token, c.recipient, {
     sharedSecretSalt: resolution.messageSecret,
     resweepable: sipaArgs.resweepable,
     intentHash: intent.intentHash,
-    sipa,
-    deployed,
-    sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-    intent: OxideSipaIntent.Deposit,
-    deployArgs: sipaArgs,
-    intentData: intent.intentData,
-    proofs: intent.proofs,
-    operationExecutor: c.destination.operationExecutor,
-    chainId: c.destination.chainId,
-    routes: [route],
   })
-  return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
-    (payload) => payload.calls,
-  )
+  return (await announcement.request()).calls
 }

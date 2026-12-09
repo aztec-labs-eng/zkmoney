@@ -31,7 +31,7 @@ export type SipaObservation = Partial<
  * that does they fill empty fields.
  */
 export type SipaDepositEvent =
-  /** This wallet derived the address: a hand-out, a pool fill or a request link. */
+  /** This wallet derived the address: the deposit screen's or a request link's. */
   | { type: "derived"; fields: SipaDepositFields }
   /** A registration's claim inputs, with its fee. */
   | { type: "seeded"; fields: SipaDepositFields }
@@ -56,7 +56,6 @@ export type SipaDepositEvent =
   /** A sweep's claim settled; `endTime` dates a replayed deposit at its sweep. */
   | { type: "claimed"; sweep: SIPASweep; endTime?: number }
   /** The address was handed out now: an unfunded record's clock restarts. */
-  | { type: "shown"; at: number }
   /** This device's funding transfer confirmed. */
   | {
       type: "fundingSent"
@@ -90,7 +89,7 @@ export type SipaDepositEvent =
   | { type: "recoveryReverted"; txHash: Hash }
   /** A refunded registration address takes a new deposit. */
   | { type: "reentered" }
-  /** The address's broadcast is owed. One already owed keeps its progress; shown and funded move on. */
+  /** The address's broadcast is owed. One already owed keeps its progress; funded moves on. */
   | { type: "broadcastOwed"; address: string; owed: OwedBroadcast; at: number }
   /** The user asked for another try: clears a queued broadcast's backoff and failure count. */
   | { type: "broadcastRetry" }
@@ -262,27 +261,15 @@ export function retryDelay(failures: number): number {
 
 type BroadcastEvent = Extract<SipaDepositEvent, { type: `broadcast${string}` }>
 
-/** Funds are waiting on it: a broadcast backing off runs at once. */
 function markFunded(job: SipaBroadcast, at: number): SipaBroadcast {
-  if (job.state === "landed" || job.fundedAt !== undefined) return job
-  return { ...job, fundedAt: at, retryAt: job.state === "queued" ? undefined : job.retryAt }
-}
-
-/**
- * The user saw the address: a pool broadcast, landed or not, becomes theirs and leaves the pool,
- * with none of the pool's failures.
- */
-function markShown(job: SipaBroadcast, at: number): SipaBroadcast {
-  if (job.kind === "pool")
-    return { ...job, shownAt: job.shownAt ?? at, kind: "deposit", failures: 0, retryAt: undefined }
-  return job.shownAt === undefined ? { ...job, shownAt: at } : job
+  if (job.state !== "queued" || job.fundedAt !== undefined) return job
+  return { ...job, fundedAt: at, retryAt: undefined }
 }
 
 function owe(job: SipaBroadcast | undefined, owed: OwedBroadcast, at: number): SipaBroadcast {
   if (!job)
     return { ...owed, createdAt: at, state: owed.operationId ? "sent" : "queued", failures: 0 }
-  const seen = owed.shownAt === undefined ? job : markShown(job, owed.shownAt)
-  return owed.fundedAt === undefined ? seen : markFunded(seen, owed.fundedAt)
+  return owed.fundedAt === undefined ? job : markFunded(job, owed.fundedAt)
 }
 
 /**
@@ -495,12 +482,6 @@ export function sipaDepositTransition(
       next.pendingSweeps = unclaimed(next, record.pendingSweeps)
       return newer ? next : stampTerminal(next, now)
     }
-    case "shown": {
-      const job = record.broadcast && markShown(record.broadcast, event.at)
-      const restamped = isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : record
-      const next = job !== record.broadcast ? { ...restamped, broadcast: job } : restamped
-      return next === record ? undefined : next
-    }
     case "fundingSent": {
       const defined = Object.entries(event.fields).filter(([, v]) => v !== undefined)
       const job = record.broadcast && markFunded(record.broadcast, now)
@@ -574,13 +555,6 @@ export function maybeMisfiled(record: SipaDeposit | null | undefined): record is
   )
 }
 
-/**
- * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
- * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
- * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
- * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
- * advanced phase) shows the row.
- */
 export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
   return (
     (record.phase === "broadcast" || record.phase === "resolved") &&

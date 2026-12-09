@@ -84,7 +84,6 @@ const lint = migrated({
     "test/features/receive/watchRequestPayment.test.ts",
     "test/features/deposit/fundDeposit.test.ts",
     "test/features/deposit/sipa/sipaSlots.test.ts",
-    "test/features/deposit/sipa/sipaPoolRefill.test.ts",
     "test/features/broadcasts/slotExecutorLanded.test.ts",
     "test/features/withdraw/rescanWithdrawals.test.ts",
     "test/features/withdraw/withdrawRecipient.test.ts",

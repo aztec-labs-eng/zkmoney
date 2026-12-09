@@ -1223,9 +1223,11 @@ async function registrationPublish(
   const address = record.sipaAddress.toLowerCase()
   const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
   await store.ready
+  // The claim's burn funds the address, so the broadcast it carries publishes the sweep.
   const own = ownBroadcast(deps.session, address, {
     kind: "registration",
     source: { type: "registration", account: record.account },
+    fundedAt: deps.session.page.now(),
   })
   try {
     await within(broadcastAttemptEnded(store.view, address), "registration publish", {

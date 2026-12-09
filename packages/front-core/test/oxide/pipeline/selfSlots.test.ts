@@ -61,10 +61,13 @@ function scanOn(w: PipelineWorld, today: number) {
   })
 }
 
-/** Slots 0 to 3 of `day` published; slot 4, past the base window, shown, never published, paid. */
+/** A slot past the base window, which only the published slots 0 to 3 bring into reach. */
+const LOST = SELF_SLOTS.lookahead + 1
+
+/** Slots 0 to 3 of `day` published; slot `LOST` shown, never published, paid. */
 async function lostSlot(w: PipelineWorld, day: number) {
   for (const slot of [0, 1, 2, 3]) (await ownSlot(w, day, slot)).publish()
-  const lost = await ownSlot(w, day, 4)
+  const lost = await ownSlot(w, day, LOST)
   w.pay(lost.address, 25n * 10n ** 18n)
   return lost
 }
@@ -82,14 +85,15 @@ describe("the self window", () => {
     const result = await scanOn(w, shown + 1)
 
     expect(result.resolverFunded).toBe(1)
-    expect(w.l1.count({})).toBe(plain.l1.count({}))
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    // The window's addresses fill a second balance read, and cost nothing else.
+    expect(w.l1.count({})).toBe(plain.l1.count({}) + 1)
+    expect(w.l1.count({ fn: "aggregate3" })).toBe(2)
     expect(await w.get(lost.address)).toMatchObject({
       messageSecret: lost.salt.toString(),
       recipientHash: lost.commitment,
       amount: "25",
       tokenAddress: DAI,
-      slot: { day: shown, nonce: selfSipaNonce(4) },
+      slot: { day: shown, nonce: selfSipaNonce(LOST) },
       broadcast: { kind: "deposit", source: { type: "slot" }, state: "queued" },
     })
     expect((await w.get(lost.address))!.broadcast!.fundedAt).toBeDefined()
@@ -179,14 +183,16 @@ describe("the pasted-address search", () => {
     for (const slot of [0, 1]) await w.saved(await ownSlot(w, today - 60, slot))
     const published = await Promise.all([2, 3].map((slot) => ownSlot(w, today - 60, slot)))
     const salts = new Set(published.map((p) => p.salt.toString()))
-    const pasted = await ownSlot(w, today - 60, 6)
+    // In reach of published slot 3, out of reach of recorded slot 1.
+    const slot = 3 + SELF_SLOTS.lookahead
+    const pasted = await ownSlot(w, today - 60, slot)
     const records = await w.records()
     const search = (fromDay: number, known: ReadonlySet<string> = salts) =>
       findOwnSlot(keysOf(w), deployment, pasted.address, records, known, fromDay, today)
 
     expect(await search(today - 90)).toMatchObject({
       day: today - 60,
-      nonce: selfSipaNonce(6),
+      nonce: selfSipaNonce(slot),
       messageSecret: pasted.salt.toString(),
     })
     expect(w.l1.count({})).toBe(0)

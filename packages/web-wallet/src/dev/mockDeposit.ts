@@ -48,7 +48,6 @@ export type BridgeStatus = BridgeInRecord["status"]
 
 type AddressPhase =
   | "creating"
-  | "capped"
   | "ready"
   | "waiting"
   | "read-error"
@@ -153,7 +152,6 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
     aboutLimits: "capacity",
   },
   "address-creating": address("creating"),
-  "address-capped": address("capped"),
   "address": address("ready"),
   "address-withheld": { ...address("ready"), withheld: true },
   "address-waiting": address("waiting"),

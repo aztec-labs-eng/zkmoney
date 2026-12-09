@@ -4,15 +4,11 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   isTagPresentationPending,
   memoryStore,
-  unresolvedSendState,
-  userFlowActive,
   type DepositDisplayFacts,
   type DepositTokenOption,
   type IdentityView,
-  type ProvingState,
   type QueryEntry,
   type ReadonlyStore,
-  type RecordSet,
   type RegistrationReads,
   type SipaDeposit,
   type UnresolvedSend,
@@ -37,7 +33,7 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
-import { selectDemoAddress, selectDepositHold, selectPoolRead } from "./depositScreenView"
+import { selectDemoAddress } from "./depositScreenView"
 import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
 
@@ -83,10 +79,6 @@ export interface DepositScreenDeps {
   sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
-  /** The page's proofs: the pool is not read while a user flow runs. */
-  prover: ReadonlyStore<ProvingState>
-  /** The saved send that holds new funding. */
-  holds: ReadonlyStore<RecordSet<UnresolvedSend>>
 }
 
 export interface DepositScreenFlow {
@@ -150,8 +142,6 @@ export function openDepositScreenFlow(
     registrations,
     sipaAddresses,
     demoDepositAddress,
-    prover,
-    holds,
   }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
@@ -166,12 +156,7 @@ export function openDepositScreenFlow(
       addresses: (!claiming() && sipaAddresses) || undefined,
     }
   }
-  const handOut = openDepositHandOutFlow(
-    () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
-    source,
-    records,
-    platform,
-  )
+  const handOut = openDepositHandOutFlow(source, platform)
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
   let screen: AbortSignal | undefined
@@ -231,12 +216,12 @@ export function openDepositScreenFlow(
     const s = state.get()
     if (s.sheet?.kind !== "address") return
     const address = shown()
-    const { running, capped } = handOut.state.get()
-    const holding = s.start?.address === "creating" || s.start?.address === "capped"
-    if (!address) return void (!running && !capped && !holding && shut("address"))
+    const { running } = handOut.state.get()
+    const holding = s.start?.address === "creating"
+    if (!address) return void (!running && !holding && shut("address"))
     if (target.get() || reported.has(address.address)) return
     reported.add(address.address)
-    platform.telemetry.event("deposit_address_shown", { address_source: address.source })
+    platform.telemetry.event("deposit_address_shown", { address_source: "derived" })
   }
 
   const watched = () => {
@@ -296,24 +281,6 @@ export function openDepositScreenFlow(
     }
   }
 
-  /** What this start last decided the pool read under: it asks again only when one changes. */
-  let poolAsked: (Pick<HandOutSource, "handle" | "addresses"> & { opens: boolean }) | undefined
-  /**
-   * Reads the pool once the screen may, and again when the account or its address source changes
-   * while it may: `handOut` joins a read in flight.
-   */
-  const readPool = () => {
-    const { handle, addresses } = source()
-    const saved = unresolvedSendState(holds.get())
-    const { hold } = selectDepositHold(state.get(), saved, records.get().records)
-    const busy = userFlowActive(prover.get())
-    const opens = selectPoolRead(state.get(), handOut.state.get(), shown(), busy, hold)
-    const asked = poolAsked
-    if (asked?.opens === opens && asked.handle === handle && asked.addresses === addresses) return
-    poolAsked = { opens, handle, addresses }
-    if (opens) void handOut.handOut(0)
-  }
-
   const shut = (kind: DepositSheet["kind"]) => {
     if (kind === "address") dropHandOff()
     dispatch({ type: "shut", kind })
@@ -327,14 +294,12 @@ export function openDepositScreenFlow(
     quote,
     start(signal) {
       screen = signal
-      poolAsked = undefined
       handOut.start(signal)
       settle()
       sheet()
       look(false)
       follow()
       followQuote()
-      readPool()
       const offs = [
         state.subscribe(followQuote),
         owed.subscribe(followQuote),
@@ -346,9 +311,6 @@ export function openDepositScreenFlow(
         records.subscribe(watch),
         passedAt.subscribe(() => look(true)),
         owed.subscribe(follow),
-        ...[state, handOut.state, target, records, holds, prover, identity, registrations.view].map(
-          (store) => store.subscribe(readPool),
-        ),
       ]
       signal.addEventListener("abort", () => {
         for (const off of offs) off()

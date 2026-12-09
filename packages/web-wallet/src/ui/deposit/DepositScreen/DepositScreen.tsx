@@ -23,9 +23,9 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { ContactRow, GradientText, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
+import { broadcastOpen } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
 import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -243,8 +243,6 @@ function DepositScreenBody({
         registrations: session.registrations,
         sipaAddresses: session.sipaAddresses,
         demoDepositAddress: session.demoDepositAddress,
-        prover: session.page.prover.state,
-        holds: session.unresolvedSends.view,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
         // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
         initial: depositScreenStart(start, {
@@ -274,14 +272,11 @@ function DepositScreenBody({
   const target = useStore(steps.target)
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
-  // A start that holds the address back as creating or capped.
-  const seededAddress = opening?.address
-  const heldBack = seededAddress === "creating" || seededAddress === "capped"
+  const heldBack = opening?.address === "creating"
   // A demo page's fixture address stands in for a derived one.
   const demo = selectDemoAddress(session.demoDepositAddress, screen, handle, claiming)
   const deposit = handedOut.address ?? demo
   const generating = !!handedOut.running || heldBack
-  const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
   const withheld = !!shown?.withheld
   const paused = !!shown?.paused
@@ -792,10 +787,9 @@ function DepositScreenBody({
       phase={phase}
       address={shown?.address}
       paymentUri={paymentUri}
-      publishing={!!shown?.publishing}
+      publishing={!!shown?.publishing || broadcastOpen(shownRecord?.broadcast)}
       withheld={withheld}
       paused={paused}
-      creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
       canCopy={ready}
       copied={screen.copied}
       onCopy={copyAddress}

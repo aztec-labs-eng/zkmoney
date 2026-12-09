@@ -103,9 +103,6 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
-  // Proposed copy, pending review.
-  "deposit.addressesPublishing":
-    "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",

@@ -220,9 +220,9 @@ function page(
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("sipaBroadcasts", () => {
-  it("sends one broadcast at a time, registration first, then funded, shown and pool", async () => {
+  it("sends one broadcast at a time, registration first, then funded, then the rest", async () => {
     const p = page()
-    await p.owe(1, slot(1, { kind: "pool" }))
+    await p.owe(1)
     await p.owe(2)
     await p.owe(3, slot(3, { fundedAt: 3 }))
     await p.owe(4, { ...registration })
@@ -231,7 +231,7 @@ describe("sipaBroadcasts", () => {
     // Undecided on chain: nothing else is sent over it.
     expect(p.prover.sent).toEqual([address(4)])
     await p.drain()
-    expect(p.prover.sent).toEqual([address(4), address(3), address(2), address(1)])
+    expect(p.prover.sent).toEqual([address(4), address(3), address(1), address(2)])
     expect([1, 2, 3, 4].every((n) => p.job(n)?.state === "landed")).toBe(true)
   })
 
@@ -367,16 +367,16 @@ describe("sipaBroadcasts", () => {
     expect(p.job(1)?.state).toBe("landed")
   })
 
-  it("starts nothing while the user's own transaction runs, and runs a pool fill as an Operation too", async () => {
+  it("starts nothing while the user's own transaction runs, and runs a broadcast as an Operation", async () => {
     let userBusy = true
     const p = page({ busy: () => userBusy })
-    await p.owe(1, slot(1, { kind: "pool" }))
+    await p.owe(1)
     await p.owe(2)
     await p.drain()
     expect(p.prover.sent).toEqual([])
     userBusy = false
     await p.drain()
-    expect(p.prover.sent).toEqual([address(2), address(1)])
+    expect(p.prover.sent).toEqual([address(1), address(2)])
     expect(p.operation(1)).toMatchObject({ state: "settled", resumable: true })
   })
 
@@ -490,19 +490,6 @@ describe("sipaBroadcasts", () => {
     await p.drain()
     expect(p.job(1)?.state).toBe("landed")
     expect(p.prover.sent).toEqual([])
-  })
-
-  it("tells the owner of a pool fill shown while the chain was being asked that it was shown", async () => {
-    const p = page()
-    await p.owe(1, slot(1, { kind: "pool" }))
-    await p.runtime.wake(p.broadcasts.task)
-    const txHash = p.operation(1)!.txHash!
-    chain.state = async () => {
-      await p.store.apply(address(1), { type: "shown", at: clock })
-      return "included"
-    }
-    await p.runtime.wake(p.broadcasts.task)
-    expect(p.prover.recorded[0]).toMatchObject({ kind: "deposit", shownAt: clock, txHash })
   })
 
   it("fails an attempt whose hash its Operation cannot hold, before the node takes the tx", async () => {

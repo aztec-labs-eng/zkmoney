@@ -72,32 +72,10 @@ export function selectDemoAddress(
   handle: string | undefined,
   claiming: boolean,
 ): ShownAddress | undefined {
-  const heldBack = s.start?.address === "creating" || s.start?.address === "capped"
-  return demoDepositAddress && !heldBack && !claiming && handle
+  return demoDepositAddress && s.start?.address !== "creating" && !claiming && handle
     ? demoDepositAddress(handle)
     : undefined
 }
-
-/**
- * Whether the screen reads the pool for an address nobody was shown: nothing shows, none was
- * refused or failed, and no user flow or send that may still land holds new funding. The coin row
- * derives a fresh one. While a sent deposit's detail is open, the next address waits for the user
- * to come back to the sheet.
- */
-export const selectPoolRead = (
-  s: Pick<DepositScreenState, "sheet" | "start">,
-  handOut: { capped: boolean; failed: boolean },
-  shown: ShownAddress | undefined,
-  busy: boolean,
-  hold: UnresolvedSendState,
-): boolean =>
-  !shown &&
-  !handOut.capped &&
-  s.start?.address !== "capped" &&
-  !handOut.failed &&
-  !busy &&
-  s.sheet?.kind !== "sent" &&
-  hold.status === "none"
 
 /**
  * What the screen shows of its quote. A read on its way shows as pending, over a failure too, and a

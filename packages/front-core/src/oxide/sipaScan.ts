@@ -15,9 +15,11 @@
  * The first `Transfer(to = sipa)` stamps the funding attribution (funder address + tx).
  *
  * Every known SIPA is observed every pass, settled or not, since a claimed SIPA can be paid again;
- * claims dedup by inbox index. The relayer sweeps an address once per publish, so new funds on a
- * claimed SIPA reopen its record and owe its broadcast again, as does a sweep the relayer left
- * overdue; an address that is not resweepable can only be recovered. A funded SIPA whose balance
+ * claims dedup by inbox index. A sweep is broadcast only once its funds arrived, so one of the
+ * account's own addresses owes its broadcast when the pass first sees it funded. The relayer sweeps
+ * an address once per publish, so new funds on a claimed SIPA reopen its record and owe its
+ * broadcast again, as does a sweep the relayer left overdue; an address that is not resweepable
+ * can only be recovered. A funded SIPA whose balance
  * is at or below the deposit floor — the relayer's sweep fee — can never be swept, so it flips to
  * `recoverable`, surfacing the `recoverERC20` exit.
  *
@@ -1807,7 +1809,7 @@ async function scanOne(due: DueScan): Promise<void> {
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
-      await republishIfOverdue(deps, run, sipaAddress)
+      await publishFunded(deps, run, sipaAddress)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
@@ -2046,25 +2048,35 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): SipaObservatio
   return patch
 }
 
-/** The L2 block a broadcast owed again must land from; undefined, for a later pass, if unread. */
+/**
+ * The first L2 block a broadcast owed now can land in, past the head: the head's block may hold the
+ * address's earlier broadcast. Undefined, for a later pass, if unread.
+ */
 async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
-  const block = await bestEffort("unknown", run.l2Head())
-  if (block === undefined) run.incomplete()
-  return block
+  const head = await bestEffort("unknown", run.l2Head())
+  if (head === undefined) run.incomplete()
+  return head === undefined ? undefined : head + 1
 }
 
 /**
- * Owes a funded SIPA's broadcast again when the relayer has left it unswept past
- * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it.
+ * Owes a funded SIPA's broadcast. A sweep is broadcast only once its funds arrived, so an address
+ * owes it at once while nothing published its sweep: one of the account's own that has no
+ * broadcast, or one whose broadcast was owed before its funds were seen. A broadcast in flight is
+ * asked once it lands. Any other address owes it again when the relayer has left it unswept past
+ * `SWEEP_OVERDUE_MS`: it dropped the operation or never had it.
  */
-async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
+async function publishFunded(deps: PassDeps, run: SyncRunContext, sipa: Address) {
   const record = deps.store.get(sipa)
-  if (deps.republishes === false || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
-  if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
+  if (deps.republishes === false || !record) return
+  const job = record.broadcast
+  const inFlight = job?.state === "proving" || job?.state === "sent"
+  const unswept = job ? !inFlight && job.fundedAt === undefined : !!record.slot
+  const asked = record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS
+  if (!unswept && (asked || run.now - record.startTime < SWEEP_OVERDUE_MS)) return
   const sinceBlock = await republishFrom(run)
   if (sinceBlock === undefined) return
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
-  deps.store.apply(sipa, { type: "republishDue", at: run.now })
+  if (!unswept) deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
 }
 

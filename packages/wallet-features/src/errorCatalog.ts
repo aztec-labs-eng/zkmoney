@@ -316,7 +316,6 @@ export const errorCatalog = {
   "deposit.claimUnfinished": failure,
   "deposit.addressRetired": { ...failure, words: copy["deposit.addressRetired"] },
   "deposit.addressUnpublished": { ...failure, words: copy["deposit.addressUnpublished"] },
-  "deposit.addressesPublishing": { ...failure, words: copy["deposit.addressesPublishing"] },
   "deposit.belowFee": { ...failure, words: copy["deposit.belowFee"] },
   "bridge.belowFee": { ...failure, words: copy["bridge.belowFee"] },
   "bridge.quoteFailed": { ...failure, words: copy["bridge.quoteFailed"] },

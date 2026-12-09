@@ -89,7 +89,8 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
   [
     "broadcastRepublish",
     { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
-    (from) => (from === "landed" ? "queued" : from === "none" ? undefined : from),
+    // One in flight may carry no sweep, so it stays unmarked and is asked again once it lands.
+    (from) => (from === "landed" || from === "queued" ? "queued" : undefined),
   ],
 ]
 
@@ -122,19 +123,12 @@ describe("sipaDepositTransition: broadcasts", () => {
       NOW,
     )
     expect(sent?.broadcast).toMatchObject({ state: "sent", operationId: "op" })
-    const pool = record(job("queued", { kind: "pool", failures: 3, retryAt: NOW + 9 }))
-    const shown = sipaDepositTransition(
-      pool,
-      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, shownAt: 5, fundedAt: 6 } },
+    const funded = sipaDepositTransition(
+      record(job("queued", { failures: 3, retryAt: NOW + 9 })),
+      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, fundedAt: 6 } },
       NOW,
     )
-    expect(shown?.broadcast).toMatchObject({
-      kind: "deposit",
-      shownAt: 5,
-      fundedAt: 6,
-      failures: 0,
-      retryAt: undefined,
-    })
+    expect(funded?.broadcast).toMatchObject({ fundedAt: 6, failures: 3, retryAt: undefined })
   })
 
   it("backs a failure off longer each time, and a retry clears it while queued", () => {
@@ -197,12 +191,7 @@ describe("sipaDepositTransition: broadcasts", () => {
     ).toBeUndefined()
   })
 
-  it("makes a shown pool broadcast the user's, and funds move an owed slot to the front", () => {
-    const pool = record(job("queued", { kind: "pool", failures: 2, retryAt: NOW + 9 }))
-    expect(sipaDepositTransition(pool, { type: "shown", at: NOW }, NOW)).toMatchObject({
-      startTime: NOW,
-      broadcast: { kind: "deposit", shownAt: NOW, failures: 0, retryAt: undefined },
-    })
+  it("moves an owed slot to the front once funds arrive", () => {
     const funded = sipaDepositTransition(
       record(job("queued", { retryAt: NOW + 9 })),
       { type: "observed", fields: { amount: "1.5" } },

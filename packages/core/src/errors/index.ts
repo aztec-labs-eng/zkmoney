@@ -287,8 +287,6 @@ export type ErrorCode =
   | "deposit.claimUnfinished"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
-  /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
-  | "deposit.addressesPublishing"
   | "deposit.belowFee"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"

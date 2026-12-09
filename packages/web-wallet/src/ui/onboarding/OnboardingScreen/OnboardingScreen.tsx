@@ -344,7 +344,7 @@ export function OnboardingScreen({
   const depositAdmitted = useDepositAdmission(rendered, record)
   const refunded = useRegistrationRefunded(rendered, record)
   // What this address replaced, off its own record: a refunded predecessor, and whether one took
-  // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
+  // the account's broadcast rail, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted

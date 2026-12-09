@@ -104,11 +104,6 @@ const TABLE: [
   ],
   ["claimLanded", { type: "claimLanded", inboxIndex: "7", at: NOW }, (from) => from],
   ["claimed", { type: "claimed", sweep: sweep("7") }, () => "claimed"],
-  [
-    "shown",
-    { type: "shown", at: NOW },
-    (from) => (from === "broadcast" || from === "resolved" ? from : undefined),
-  ],
   ["fundingSent", { type: "fundingSent", fields: { fundingTxHash: HASH } }, (from) => from],
   [
     "sweepSent",
@@ -149,7 +144,6 @@ describe("sipaDepositTransition", () => {
       networkId: NETWORK.toLowerCase(),
       endTime: NOW,
     })
-    expect(sipaDepositTransition(undefined, { type: "shown", at: NOW }, NOW)).toBeUndefined()
     expect(() =>
       sipaDepositTransition(
         undefined,
@@ -251,15 +245,12 @@ describe("sipaDepositTransition", () => {
     expect(sipaDepositTransition(swept, { type: "misfiled" }, NOW)).toBeUndefined()
   })
 
-  it("sets a sweep's hash once, and restarts only an unfunded record's clock", () => {
+  it("sets a sweep's hash once", () => {
     const sent = sipaDepositTransition(record(), { type: "sweepSent", txHash: HASH }, NOW)!
     expect(sent).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
     expect(
       sipaDepositTransition(sent, { type: "sweepSent", txHash: OTHER_HASH }, NOW),
     ).toBeUndefined()
-    expect(sipaDepositTransition(record(), { type: "shown", at: NOW }, NOW)?.startTime).toBe(NOW)
-    const funded = record({ amount: "5" })
-    expect(sipaDepositTransition(funded, { type: "shown", at: NOW }, NOW)).toBeUndefined()
   })
 
   it("stamps a funding transfer without blanking a stored field, and only onto a record", () => {

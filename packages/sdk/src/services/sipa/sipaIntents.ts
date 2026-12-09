@@ -633,10 +633,6 @@ async function predictTypedSipa(
   return predictSIPA(publicClient, sipaFactory, deployArgs)
 }
 
-/**
- * Publish a SIPA with one sweep operation per route, deploying it first when it has no code. A relayer never rewrites
- * an operation, so a token without a route is never swept.
- */
 export function buildSipaSweepBroadcasts(
   notifier: SipaNotifier,
   broadcaster: SipaOperationBroadcaster,
@@ -665,13 +661,11 @@ export function buildSipaSweepBroadcasts(
     }
     byToken.set(route.token.toLowerCase(), known ?? route)
   }
-  const routes = [...byToken.values()]
-  if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
   return buildSipaBroadcast(
     notifier,
     broadcaster,
     params,
-    routes.map(({ token, depositSubsidy }) => {
+    [...byToken.values()].map(({ token, depositSubsidy }) => {
       const sweep = {
         sipa: params.sipa,
         sweepArgs: {
@@ -685,10 +679,7 @@ export function buildSipaSweepBroadcasts(
           params.chainId,
           EthAddress.fromString(token),
         ).toString() as Address,
-        condition: L1OperationCondition.balance(
-          EthAddress.fromString(token),
-          EthAddress.fromString(params.sipa),
-        ),
+        condition: L1OperationCondition.immediate(),
       }
       return params.deployed
         ? buildSipaSweepOperation(sweep)
