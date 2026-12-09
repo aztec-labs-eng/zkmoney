@@ -79,14 +79,19 @@ resource "aws_iam_role_policy" "task" {
 # registered outside Terraform); Terraform owns the rest of the task
 # definition. Reading the deployed image back means applies never regress
 # the service to a stale var.image pin.
-data "aws_ecs_task_definition" "deployed" {
-  count           = var.track_deployed_image ? 1 : 0
-  task_definition = local.full_name # family -> latest ACTIVE revision
+#
+# The image is the one the service runs, not the family's latest revision: a
+# roll registers its revision before the migration and the rollout, so when
+# either fails the latest revision is an image that never ran.
+data "aws_ecs_service" "deployed" {
+  count        = var.track_deployed_image ? 1 : 0
+  cluster_arn  = var.ecs_cluster_arn
+  service_name = local.full_name
 }
 
 data "aws_ecs_container_definition" "deployed" {
   count           = var.track_deployed_image ? 1 : 0
-  task_definition = data.aws_ecs_task_definition.deployed[0].arn
+  task_definition = data.aws_ecs_service.deployed[0].task_definition
   container_name  = var.name
 }
 
