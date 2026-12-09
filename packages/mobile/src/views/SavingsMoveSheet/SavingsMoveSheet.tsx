@@ -164,7 +164,7 @@ export function SavingsMoveSheet({
     sends.clear()
     setStep("amount")
   }
-  const request = moveRequest(ask, quote, acceptedFor)
+  const request = quoted.fresh ? moveRequest(ask, quote, acceptedFor) : undefined
   const onConfirm = () => {
     if (!request) return
     setReviewed(quote)
