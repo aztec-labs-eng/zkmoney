@@ -383,7 +383,7 @@ export function Root({
 
   /**
    * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
-   * opens the account and claims the tag. The new account lands on Accounts. Wallet's setup card
+   * opens the account and claims the tag. The new account lands on Accounts, whose setup card
    * offers Add money for the first deposit, which registers the tag, and so does Receive. A try that
    * failed goes on from where it stopped.
    */
@@ -947,6 +947,22 @@ export function Root({
                   account={account}
                   hidden={hidden}
                   onHide={onHide}
+                  notice={
+                    tag && !page.notice ? (
+                      <>
+                        {unfunded(state?.account) && (
+                          <SetupCard
+                            engine={engine}
+                            tag={tag}
+                            onAddMoney={() => open("addFunds")}
+                          />
+                        )}
+                        {tagReady && (
+                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
+                        )}
+                      </>
+                    ) : null
+                  }
                   guest={page.guest}
                   receive={page.receive}
                   send={page.send}
@@ -968,16 +984,6 @@ export function Root({
                       <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
-                        {tag && unfunded(state?.account) ? (
-                          <SetupCard
-                            engine={engine}
-                            tag={tag}
-                            onAddMoney={() => open("addFunds")}
-                          />
-                        ) : null}
-                        {tag && tagReady ? (
-                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                        ) : null}
                         {engine.demo && <DemoNotice />}
                         {account?.feesTooHigh && <FeesNotice />}
                         <PaymentNotice
