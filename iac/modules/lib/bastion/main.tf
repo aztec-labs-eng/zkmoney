@@ -115,4 +115,7 @@ resource "aws_instance" "this" {
   EOF
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-bastion" })
+
+  # The AMI parameter tracks the latest AL2023 release; following it would replace the bastion.
+  lifecycle { ignore_changes = [ami] }
 }
