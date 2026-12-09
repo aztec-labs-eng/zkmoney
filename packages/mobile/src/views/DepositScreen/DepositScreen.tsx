@@ -32,7 +32,7 @@ interface Props {
   token: DepositToken
   /** Back to Add money, where the token was picked. */
   onBack(): void
-  /** Back to wallet, once the deposit is on its way. */
+  /** Back to the tab Add money opened over, once the deposit is on its way. */
   onWallet(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string

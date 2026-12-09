@@ -14,7 +14,7 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in, a payment or the account's setup says, under Receive and Send. */
+  /** What the way in or a payment says, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean

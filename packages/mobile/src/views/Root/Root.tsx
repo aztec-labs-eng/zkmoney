@@ -239,8 +239,8 @@ export function Root({
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
-   * The @tag of the account Wallet last showed with no money: once its first money arrives, Wallet
-   * says the @tag is theirs, until dismissed.
+   * The @tag of the account last seen with no money: once its first money arrives, Accounts says
+   * the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
   /** The token the deposit address page takes. */
@@ -403,6 +403,14 @@ export function Root({
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
+
+  const awaitingDeposit = unfunded(state?.account)
+  useEffect(() => {
+    // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
+    // open, as the setup card on Accounts does while it shows.
+    if (!awaitingDeposit) return
+    return engine.store("deposits").subscribe(() => {})
+  }, [engine, awaitingDeposit])
 
   useEffect(() => {
     const before = posted.current
@@ -1090,7 +1098,7 @@ export function Root({
                   engine={engine}
                   token={depositToken}
                   onBack={() => open("addFunds")}
-                  onWallet={() => open("wallet")}
+                  onWallet={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
               )}
