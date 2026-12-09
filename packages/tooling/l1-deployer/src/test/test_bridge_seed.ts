@@ -147,11 +147,12 @@ test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or
     );
 });
 
-// The current revisions of two bridges, as dev and staging hold them: their fixed values and anchors include the seed
-// of Oxide that their first revision republished.
+// The current revisions of three bridges, as dev, staging and prod hold them: their fixed values and anchors include
+// the seed of Oxide that their first revision republished.
 const receipts = [
   ['v6-dev', 'brg-dai-globals', 'efee1c08b1205e078c9ad71f9a5efb72f9e825195f3dd21801a9a504ada6eb6d'],
   ['v6-staging', 'brg-tst-v6b', 'aa8b2c365eccebe0be9ad8ab1a83d16f440bfc76b722263e90af56e271d3bfbf'],
+  ['v6-prod', 'brg-dai-v6', 'a971934751dd7b025277e35f01e1830a8cfd722307761615ba3d8537fe8d4760'],
 ] as const;
 
 test('a bridge whose receipt holds a republished seed keeps it, so a run needs no new bridge ID', () => {
