@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
+  ActivityItem,
   EngineContacts,
   NotificationItem,
   RequestNotice,
@@ -8,6 +9,7 @@ import type {
 import {
   listed,
   notificationMark,
+  openedRow,
   requestWords,
   unreadCount,
   unseenRequest,
@@ -114,4 +116,52 @@ test("words a request with the name the person saved its sender under, else thei
     requestWords(notice({ tag: "Ada" }), contacts).description,
     "Ada asked you for $25.00",
   )
+})
+
+test("an entry opens the Activity row the web's bell opens, and none Activity doesn't list", () => {
+  const HASH = `0x${"ab".repeat(32)}`
+  const ADDRESS = `0x${"Cd".repeat(20)}`
+  const base = { ts: 1, pending: false, title: "x", amount: "$5" }
+  const tx = (hash: string) => ({ tx: { hash, url: `https://explorer/${hash}` } })
+  const rows: ActivityItem[] = [
+    {
+      ...base,
+      id: HASH,
+      direction: "out",
+      kind: "transfer",
+      state: "success",
+      counterparty: {},
+      ...tx(HASH),
+    },
+    { ...base, id: ADDRESS, direction: "in", kind: "deposit", ...tx(`0x${"01".repeat(32)}`) },
+    { ...base, id: `${ADDRESS}:2`, direction: "in", kind: "deposit" },
+    { ...base, id: "w1", direction: "out", kind: "withdrawal", state: "failed", address: "0xe" },
+    {
+      ...base,
+      id: "move:m1",
+      direction: "out",
+      kind: "savingsMove",
+      move: "in",
+      state: "done",
+      savings: { title: "x", amount: "+$5" },
+      ...tx(`0x${"0f".repeat(32)}`),
+    },
+    { ...base, id: "r1", direction: "in", kind: "request", paid: false, link: true },
+  ]
+  const opened = (opens: NotificationItem["opens"]) => openedRow(opens, rows)?.id
+  // A hash in either case finds its transaction's row.
+  assert.equal(opened({ tx: HASH.toUpperCase().replace("0X", "0x") }), HASH)
+  // A deposit by its address in any case, and a later payment by its index.
+  assert.equal(opened({ deposit: ADDRESS.toLowerCase() }), ADDRESS)
+  assert.equal(opened({ deposit: `${ADDRESS.toLowerCase()}:2` }), `${ADDRESS}:2`)
+  // A payment no longer listed apart is the address's own row now.
+  assert.equal(opened({ deposit: `${ADDRESS.toLowerCase()}:7` }), ADDRESS)
+  assert.equal(opened({ deposit: `0x${"99".repeat(20)}` }), undefined)
+  // A withdrawal by its id, before its burn has a hash; a Savings move by its burn.
+  assert.equal(opened({ withdrawal: "w1" }), "w1")
+  assert.equal(opened({ withdrawal: "burn-of-m1", tx: `0x${"0F".repeat(32)}` }), "move:m1")
+  assert.equal(opened({ withdrawal: "group-leg" }), undefined)
+  assert.equal(opened({ request: "r1" }), "r1")
+  assert.equal(opened({ request: "r2" }), undefined)
+  assert.equal(opened(undefined), undefined)
 })

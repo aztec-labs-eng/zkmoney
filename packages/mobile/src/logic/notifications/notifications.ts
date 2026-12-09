@@ -1,7 +1,9 @@
 import type {
+  ActivityItem,
   EngineContacts,
   EngineNotifications,
   NotificationItem,
+  NotificationOpens,
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
 import type { IconName, NotificationRowProps } from "@obsidion/mobile-ds"
@@ -49,6 +51,37 @@ export const unreadCount = (notifications: EngineNotifications | undefined) =>
  */
 export const unseenRequest = (notifications: EngineNotifications | undefined, id: string) =>
   !!notifications?.requests.some((r) => r.requestId === id && !r.read)
+
+/**
+ * The Activity row an entry opens, as the web's bell finds it, or none while Activity doesn't list
+ * it. A deposit's later payment falls back to the address's own row, which stands in for it once it
+ * is no longer listed apart.
+ */
+export function openedRow(
+  opens: NotificationOpens | undefined,
+  items: readonly ActivityItem[],
+): ActivityItem | undefined {
+  if (!opens) return undefined
+  const byTx = (hash: string) =>
+    items.find(({ tx }) => tx?.hash.toLowerCase() === hash.toLowerCase())
+  if ("deposit" in opens) {
+    const id = opens.deposit.toLowerCase()
+    const [address] = id.split(":")
+    const deposits = items.filter((row) => row.kind === "deposit")
+    return (
+      deposits.find((row) => row.id.toLowerCase() === id) ??
+      deposits.find((row) => row.id.toLowerCase() === address)
+    )
+  }
+  if ("withdrawal" in opens) {
+    const row = items.find((row) => row.kind === "withdrawal" && row.id === opens.withdrawal)
+    return row ?? (opens.tx === undefined ? undefined : byTx(opens.tx))
+  }
+  if ("request" in opens) {
+    return items.find((row) => row.kind === "request" && row.id === opens.request)
+  }
+  return byTx(opens.tx)
+}
 
 /** A row of the list: a bell entry, or a request a contact sent or their reminder of it. */
 export type Listed =

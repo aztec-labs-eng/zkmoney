@@ -9,7 +9,7 @@ import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
-import { unseenRequest } from "../../logic/notifications/notifications"
+import { openedRow, unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -1061,9 +1061,7 @@ export function Root({
                   onShown={onNotificationsShown}
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row opens is opened.
-                    const row =
-                      item.txHash &&
-                      account.activity?.items.find(({ tx }) => tx?.hash === item.txHash)
+                    const row = openedRow(item.opens, account.activity?.items ?? [])
                     if (!row) return undefined
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })

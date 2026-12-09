@@ -108,8 +108,10 @@ export type * from "./protocol/withdraw"
  * Version 34 was held by an open PR when it landed.
  * Version 38 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
  * payment, and a payment's `move`.
+ * Version 39 names the Activity row a notification opens, `opens`, in place of its `txHash`: a
+ * deposit's, a withdrawal's or a request link's row as well as a transaction's.
  */
-export type ProtocolVersion = 38
+export type ProtocolVersion = 39
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

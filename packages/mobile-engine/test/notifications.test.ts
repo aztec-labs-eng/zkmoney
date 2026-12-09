@@ -39,7 +39,7 @@ const receive = (target: NotificationEntry["target"]): NotificationEntry => ({
 })
 
 describe("notificationItem", () => {
-  it("words an entry as the web's bell does, and names the transaction its row opens", () => {
+  it("words an entry as the web's bell does, and names the row it opens by its transaction", () => {
     const entry = receive({ type: "transfer.txDetail", txHash: HASH })
     expect(notificationItem(entry)).toEqual({
       id: entry.id,
@@ -49,22 +49,36 @@ describe("notificationItem", () => {
       icon: "arrow.down.left",
       pending: false,
       read: false,
-      txHash: HASH,
+      opens: { tx: HASH },
     })
   })
 
-  it("names a withdrawal's L2 transaction", () => {
-    const target = {
-      type: "bridge.txDetail",
-      bridgeKind: "withdrawal",
-      sourceId: "w1",
-      l2TxHash: HASH,
-    } as const
-    expect(notificationItem(receive(target)).txHash).toBe(HASH)
+  it("names a deposit's row by its address and payment, as the web opens it", () => {
+    const target = { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "0xab:3" } as const
+    expect(notificationItem(receive(target)).opens).toEqual({ deposit: "0xab:3" })
   })
 
-  it("names no transaction for an entry that opens none", () => {
-    expect(notificationItem(receive({ type: "migration.run" }))).not.toHaveProperty("txHash")
+  it("names a withdrawal's row by its id, and its burn once mined", () => {
+    const target = { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" } as const
+    expect(notificationItem(receive(target)).opens).toEqual({ withdrawal: "w1" })
+    expect(notificationItem(receive({ ...target, l2TxHash: HASH })).opens).toEqual({
+      withdrawal: "w1",
+      tx: HASH,
+    })
+  })
+
+  it("names a request link's row by the request", () => {
+    const target = { type: "request.share", requestId: "r1" } as const
+    expect(notificationItem(receive(target)).opens).toEqual({ request: "r1" })
+  })
+
+  it.each([
+    { type: "migration.run" },
+    { type: "upgrade.run", run: "runs/1" },
+    { type: "bridgeIn.detail", id: HASH },
+    { type: "transfer.pending" },
+  ] as const)("names no row for an entry the app has none for: $type", (target) => {
+    expect(notificationItem(receive(target))).not.toHaveProperty("opens")
   })
 })
 
