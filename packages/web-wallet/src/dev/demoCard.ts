@@ -159,7 +159,7 @@ export function demoCard(state: DemoCardState, { now }: { now: () => number }): 
         : state === "cancelled"
         ? { available: cents(1_200n), held: 0n }
         : { available: cents(41_260n), held: cents(3_740n) }
-    vaults.set(OLD_CARD, { set: true, ...funded })
+    vaults.set(OLD_CARD, { set: true, cardCredit: 0n, ...funded })
   }
   const history = new Map<string, CardTransactionDetails[]>([
     [OLD_CARD, state === "empty" ? [] : transactions(now())],
@@ -232,7 +232,8 @@ export function demoCard(state: DemoCardState, { now }: { now: () => number }): 
       },
       setUp: async (cardId) => {
         cardOf(cardId)
-        if (!vaults.has(cardId)) vaults.set(cardId, { set: true, available: 0n, held: 0n })
+        if (!vaults.has(cardId))
+          vaults.set(cardId, { set: true, available: 0n, held: 0n, cardCredit: 0n })
       },
       deposit: async (cardId, amount) => {
         const vault = vaults.get(cardId)

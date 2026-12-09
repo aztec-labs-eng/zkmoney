@@ -86,7 +86,7 @@ export function createCardVaults({
     async read(cardId) {
       const vault = await setFor(cardId)
       if (!vault) return { set: false }
-      const [{ available, held }, request] = await Promise.all([
+      const [{ available, held, cardCredit }, request] = await Promise.all([
         service.balances(vault),
         requests.get(cardId),
       ])
@@ -94,6 +94,7 @@ export function createCardVaults({
         set: true,
         available,
         held,
+        cardCredit,
         ...(request && {
           withdrawal: { amount: request.amount, withdrawableAt: request.withdrawableAt },
         }),

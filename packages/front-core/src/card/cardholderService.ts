@@ -161,10 +161,12 @@ export type CardVaultState =
   | { set: false }
   | {
       set: true
-      /** What the card can spend, and what the person can withdraw. */
+      /** What the person can withdraw. The card spends it after `cardCredit`. */
       available: bigint
       /** What pending card transactions hold. */
       held: bigint
+      /** Refunds to the card. The card spends them first. The person cannot withdraw them. */
+      cardCredit: bigint
       /** The withdrawal this device requested. The funds stay in `available` until `withdraw` moves them. */
       withdrawal?: CardVaultWithdrawal
     }

@@ -122,6 +122,7 @@ export default {
     available: "Available",
     held: "Held",
     total: "Vault total {amount}",
+    credit: "Includes {amount} of refunds, for card purchases only",
     addFunds: "Add funds",
     withdraw: "Withdraw",
     replace: "Replace",

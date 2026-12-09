@@ -26,10 +26,20 @@ export function cardVaultsContract(open: () => Promise<CardVaultsWorld>, timeout
 
       await vaults.setUp(cardId)
       await vaults.setUp(cardId)
-      expect(await vaults.read(cardId)).toEqual({ set: true, available: 0n, held: 0n })
+      expect(await vaults.read(cardId)).toEqual({
+        set: true,
+        available: 0n,
+        held: 0n,
+        cardCredit: 0n,
+      })
 
       await vaults.deposit(cardId, 200n * DOLLAR)
-      expect(await vaults.read(cardId)).toEqual({ set: true, available: 200n * DOLLAR, held: 0n })
+      expect(await vaults.read(cardId)).toEqual({
+        set: true,
+        available: 200n * DOLLAR,
+        held: 0n,
+        cardCredit: 0n,
+      })
 
       await vaults.withdraw(cardId, 50n * DOLLAR)
       const requested = await vaults.read(cardId)
@@ -45,7 +55,12 @@ export function cardVaultsContract(open: () => Promise<CardVaultsWorld>, timeout
       if (!requested.set || !requested.withdrawal) throw new Error("no withdrawal")
       await passDelay(requested.withdrawal.withdrawableAt)
       await vaults.withdraw(cardId, 50n * DOLLAR)
-      expect(await vaults.read(cardId)).toEqual({ set: true, available: 150n * DOLLAR, held: 0n })
+      expect(await vaults.read(cardId)).toEqual({
+        set: true,
+        available: 150n * DOLLAR,
+        held: 0n,
+        cardCredit: 0n,
+      })
     },
     timeout,
   )
