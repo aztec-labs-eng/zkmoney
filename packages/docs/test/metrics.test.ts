@@ -23,6 +23,7 @@ const FORWARDED_DOCS = [
   "trust",
   "privacy",
   "exit",
+  "migrations",
   "glossary",
   "download",
   "desktop",

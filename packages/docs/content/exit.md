@@ -30,7 +30,7 @@ exit you can use today.
 
 For funds on the previous zk.money version, on Aztec v5, a copy of the old network is stored
 permanently on Arweave. You can serve it from your own computer and point zk.money Desktop at it.
-See [Funds on the old network](/docs/desktop#old-network).
+See [Funds on the old network](/docs/desktop#old-network). To move those funds to the current version, or to withdraw them, see [Migrations](/docs/migrations).
 
 ## 4. If every operator stops operating, including every Oxide enclave
 
