@@ -7,12 +7,13 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
-import type {
-  ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
-  ScannedTransferEvent,
-  TokenService,
+import {
+  ANCHOR_STEP_MS,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type ScannedTransferEvent,
+  type TokenService,
 } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/transferFixture"
 import type { RecordSet } from "../../../src/engine/store/persistentStore"
@@ -37,6 +38,10 @@ function harness(
     balance?: () => bigint
     others?: () => Record<string, bigint>
     withdrawalsLoaded?: boolean
+    /** The anchor a snapshot reads at; 100 when unset. */
+    anchor?: () => number
+    /** Polls wait for `changed()`, as in a test world, never for a timer. */
+    signalled?: boolean
   } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
@@ -56,9 +61,10 @@ function harness(
     readSnapshot: vi.fn(async () => ({
       events: await listIncoming(),
       balances: await readBalances(),
-      anchorBlock: 100,
+      anchorBlock: opts.anchor?.() ?? 100,
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
+    warm: vi.fn(),
   }
   const transactions = memoryStore<RecordSet<Transaction>>({
     records: [],
@@ -105,6 +111,7 @@ function harness(
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   const visible = memoryStore(true).readonly
+  const pace = createPace({ signalled: opts.signalled })
   const scan = transferScan({
     wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
     contractService: fixed("contractService", {} as ContractService),
@@ -119,7 +126,7 @@ function harness(
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },
     visible,
-    pace: createPace(),
+    pace,
     now: () => Date.now(),
     sinceLoad: () => performance.now(),
   })
@@ -135,6 +142,8 @@ function harness(
     wake,
     refresh: () => scan.refresh(),
     refreshBalance: () => scan.refreshBalance(),
+    /** The chain moved: every poll's wait ends. */
+    changed: () => pace.wake(),
     stop,
     milestones,
     coordinator,
@@ -420,6 +429,64 @@ describe("WalletSyncCoordinator", () => {
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
     expect(h.writes.at(-1)).toEqual({ scope: "net:me", token: "0xtok", balance: 9n, anchor: 101 })
     h.stop()
+  })
+
+  it("warms the payment's contracts after a pass, and after a balance read", async () => {
+    const h = harness({ balance: () => 5n })
+    const log: string[] = []
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 101 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    await h.start()
+    await h.refreshBalance()
+    expect(log).toEqual(["pass", "warm", "balance", "warm"])
+    h.stop()
+  })
+
+  it("leaves the warm-up to a pass still running when a balance read ends, though it stops short", async () => {
+    const h = harness({ balance: () => 5n })
+    await h.start()
+    const log: string[] = []
+    let release: (() => void) | undefined
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      await new Promise<void>((resolve) => (release = resolve))
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 99 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    const passing = h.coordinator.pass(h.ctx, { full: true })
+    while (!release) await vi.advanceTimersByTimeAsync(0)
+    await h.refreshBalance()
+    release()
+    await passing
+    expect(log).toEqual(["pass", "balance", "warm"])
+    h.stop()
+  })
+
+  it("reads a block the anchor step held back once its read falls due, where polls wait for a change", async () => {
+    let head = 100
+    const stepsAt = Date.now() + ANCHOR_STEP_MS
+    const h = harness({
+      head: () => head,
+      // The wallet moves its anchor to head once it has trailed head for a step.
+      anchor: () => (Date.now() >= stepsAt ? head : 100),
+      signalled: true,
+    })
+    await h.start()
+    head = 102
+    h.changed()
+    await vi.advanceTimersByTimeAsync(ANCHOR_STEP_MS)
+    expect(h.writes.map((w) => w.anchor)).toEqual([100, 102])
   })
 
   it("refreshBalance coalesces a burst into one read in flight plus one trailing", async () => {

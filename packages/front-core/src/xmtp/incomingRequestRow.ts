@@ -16,6 +16,7 @@ export function incomingRequestToRow(input: IncomingRequestInput, now: number): 
     direction: "incoming",
     status: "pending",
     createdAt: input.sentAt !== undefined && input.sentAt > 0 ? Math.min(input.sentAt, now) : now,
+    ...(input.sentAt !== undefined && input.sentAt > 0 && { sentAt: input.sentAt }),
     kind: "contact",
     tokenAddress: input.tokenAddress,
     amountAtomic: input.amountAtomic,

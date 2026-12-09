@@ -57,7 +57,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await visitor.goto(`${minted.pathname}${minted.hash}`)
 
   // The ask decodes from the fragment alone, before any network work.
-  await expect(visitor.getByText(`Pay @${tag}`)).toBeVisible({ timeout: 60_000 })
+  await expect(visitor.getByText(`Send to @${tag}`)).toBeVisible({ timeout: 60_000 })
   // Exact: the ask alone quotes the amount; the wallet button names only its fee.
   await expect(visitor.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   await expect(visitor.getByText(REQUEST_NOTE)).toBeVisible()
@@ -77,7 +77,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
 
   // A link that is not a link says so instead of rendering an empty ask.
   await visitor.goto("/request#not-a-real-packet")
-  await expect(visitor.getByText("This payment-request link could not be read.")).toBeVisible({
+  await expect(visitor.getByText("Can't read this request link")).toBeVisible({
     timeout: 30_000,
   })
 })

@@ -13,10 +13,7 @@
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"
-import type {
-  ContentCodec,
-  EncodedContent,
-} from "@xmtp/content-type-primitives"
+import type { ContentCodec, EncodedContent } from "@xmtp/content-type-primitives"
 
 import {
   AztecPaymentRequestContentSchema,
@@ -92,6 +89,8 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
     switch (content.kind) {
       case "request-declined":
         return "Request declined"
+      case "request-cancelled":
+        return "Request cancelled"
       default:
         return "Payment request"
     }

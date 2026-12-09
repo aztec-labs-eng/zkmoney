@@ -22,7 +22,7 @@ pnpm typecheck  # tsc --noEmit
 - `public/media/film-still.jpg` is the film frame (`tutorials/all-in-one-place/shots/02-t5.5.png`, 1920 wide) the page shows above the features: the wallet's Home screen in demo mode, with fixture data. Its caption is part of the frame.
 - The hero card is markup with demo values. `src/vault.ts` flips it between "You see" and "Everyone else sees", scrambling each field into hex and back. Without JavaScript, or with reduced motion, it stays on "You see".
 - `public/icons/*.svg` (icons and the QR illustration) are exported from the Figma file.
-- `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
+- `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design/web/fonts`.
 - `public/favicon.png`, `public/og.png` and `public/earn-coin.webp` are the wallet's own.
 
 ## Copy sources

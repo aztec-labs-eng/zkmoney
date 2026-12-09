@@ -67,7 +67,8 @@ All under `packages/`:
 - `app-client`: the app half of Oxide's client.
 - `watcher-lib`, `resolver-lib`, `resolver-proof`, `migration-lib`: libraries of the relayer, the resolver and the migration tests.
 - `generation-v5`: the bundle that reads and refunds a frozen Aztec v5 deployment.
-- `design-system`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
+- `design/web`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
+- `mobile*`, `design/{core,mobile}`: [the app](./internal-docs/mobile/README.md).
 - `e2e-harness`: the shared-sandbox E2E harness. `app-e2e`: the app E2E suites moved from Oxide.
 - `backend/`: `account-service`, `config-service`, `l1-observer`, `oxide-relayer`, `resolver-service`, `zkmoney-api`.
 - `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.

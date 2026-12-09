@@ -78,6 +78,7 @@ describe("transferScan task", () => {
           },
           attach: () => () => {},
           readBalanceCoalesced,
+          readDueAt: () => undefined,
         }
       },
       now: () => Date.now(),

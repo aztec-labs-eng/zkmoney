@@ -108,6 +108,7 @@ export interface SponsoredTeeOperationArgs {
   plainWithdrawal?: PlainWithdrawalContext
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
+  signsLater?: boolean
   /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
    * the rail's gate consumes. */
   gate?: ClaimFpcGateWitness
@@ -214,6 +215,7 @@ export async function buildSponsoredTeeOperation(
       classWitnesses,
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,
+      signsLater: args.signsLater,
       extraCapsules: dedupeCapsules([...opCapsules, ...capsules]),
     }
     const payload = args.gate

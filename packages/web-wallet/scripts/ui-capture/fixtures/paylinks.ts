@@ -23,7 +23,7 @@ import { captureSession, fixtureState, inOperation, operation, pause } from "./c
  * The deps' payer: its override, else the session's account, else the demo account the UI reads,
  * since a capture never builds the wallet the session's account needs.
  */
-const payerAddress = (deps: actual.SponsoredPaylinkDeps) =>
+const payerAddress = (deps: actual.SponsoredPaylinkDeps<actual.CreateLinkSession>) =>
   (deps.account ?? (deps.session.account ? valueOf(deps.session.account) : undefined))
     ?.getAddress()
     .toString() ?? DEMO_L2_ADDRESS

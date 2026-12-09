@@ -60,8 +60,8 @@ Do not commit the two files that these steps write.
    ```tsx
    import { createRoot } from "react-dom/client"
    import { MoveFundsSheet } from "./src/ui/cutover/sheets"
-   import "../design-system/src/styles/styles.css"
-   import "../design-system/src/styles/cards-modals.css"
+   import "../design/web/src/styles/styles.css"
+   import "../design/web/src/styles/cards-modals.css"
 
    createRoot(document.getElementById("root")!).render(
      <MoveFundsSheet

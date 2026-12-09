@@ -184,6 +184,16 @@ describe("request pin", () => {
     await pay("0x1A")
     expect(h.sendTokenSponsored).toHaveBeenCalledOnce()
   })
+
+  it("checks a whole address as a pin, as the app's Try again sends after a restart", async () => {
+    vi.clearAllMocks()
+    await expect(pay("0x" + "1a".repeat(31) + "1b")).rejects.toMatchObject({
+      code: "contact.requestMismatch",
+    })
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+    await pay(ADDR)
+    expect(h.sendTokenSponsored).toHaveBeenCalledOnce()
+  })
 })
 
 describe("contact pay note", () => {

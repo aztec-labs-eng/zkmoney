@@ -13,6 +13,7 @@ import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { PaylinkService } from "../../../../src/services/paylink/PaylinkService.js"
@@ -120,6 +121,48 @@ describe("paylink escrow classes", () => {
 
     expect(await allocate([await classId(CURRENT)])).toEqual({ day, n: 0 })
     expect(await allocate([await classId(CURRENT), await classId(EARLIER)])).toEqual({ day, n: 1 })
+  })
+
+  it("takes the first slot no escrow holds on chain, checking several slots per node request", async () => {
+    const masterSecret = Fr.random()
+    const day = epochDay(Math.floor(Date.now() / 1000))
+    const spent = await Promise.all(
+      [0, 1, 2, 3, 4].map(async (n) => {
+        const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, "paylinkDirect")
+        const escrow = await escrowAt(CURRENT, keys.publicKeys)
+        return (
+          await computeSiloedPrivateInitializationNullifier(
+            escrow.address,
+            escrow.initializationHash,
+          )
+        ).toString()
+      }),
+    )
+    let requests = 0
+    const wallet = {
+      pxe: { getContractInstance: async () => undefined },
+      node: {
+        findLeavesIndexes: async (_: unknown, __: unknown, leaves: Fr[]) => {
+          requests++
+          return leaves.map((leaf) => (spent.includes(leaf.toString()) ? { data: 1n } : undefined))
+        },
+      },
+    }
+    const service = new PaylinkService(
+      wallet as never,
+      {} as never,
+      null as never,
+      {
+        getArtifactForContract: async () => CURRENT,
+        getKnownClassIds: async () => [await classId(CURRENT)],
+      } as never,
+    )
+    const internal = service as unknown as {
+      deriveDepositKeys(type: string, secret: Fr): Promise<{ nonce: unknown }>
+    }
+    const keys = await internal.deriveDepositKeys(DEFAULT_CONTRACTS.paylinkDirect, masterSecret)
+    expect(keys.nonce).toEqual({ day, n: 5 })
+    expect(requests).toBeLessThan(6)
   })
 
   describe("payout lanes", () => {

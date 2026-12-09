@@ -1,14 +1,18 @@
 /**
  * The boot cross-check between the node and L1: the node's `getNodeInfo()` must agree with the
  * identity read through the portal on chain id, rollup version, rollup address and Inbox address.
- * Pure; the platform boot performs both reads and decides what a mismatch means.
+ * A front makes both reads, the node's through `readNodeIdentity`, and words the refusal;
+ * `bootIdentity` decides which identity stands.
  */
 
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { NodeInfo } from "@aztec-labs/stdlib/contract"
 import type { ChainIdentity } from "@obsidion/core/types"
+import { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
+import { within } from "../engine/runtime/runtime"
 
-export { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidion/sdk"
+export { L1IdentityUnavailableError, PortalIdentityMismatchError }
 
 export type NodeIdentityField = keyof ChainIdentity
 
@@ -26,14 +30,16 @@ export type NodeIdentityInfo = Pick<NodeInfo, "l1ChainId" | "rollupVersion"> & {
   l1ContractAddresses: Pick<NodeInfo["l1ContractAddresses"], "rollupAddress" | "inboxAddress">
 }
 
+/** The node client has no request timeout, and a node that never answers would hold the boot. */
+const NODE_READ_TIMEOUT_MS = 30_000
+
+/** The node's side of the identity. Rejects once the node has gone that long without an answer. */
+export function readNodeIdentity(node: Pick<AztecNode, "getNodeInfo">): Promise<NodeIdentityInfo> {
+  return within(node.getNodeInfo(), "getNodeInfo", { ms: NODE_READ_TIMEOUT_MS })
+}
+
 /** Throws `node.identityMismatch` for the first field the node and L1 disagree on. */
-export function verifyNodeIdentity({
-  nodeInfo,
-  expected,
-}: {
-  nodeInfo: NodeIdentityInfo
-  expected: ChainIdentity
-}): void {
+function verifyNodeIdentity(nodeInfo: NodeIdentityInfo, expected: ChainIdentity): void {
   if (nodeInfo.l1ChainId !== expected.l1ChainId) {
     throw nodeIdentityMismatch("l1ChainId", expected.l1ChainId, nodeInfo.l1ChainId)
   }
@@ -49,6 +55,56 @@ export function verifyNodeIdentity({
   if (inboxAddress !== expected.inboxAddress.toLowerCase()) {
     throw nodeIdentityMismatch("inboxAddress", expected.inboxAddress, inboxAddress)
   }
+}
+
+function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
+  return {
+    l1ChainId: info.l1ChainId,
+    rollupVersion: String(info.rollupVersion),
+    rollupAddress: info.l1ContractAddresses.rollupAddress.toString().toLowerCase(),
+    inboxAddress: info.l1ContractAddresses.inboxAddress.toString().toLowerCase(),
+  }
+}
+
+/** What a boot holds the chain to. */
+export interface IdentityExpectations {
+  l1ChainId: number
+  /** The node is the build's own, not one the user set in its place. */
+  nodeIsDefault: boolean
+}
+
+export interface BootIdentity {
+  identity: ChainIdentity
+  /** Why L1 gave no identity, when the node's own answers stand in for it. */
+  unverified?: L1IdentityUnavailableError
+}
+
+/**
+ * The identity a wallet boots on, judged from the settled L1 and node reads. L1 is the source and
+ * the node must agree with it. Only the default node may boot on its own answers, and only when L1
+ * yields no identity at all and the node names this network's chain: a wrong-chain RPC or a
+ * disagreeing node refuses whichever node it is, and a custom node refuses on anything but
+ * agreement. A failed node read rethrows its reason.
+ */
+export function bootIdentity(
+  l1: PromiseSettledResult<ChainIdentity>,
+  node: PromiseSettledResult<NodeIdentityInfo>,
+  expect: IdentityExpectations,
+): BootIdentity {
+  // A wrong-chain RPC is the more specific finding, whatever the node did.
+  if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
+  if (node.status === "rejected") throw node.reason
+  if (l1.status === "fulfilled") {
+    verifyNodeIdentity(node.value, l1.value)
+    return { identity: l1.value }
+  }
+  const failure: unknown = l1.reason
+  if (!(failure instanceof L1IdentityUnavailableError) || !expect.nodeIsDefault) throw failure
+  // The chain id needs no L1 read, so a default node on another chain is refused even now.
+  if (node.value.l1ChainId !== expect.l1ChainId) {
+    throw nodeIdentityMismatch("l1ChainId", expect.l1ChainId, node.value.l1ChainId)
+  }
+  return { identity: identityFromNode(node.value), unverified: failure }
 }
 
 /**

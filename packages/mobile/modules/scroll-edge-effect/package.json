@@ -1,0 +1,12 @@
+{
+  "name": "@obsidion/scroll-edge-effect",
+  "version": "0.0.1",
+  "private": true,
+  "description": "UIKit's scroll edge effect (iOS 26) under a band that floats over a scroll view's top edge",
+  "main": "index.tsx",
+  "peerDependencies": {
+    "expo": "~58.0.24",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  }
+}

@@ -31,6 +31,7 @@ export {
 
 export {
   buildPaymentRequest,
+  buildPaymentRequestCancelled,
   buildPaymentRequestDeclined,
   type BuildPaymentRequestArgs,
   type BuildPaymentRequestDeclinedArgs,

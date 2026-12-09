@@ -18,3 +18,12 @@ export function fireRequestOpened(
   if (!telemetry.firstInPage(`request_opened:${key}`)) return
   telemetry.event("request_opened", { source, amount_bucket: amountBucket })
 }
+
+/** `request_paid`, once the send that pays a request has its transaction's hash. */
+export function fireRequestPaid(
+  telemetry: Pick<PlatformTelemetry, "event">,
+  source: RequestSource,
+  amountBucket: string,
+) {
+  telemetry.event("request_paid", { source, amount_bucket: amountBucket })
+}

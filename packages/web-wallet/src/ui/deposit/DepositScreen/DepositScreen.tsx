@@ -34,6 +34,7 @@ import {
   useTagPresentationPending,
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
@@ -130,9 +131,6 @@ import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
-
-/** The smallest deposit the relayer sweeps, as the limits drawer states it. */
-const MINIMUM_DEPOSIT = "$1"
 
 const coinName = (token: DepositTokenOption) => tokenName(token.symbol)
 

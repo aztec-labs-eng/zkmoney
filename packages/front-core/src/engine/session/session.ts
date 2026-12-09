@@ -103,6 +103,8 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Service<ContractService>
   visible: ReadonlyStore<boolean>
+  /** While true, the session's background tasks start no run, as `RuntimeDeps.held` describes. */
+  held?: ReadonlyStore<boolean>
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
   /** Milliseconds since the page loaded: the boot's milestones and the runtime read it. */
@@ -379,6 +381,7 @@ export function openSession(deps: SessionDeps): Session {
     db,
     milestones,
     visible: deps.visible,
+    held: deps.held,
     pace: deps.page.pace,
     now: deps.page.now,
     sinceLoad: deps.sinceLoad,

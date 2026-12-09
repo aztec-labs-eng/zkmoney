@@ -1,0 +1,133 @@
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { SipaDeposit } from "@obsidion/front-core/headless"
+import { describe, expect, it } from "vitest"
+import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits"
+
+const DAI = 10n ** 18n
+
+const record = (over: Partial<SipaDeposit>) =>
+  ({ sipaAddress: "0xABC", amount: "0", tokenSymbol: "DAI", ...over } as SipaDeposit)
+
+describe("engineDeposit", () => {
+  it("waits on a fresh address, and shows funds seen on L1 before a sweep as arriving", () => {
+    expect(engineDeposit(record({ phase: "resolved" }))).toEqual({
+      address: "0xabc",
+      stage: "waiting",
+    })
+    expect(engineDeposit(record({ phase: "resolved", amount: "500" }))).toMatchObject({
+      stage: "arriving",
+      sent: "$500",
+    })
+  })
+
+  it("credits the sent figure less the fee once the sweep names it", () => {
+    const swept = { netAmount: String((4995n * DAI) / 10n), fee: String((5n * DAI) / 10n) }
+    expect(engineDeposit(record({ phase: "pendingClaim", ...swept }))).toMatchObject({
+      stage: "arriving",
+      sent: "$500",
+      fee: "$0.50",
+      credited: "$499.50",
+    })
+    expect(engineDeposit(record({ phase: "claimed", ...swept })).stage).toBe("added")
+  })
+
+  it("is stuck once the sweep cannot go on", () => {
+    expect(engineDeposit(record({ phase: "recoverable", amount: "1" })).stage).toBe("stuck")
+  })
+})
+
+describe("shownUnfunded", () => {
+  const ME = "0xAcc"
+  const now = SIPA_POOL_MAX_AGE_MS + 1_000
+  const tuple = {
+    rollupVersion: "7",
+    sipaFactory: "0xF00",
+    forwardingTable: "0xTable2",
+  } as OxideEnvTuple
+  const DAI_L1 = "0xDa1"
+  const origin = {
+    protocol: "account",
+    rollupVersion: "7",
+    sipaFactory: "0xf00",
+    forwardingTable: "0xtable2",
+  } as unknown as SipaDeposit["origin"]
+  const shown = (sipaAddress: `0x${string}`, at: number, over: Partial<SipaDeposit> = {}) =>
+    record({
+      sipaAddress,
+      phase: "broadcast",
+      recipientL2Address: "0xacc",
+      startTime: at,
+      origin,
+      broadcast: { kind: "deposit", shownAt: at } as SipaDeposit["broadcast"],
+      ...over,
+    })
+  const pick = (records: SipaDeposit[]) => shownUnfunded(records, ME, now, tuple, DAI_L1)
+
+  it("shows the last address the account saw again until funds reach it", () => {
+    const records = [shown("0xold", 1_000_000), shown("0xnew", 2_000_000)]
+    expect(pick(records)).toBe("0xnew")
+    expect(pick([records[0]!, { ...records[1]!, amount: "5" }])).toBe("0xold")
+  })
+
+  it("passes over pooled, other accounts' and expired addresses", () => {
+    expect(
+      pick([
+        shown("0xpool", 2_000, { broadcast: { kind: "pool" } as SipaDeposit["broadcast"] }),
+        shown("0xother", 2_000, { recipientL2Address: "0xb0b" }),
+        shown("0xexpired", 500),
+      ]),
+    ).toBeUndefined()
+  })
+
+  it("passes over an address whose route the pinned deployment no longer has", () => {
+    const old = { ...origin!, forwardingTable: "0xtable1" } as SipaDeposit["origin"]
+    expect(pick([shown("0xold", 2_000_000, { origin: old })])).toBeUndefined()
+  })
+})
+
+describe("onPinnedRoute", () => {
+  const tuple = { rollupVersion: "7", sipaFactory: "0xF00" } as OxideEnvTuple
+  const legacy = record({
+    origin: {
+      protocol: "legacy-eoa",
+      rollupVersion: "7",
+      sipaFactory: "0xf00",
+    } as unknown as SipaDeposit["origin"],
+    tokenAddress: "0xDa1",
+  })
+
+  it("takes a legacy address only for the token it was derived for, on its rollup", () => {
+    expect(onPinnedRoute(legacy, tuple, "0xda1")).toBe(true)
+    expect(onPinnedRoute(legacy, tuple, "0xUsdc")).toBe(false)
+    expect(onPinnedRoute(legacy, { ...tuple, rollupVersion: "8" }, "0xda1")).toBe(false)
+  })
+
+  const perType = {
+    rollupVersion: "7",
+    depositSIPAFactory: "0xDe9",
+    registrationSIPAFactory: "0xBe9",
+    forwardingTable: "0xAb1",
+  } as OxideEnvTuple
+
+  it("takes no legacy address on a deployment with a factory per type", () => {
+    expect(onPinnedRoute(legacy, perType, "0xda1")).toBe(false)
+  })
+
+  it.each([
+    ["through the deposit factory and the pinned table", {}, true],
+    ["under another forwarding table", { forwardingTable: "0xAb0" }, false],
+    ["through another type's factory", { sipaFactory: "0xbe9" }, false],
+  ] as const)("keeps a per-type deposit %s on the route: %s", (_, over, onRoute) => {
+    const deposit = record({
+      origin: {
+        protocol: "factory",
+        sipaFactory: "0xde9",
+        forwardingTable: "0xab1",
+        ...over,
+      } as unknown as SipaDeposit["origin"],
+      tokenAddress: "0xDa1",
+    })
+    expect(onPinnedRoute(deposit, perType, "0xUsdc")).toBe(onRoute)
+  })
+})

@@ -37,4 +37,20 @@ describe("createWalletSyncSource", () => {
     })
     expect(calls).toEqual(["prepare"])
   })
+
+  it("hands the payment's warm-up targets to the wallet when asked", async () => {
+    const wallet = { warmContractSyncs: vi.fn(async () => {}) } as unknown as ObsidionWallet
+    const targets = [async () => undefined]
+    const source = createWalletSyncSource({
+      wallet,
+      tokenAddress: (await AztecAddress.random()).toString(),
+      accountAddress: (await AztecAddress.random()).toString(),
+      readBalances: async () => ({ balances: {} }),
+      prepareToken: async () => {},
+      warmContracts: () => targets,
+    })
+
+    source.warm?.()
+    expect(wallet.warmContractSyncs).toHaveBeenCalledWith(targets)
+  })
 })

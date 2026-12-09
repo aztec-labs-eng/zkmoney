@@ -4,6 +4,7 @@
  * imports no feature.
  */
 import { WalletError } from "@obsidion/core/errors"
+import { messagingCapability, WebXmtpClient } from "@obsidion/front-core/opfs"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
@@ -12,8 +13,6 @@ import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { markWalletOpened } from "../platform/storage/deviceKeys"
-import { messagingCapability } from "../platform/xmtp/messagingCapability"
-import { WebXmtpClient } from "../platform/xmtp/WebXmtpClient"
 import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import type { Page } from "./sessionDeps"
 import { signInDeps } from "./signInDeps"

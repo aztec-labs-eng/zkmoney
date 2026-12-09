@@ -57,6 +57,7 @@ const page = {
   config,
   platform: browserHost(currentSession(), testAnalytics(), testErrors().report),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
+  escrowRead: () => ({ read: async () => ({ note: {} }) }),
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never
 

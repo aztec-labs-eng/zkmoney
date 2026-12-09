@@ -17,9 +17,11 @@ import {
   type ClaimSponsorContext,
   type PreauthorizedIntents,
   authorizeSponsoredBatch,
+  buildAccountBatchCall,
   chainInfoFields,
   preauthorizedBatch,
   registerSponsorFpc,
+  signIntents,
 } from "../claimFpc/claimSponsor.js"
 import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 import {
@@ -796,6 +798,11 @@ export class TokenService extends ServiceContractBase {
       authwitNonce?: Fr
       /** An earlier signature covers the transfer's intent: the send asks for none. */
       preauthorized?: PreauthorizedIntents
+      /**
+       * With `confirmGate`: the passkey asks once the gate opens, so the sync, simulation and
+       * attestation can run before the person confirms.
+       */
+      signAfterConfirm?: boolean
     }>,
   ): Promise<{
     txHash: string
@@ -846,7 +853,19 @@ export class TokenService extends ServiceContractBase {
       { chainId, version },
     )
     options?.signal?.throwIfAborted()
-    const authorized = options?.preauthorized
+    const signsLater =
+      !!options?.signAfterConfirm && !!options.confirmGate && !options.preauthorized
+    const authorized = signsLater
+      ? {
+          accountCall: await buildAccountBatchCall(
+            this.wallet,
+            this.contractService,
+            user,
+            [intentHash],
+          ),
+          intentHashes: [intentHash],
+        }
+      : options?.preauthorized
       ? await preauthorizedBatch(
           this.wallet,
           this.contractService,
@@ -882,10 +901,25 @@ export class TokenService extends ServiceContractBase {
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
+        signsLater,
         gate: sponsor.subscribe?.gate,
       },
     )
 
+    // The passkey asks as the gate opens, while the send may still sync and simulate.
+    const signed =
+      signsLater &&
+      options.confirmGate!.then(() =>
+        signIntents(
+          userAccount.getAuthProvider(),
+          user,
+          { chainId, version },
+          [intentHash],
+          options.signal,
+        ),
+      )
+    // The send reads it at its gate, which a failure before the gate never reaches.
+    if (signed) void Promise.allSettled([signed])
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
@@ -895,6 +929,7 @@ export class TokenService extends ServiceContractBase {
       operationId: options?.operationId,
       kind: options?.kind ?? "send",
       confirmGate: options?.confirmGate,
+      ...(signed && { signAtGate: async () => [await signed] }),
       onTxHash: options?.onTxHash,
     })
     const receipt = (

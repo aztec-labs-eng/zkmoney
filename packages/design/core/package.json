@@ -1,0 +1,57 @@
+{
+  "name": "@obsidion/design-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The zk.money design as platform-neutral data: tokens, type, icons, fonts and the component inventory",
+  "type": "module",
+  "exports": {
+    "./tokens": {
+      "source": "./src/tokens.ts",
+      "types": "./dist/tokens.d.ts",
+      "import": "./dist/tokens.js",
+      "require": "./dist/tokens.js"
+    },
+    "./icons": {
+      "source": "./src/icons.ts",
+      "types": "./dist/icons.d.ts",
+      "import": "./dist/icons.js",
+      "require": "./dist/icons.js"
+    },
+    "./logos": {
+      "source": "./src/logos.ts",
+      "types": "./dist/logos.d.ts",
+      "import": "./dist/logos.js",
+      "require": "./dist/logos.js"
+    },
+    "./fonts": {
+      "source": "./src/fonts.ts",
+      "types": "./dist/fonts.d.ts",
+      "import": "./dist/fonts.js",
+      "require": "./dist/fonts.js"
+    },
+    "./avatars": {
+      "source": "./src/avatars.ts",
+      "types": "./dist/avatars.d.ts",
+      "import": "./dist/avatars.js",
+      "require": "./dist/avatars.js"
+    },
+    "./components": {
+      "source": "./src/components.ts",
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js",
+      "require": "./dist/components.js"
+    },
+    "./fonts/*": "./fonts/*"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "eslint": "^9.36.0",
+    "typescript": "5.7.3"
+  }
+}

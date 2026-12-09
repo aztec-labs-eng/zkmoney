@@ -1,20 +1,13 @@
-import { p256 } from "@noble/curves/p256"
 import type { SigningReport } from "@obsidion/front-core"
 import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
-import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
+import {
+  compactAssertion,
+  signatureMatchesKey,
+  type PasskeyAssertResult,
+  type PasskeyCeremony,
+} from "@obsidion/passkey-web"
 import { WalletError } from "@obsidion/core/errors"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
-
-/** Whether `result` is `pubkey`'s (64-byte x||y) signature over its own WebAuthn message. */
-export async function signatureMatchesKey(
-  result: WebAuthnSignResult,
-  pubkey: Uint8Array,
-): Promise<boolean> {
-  const point = new Uint8Array(65)
-  point[0] = 0x04
-  point.set(pubkey, 1)
-  return p256.verify(result.signature, await signedDigest(result), point, { format: "compact" })
-}
 
 /** Where the browser's sheet should open for a credential, and what each answer teaches. */
 export interface SigningSteering {
@@ -79,13 +72,7 @@ export function makeWebauthnSignFn(
           throw e
         }
         steering?.learned(assertion)
-        const signed: WebAuthnSignResult = {
-          signature: p256.Signature.fromDER(assertion.signatureDer)
-            .normalizeS()
-            .toCompactRawBytes(),
-          authenticatorData: assertion.authenticatorData,
-          clientDataJSON: assertion.clientDataJSON,
-        }
+        const signed = compactAssertion(assertion)
         // The passkey signed, but not with the key this browser holds for it. The recorded key is
         // wrong (a sign-in adopted the other candidate of its signature) and nothing signed with it
         // can verify.

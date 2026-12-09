@@ -6,6 +6,25 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@obsidion/marketing-web", "dev", "--port", "5177", "--strictPort"],
       "port": 5177
+    },
+    {
+      "name": "mobile-engine",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@obsidion/mobile-engine",
+        "preview",
+        "--port",
+        "5178",
+        "--strictPort"
+      ],
+      "port": 5178
+    },
+    {
+      "name": "mobile",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "packages/mobile", "start", "--port", "8081"],
+      "port": 8081
     }
   ]
 }

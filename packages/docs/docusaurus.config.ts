@@ -75,8 +75,8 @@ const config: Config = {
         theme: {
           customCss: [
             INTER_CSS,
-            "../design-system/fonts/fonts.css",
-            "../design-system/src/styles/styles.css",
+            "../design/web/fonts/fonts.css",
+            "../design/web/src/styles/styles.css",
             "./src/css/custom.css",
           ],
         },

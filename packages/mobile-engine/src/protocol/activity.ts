@@ -1,0 +1,131 @@
+/** The account's activity: every movement of its funds. */
+import type { EngineDollars, SavingsMoveState } from "./savings"
+
+/**
+ * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
+ * a request was sent to.
+ */
+export interface Counterparty {
+  tag?: string
+  address?: string
+}
+
+/** A transaction's own state. */
+export type TxState = "pending" | "success" | "failed"
+
+/** One movement of the account's funds, as the activity lists it, in the web wallet's words. */
+export type ActivityItem = {
+  id: string
+  /** When it happened, in ms since 1970. */
+  ts: number
+  /** Out of the balance, or into it. */
+  direction: "in" | "out"
+  pending: boolean
+  /** Whom the funds moved with, or what moved them. */
+  title: string
+  /** The row's figure. Signed when it moves the balance, such as "+$25"; else unsigned. */
+  amount: string
+  /** The row's badge. */
+  label?: string
+  /** The transaction and its explorer page: on L2, or for a deposit the L1 transfer that funded it. */
+  tx?: { hash: string; url: string }
+  /** What the sender wrote on it. */
+  note?: string
+} & (
+  | {
+      kind: "transfer"
+      state: TxState
+      counterparty: Counterparty
+      /** Why it failed. */
+      error?: string
+    }
+  | {
+      kind: "paylink"
+      state: TxState
+      /** A link this account made; else one it claimed. */
+      created: boolean
+      /** Why it failed. */
+      error?: string
+      /** The link to share, while whoever holds it can still claim it. */
+      url?: string
+      /** When its claim window ends, in seconds since 1970. */
+      claimableUntil?: number
+      /**
+       * A link this account made that nobody has claimed, inside its cancel window by the chain's
+       * time: `cancelPaylink` takes its money back to the balance.
+       */
+      cancellable?: true
+    }
+  | {
+      kind: "deposit"
+      /**
+       * The wallet that sent it, as the web names it: a bridge's depositor on the chain it left, else
+       * the sender of its funding transfer. Absent until its funding is read, never a bridge's relayer.
+       */
+      from?: string
+      /** The @tag it registered, which the web names its row by. */
+      tag?: string
+      /**
+       * A deposit no sweep can move, marked Needs recovery: the address it sits at, and the web
+       * wallet, whose Recover sends it to an Ethereum wallet. The app has no recovery of its own.
+       * `pending` while the page lacks the deposit's message secret, half the recovery key, without
+       * which the web can't recover it either.
+       */
+      recovery?: { address: string; url: string } | { pending: true }
+    }
+  | {
+      /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
+      kind: "withdrawal"
+      /** `failed` too once a recovery paid the funds back. */
+      state: TxState
+      address: string
+    }
+  | {
+      /**
+       * A request this account made, with an amount: a link, or one it sent a contact. A paid link
+       * lists as the transfer that paid it once the page holds that transfer.
+       */
+      kind: "request"
+      paid: boolean
+      /** A request link; else a request sent to the contact the title names. */
+      link: boolean
+      /** The contact a request was sent to. A link has none. */
+      counterparty?: Counterparty
+      /** A request link whose payment the page has seen, before it lists as paid. */
+      detected?: true
+    }
+  | {
+      /**
+       * A move between the wallet and Savings, as the wallet's activity lists it: `in` adds money
+       * to Savings, `out` moves it back, and `switch` moves it between two vaults. Its `amount`
+       * is signed for the wallet's balance. `tx` is its burn on L2.
+       */
+      kind: "savingsMove"
+      move: "in" | "out" | "switch"
+      state: SavingsMoveState
+      /** The move as Savings' own list shows it: its title, and its figure signed for Savings. */
+      savings: { title: string; amount: string }
+      /** The vault it moved into or out of: the id of a line the `savings` Store lists. */
+      vault?: string
+      /** How long it still takes while on its way, in the web's words: "About 12 min left". */
+      eta?: string
+      /** The network fee it paid, in dollars, once its quote and its vault's price are read. */
+      fee?: EngineDollars
+      /** When it landed, in ms since 1970. */
+      endedAt?: number
+      /** A move an old version left unfinished: the web wallet, whose Withdraw recovers it. */
+      recovery?: { url: string }
+    }
+)
+
+/** The account's activity, newest first. */
+export interface EngineActivity {
+  items: ActivityItem[]
+  /**
+   * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
+   * `address`), by lowercase address. Absent until one is read.
+   */
+  ensNames?: Record<string, string>
+  /** False until the page has read what it stored, so an empty list may not be empty yet. */
+  complete: boolean
+}

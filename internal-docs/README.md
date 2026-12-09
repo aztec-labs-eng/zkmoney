@@ -61,6 +61,12 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md): the node, L1 RPC and enclave URLs, and where each comes from.
 - [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md): the preview-only Settings editor.
 
+## Mobile app
+
+- [`mobile/README.md`](mobile/README.md): the mobile app: why the wallet runs as a page in a hidden web view, the page and the Expo app, the bridge between them, how the app proves, and how a release reaches the stores.
+- [`mobile/android.md`](mobile/android.md): the Android app, where it differs from iOS, and what the test phone measured.
+- [`mobile/native-prover.md`](mobile/native-prover.md): the app's native Chonk prover, its barretenberg pin, builds and parity tests.
+
 ## Security
 
 - [`SECURITY.md`](../SECURITY.md): how to report a suspected security vulnerability privately.
@@ -79,6 +85,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`conventions/bb-ios-settings.md`](conventions/bb-ios-settings.md): the bb.js memory and SRS settings on an iPad.
 - [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md): compiling the Noir contracts with Nix.
 - [`conventions/pinned-contracts.md`](conventions/pinned-contracts.md): the committed artifacts of each Noir package.
+- [`conventions/design-core.md`](conventions/design-core.md): `@obsidion/design-core`, the design as data for every front, and how it relates to web-ds's own copy.
 
 ## Refactor
 

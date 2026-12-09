@@ -1,0 +1,142 @@
+// The balance the app is shown: Main's stored read, complete once read after the deposits settled.
+// And the holdings the page's chain lists, which take in the vaults the profile defines.
+import { createPace } from "@obsidion/core/cadence"
+import { Network } from "@obsidion/core/constants"
+import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { memoryStore, queries, type BalanceEntry, type Page } from "@obsidion/front-core/headless"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { describe, expect, it } from "vitest"
+import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
+
+const DAI = { symbol: "DAI", decimals: 18 }
+const read = (readAt?: number): BalanceEntry => ({ scope: "s", token: "t", atomic: 5n, readAt })
+
+describe("shownBalance", () => {
+  it("shows nothing before Main's first read", () => {
+    expect(shownBalance(undefined, 10, DAI)).toBeUndefined()
+  })
+
+  it("is complete only for a read after the deposits settled", () => {
+    expect(shownBalance(read(20), 10, DAI)).toEqual({ atomic: "5", ...DAI, complete: true })
+    expect(shownBalance(read(10), 10, DAI)?.complete).toBe(false)
+    expect(shownBalance(read(5), 10, DAI)?.complete).toBe(false)
+    expect(shownBalance(read(), 10, DAI)?.complete).toBe(false)
+  })
+
+  it("is incomplete while a deposit pass fell short or a sweep settles", () => {
+    expect(shownBalance(read(20), undefined, DAI)?.complete).toBe(false)
+  })
+})
+
+describe("depositsSettled", () => {
+  const none = { records: [] }
+  const waiting = { records: [{ phase: "claimed" }, { phase: "pendingClaim" }] }
+
+  it("holds nothing until the claim replayed every deposit", () => {
+    expect(depositsSettled(false, none, undefined)).toBeUndefined()
+    expect(depositsSettled(true, none, undefined)).toBe(0)
+  })
+
+  it("holds nothing while a swept deposit waits on L2", () => {
+    expect(depositsSettled(true, waiting, 30)).toBeUndefined()
+  })
+
+  it("dates from the claim's last balance read", () => {
+    expect(depositsSettled(true, { records: [{ phase: "claimed" }] }, 30)).toBe(30)
+  })
+})
+
+describe("mobilePage", () => {
+  const address = (byte: string) => `0x${byte.repeat(20)}`
+  const MAIN = address("a1")
+  const VAULT = address("bd")
+  const bridge = (key: string, portal: string, byte: string) => ({
+    key,
+    bridgeId: `brg-${key}-sandbox`,
+    token: address(byte),
+    portal,
+    l2Token: `0x${byte.repeat(32)}`,
+    plainWithdrawalExecutor: address(byte),
+  })
+  // A deployment with no feature for the vault: only the profile's Savings portals define it.
+  const manifest = {
+    schemaVersion: "5",
+    deployments: [
+      {
+        label: "sandbox",
+        deployedAt: "2026-10-20T00:00:00.000Z",
+        updatedAt: "2026-10-20T00:00:00.000Z",
+        chainId: "31337",
+        rollupVersion: "1",
+        enclaveUrl: "http://localhost:5071/rpc",
+        features: {
+          "fea-multistep-sandbox": {
+            project: "multistep",
+            bridges: {},
+            contracts: {
+              multiStepExecutor: address("e0"),
+              portalDepositAdapter: address("e1"),
+              erc4626Adapter: address("e2"),
+            },
+          },
+        },
+        bridges: [bridge("dai", MAIN, "d1"), bridge("steakusdc", VAULT, "d4")],
+      },
+    ],
+  }
+
+  it("lists a vault the profile's Savings portals define among the chain's holdings", async () => {
+    const pinned = pinnedOxideDeployment(manifest, { portal: MAIN })
+    const visible = memoryStore(true).readonly
+    const page = {
+      query: queries({ pace: createPace(), visible, now: Date.now }),
+      now: Date.now,
+      visible,
+      wallet: memoryStore({ status: "pending" }).readonly,
+      config: { network: Network.SANDBOX },
+      chain: { l1Client: () => ({}), oxideDeployment: { read: async () => pinned } },
+    } as unknown as Page
+    const profile = {
+      assets: [],
+      portals: {
+        main: [MAIN],
+        savings: [{ id: "steakusdc", portal: VAULT, base: MAIN, conversion: "None" }],
+      },
+      holdings: ["steakusdc"],
+      holdingCopy: {},
+      features: {},
+      featuresUnread: false,
+    }
+    const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
+    const { holdings } = await chain.holdings.read()
+    expect(holdings.map(({ id }) => id)).toEqual(["steakusdc"])
+  })
+
+  it("reads bridge fills only where the features document names a spoke pool", () => {
+    const visible = memoryStore(true).readonly
+    const page = {
+      query: queries({ pace: createPace(), visible, now: Date.now }),
+      now: Date.now,
+      visible,
+      wallet: memoryStore({ status: "pending" }).readonly,
+      config: { network: Network.SANDBOX },
+      chain: { l1Client: () => ({}) },
+    } as unknown as Page
+    const profile = {
+      assets: [],
+      portals: { main: [MAIN], savings: [] },
+      holdings: [],
+      holdingCopy: {},
+    }
+    const configOf = (features: { across?: { spokePool?: string } }) =>
+      mobilePage(
+        page,
+        { ...profile, features, featuresUnread: false },
+        "1",
+        {} as never,
+        {} as never,
+      ).config
+    expect(readsBridgeFills(configOf({ across: { spokePool: address("5c") } }))).toBe(true)
+    expect(readsBridgeFills(configOf({}))).toBe(false)
+  })
+})

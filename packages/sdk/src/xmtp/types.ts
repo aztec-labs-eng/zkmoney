@@ -85,6 +85,7 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
+ *   - `request-cancelled` — the requester withdraws the request.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
@@ -119,6 +120,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("request-declined"),
+    requestId: PaymentRequestIdSchema,
+    networkId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("request-cancelled"),
     requestId: PaymentRequestIdSchema,
     networkId: z.string().min(1),
   }),

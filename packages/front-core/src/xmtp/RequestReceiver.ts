@@ -1,5 +1,6 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
+ * Routes one decoded payment-request message (`request` / `request-declined` /
+ * `request-cancelled`) into
  * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
@@ -98,7 +99,11 @@ export class RequestReceiver {
           expiresAt: content.expiresAt,
           sentAt,
         })
-        return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
+        if (inserted) return { status: "accepted", kind: "request" }
+        // Remind sends the same request again, so a later copy is a reminder.
+        if (sentAt !== undefined)
+          await this.store.remind(content.requestId, content.requesterTag, sentAt)
+        return { status: "duplicate" }
       }
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddresses)
@@ -106,6 +111,14 @@ export class RequestReceiver {
         const { applied } = await this.store.decline(content.requestId)
         return applied
           ? { status: "accepted", kind: "request-declined" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-cancelled": {
+        const gate = await this.flipGate(content.requestId, senderXmtpAddresses)
+        if (gate) return gate
+        const { applied } = await this.store.cancel(content.requestId)
+        return applied
+          ? { status: "accepted", kind: "request-cancelled" }
           : { status: "ignored", reason: "no-matching-request" }
       }
     }
@@ -123,7 +136,7 @@ export class RequestReceiver {
     )
   }
 
-  /** Tag check for a declined flip: the peer must own the row's `contactTag`. */
+  /** Tag check for a declined or cancelled flip: the peer must own the row's `contactTag`. */
   private async flipGate(
     requestId: string,
     peers: readonly string[] | undefined,
