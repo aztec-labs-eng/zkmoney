@@ -404,7 +404,7 @@ export function Root({
     setSignOut(SIGNED_IN)
   }
 
-  const awaitingDeposit = unfunded(state?.account)
+  const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
   useEffect(() => {
     // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
     // open, as the setup card on Accounts does while it shows.
