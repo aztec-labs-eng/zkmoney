@@ -102,7 +102,10 @@ describe("savingsMoveRow", () => {
 
   it("lists a move in the wallet's activity as the web words it on each side, with its burn on L2", () => {
     const item = {
-      ...moveItem({ quote: { conversionOut: (95n * E18) / 10n, expectedOut: 10n * E18 } as never }),
+      ...moveItem({
+        quote: { conversionOut: (95n * E18) / 10n, expectedOut: 10n * E18 } as never,
+        withdrawalLocalId: "w9",
+      }),
       burn: { l2TxHash: "0xb1" } as never,
     }
     const url = (hash: string) => `https://explorer.test/tx/${hash}`
@@ -121,6 +124,7 @@ describe("savingsMoveRow", () => {
         savings: { title: USDS_VAULT, amount: "+$9.50" },
         vault: SKY,
         fee: { atomic: (E18 / 2n).toString(), decimals: 18 },
+        burn: "w9",
         tx: { hash: "0xb1", url: "https://explorer.test/tx/0xb1" },
       },
     ])

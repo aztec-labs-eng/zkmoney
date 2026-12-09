@@ -1,13 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
+  ActivityItem,
   EngineContacts,
   NotificationItem,
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
 import {
+  entryTap,
   listed,
   notificationMark,
+  openedRow,
   requestWords,
   unreadCount,
   unseenRequest,
@@ -114,4 +117,99 @@ test("words a request with the name the person saved its sender under, else thei
     requestWords(notice({ tag: "Ada" }), contacts).description,
     "Ada asked you for $25.00",
   )
+})
+
+test("an entry opens the Activity row the web's bell opens, and none Activity doesn't list", () => {
+  const HASH = `0x${"ab".repeat(32)}`
+  const ADDRESS = `0x${"Cd".repeat(20)}`
+  const base = { ts: 1, pending: false, title: "x", amount: "$5" }
+  const tx = (hash: string) => ({ tx: { hash, url: `https://explorer/${hash}` } })
+  const rows: ActivityItem[] = [
+    {
+      ...base,
+      id: HASH,
+      direction: "out",
+      kind: "transfer",
+      state: "success",
+      counterparty: {},
+      ...tx(HASH),
+    },
+    { ...base, id: ADDRESS, direction: "in", kind: "deposit", ...tx(`0x${"01".repeat(32)}`) },
+    { ...base, id: `${ADDRESS}:2`, direction: "in", kind: "deposit" },
+    { ...base, id: "w1", direction: "out", kind: "withdrawal", state: "failed", address: "0xe" },
+    {
+      ...base,
+      id: "move:m1",
+      direction: "out",
+      kind: "savingsMove",
+      move: "in",
+      state: "done",
+      savings: { title: "x", amount: "+$5" },
+      ...tx(`0x${"0f".repeat(32)}`),
+    },
+    {
+      ...base,
+      id: "move:m2",
+      direction: "in",
+      kind: "savingsMove",
+      move: "out",
+      state: "moving",
+      savings: { title: "x", amount: "-$5" },
+      burn: "burn-of-m2",
+    },
+    { ...base, id: "r1", direction: "in", kind: "request", paid: false, link: true },
+    {
+      ...base,
+      id: "r3",
+      direction: "in",
+      kind: "transfer",
+      state: "success",
+      counterparty: {},
+      ...tx(`0x${"03".repeat(32)}`),
+    },
+  ]
+  const opened = (opens: NotificationItem["opens"]) => openedRow(opens, rows)?.id
+  // A hash in either case finds its transaction's row.
+  assert.equal(opened({ tx: HASH.toUpperCase().replace("0X", "0x") }), HASH)
+  // A deposit by its address in any case, and a later payment by its index.
+  assert.equal(opened({ deposit: ADDRESS.toLowerCase() }), ADDRESS)
+  assert.equal(opened({ deposit: `${ADDRESS.toLowerCase()}:2` }), `${ADDRESS}:2`)
+  // A payment no longer listed apart is the address's own row now.
+  assert.equal(opened({ deposit: `${ADDRESS.toLowerCase()}:7` }), ADDRESS)
+  assert.equal(opened({ deposit: `0x${"99".repeat(20)}` }), undefined)
+  // A withdrawal by its id, before its burn has a hash; a Savings move by its burn's id or hash.
+  assert.equal(opened({ withdrawal: "w1" }), "w1")
+  assert.equal(opened({ withdrawal: "burn-of-m2" }), "move:m2")
+  assert.equal(opened({ withdrawal: "burn-of-m1", tx: `0x${"0F".repeat(32)}` }), "move:m1")
+  assert.equal(opened({ withdrawal: "group-leg" }), undefined)
+  // A request link by its id, or the receive that paid it.
+  assert.equal(opened({ request: "r1" }), "r1")
+  assert.equal(opened({ request: "r3" }), "r3")
+  assert.equal(opened({ request: "r2" }), undefined)
+  assert.equal(opened(undefined), undefined)
+})
+
+test("a tap opens the entry's row, else marks it read, and does nothing to a read one with no row or before Activity loads", () => {
+  const row: ActivityItem = {
+    id: "0xd",
+    ts: 1,
+    direction: "in",
+    pending: false,
+    title: "Deposit",
+    amount: "+$10.12",
+    kind: "deposit",
+  }
+  const loaded = { items: [row], complete: true }
+  assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), loaded), { open: row })
+  assert.deepEqual(entryTap(item({ read: true, opens: { deposit: "0xd" } }), loaded), { open: row })
+  assert.equal(entryTap(item(), loaded), "read")
+  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), loaded), "read")
+  assert.equal(entryTap(item({ read: true }), loaded), undefined)
+  // While Activity loads, a row it lists opens, an entry whose row it doesn't list yet waits, and
+  // one that names no row turns read.
+  const loading = { items: [row], complete: false }
+  assert.deepEqual(entryTap(item({ opens: { deposit: "0xd" } }), loading), { open: row })
+  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), loading), undefined)
+  assert.equal(entryTap(item({ opens: { deposit: "0xd" } }), undefined), undefined)
+  assert.equal(entryTap(item(), undefined), "read")
 })

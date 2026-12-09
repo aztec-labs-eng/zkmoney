@@ -13,7 +13,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 38,
+  protocol: 40,
   build: "b",
   network: "staging",
   threads: true,

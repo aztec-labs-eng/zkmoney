@@ -13,9 +13,26 @@ export interface NotificationItem {
   /** Work still in flight: it cannot be cleared. */
   pending: boolean
   read: boolean
-  /** The transaction whose activity row it opens, when it has one. */
-  txHash?: string
+  /** The Activity row it opens, where the web's bell opens one. */
+  opens?: NotificationOpens
 }
+
+/** The Activity row an entry opens, found as the web's bell finds it. Hashes match in any case. */
+export type NotificationOpens =
+  /** The row whose transaction it is: a transfer, a paylink, or a withdrawal's or Savings move's burn. */
+  | { tx: string }
+  /**
+   * A deposit's row, by its address and, for a later payment to it, `:` and the payment's index, in
+   * any case. The address's own row stands in for a payment it no longer lists apart.
+   */
+  | { deposit: string }
+  /**
+   * A withdrawal's row by its id, or a Savings move's by its burn's id, else the row whose
+   * transaction is its burn.
+   */
+  | { withdrawal: string; tx?: string }
+  /** A request link's row by the request's id: its own, or the receive that paid it. */
+  | { request: string }
 
 /**
  * An open request one of the account's contacts sent it over XMTP, or their reminder of it. The web's
@@ -52,8 +69,13 @@ export interface EngineNotifications {
 export type NotificationsAction =
   /** The list shows, or stops showing. Leaving it marks what it showed read, requests included. */
   | { action: "show" | "hide" }
-  /** The person opened an entry. */
+  /**
+   * The person opened an entry's row: a payment's result or a live entry turns read, and any other
+   * ended entry clears.
+   */
   | { action: "open"; id: string }
+  /** The person tapped an entry that opens no row: it turns read, and stays listed while recent. */
+  | { action: "read"; id: string }
   /** Clears one entry whose work has ended. */
   | { action: "dismiss"; id: string }
   /** Clears every entry whose work has ended, and every request. */
