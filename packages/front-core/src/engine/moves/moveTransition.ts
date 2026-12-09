@@ -213,6 +213,7 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
   expectedOut: quote.expectedOut,
   minOut: quote.minOut,
   withdrawalFee: quote.withdrawalFee,
+  ...(quote.burnOut !== undefined ? { burnOut: quote.burnOut } : {}),
   ...(quote.out
     ? { out: { minOut: quote.out.minOut, conversionMinOut: quote.out.conversionMinOut } }
     : {}),
