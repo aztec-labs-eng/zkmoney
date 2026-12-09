@@ -2840,18 +2840,10 @@ dialog.ww-modal-overlay[data-closing] {
   border-radius: 999px;
   background: var(--gradient-brand);
 }
-.ww-share-modal__hero,
-.ww-share-modal__meta {
+.ww-share-modal__hero {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-.ww-share-modal__meta {
-  gap: 8px;
-}
-.ww-share-modal__date {
-  font-size: 14px;
-  color: var(--text-secondary);
 }
 .ww-share-modal__title {
   font-family: var(--font-display);

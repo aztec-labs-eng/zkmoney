@@ -11,6 +11,7 @@ export default {
   notShareable: "This older request cannot be shared again.",
   status: "Status",
   note: "Note",
+  date: "Request date",
   linkExpiry: "Link expiry",
   paidBy: "Paid by",
 } as const

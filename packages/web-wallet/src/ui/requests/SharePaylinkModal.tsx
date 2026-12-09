@@ -98,9 +98,6 @@ export function SharePaylinkModal({
               {amountLabel}
             </GradientText>
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
-            <div className="ww-share-modal__meta">
-              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
-            </div>
           </div>
         </div>
 
@@ -114,6 +111,10 @@ export function SharePaylinkModal({
           {request.note && (
             <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
           )}
+          <ConfirmationSheetDetailRow
+            label={paylinkCopy.date}
+            value={rowTimestamp(request.createdAt, now)}
+          />
           {status.active && expiry && (
             <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
