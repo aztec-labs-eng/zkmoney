@@ -16,7 +16,6 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildDepositIntent,
-  buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   fetchSipaEvents,
   isIntentDeployArgs,
@@ -34,6 +33,8 @@ import {
   sipaDeployArgCandidates,
   WalletError,
   type BroadcastExecutor,
+  type BroadcastTxSaver,
+  sipaSweepPublication,
   type BroadcastJobOf,
   type SipaDeposit,
   type SipaRecoverCandidate,
@@ -181,7 +182,7 @@ async function broadcastSipa(
     >
     sponsor: ClaimSponsorContext
     operationId?: string
-    onTxHash?: (txHash: string) => Promise<void>
+    onTxHash?: BroadcastTxSaver
   },
 ): Promise<string> {
   const { config } = opts.session.page
@@ -243,8 +244,7 @@ async function broadcastSipa(
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
 
-  const { broadcaster } = await opts.session.sipaDiscovery().ready()
-  const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweep = {
     recipient: user,
     sharedSecretSalt: messageSecret,
     resweepable: sipaArgs.resweepable,
@@ -256,10 +256,22 @@ async function broadcastSipa(
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
-    operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),
     routes,
-  })
+  }
+  // On a relay deployment the payer's allowance on the relay sponsor pays for the sweeps.
+  const { interactions, relayRequests } = await sipaSweepPublication(
+    opts.session.page,
+    wallet,
+    tuple,
+    {
+      notifier: token,
+      broadcaster: async () => (await opts.session.sipaDiscovery().ready()).broadcaster,
+      payer,
+      sweep,
+      sipaFactory,
+    },
+  )
   const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,
   )
@@ -286,7 +298,9 @@ async function broadcastSipa(
     additionalScopes: scopes,
     fee: claimFpcSponsoredFee(policy, common.innerCalls),
     operationId: opts.operationId,
-    ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
+    ...(opts.onTxHash
+      ? { onTxHash: (txHash: string) => opts.onTxHash!(txHash, relayRequests) }
+      : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
   opts.session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })

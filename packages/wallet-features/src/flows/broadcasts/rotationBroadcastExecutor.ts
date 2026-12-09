@@ -33,6 +33,7 @@ import {
   readSipaDeployed,
   getSipaSweepRoutes,
   registeredBroadcaster,
+  sipaSweepPublication,
   noteSubscribed,
   type SponsorParts,
   unlockedSessionKeys,
@@ -46,7 +47,6 @@ import {
   RAIL_REGISTERED,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
@@ -173,10 +173,9 @@ export function rotationExecutor(
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
       const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
-      const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
+      const [sponsor, token, deployed, routes] = await Promise.all([
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
-        registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(chain.l1Client(), sipa),
         getSipaSweepRoutes(
           session.page,
@@ -186,7 +185,7 @@ export function rotationExecutor(
           bridgeUnderlying(tuple),
         ),
       ])
-      const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
+      const sweep = {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),
         sharedSecretSalt: rotation.sharedSecretSalt,
         resweepable: rotation.deployArgs.resweepable,
@@ -198,22 +197,35 @@ export function rotationExecutor(
         deployArgs: rotation.deployArgs,
         intentData: encodeAddPasskeyIntentData(rotation.intent),
         proofs: encodeAddPasskeyProofs(rotation.signature),
-        operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
         chainId: BigInt(config.l1ChainId),
         routes,
-      })
+      }
       const recovery = await noticeboardPostInteractions(
         wallet,
         contractService,
         await rotationEntries(session, keys.secretKey, record, rotation),
+      )
+      const user = keys.account.getAddress()
+      const payer = sponsor.payer ?? user
+      // The address is published before it is funded. On a relay deployment the sweep request
+      // reverts until then, and a relayer tries it again until its deadline.
+      const { interactions: sweeps, relayRequests } = await sipaSweepPublication(
+        session.page,
+        wallet,
+        tuple,
+        {
+          notifier: token,
+          broadcaster: () => registeredBroadcaster(chain, wallet, tuple),
+          payer,
+          sweep,
+          riding: recovery.length,
+        },
       )
       const interactions = [...sweeps, ...recovery]
       const innerCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
         (request) => request.calls,
       )
       const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
-      const user = keys.account.getAddress()
-      const payer = sponsor.payer ?? user
       const common = {
         fpcAddress,
         fpcArtifact,
@@ -233,7 +245,7 @@ export function rotationExecutor(
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
           await recordPublishSend(bookkeeping(), record)
-          await attempt.onTxHash(txHash)
+          await attempt.onTxHash(txHash, relayRequests)
         },
         from: NO_FROM,
         sendMessagesAs: user,
