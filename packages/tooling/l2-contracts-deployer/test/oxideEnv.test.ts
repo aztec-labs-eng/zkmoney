@@ -88,6 +88,19 @@ describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
     expect((await load(PORTAL)).tuple.portal).toBe(PORTAL)
   })
 
+  it("reads every bridge of the deployment, and the funder of its fees", async () => {
+    const [deployment] = v5.deployments
+    const funder = "0x" + "f".repeat(40)
+    const withFees = {
+      ...v5,
+      deployments: [{ ...deployment, fees: { fpcFunderFeePool: funder } }],
+    }
+    const read = await load(PORTAL, withFees)
+    expect(read.bridges.map((bridge) => bridge.portal)).toEqual([SKY_PORTAL, PORTAL])
+    expect(read.fpcFunderFeePool).toBe(funder)
+    expect((await load(PORTAL)).fpcFunderFeePool).toBeUndefined()
+  })
+
   it("refuses another bridge of the deployment, naming the fee-token bridge", async () => {
     await expect(load(SKY_PORTAL)).rejects.toThrow(
       new RegExp(`not the fee-token bridge.*${PORTAL}`),

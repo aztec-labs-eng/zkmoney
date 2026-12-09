@@ -17,7 +17,8 @@
     "run:deploy": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts",
     "run:deploy:testnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network testnet",
     "run:deploy:mainnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network mainnet",
-    "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts"
+    "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
+    "fund:relay-sponsor": "rm -rf pxe-* && tsx scripts/fundRelaySponsor.ts"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.620.0",

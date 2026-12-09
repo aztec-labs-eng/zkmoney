@@ -50,6 +50,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
   getBroadcasterArtifact,
+  getRelaySponsorArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -94,6 +95,13 @@ import {
 } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
+import {
+  assertRelayVault,
+  resolveRelaySponsorInputs,
+  type RelaySponsorInputs,
+} from "./relay/relaySponsorInputs.js"
+import { RELAY_SPONSOR_STEP, relaySponsorSteps } from "./relay/relaySponsorSteps.js"
+import { relayTargets, sponsoredLimits } from "./relay/relaySponsorTargets.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -247,6 +255,8 @@ interface ResolvedDeployment {
   claimFpcCounterfactual: AztecAddress
   /** Writes the contracts envelope; absent without a manifest handoff. */
   writeEnvelope?: (addresses: Record<string, string>) => Promise<void>
+  /** Set when the run deploys a RelaySponsor. */
+  relay?: { inputs: RelaySponsorInputs; exitAdapter?: string }
 }
 
 async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeployment> {
@@ -256,6 +266,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
 
   const { network, version } = options
   const env = resolveEnv(options)
+  const relayInputs = resolveRelaySponsorInputs(network)
   const isSandbox = network === Network.SANDBOX
   // Sandbox opts in rather than defaulting on: its canonical SponsoredFPC is free, so bootstrapping
   // there would add exactly the deploy-time cost this removes. CI sets the flag, so the path has
@@ -301,9 +312,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
-    network,
-  )
+  const oxide = await loadOxideTupleForDeploy(network)
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = oxide
   if (process.env.TARGET_DEPLOYMENT) {
     const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
     if (
@@ -395,6 +405,33 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     ? {}
     : await loadDeploymentJwks(new PublicKeyRegistry(), SUPPORTED_OIDC_ISSUERS)
   const auds = [...env.googleClientIds, env.appleAud]
+
+  // RelaySponsor: off unless the run names a relay. The vault is read before anything is sent.
+  const relaySources = {
+    bridges: oxide.bridges,
+    fpcFunderFeePool: oxide.fpcFunderFeePool,
+    exitAdapter: relayInputs?.exitAdapter,
+  }
+  const relay = relayInputs && sponsoredLimits(relaySources, relayInputs.openTargets)
+  if (relayInputs && relay) {
+    await assertRelayVault(l1Client, relayInputs, env.l1ChainId)
+    console.log(`🛰️  RelaySponsor: ${relay.limits.length} gas limits`)
+    if (relay.missing.length) {
+      console.log(
+        `   the manifest lists no ${relay.missing.join(", ")}: nothing is sponsored for it`,
+      )
+    }
+    if (relay.skippedOpen.length) {
+      console.log(
+        `   not sponsored without RELAY_SPONSOR_OPEN_TARGETS: ${relay.skippedOpen.join(", ")}`,
+      )
+    }
+    if (relayInputs.admin) {
+      console.log(
+        `   admin ${relayInputs.admin} sets the tip caps and the gas limits, not this run`,
+      )
+    }
+  }
 
   // ─── The step graph ───
 
@@ -532,6 +569,13 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
     // framework resolves fees. `deployContracts` bootstraps it first; refilling a live one is an
     // operator action, not something this run does.
+    ...(relayInputs && relay
+      ? relaySponsorSteps({
+          artifact: await getRelaySponsorArtifact(),
+          inputs: relayInputs,
+          limits: relay.limits,
+        })
+      : {}),
   }
 
   return {
@@ -567,6 +611,10 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
         }
       : undefined,
     claimFpcCounterfactual: claimFpcCounterfactual.address,
+    relay: relayInputs && {
+      inputs: relayInputs,
+      exitAdapter: relayTargets(relaySources).exitAdapter[0],
+    },
     // The profile records only what this run deployed, and pins the oxide entry it read.
     writeEnvelope: manifestHandoff
       ? async (addresses) => {
@@ -600,6 +648,29 @@ function envelopeAddresses(
   for (const alias of CATALOG) addresses[alias] = contract(alias).toString()
   if (passwordFpc) addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.toString()
   return addresses
+}
+
+/**
+ * The `relay` section of the deployment's oxide manifest entry, which the L1 deployer publishes from its relay
+ * feature. The run prints it for the operator who writes that feature's seed.
+ */
+export function relayManifestSection(
+  relay: NonNullable<ResolvedDeployment["relay"]>,
+  sponsor: AztecAddress,
+): Record<string, string> {
+  const { ledger, vault, executor } = relay.inputs
+  return {
+    ledger,
+    sponsor: sponsor.toString(),
+    vault,
+    executor,
+    ...(relay.exitAdapter ? { exitAdapter: relay.exitAdapter } : {}),
+  }
+}
+
+function logRelay(relay: ResolvedDeployment["relay"], sponsor: () => AztecAddress): void {
+  if (!relay) return
+  console.log(`🛰️  relay: ${JSON.stringify(relayManifestSection(relay, sponsor()), null, 2)}`)
 }
 
 // Oxide's skim pool deposits to the pinned counterfactual, so a divergent derivation is never
@@ -636,6 +707,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           passwordFpc?.result.instance.address,
         ),
       )
+      logRelay(run.relay, () => ctx.contract(RELAY_SPONSOR_STEP))
     },
   })
 }
@@ -661,5 +733,9 @@ export async function planContracts(options: DeployOptions): Promise<Record<stri
     : undefined
   const addresses = envelopeAddresses(admin, resolved, passwordFpc)
   await run.writeEnvelope?.(addresses)
-  return addresses
+  logRelay(run.relay, () => resolved(RELAY_SPONSOR_STEP))
+  // The envelope does not record the sponsor: the oxide manifest names it.
+  return run.relay
+    ? { ...addresses, [RELAY_SPONSOR_STEP]: resolved(RELAY_SPONSOR_STEP).toString() }
+    : addresses
 }

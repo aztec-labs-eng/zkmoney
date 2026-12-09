@@ -20,6 +20,6 @@
 
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["src/**/*.ts", "scripts/deploy.ts"],
+  "include": ["src/**/*.ts", "scripts/deploy.ts", "scripts/fundRelaySponsor.ts"],
   "exclude": ["test/**"]
 }
