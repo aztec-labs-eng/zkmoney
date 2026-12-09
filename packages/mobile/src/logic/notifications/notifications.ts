@@ -74,12 +74,14 @@ export function openedRow(
     )
   }
   if ("withdrawal" in opens) {
-    const row = items.find((row) => row.kind === "withdrawal" && row.id === opens.withdrawal)
+    const row = items.find(
+      (row) =>
+        (row.kind === "withdrawal" && row.id === opens.withdrawal) ||
+        (row.kind === "savingsMove" && row.burn === opens.withdrawal),
+    )
     return row ?? (opens.tx === undefined ? undefined : byTx(opens.tx))
   }
-  if ("request" in opens) {
-    return items.find((row) => row.kind === "request" && row.id === opens.request)
-  }
+  if ("request" in opens) return items.find((row) => row.id === opens.request)
   return byTx(opens.tx)
 }
 

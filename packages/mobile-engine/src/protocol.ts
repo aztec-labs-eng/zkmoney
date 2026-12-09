@@ -109,7 +109,8 @@ export type * from "./protocol/withdraw"
  * Version 38 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
  * payment, and a payment's `move`.
  * Version 39 names the Activity row a notification opens, `opens`, in place of its `txHash`: a
- * deposit's, a withdrawal's or a request link's row as well as a transaction's.
+ * deposit's, a withdrawal's or a request link's row as well as a transaction's. A Savings move's
+ * row carries its burn's withdrawal id, `burn`.
  * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
  * marks a live entry read as its row opens.
  */

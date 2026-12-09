@@ -46,10 +46,8 @@ function wordsOf(entry: NotificationEntry) {
 }
 
 /**
- * Whether the app's bell lists an entry. A request link that published is left out: the web's entry
- * opens the link's detail in Activity, but the app's Activity lists no request links, so here it
- * would open nothing (Théo, 2026-12-07). A link that failed to publish stays: it tells the person to
- * share again.
+ * Whether the app's bell lists an entry. A request link that published is left out (Théo,
+ * 2026-12-07). A link that failed to publish stays: it tells the person to share again.
  */
 function listedInBell({ about }: NotificationEntry): boolean {
   return !(

@@ -16,6 +16,7 @@ import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
 import type { ContactAsk } from "../src/app/requestNotices"
+import type { NotificationItem } from "../src/protocol"
 
 const HASH = `0x${"ab".repeat(32)}`
 
@@ -53,23 +54,25 @@ describe("notificationItem", () => {
     })
   })
 
-  it("names a deposit's row by its address and payment, as the web opens it", () => {
-    const target = { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "0xab:3" } as const
-    expect(notificationItem(receive(target)).opens).toEqual({ deposit: "0xab:3" })
-  })
-
-  it("names a withdrawal's row by its id, and its burn once mined", () => {
-    const target = { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" } as const
-    expect(notificationItem(receive(target)).opens).toEqual({ withdrawal: "w1" })
-    expect(notificationItem(receive({ ...target, l2TxHash: HASH })).opens).toEqual({
-      withdrawal: "w1",
-      tx: HASH,
-    })
-  })
-
-  it("names a request link's row by the request", () => {
-    const target = { type: "request.share", requestId: "r1" } as const
-    expect(notificationItem(receive(target)).opens).toEqual({ request: "r1" })
+  it.each<{ target: NotificationEntry["target"]; opens: NotificationItem["opens"] }>([
+    { target: { type: "paylink.claimed", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "paylink.reclaimable", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "reorg.txDetail", txHash: HASH }, opens: { tx: HASH } },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "0xab:3" },
+      opens: { deposit: "0xab:3" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" },
+      opens: { withdrawal: "w1" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1", l2TxHash: HASH },
+      opens: { withdrawal: "w1", tx: HASH },
+    },
+    { target: { type: "request.share", requestId: "r1" }, opens: { request: "r1" } },
+  ])("names the row the web opens for $target.type: $opens", ({ target, opens }) => {
+    expect(notificationItem(receive(target)).opens).toEqual(opens)
   })
 
   it.each([

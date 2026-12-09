@@ -482,6 +482,7 @@ export function activityItems(
           {
             ...base,
             ...savingsMoveRow(item, holdingPrices, { ...moves, webWallet }),
+            ...(item.move.withdrawalLocalId && { burn: item.move.withdrawalLocalId }),
             ...onChain(item.burn?.l2TxHash),
           },
         ]
