@@ -137,6 +137,23 @@ describe("sipaDepositTransition: broadcasts", () => {
     })
   })
 
+  it("keeps the relay requests of the attempt sent last", () => {
+    const requests = [{ id: `0x${"ab".repeat(32)}`, deadline: 1_800_082_800 }]
+    const sent = sipaDepositTransition(
+      record(job("proving")),
+      { type: "broadcastSent", relayRequests: requests },
+      NOW,
+    )
+    expect(sent?.broadcast).toMatchObject({ state: "sent", relayRequests: requests })
+
+    const again = sipaDepositTransition(
+      record({ ...sent!.broadcast!, state: "proving" }),
+      { type: "broadcastSent" },
+      NOW,
+    )
+    expect(again?.broadcast?.relayRequests).toBeUndefined()
+  })
+
   it("backs a failure off longer each time, and a retry clears it while queued", () => {
     const failed = sipaDepositTransition(
       record(job("proving", { failures: 1 })),

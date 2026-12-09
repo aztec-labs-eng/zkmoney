@@ -8,6 +8,7 @@ import type {
   SIPASweep,
   SipaBroadcast,
   SipaBroadcastWait,
+  SipaRelayRequest,
   SipaDeposit,
   SipaSweepRow,
 } from "./sipaDeposits"
@@ -96,7 +97,7 @@ export type SipaDepositEvent =
   | { type: "broadcastRetry" }
   | { type: "broadcastProving"; operationId: string }
   /** The attempt's Operation holds the proven tx's hash, saved before the node takes the tx. */
-  | { type: "broadcastSent" }
+  | { type: "broadcastSent"; relayRequests?: readonly SipaRelayRequest[] }
   | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
@@ -351,7 +352,9 @@ function broadcastTransition(
         operationId: event.operationId,
       }
     case "broadcastSent":
-      return job.state === "proving" ? { ...job, state: "sent" } : undefined
+      return job.state === "proving"
+        ? { ...job, state: "sent", relayRequests: event.relayRequests }
+        : undefined
     case "broadcastLanded":
       return { ...job, state: "landed", retryAt: undefined }
     case "broadcastFailed": {

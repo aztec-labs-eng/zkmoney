@@ -335,6 +335,12 @@ export type BroadcastState = "queued" | "proving" | "sent" | "landed"
 /** What a deferred broadcast waits for. `funds`: on a relay deployment, funds its sweep can move. */
 export type SipaBroadcastWait = "unlock" | "registration" | "balanceMove" | "funds"
 
+/** A relay request a broadcast made: the vault knows it by `id` until `deadline`, in L1 seconds. */
+export interface SipaRelayRequest {
+  id: string
+  deadline: number
+}
+
 export interface SipaBroadcast {
   kind: BroadcastKind
   source: BroadcastSource
@@ -356,6 +362,8 @@ export interface SipaBroadcast {
   /** The last attempt's failure. */
   failure?: Failure
   wait?: SipaBroadcastWait
+  /** The relay requests of the last attempt sent, on a relay deployment. */
+  relayRequests?: readonly SipaRelayRequest[]
 }
 
 /** A record's broadcast with its lowercase address: what an executor runs. */

@@ -18,6 +18,7 @@ import type {
   BroadcastSource,
   SipaBroadcast,
   SipaBroadcastWait,
+  SipaRelayRequest,
   SipaDeposit,
   SipaDeposits,
 } from "./sipaDeposits"
@@ -39,6 +40,15 @@ export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
   source: Extract<BroadcastSource, { type: T }>
 }
 
+/**
+ * Saves a proven broadcast's hash before the node takes the tx, with the relay requests the tx
+ * makes on a relay deployment.
+ */
+export type BroadcastTxSaver = (
+  txHash: string,
+  relayRequests?: readonly SipaRelayRequest[],
+) => Promise<void>
+
 export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   /**
    * What the job waits for before an attempt is worth making, such as funds for a relay to sweep.
@@ -55,7 +65,7 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
    */
   send(
     job: J,
-    attempt: { operationId?: string; onTxHash: (txHash: string) => Promise<void> },
+    attempt: { operationId?: string; onTxHash: BroadcastTxSaver },
   ): Promise<string | BroadcastDeferral>
   /**
    * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
@@ -246,9 +256,13 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         executor.send(job, {
           operationId: owned,
           // The Operation takes the hash as the job goes sent: the chain decides both from here.
-          onTxHash: (txHash) =>
+          onTxHash: (txHash, relayRequests) =>
             deps.db.write(async (w) => {
-              await store.apply(job.address, { type: "broadcastSent" }, w)
+              await store.apply(
+                job.address,
+                { type: "broadcastSent", ...(relayRequests ? { relayRequests } : {}) },
+                w,
+              )
               await operations.apply(owned, { type: "sent", txHash }, w)
             }),
         }),
