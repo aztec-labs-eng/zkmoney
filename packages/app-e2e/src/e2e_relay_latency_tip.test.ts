@@ -3,24 +3,20 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { RelayWithdrawalAdapterAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { type Address, getAbiItem, hexToNumber, isAddressEqual, toFunctionSelector } from 'viem';
+import { type Address, type PublicClient, getAbiItem, hexToNumber, isAddressEqual, toFunctionSelector } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { RELAY_GAS_LIMITS } from '../../sdk/src/services/relay/relayQuote.js';
 import { holdL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import {
-  RELAY_EXIT_GAS_LIMIT,
-  archiveOfCheckpointWith,
-  buildRelayExit,
-  quoteRelayExit,
-  relayExitInteractions,
-} from './test_utils/relay/relay_exit.js';
+import { buildRelayExit } from './test_utils/relay/relay_exit.js';
 import { RelayStack } from './test_utils/relay/relay_stack.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -78,7 +74,7 @@ describe('e2e_relay_latency_tip', () => {
       {
         target: relay.withdrawalAdapter,
         selector: hexToNumber(toFunctionSelector(getAbiItem({ abi: RelayWithdrawalAdapterAbi, name: 'withdraw4' }))),
-        maxGasLimit: RELAY_EXIT_GAS_LIMIT,
+        maxGasLimit: RELAY_GAS_LIMITS.withdrawal,
       },
     ]);
     await relay.fundSponsor(SPONSOR_FUNDING);
@@ -114,17 +110,27 @@ describe('e2e_relay_latency_tip', () => {
       180,
       1,
     );
-    const anchor = await archiveOfCheckpointWith(aztecNode, burn.receipt.blockNumber!);
-    expect(await rollupSetup.rollup.getProvenCheckpointNumber()).toBeLessThan(anchor.checkpointNumber);
-    const exit = await buildRelayExit(portal, relay.withdrawalAdapter, burn.withdrawals[0], anchor.root);
-    mark('TEE signed at the unproven checkpoint', { anchorCheckpoint: anchor.checkpointNumber, provenBefore });
-
-    // Tx 2: the relay request, with a latency tip.
-    const sponsored = relay.relayFor(alice);
-    const quote = await quoteRelayExit(sponsored, { tip: LATENCY_TIP });
-    const { interactions, id } = await relayExitInteractions(sponsored, exit, quote);
-    const { receipt: requestReceipt } = await new BatchCall(wallet, interactions).send({ from: alice });
-    mark('L2 request mined', { id, quote, txHash: requestReceipt.txHash.toString(), block: requestReceipt.blockNumber });
+    // Tx 2: the relay request, with a latency tip that is due within an hour.
+    const exit = await buildRelayExit(
+      portal,
+      aztecNode,
+      relay.publicClient as PublicClient,
+      relay.withdrawalAdapter,
+      relay.relayFor(alice),
+      burn.withdrawals[0],
+      { tip: LATENCY_TIP, ttlSeconds: 3600n },
+    );
+    const { id, quote } = exit.request;
+    expect(quote.latencyTip).toBe(LATENCY_TIP);
+    expect(await rollupSetup.rollup.getProvenCheckpointNumber()).toBeLessThan(exit.anchorCheckpoint);
+    mark('TEE signed at the unproven checkpoint', { anchorCheckpoint: exit.anchorCheckpoint, provenBefore });
+    const { receipt: requestReceipt } = await new BatchCall(wallet, exit.interactions).send({ from: alice });
+    mark('L2 request mined', {
+      id,
+      quote,
+      txHash: requestReceipt.txHash.toString(),
+      block: requestReceipt.blockNumber,
+    });
 
     await retryUntil(
       async () => (await portal.getPublicTokenBalance(recipient)) === EXIT_AMOUNT,
@@ -134,7 +140,7 @@ describe('e2e_relay_latency_tip', () => {
     );
     const executed = await relay.callExecuted(id);
     mark('L1 execution mined', { txHash: executed.transactionHash, callGasUsed: executed.args.gasUsed });
-    expect(await portal.portal.isWithdrawalSpent(exit.withdrawalId)).toBe(true);
+    expect(await portal.portal.isWithdrawalSpent(Buffer32.fromString(exit.withdrawalId))).toBe(true);
 
     // The proof that moved the proven tip past the request is the relayer's, and it went through the timestamper.
     const proofs = await l1Client.getContractEvents({

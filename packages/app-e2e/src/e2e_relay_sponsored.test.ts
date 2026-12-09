@@ -3,6 +3,8 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 import { sleep } from '@aztec-labs/foundation/sleep';
@@ -18,7 +20,6 @@ import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_op
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { SipaIntent } from '@obsidion/l1-contracts/intent_sipa.js';
-import { relayWithdrawalCalldata } from '@obsidion/l1-contracts/relay_withdrawal.js';
 import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import {
@@ -34,6 +35,7 @@ import {
 } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { RELAY_GAS_LIMITS } from '../../sdk/src/services/relay/relayQuote.js';
 import { buildSipaSweepRelays } from '../../sdk/src/services/sipa/sipaIntents.js';
 import { setDepositSubsidyConfig } from './test_utils/deposit/deposit_l1.js';
 import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
@@ -41,13 +43,7 @@ import { holdL1BaseFee, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import {
-  RELAY_EXIT_GAS_LIMIT,
-  archiveOfCheckpointWith,
-  buildRelayExit,
-  quoteRelayExit,
-  relayExitInteractions,
-} from './test_utils/relay/relay_exit.js';
+import { buildRelayExit, relayExitCalldata } from './test_utils/relay/relay_exit.js';
 import { RelayStack } from './test_utils/relay/relay_stack.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -166,7 +162,7 @@ describe('e2e_relay_sponsored', () => {
       {
         target: relay.withdrawalAdapter,
         selector: selectorOf(RelayWithdrawalAdapterAbi, 'withdraw4'),
-        maxGasLimit: RELAY_EXIT_GAS_LIMIT,
+        maxGasLimit: RELAY_GAS_LIMITS.withdrawal,
       },
     ]);
     await relay.fundSponsor(SPONSOR_FUNDING);
@@ -329,33 +325,39 @@ describe('e2e_relay_sponsored', () => {
     mark('burn mined', { txHash: burn.receipt.txHash.toString(), block: burn.receipt.blockNumber });
 
     // The TEE signs at the archive of the burn's own checkpoint, which is on L1 and not proven.
-    const anchor = await archiveOfCheckpointWith(aztecNode, burn.receipt.blockNumber!);
     const provenAtSigning = await rollupSetup.rollup.getProvenCheckpointNumber();
-    expect(provenAtSigning).toBeLessThan(anchor.checkpointNumber);
-    const exit = await buildRelayExit(portal, relay.withdrawalAdapter, burn.withdrawals[0], anchor.root);
-    expect(exit.checkpointNumber).toBe(BigInt(anchor.checkpointNumber));
+    const exit = await buildRelayExit(
+      portal,
+      aztecNode,
+      relay.publicClient as PublicClient,
+      relay.withdrawalAdapter,
+      relay.relayFor(alice),
+      burn.withdrawals[0],
+    );
+    const { id, operation, quote } = exit.request;
+    expect((await aztecNode.getBlock(BlockNumber(burn.receipt.blockNumber!)))!.checkpointNumber).toBe(
+      exit.anchorCheckpoint,
+    );
+    expect(provenAtSigning).toBeLessThan(exit.anchorCheckpoint);
     mark('TEE signed at the unproven checkpoint', {
-      anchorCheckpoint: anchor.checkpointNumber,
+      anchorCheckpoint: exit.anchorCheckpoint,
       provenCheckpoint: provenAtSigning,
+      quote,
     });
     // Until the proof, the portal refuses the signed withdrawal for its checkpoint alone, before it reads the Outbox.
     const noWitness = { epoch: 0n, numCheckpointsInEpoch: 0n, leafIndex: 0n, path: [] };
-    const refusal = await l1Client
-      .call({ to: relay.withdrawalAdapter, data: relayWithdrawalCalldata(exit.call, noWitness) })
-      .then(
-        () => undefined,
-        (err: unknown) => err,
-      );
+    const refusal = await l1Client.call({ to: relay.withdrawalAdapter, data: relayExitCalldata(exit, noWitness) }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
     expect(refusal).toBeInstanceOf(BaseError);
     expect(JSON.stringify((refusal as BaseError).walk())).toContain(
       toFunctionSelector('OxidePortal__UnprovenCheckpoint()').slice(2),
     );
 
     // Tx 2: the relay request, with the withdrawal's message of the burn tx as its precondition.
-    const sponsored = relay.relayFor(alice);
-    const quote = await quoteRelayExit(sponsored);
-    const { interactions, id } = await relayExitInteractions(sponsored, exit, quote);
-    const { receipt: requestReceipt } = await new BatchCall(wallet, interactions).send({ from: alice });
+    expect(operation.precondition?.txHash?.equals(burn.receipt.txHash)).toBe(true);
+    const { receipt: requestReceipt } = await new BatchCall(wallet, exit.interactions).send({ from: alice });
     mark('L2 request mined', { id, txHash: requestReceipt.txHash.toString(), block: requestReceipt.blockNumber });
 
     // The call consumes the burn's message, so the relayer holds it back until the proof.
@@ -375,13 +377,13 @@ describe('e2e_relay_sponsored', () => {
     });
     expect(isAddressEqual(exitReceipt.from, relay.relayerAddress)).toBe(true);
     // The portal took the signature that the TEE made before the proof, and paid the recipient in full.
-    expect(await portal.portal.isWithdrawalSpent(exit.withdrawalId)).toBe(true);
+    expect(await portal.portal.isWithdrawalSpent(Buffer32.fromString(exit.withdrawalId))).toBe(true);
     expect(await portal.getPublicTokenBalance(recipient)).toBe(EXIT_AMOUNT);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(relay.relayerAddress))).toBe(0n);
 
     const claimed = await retryUntil(() => relay.claimed(id), 'the relayer claiming its payout', 120, 0.5);
     mark('claim mined', { txHash: claimed.transactionHash, payment: claimed.args.payment });
-    const request = relayRequest(relay.sponsor.address, exit.operation, quote);
+    const request = relayRequest(relay.sponsor.address, operation, quote);
     expect(claimed.args.payment).toBe(await expectedPayout(request, executed));
     expect(await relay.aztecBalance(relay.relayerAddress)).toBe(relayerAztec + claimed.args.payment!);
   });
