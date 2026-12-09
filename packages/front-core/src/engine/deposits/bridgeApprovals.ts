@@ -1,6 +1,6 @@
 import { decodeFunctionData, encodeFunctionData, erc20Abi } from "viem"
-import { WalletError } from "../../../engine/errors"
-import type { BridgeInQuote, BridgeTx } from "./types"
+import { WalletError } from "../errors"
+import type { BridgeInQuote, BridgeTx } from "../../core/services/crossChain/types"
 
 /**
  * A quote's approvals, each granting `allowance` instead of what its bridge call pulls, so a later

@@ -11,7 +11,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { approvalsUpTo } from "../../../src/core/services/crossChain/bridgeApprovals"
+import { approvalsUpTo } from "../../../src/engine/deposits/bridgeApprovals"
 
 const TOKEN = `0x${"c1".repeat(20)}` as Address
 const SPENDER = `0x${"b5".repeat(20)}` as Address
