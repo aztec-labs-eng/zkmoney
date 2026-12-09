@@ -176,11 +176,10 @@ export function ScannerModal(props: ScannerModalProps) {
           </div>
         )}
       </div>
-      {controls && (
-        <p className={styles.hint} role="status">
-          {message}
-        </p>
-      )}
+      {/* The hint's line is held from the start, so the preview keeps its size as the camera starts. */}
+      <p className={styles.hint} role="status">
+        {controls && message}
+      </p>
       {!!controls?.alternatives.length && (
         <label className={styles.camera}>
           {copy.camera}
