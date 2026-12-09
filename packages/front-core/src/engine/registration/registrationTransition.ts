@@ -64,7 +64,7 @@ export type RegistrationEvent =
       entry?: NonNullable<PendingRegistrationRecord["refundedEntry"]>
     }
   | { type: "broadcastSent" }
-  /** The account's closed record at `sipaAddress` used the one-shot rail after this one opened. */
+  /** The account's closed record at `sipaAddress` used the broadcast rail after this one opened. */
   | { type: "predecessorBroadcast"; sipaAddress: string }
   /** An expired quote's retry publishes the address again. */
   | { type: "broadcastReset" }

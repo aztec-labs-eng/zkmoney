@@ -183,14 +183,13 @@ export function registrationExecutor(
         handle: record.tag,
         session,
       })
-      const txHash = await broadcast(payload, attempt)
-      session.registrationPayloads.delete(job.address)
-      await session.registrations.broadcastSent(job.address)
-      return txHash
+      // The payload stays for the broadcast that follows the funds, which publishes the sweep.
+      const sent = await broadcast(payload, attempt, { posted: record.broadcast === true })
+      if (typeof sent === "string") await session.registrations.broadcastSent(job.address)
+      return sent
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
-      session.registrationPayloads.delete(job.address)
       if (recordOf(job)?.broadcast === false) await session.registrations.broadcastSent(job.address)
     },
   }

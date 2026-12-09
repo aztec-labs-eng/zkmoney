@@ -820,8 +820,8 @@ export function verifyWebAuthnUserOpSignature(
 }
 
 /**
- * The deploy-and-sweep operation that runs a signed rotation once the SIPA holds the token. Refuses a
- * factory that would not deploy this SIPA.
+ * The deploy-and-sweep operation that runs a signed rotation. Refuses a factory that would not
+ * deploy this SIPA.
  */
 export async function buildBackupSweep(
   client: PublicClient,
@@ -840,10 +840,7 @@ export async function buildBackupSweep(
     addPasskeySIPAFactory: sipaFactory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
-    condition: L1OperationCondition.balance(
-      EthAddress.fromString(tuple.token),
-      EthAddress.fromString(rotation.sipa),
-    ),
+    condition: L1OperationCondition.immediate(),
   })
 }
 

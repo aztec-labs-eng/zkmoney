@@ -2,7 +2,7 @@ import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from "../support/wallet"
+import { navigateTo } from "../support/wallet"
 
 /**
  * Payment-request links: minted by a wallet, read by a browser that has never seen one.
@@ -28,9 +28,6 @@ test("request link: minted from Receive, read by a browser with no account", asy
 
   const tag = suiteHandle("rq")
   await onboard(page, tag, FLOW_TIMEOUT)
-
-  // The code takes a pooled address, so it shows with no proof once the pool is full.
-  await waitForDepositPool(page, SIPA_POOL_TARGET)
 
   // Requests leads to the code; the amount and note are typed on it.
   await navigateTo(page, "Requests")

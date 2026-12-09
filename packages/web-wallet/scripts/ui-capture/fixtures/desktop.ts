@@ -62,10 +62,10 @@ export async function seedPublishedAddress(session: Session, sipaAddress: Addres
   await session.sipaDeposits.adopt({ ...record, networkId: ROLLUP })
 }
 
-/** Addresses whose send ended without a hash; the pool never hands them out again. */
+/** Addresses whose send ended without a hash; they are never handed out again. */
 const unresolved = new Set<string>()
 
-export function nextPooledAddress(): Address {
+export function nextAddress(): Address {
   return unresolved.has(SIPA.toLowerCase()) ? SIPA_NEXT : SIPA
 }
 

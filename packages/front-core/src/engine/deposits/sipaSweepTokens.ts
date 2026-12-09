@@ -1,11 +1,11 @@
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import {
   sipaGenerationOf,
   type OxideDeploymentTable,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isIntentDeployArgs, type SipaSweepDeployArgs } from "@obsidion/sdk"
+import { isIntentDeployArgs, readTokenBalanceAt, type SipaSweepDeployArgs } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import { WalletError } from "../errors"
@@ -58,4 +58,19 @@ export async function getSipaSweepTokens(
   }
   const table = await page.chain.sipaDeploymentTable(forwardingTable).read()
   return sipaSweepTokens(table, page.config.l1ChainId, intent)
+}
+
+/**
+ * The tokens `sipa` holds. A relayer runs a sweep as soon as it sees it, so a broadcast carries one
+ * only for funds that have arrived.
+ */
+export async function heldSipaSweepTokens(
+  l1: PublicClient,
+  sipa: Address,
+  tokens: readonly Address[],
+): Promise<Address[]> {
+  const balances = await Promise.all(
+    tokens.map((token) => readTokenBalanceAt(l1, token, sipa, "latest")),
+  )
+  return tokens.filter((_, i) => balances[i]! > 0n)
 }
