@@ -8,6 +8,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
+import { immediateOperationInteractions, type SponsoredRelay } from "../relay/sponsoredRelay.js"
 import { encodeL1OperationCalldata } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type { Address } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -76,6 +77,8 @@ export interface MigrationBootstrapOptions {
   recordUpdate: PreparedRecordUpdate
   /** The destination L2 broadcaster the relayer reads L1 operations from. */
   broadcaster: SipaOperationBroadcaster
+  /** The destination's relay sponsor. With it the record update is a relay request, not a broadcast. */
+  relay?: SponsoredRelay
   setupCalls?: FunctionCall[]
   sponsorship: MigrationSponsorship
   fpc: Omit<SubscribeOptions, "innerCalls" | "gate">
@@ -135,10 +138,16 @@ export async function prepareMigrationBootstrap(
   if (BigInt(update.namePortalRecipient) !== fpc.fpcAddress.toBigInt()) {
     throw new Error("The record update notifies a different destination FPC")
   }
-  const innerCalls = [
-    ...(args.setupCalls ?? []),
-    ...(await broadcastL1Operation(args.broadcaster, recordUpdate.operation).request()).calls,
-  ]
+  const publish = await immediateOperationInteractions(
+    args.relay,
+    recordUpdate.operation,
+    "recordUpdate",
+    (operation) => broadcastL1Operation(args.broadcaster, operation),
+  )
+  const publishCalls = (await Promise.all(publish.map((call) => call.request()))).flatMap(
+    (request) => request.calls,
+  )
+  const innerCalls = [...(args.setupCalls ?? []), ...publishCalls]
   const tier = encodeL1OperationCalldata(recordUpdate.operation.calldata)
   const payload =
     args.sponsorship.kind === "bootstrap"
@@ -156,7 +165,7 @@ export async function prepareMigrationBootstrap(
     metrics: {
       topLevelCalls: innerCalls.length,
       recordBytes: tier.bytesLen,
-      recordMethod: tier.tier.method,
+      recordMethod: args.relay ? publishCalls.at(-1)!.name : tier.tier.method,
     },
   }
 }

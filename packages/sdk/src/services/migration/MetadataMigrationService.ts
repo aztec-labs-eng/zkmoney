@@ -441,6 +441,7 @@ export class MetadataMigrationService {
       wallet: o.wallet,
       recordUpdate,
       broadcaster: o.broadcaster,
+      ...(o.relay ? { relay: o.relay } : {}),
       sponsorship: recurring
         ? { kind: "registered" }
         : { kind: "bootstrap", gate: await o.nameClaim() },

@@ -17,6 +17,7 @@ import type {
 import type { ErrorCode } from "@obsidion/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
+import { immediateOperationInteractions, type SponsoredRelay } from "../relay/sponsoredRelay.js"
 import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
 import type {
   MetadataMigrationSource,
@@ -338,6 +339,8 @@ type Options = Pick<
   | "owner"
   | "batches"
 > & {
+  /** The destination's relay sponsor. With it each refund is a relay request, not a Broadcaster broadcast. */
+  relay?: SponsoredRelay
   /** Must carry the destination's migration route for the source. */
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
@@ -406,6 +409,19 @@ function onL1(receipt: Receipt): boolean {
 }
 
 /** `operation` in the form a batch record saves. */
+/**
+ * A refund's operation as a relay runs it. An operation that calls the route's migration subsidy calls the source
+ * portal instead, with the same calldata. Any other operation is unchanged.
+ */
+export function relayedMigrationOperation(
+  operation: BroadcastL1Operation,
+  route: Pick<MigrationExecutorRoute, "subsidy" | "sourcePortal">,
+): BroadcastL1Operation {
+  return sameAddress(operation.target.toString(), route.subsidy)
+    ? { ...operation, target: EthAddress.fromString(route.sourcePortal) }
+    : operation
+}
+
 export function saveOperation(operation: BroadcastL1Operation): MigrationSavedOperation {
   const { kind, token, recipient } = operation.condition
   return {
@@ -643,7 +659,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         to: operation.target.toString() as Address,
         data: `0x${operation.calldata.toString("hex")}`,
       })
-      const innerCalls = (await broadcastL1Operation(o.broadcaster, operation).request()).calls
+      const innerCalls = await this.operationCalls(operation)
       const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
       await gate(async (operationId, opSent) => {
         signal?.throwIfAborted()
@@ -762,6 +778,22 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   /** Throws unless `operation` calls the route's subsidy and pays out in the route's token. */
+  /**
+   * The calls that publish a refund's operation: a Broadcaster broadcast, or a relay request when the destination
+   * has a relay sponsor. The migration subsidy accepts only the operation executor as its caller, so a relayed
+   * refund calls the source portal, with the calldata the subsidy would forward to it.
+   */
+  private async operationCalls(operation: BroadcastL1Operation): Promise<FunctionCall[]> {
+    const { relay, broadcaster } = this.o
+    const direct = relay ? relayedMigrationOperation(operation, this.route) : operation
+    const interactions = await immediateOperationInteractions(relay, direct, "migration", (op) =>
+      broadcastL1Operation(broadcaster, op),
+    )
+    return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
+      (payload) => payload.calls,
+    )
+  }
+
   private assertOperationOnRoute(operation: BroadcastL1Operation) {
     if (!sameAddress(operation.target.toString(), this.route.subsidy))
       throw new Error("The refund's operation does not call the route's migration subsidy")
@@ -1200,7 +1232,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return {
       calls: [
         ...(await migrationDirectAnnouncementCalls(this.account, day, nonce, recipientCommitment)),
-        ...(await broadcastL1Operation(this.o.broadcaster, operation).request()).calls,
+        ...(await this.operationCalls(operation)),
       ],
       operation: saveOperation(operation),
     }

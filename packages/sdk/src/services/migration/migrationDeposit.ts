@@ -10,10 +10,14 @@ import type { MetadataDestination } from "./metadataMigration.js"
 import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
+  buildSipaSweepRelays,
   OxideSipaIntent,
   sipaFactoryOf,
+  sipaRowKey,
   type SipaOperationBroadcaster,
 } from "../sipa/sipaIntents.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import type { SponsoredRelay } from "../relay/sponsoredRelay.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
 import { MAX_NONCE } from "../sipa/sipaStealth.js"
 
@@ -26,6 +30,8 @@ export interface MigrationDestinationContext {
   /** The destination token; it emits the SIPA event and stores the swept deposits. */
   token: SipaNotifier
   broadcaster: SipaOperationBroadcaster
+  /** The destination's relay sponsor. With it a sweep or an L1 operation is a relay request, not a broadcast. */
+  relay?: SponsoredRelay
   recipient: AztecAddress
   /** The OxideAccount that may recover a SIPA's balance. */
   recoveryAccount: Address
@@ -128,7 +134,25 @@ export async function migrationDirectAnnouncementCalls(
   return (await announcement.request()).calls
 }
 
-/** The calls that announce `resolved` to its recipient and broadcast its sweep. */
+/** The fee beneficiary of the destination's forwarding table: who a relayed sweep's tip goes to. */
+async function sweepTipRecipient(
+  c: Pick<MigrationDestinationContext, "client" | "destination">,
+): Promise<Address> {
+  const { forwardingTable, token, generation } = c.destination
+  const row = await readForwardingTableRow(
+    c.client,
+    forwardingTable,
+    token,
+    sipaRowKey(generation, OxideSipaIntent.Deposit),
+  )
+  if (!row) throw new Error(`The forwarding table ${forwardingTable} routes no deposit of ${token}`)
+  return row.beneficiary
+}
+
+/**
+ * The calls that announce `resolved` to its recipient and publish its sweep: a broadcast, or a relay request when
+ * the destination has a relay sponsor.
+ */
 export async function migrationDepositCalls(
   c: MigrationDestinationContext,
   resolved: SelfResolvedSipa,
@@ -154,7 +178,7 @@ export async function migrationDepositCalls(
       sipa,
     })
   }
-  const interactions = buildSipaSweepBroadcasts(c.token, c.broadcaster, {
+  const sweep = {
     recipient: c.recipient,
     sharedSecretSalt: resolution.messageSecret,
     resweepable: sipaArgs.resweepable,
@@ -166,10 +190,21 @@ export async function migrationDepositCalls(
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
-    operationExecutor: c.destination.operationExecutor,
     chainId: c.destination.chainId,
     routes: [route],
-  })
+  }
+  const interactions = c.relay
+    ? (
+        await buildSipaSweepRelays(
+          c.token,
+          { ...c.relay, tipRecipient: await sweepTipRecipient(c) },
+          sweep,
+        )
+      ).interactions
+    : buildSipaSweepBroadcasts(c.token, c.broadcaster, {
+        ...sweep,
+        operationExecutor: c.destination.operationExecutor,
+      })
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,
   )

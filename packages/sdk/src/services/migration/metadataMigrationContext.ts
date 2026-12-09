@@ -8,7 +8,11 @@ import {
   type ContractService,
 } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { RAIL_REGISTERED, RAIL_REGISTRATION_BROADCAST } from "../../feePaymentMethod/claimFpc/rails.js"
+import {
+  RAIL_REGISTERED,
+  RAIL_REGISTRATION_BROADCAST,
+} from "../../feePaymentMethod/claimFpc/rails.js"
+import type { SponsoredRelay } from "../relay/sponsoredRelay.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
 
@@ -18,7 +22,19 @@ export async function metadataMigrationContext(
   contracts: ContractService,
   tuple: OxideEnvTuple,
   user: AztecAddress,
+  /** The destination's relay sponsor, for a deployment that publishes relay contracts. */
+  relay?: SponsoredRelay,
 ) {
+  // A deployment with relay contracts may run no Broadcaster relayer, so a broadcast there could never run.
+  if (tuple.relay && !relay) {
+    throw new Error("The destination relays its L1 calls; its relay sponsor is missing")
+  }
+  if (
+    relay &&
+    tuple.relay?.sponsor.toLowerCase() !== relay.sponsor.address.toString().toLowerCase()
+  ) {
+    throw new Error("The relay sponsor is not the destination deployment's")
+  }
   const rail = async (name: string, gate: "nameClaim" | "registration") => {
     const { rail, fpcAddress } = await loadClaimFpcPolicy(contracts, name)
     if (!fpcAddress || rail.gate !== gate)
@@ -45,11 +61,17 @@ export async function metadataMigrationContext(
     DEFAULT_CONTRACTS.oxideToken,
     tokenAddress,
   )
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, tokenAddress, async () => tokenArtifact)
+  await ensureContractRegisteredInPXE(
+    wallet.pxe,
+    wallet.node,
+    tokenAddress,
+    async () => tokenArtifact,
+  )
   return {
     bootstrap,
     registered,
     token: OxideTokenContract.at(tokenAddress, tokenArtifact, wallet),
     broadcaster: BroadcasterContract.at(address, artifact, wallet),
+    ...(relay ? { relay } : {}),
   }
 }

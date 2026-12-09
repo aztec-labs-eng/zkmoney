@@ -15,6 +15,7 @@ import {
   FrozenMetadataMigrationSource,
   MAX_MIGRATION_ANNOUNCEMENTS,
   MAX_MIGRATION_RESENDS,
+  relayedMigrationOperation,
   saveOperation,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { MigrationHaltedError } from "../../../src/services/migration/metadataMigration.js"
@@ -238,5 +239,27 @@ describe("a run's completion", () => {
 
     expect(await f.source.remainingComplete()).toBe(complete)
     expect(!!f.first().announced).toBe(complete)
+  })
+})
+
+describe("a refund's operation on a deployment that relays", () => {
+  const operation = (target: string) => ({
+    target: EthAddress.fromString(target),
+    payoutToken: EthAddress.fromString(ROUTE.payoutToken),
+    calldata: Buffer.from("c0ffee00", "hex"),
+    condition: L1OperationCondition.immediate(),
+  })
+
+  it("calls the source portal in place of the migration subsidy, with the same calldata", () => {
+    const relayed = relayedMigrationOperation(operation(ROUTE.subsidy), ROUTE)
+
+    expect(relayed.target.toString()).toBe(ROUTE.sourcePortal)
+    expect(relayed.calldata).toEqual(operation(ROUTE.subsidy).calldata)
+  })
+
+  it("keeps an operation that already calls a portal", () => {
+    const direct = operation(addr("77"))
+
+    expect(relayedMigrationOperation(direct, ROUTE)).toBe(direct)
   })
 })
