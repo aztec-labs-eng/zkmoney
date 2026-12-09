@@ -29,7 +29,6 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 ## Oxide periphery
 
-- [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md): the subsidies that pay relayers, and why liveness and no farming hold.
 - [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md): FPC fee-juice funding.
 - [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md): the L1 name and account contracts.
 - [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md): the resolver gateway deployment.

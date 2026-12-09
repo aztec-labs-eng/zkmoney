@@ -1,6 +1,6 @@
 # Subsidy check
 
-This check tests, with forge only, that each relayer subsidy meets its two goals: liveness and no farming. [subsidy.md](../../../../internal-docs/oxide-periphery/subsidy.md) defines the goals and the terms, and shows why the deposit subsidy meets them. This README tells you where the tests are, and what they show that the code does not.
+This check tests, with forge only, that each relayer subsidy meets its two goals: liveness and no farming. This README tells you where the tests are, and what they show that the code does not.
 
 `subsidies.py` lists the subsidies and the tests that each one needs. `registry.py` checks them. Run the check from the repository root:
 
@@ -12,7 +12,7 @@ CI runs it in the package's `check:forge`.
 
 ## Terms
 
-This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-periphery/subsidy.md#terms), and these terms:
+This README uses these terms:
 
 - **Required payout**: the smallest payout that `OperationExecutor` accepts, `gasToCover × tx.gasprice` in the payout token, rounded up.
 - **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
@@ -26,7 +26,7 @@ This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-perip
 `test/subsidy-check/subsidies/` has a quote test file for each tested subsidy. The tests call the production pricing function. `SubsidyHarnesses.sol` exposes the internal ones. The tests show:
 
 - **No farming**: the subsidy pays at most the gas that it prices (for a migration, plus `targetRelayerProfit`), and at most its cap and its balance.
-- **Liveness**: when the profit (for a withdrawal, the tip) and the cap are large enough for the gas of the transaction, and the balance holds the cap, the transaction is live. For the deposit subsidy, [When liveness holds](../../../../internal-docs/oxide-periphery/subsidy.md#when-liveness-holds) gives these limits.
+- **Liveness**: when the profit (for a withdrawal, the tip) and the cap are large enough for the gas of the transaction, and the balance holds the cap, the transaction is live.
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
@@ -35,7 +35,7 @@ This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-perip
 
 | Subsidy | What it pays | Tests |
 | --- | --- | --- |
-| `DepositSubsidy` | `subsidy`, as [subsidy.md](../../../../internal-docs/oxide-periphery/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
+| `DepositSubsidy` | `subsidy`, as `quoteSubsidy` computes it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
 | `StablecoinWithdrawalSubsidy` | The gas that it measures, at the part of the gas price above `startPriceWei`. The tip pays the rest. | `StablecoinWithdrawalSubsidy.quote.t.sol` |
 
@@ -43,11 +43,11 @@ This README uses the terms of [subsidy.md](../../../../internal-docs/oxide-perip
 
 ## Deposit meter
 
-The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../../../internal-docs/oxide-periphery/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter prices calldata at the EVM cost. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. The other deposit suites test the owner's controls, and relays in states that no gas row measures.
+The deposit subsidy measures the gas of its own call, and calculates the rest of the relayer transaction. `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter prices calldata at the EVM cost. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. The other deposit suites test the owner's controls, and relays in states that no gas row measures.
 
 ## Farm safety
 
-`SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../../../internal-docs/oxide-periphery/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
+`SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a relayer transaction may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
 
 `SubsidyFarmSafety.sol` also tests the payment: with a cap below the quote, a relayer transaction draws exactly the cap. A change to the transfer does not change the quote, so only this test finds it.
 
@@ -59,7 +59,7 @@ The withdrawal subsidy measures the gas of its own call, which forwards the with
 
 ## Lower prices
 
-The fuzz tests sample lower prices. This argument covers all of them. [When liveness holds](../../../../internal-docs/oxide-periphery/subsidy.md#when-liveness-holds) shows that the deposit subsidy is live at every gas price up to a limit. Thus a transaction that is live at one gas price is live at each lower gas price. A lower ETH price has the same effect as a lower gas price, because the gas cost in tokens is `gasToCover × tx.gasprice × tokenWeiPerEth`. A transaction with less `gasToCover` and less `profitCoveredGas` costs less, so it is live too. The 1 token-wei margin covers the rounding at each price.
+The fuzz tests sample lower prices. This argument covers all of them. The deposit subsidy is live at every gas price up to a limit. Thus a transaction that is live at one gas price is live at each lower gas price. A lower ETH price has the same effect as a lower gas price, because the gas cost in tokens is `gasToCover × tx.gasprice × tokenWeiPerEth`. A transaction with less `gasToCover` and less `profitCoveredGas` costs less, so it is live too. The 1 token-wei margin covers the rounding at each price.
 
 The same argument holds for the migration subsidy, with no fee, and for the withdrawal subsidy, with the tip in place of the profit.
 
