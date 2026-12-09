@@ -5,8 +5,8 @@ import { createRequire } from "node:module"
 import { beforeAll, describe, expect, it } from "vitest"
 import initACVM from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
 import initABI from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
-import circuit from "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json"
-import { initNoirWasm, proveNoirCircuit } from "../../src/platform/noirProver"
+import circuit from "@obsidion/contracts/artifacts/target/golden_ticket/golden_ticket.json"
+import { initNoirWasm, proveNoirCircuit } from "../../src/noir/noirProver"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
@@ -53,6 +53,7 @@ describe("proveNoirCircuit on a failed assert", () => {
   it("throws the circuit's message and keeps acvm's error as the cause", async () => {
     const err = (await proveNoirCircuit(circuit, outsideThePair, "golden-ticket", {
       wasm: initNoirWasm,
+      backend: () => Promise.reject(new Error("a failed assert never reaches the backend")),
       now: () => 0,
     }).catch((e: unknown) => e)) as Error & { cause?: { rawAssertionPayload?: unknown } }
     expect(err).toBeInstanceOf(Error)
