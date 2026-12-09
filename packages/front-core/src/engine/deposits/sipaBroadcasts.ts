@@ -40,6 +40,11 @@ export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
 }
 
 export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
+  /**
+   * What the job waits for before an attempt is worth making, such as funds for a relay to sweep.
+   * A waiting job is deferred with no chain read, no proof and no Operation.
+   */
+  waits?(job: J): Promise<BroadcastDeferral | undefined>
   /** The broadcast already landed: an earlier page sent it, or another device did. */
   landed(job: J): Promise<boolean>
   /**
@@ -221,6 +226,11 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   }
 
   const attempt = async (executor: BroadcastExecutor, job: BroadcastJob, signal: AbortSignal) => {
+    const wait = await executor.waits?.(job)
+    if (wait) {
+      await store.apply(job.address, { type: "broadcastDeferred", ...wait.deferred })
+      return
+    }
     // A landing that cannot be read is no landing: the attempt asks the chain again next time. An
     // abort ends the attempt.
     if (await within(bestEffort("unknown", executor.landed(job)), "broadcast landed", { signal })) {

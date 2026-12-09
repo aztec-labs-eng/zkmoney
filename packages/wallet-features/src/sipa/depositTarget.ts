@@ -13,6 +13,11 @@ export interface DepositAddress {
    * error once one fails; the broadcast stays owed either way.
    */
   publish?: () => Promise<void>
+  /**
+   * No broadcast names the address, and none is owed until it is funded: a relay deployment's
+   * address, whose sweep is published once the wallet sees funds there.
+   */
+  unpublished?: boolean
   /** How it was handed out: a landed pool entry, a pool fill still proving, or a derivation. */
   source?: "pool" | "filling" | "derived"
 }

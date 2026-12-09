@@ -9,6 +9,7 @@ export default {
   unlock: "Unlock your wallet to publish this address",
   registration: "Publishes once your tag is registered",
   moving: "Publishes once your balance has moved",
+  funds: "Publishes once funds arrive",
   retrying: "Couldn't publish yet. Trying again soon",
   retry: "Re-broadcast",
 } as const

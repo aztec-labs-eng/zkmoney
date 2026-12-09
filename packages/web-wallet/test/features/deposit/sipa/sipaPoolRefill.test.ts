@@ -30,6 +30,52 @@ const TUPLE = {
 let stop: (() => void) | undefined
 afterEach(() => stop?.())
 
+/** The pool task running over `records` on `tuple`'s deployment; a fill hangs at its first L2 read. */
+async function poolOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPLE) {
+  const backend = memoryBackend()
+  // Saved by this version: no migration runs over it.
+  await backend.apply([
+    ...records.map((r): [string, string] => [
+      `acct/sipaDeposits/${r.sipaAddress}`,
+      encodeRecord(r),
+    ]),
+    ["acct/meta/sipaDeposits", "3"],
+  ])
+  const db = openDatabase(backend)
+  const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
+  // The fill's first L2 read: it shows the refill started, and holds it there.
+  const getBlock = vi.fn(() => new Promise<never>(() => {}))
+  const addresses = createSipaAddresses({
+    page: {
+      config: defaultConfig,
+      chain: { oxideTuple: answered(tuple) },
+      now: () => Date.now(),
+    } as never,
+    store,
+    wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
+    keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
+    discovery: () => fixed("discovery", {} as never),
+    identity: memoryStore({
+      value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
+      loaded: true,
+      failed: false,
+    }).readonly,
+    railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
+    wakeBroadcasts: () => {},
+    wake: (task) => runtime.wake(task),
+  })
+  const runtime = startRuntime([addresses.pool], {
+    db,
+    milestones: { after: async () => true, reached: () => true },
+    visible: memoryStore(true).readonly,
+    pace: createPace(),
+    now: () => Date.now(),
+    sinceLoad: () => performance.now(),
+  })
+  stop = () => runtime.stop()
+  return { addresses, runtime, getBlock }
+}
+
 describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
     const pooled: SipaDeposit = {
@@ -57,44 +103,7 @@ describe("sipaPool", () => {
         failures: 0,
       },
     }
-    const backend = memoryBackend()
-    // Saved by this version: no migration runs over it.
-    await backend.apply([
-      [`acct/sipaDeposits/${POOLED}`, encodeRecord(pooled)],
-      ["acct/meta/sipaDeposits", "3"],
-    ])
-    const db = openDatabase(backend)
-    const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
-    // The fill's first L2 read: it shows the refill started, and holds it there.
-    const getBlock = vi.fn(() => new Promise<never>(() => {}))
-    const addresses = createSipaAddresses({
-      page: {
-        config: defaultConfig,
-        chain: { oxideTuple: answered(TUPLE) },
-        now: () => Date.now(),
-      } as never,
-      store,
-      wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
-      keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
-      discovery: () => fixed("discovery", {} as never),
-      identity: memoryStore({
-        value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
-        loaded: true,
-        failed: false,
-      }).readonly,
-      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
-      wakeBroadcasts: () => {},
-      wake: (task) => runtime.wake(task),
-    })
-    const runtime = startRuntime([addresses.pool], {
-      db,
-      milestones: { after: async () => true, reached: () => true },
-      visible: memoryStore(true).readonly,
-      pace: createPace(),
-      now: () => Date.now(),
-      sinceLoad: () => performance.now(),
-    })
-    stop = () => runtime.stop()
+    const { addresses, runtime, getBlock } = await poolOver([pooled])
     // Boot's run finds the pool full and fills nothing.
     await runtime.wake(addresses.pool)
     expect(getBlock).not.toHaveBeenCalled()
@@ -103,5 +112,16 @@ describe("sipaPool", () => {
 
     expect(handed?.address.toLowerCase()).toBe(POOLED)
     await vi.waitFor(() => expect(getBlock).toHaveBeenCalledOnce(), { timeout: 1_000 })
+  })
+
+  it("fills nothing on a relay deployment, where nothing is published ahead of funds", async () => {
+    const { addresses, runtime, getBlock } = await poolOver([], {
+      ...TUPLE,
+      relay: {},
+    } as OxideEnvTuple)
+
+    await runtime.wake(addresses.pool)
+
+    expect(getBlock).not.toHaveBeenCalled()
   })
 })

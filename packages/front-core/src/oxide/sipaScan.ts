@@ -34,7 +34,12 @@ import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule, SipaGeneration } from "@obsidion/core/types"
-import { sipaFactoryFor, sipaGenerations, type SipaIntentName } from "@obsidion/core/oxide"
+import {
+  deploymentUsesRelay,
+  sipaFactoryFor,
+  sipaGenerations,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
 import { registrationFloor } from "@obsidion/core/constants"
 import {
   directAnnouncementIntentHash,
@@ -269,7 +274,7 @@ export interface SipaScanResult {
   resolverFunded: number
   /** SIPAs the saved pass found newly funded or newly swept. */
   found: number
-  /** Broadcasts the saved pass owes again: the caller wakes the broadcasts. */
+  /** Broadcasts the saved pass owes, or owes again: the caller wakes the broadcasts. */
   republished: number
   /** The head's time, ms epoch, when the pass read balances: the resolver's days follow it. */
   chainTime?: number
@@ -660,7 +665,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (saved) {
       result.found = foundCount(startRecords, deps.store.list())
       result.republished = deps.store.events.filter(
-        ([, e]) => e.type === "broadcastRepublish",
+        ([, e]) => e.type === "broadcastRepublish" || e.type === "broadcastOwed",
       ).length
     } else {
       live()
@@ -1796,7 +1801,8 @@ async function scanOne(due: DueScan): Promise<void> {
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
-      await republishIfOverdue(deps, run, sipaAddress)
+      if (!(await oweFunded(deps, run, sipaAddress)))
+        await republishIfOverdue(deps, run, sipaAddress)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
@@ -2055,6 +2061,35 @@ async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Add
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+}
+
+/**
+ * A relay runs a sweep as soon as it is published and holds none for funds, so on a relay
+ * deployment one of this wallet's own addresses owes its broadcast once its funds can be swept: an
+ * address that never owed one, and one whose broadcast landed before the funds came. True when
+ * the pass owed it.
+ */
+async function oweFunded(deps: PassDeps, run: SyncRunContext, sipa: Address): Promise<boolean> {
+  if (deps.republishes === false || !deploymentUsesRelay(deps.tuple)) return false
+  const record = deps.store.get(sipa)
+  const job = record?.broadcast
+  if (!job) {
+    if (!record?.slot) return false
+    deps.store.apply(sipa, {
+      type: "broadcastOwed",
+      address: sipa,
+      owed: { kind: "deposit", source: { type: "slot" }, fundedAt: run.now },
+      at: run.now,
+    })
+    return true
+  }
+  if (job.source.type !== "slot" || job.state !== "landed" || job.fundedAt !== undefined)
+    return false
+  const sinceBlock = await republishFrom(run)
+  if (sinceBlock === undefined) return false
+  deps.store.apply(sipa, { type: "republishDue", at: run.now })
+  deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+  return true
 }
 
 /** The L1 block time of the latest transfer into a SIPA, ms epoch. */

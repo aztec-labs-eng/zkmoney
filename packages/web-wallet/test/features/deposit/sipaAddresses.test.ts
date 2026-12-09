@@ -120,6 +120,19 @@ describe("depositAddress", () => {
     expect(getBlock).not.toHaveBeenCalled()
   })
 
+  it("leaves the pool alone on a relay deployment, where nothing is published ahead of funds", async () => {
+    const relay = { ...TUPLE, relay: {} } as OxideEnvTuple
+    const { addresses, getBlock, wake } = await addressesOver(
+      [pooled("0x00000000000000000000000000000000000000c1", "landed")],
+      relay,
+    )
+
+    // The hand-out goes on to read the chain day, which this node fails.
+    await expect(addresses.depositAddress("alice")).rejects.toBe(NODE_DOWN)
+    expect(getBlock).toHaveBeenCalledOnce()
+    expect(wake).not.toHaveBeenCalled()
+  })
+
   it("hands out a pool fill still proving, with the publish it waits on", async () => {
     const address = "0x00000000000000000000000000000000000000c2"
     const { addresses, getBlock } = await addressesOver([pooled(address, "proving")])

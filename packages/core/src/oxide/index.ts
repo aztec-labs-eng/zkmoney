@@ -39,6 +39,7 @@ import { OxideManifestValidationError, requirePattern } from "./validation.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
 export { isAllZeroHex, requireNonZeroL1Address, requireNonZeroL2Address } from "./address.js"
+export { deploymentUsesRelay } from "./relay.js"
 export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
