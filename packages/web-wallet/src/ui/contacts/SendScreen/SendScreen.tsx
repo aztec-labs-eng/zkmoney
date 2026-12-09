@@ -19,9 +19,6 @@ import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkV
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
 import { contactKindOf } from "../contactKinds"
-import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
-import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
-import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import type { WithdrawLocationState } from "../../../session/routeStates"
@@ -36,7 +33,12 @@ const RECENT_COUNT = 4
 const NO_ROWS: readonly ContactRowData[] = []
 
 /** Send entry: search a @tag or paste an address, send with a link, or pick someone recent. */
-export function SendScreen() {
+export function SendScreen({
+  openWithdraw,
+}: {
+  /** Opens the withdrawal to a saved wallet over this page; without it, the wallet's route opens it. */
+  openWithdraw?: (entry: WithdrawLocationState["withdraw"]) => void
+} = {}) {
   const navigate = useNavigate()
   const back = useBack("/")
   const { contacts, hydrated, failed } = useContactDirectory()
@@ -64,8 +66,6 @@ export function SendScreen() {
   // Undefined while this visit's allowance read is in flight.
   const voucher = useStore(deps ? voucherAvailable : UNREAD, selectNewLinkVoucher)
   const withdrawOpen = useActionVerdict(session, "withdraw", session.page.demo.active()) === "open"
-  const bridge = useBridgeOutRoutes()
-  const [withdrawTo, setWithdrawTo] = useState<WithdrawFlowEntry>()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -96,8 +96,8 @@ export function SendScreen() {
       return
     }
     const etherfi = contactKindOf(c) === "app"
-    if (!withdrawOpen) return sendToAddress(c.address as Address, etherfi, c.name)
-    setWithdrawTo({
+    if (!withdrawOpen || !openWithdraw) return sendToAddress(c.address as Address, etherfi, c.name)
+    openWithdraw({
       recipient: c.address as Address,
       name: c.name,
       atAmount: true,
@@ -152,14 +152,6 @@ export function SendScreen() {
           </>
         )}
       </div>
-      {withdrawTo && bridge.routesKnown && (
-        <WithdrawFlow
-          entry={withdrawTo}
-          routes={bridge.routes}
-          l1ChainId={session.page.config.l1ChainId}
-          onClose={() => setWithdrawTo(undefined)}
-        />
-      )}
       {info && (
         <PaylinkInfoModal
           offerHide

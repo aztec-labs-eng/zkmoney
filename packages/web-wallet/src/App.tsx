@@ -63,6 +63,9 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
+import { WithdrawFlow } from "./ui/withdraw/WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "./ui/withdraw/useWithdrawChains"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { PortfolioScreen } from "./ui/portfolio/PortfolioScreen/PortfolioScreen"
@@ -341,8 +344,28 @@ function SendHost() {
   const show = onSend || (contactSend && overSend(location) && !gated)
   return (
     <>
-      {show && <SendScreen />}
+      {show && <SendPage />}
       <Outlet />
+    </>
+  )
+}
+
+/** Send, with the withdrawal to a saved wallet it opens over itself. */
+function SendPage() {
+  const session = useSession()
+  const bridge = useBridgeOutRoutes()
+  const [withdrawTo, setWithdrawTo] = useState<WithdrawFlowEntry>()
+  return (
+    <>
+      <SendScreen openWithdraw={setWithdrawTo} />
+      {withdrawTo && bridge.routesKnown && (
+        <WithdrawFlow
+          entry={withdrawTo}
+          routes={bridge.routes}
+          l1ChainId={session.page.config.l1ChainId}
+          onClose={() => setWithdrawTo(undefined)}
+        />
+      )}
     </>
   )
 }
@@ -362,7 +385,7 @@ function NewLinkRoute() {
       ) : from === "/" ? (
         <PortfolioScreen />
       ) : (
-        <SendScreen />
+        <SendPage />
       )}
       <NewLinkScreen />
     </>

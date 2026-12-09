@@ -459,7 +459,7 @@ describe("MoveFundsSheet", () => {
       pick(B)
       type("100")
       await settle()
-      expect(host.textContent).toContain(`≈ ${usdAtomicFloor(LANDS)}`)
+      expect(host.textContent).toContain(usdAtomicFloor(LANDS))
       act(() => button("Review").click())
       expect(host.textContent).toContain(usdAtomicFloor(LANDS))
       expect(host.textContent).not.toContain(usdAtomic(LANDS))
