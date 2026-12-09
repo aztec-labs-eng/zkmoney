@@ -86,17 +86,17 @@ export function CreateWalletLanding({
             </button>
           </p>
         )}
-        <div className={styles.apps}>
+        <div className={styles.foot}>
           <AppStoreLinks />
+          <nav className={styles.legal}>
+            <a href={TERMS_URL} target="_blank" rel="noreferrer">
+              {copy.terms}
+            </a>
+            <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+              {copy.privacy}
+            </a>
+          </nav>
         </div>
-        <nav className={styles.legal}>
-          <a href={TERMS_URL} target="_blank" rel="noreferrer">
-            {copy.terms}
-          </a>
-          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
-            {copy.privacy}
-          </a>
-        </nav>
       </div>
     </div>
   )
