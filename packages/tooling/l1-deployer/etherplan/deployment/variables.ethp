@@ -91,6 +91,12 @@ variable "multistepFeatures" {
   description = "Zero or one field, with the variables of the multistep module and skyDaiUsds. skyDaiUsds is null, or it gives the address and codeHash of the Sky converter."
 }
 
+variable "relayFeatures" {
+  type = any
+  default = {}
+  description = "Zero or one field, with the variables of the relay module."
+}
+
 variable "skyFeatures" {
   type = any
   description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."

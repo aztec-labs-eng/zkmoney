@@ -314,6 +314,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     swapFeatures: {},
     migrationFeatures: {},
     multistepFeatures: {},
+    relayFeatures: {},
     skyFeatures: {},
     fees: { main: fees.variables },
   };

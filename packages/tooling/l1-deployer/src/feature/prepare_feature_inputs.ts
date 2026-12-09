@@ -8,6 +8,7 @@ import { environmentChain } from '../lib/environment.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { type FeaturePins, pinVariables } from './feature_pins.js';
+import { relayFeatureProject, relayOf } from './relay_feature.js';
 import { featureUnit } from './feature_record.js';
 import {
   declaredVariables,
@@ -30,7 +31,7 @@ export function featureInputs(
   parseUnitId('feature', id);
   const file = readFeatureSeedFile(environment, id);
   requireValue(
-    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'].includes(file.project),
+    ['across', 'cctp', 'swap', 'migration', 'multistep', 'relay', 'sky'].includes(file.project),
     `feature ${id} has no root module`,
   );
   const directory = featureModuleDirectory(file.project);
@@ -131,6 +132,9 @@ export function featureInputs(
       converter === undefined ? null : { address: converter, codeHash: seed.variables.skyDaiUsdsCodeHash };
     delete variables.skyDaiUsdsAddress;
     delete variables.skyDaiUsdsCodeHash;
+  } else if (seed.project === relayFeatureProject) {
+    requireValue(Object.keys(file.bridges).length === 0, 'relay binds no bridge');
+    relayOf(seed.variables);
   } else requireValue(Object.keys(file.bridges).join(',') === 'dai', `${seed.project} must bind the dai bridge`);
   return {
     project: seed.project,

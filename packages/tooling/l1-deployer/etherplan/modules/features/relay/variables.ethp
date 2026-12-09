@@ -1,0 +1,30 @@
+variable "mixer" {
+  type = string
+}
+
+# aztec-relay's L1 contracts, each with its code hash.
+variable "relayVaultAddress" {
+  type = address
+}
+
+variable "relayVaultCodeHash" {
+  type = bytes32
+}
+
+variable "relayExecutorAddress" {
+  type = address
+}
+
+variable "relayExecutorCodeHash" {
+  type = bytes32
+}
+
+# The L2 RelayLedger that the vault is paired with.
+variable "relayLedger" {
+  type = bytes32
+}
+
+# The L2 RelaySponsor that pays for the wallet's requests. No L1 contract knows it: the composer publishes it.
+variable "relaySponsor" {
+  type = bytes32
+}

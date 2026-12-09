@@ -36,7 +36,7 @@ import {
 import { readRootState } from './root_result.js';
 
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const featureModules = ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'];
+const featureModules = ['across', 'cctp', 'swap', 'migration', 'multistep', 'relay', 'sky'];
 
 // The pins of the feature modules and of the name-core module, by module key.
 type RootPins = { features: Record<string, FeaturePins>; nameCores: Record<string, FeaturePins> };
