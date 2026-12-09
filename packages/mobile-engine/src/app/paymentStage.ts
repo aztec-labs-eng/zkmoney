@@ -14,6 +14,7 @@ export type PaymentEvent =
       requestId?: string
       requesterPin?: string
       address?: string
+      move?: "in" | "out"
       /** When a prepared send began, before its request: its Operation began then. */
       startedAt?: number
     }
@@ -56,7 +57,17 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, requestId, requesterPin, address, startedAt = at } = event
+    const {
+      work,
+      flow,
+      amount,
+      tag,
+      requestId,
+      requesterPin,
+      address,
+      move,
+      startedAt = at,
+    } = event
     return {
       kind: work,
       flow,
@@ -65,6 +76,7 @@ export function paymentTransition(
       ...(requestId && { requestId }),
       ...(requesterPin && { requesterPin }),
       ...(address && { address }),
+      ...(move && { move }),
       startedAt,
       step: "preparing",
       since: at,

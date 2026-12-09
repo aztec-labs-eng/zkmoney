@@ -62,6 +62,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { quoteSavingsMove } from "./savingsMove"
 import {
   arrivalCommit,
   quoteWithdrawal,
@@ -360,6 +361,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
       quoteWithdrawalArrival: ({ amount, ...ask }) =>
         quoteWithdrawalArrival(payout.arrival, ask, parseUnits(amount, decimals)),
+      quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
       kept: {

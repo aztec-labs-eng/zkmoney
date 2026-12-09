@@ -6,7 +6,7 @@ import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { asksConsent } from "../../../src/logic/consent/consent.ts"
 
 const SIGNED_IN: WalletState = {
-  protocol: 37,
+  protocol: 38,
   build: "b",
   network: "testnet",
   wallet: "ready",
