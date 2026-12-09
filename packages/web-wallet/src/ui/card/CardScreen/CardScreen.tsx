@@ -76,7 +76,7 @@ function CardRoute({ card }: { card: CardPage }) {
             card={card}
             flow={flow}
             kind={screen.kind}
-            current={screen.kind === "card" ? screen.card : undefined}
+            current={screen.kind === "card" || screen.kind === "setup" ? screen.card : undefined}
           />
         )}
       </div>

@@ -83,6 +83,20 @@ export function CardSandboxTools({
       })
     })
 
+  // DEMO HACK, only for the December 10 2026 demo: Rain's sandbox issues no card, so the provider simulator attaches
+  // an old test card of the sandbox to the approved application (zkmoney-card `e2e/sandbox/demo_attach_card.ts`).
+  const attach = () =>
+    run("attach", async () => {
+      const cardholderId =
+        device.credentialId &&
+        recordAddress(device.passkeyMap, page.config.rpId, device.credentialId)
+      if (!cardholderId) throw new WalletError("account.locked")
+      const answer = await control("/sandbox/attach-card", { cardholderId })
+      card.application.refresh()
+      card.cards.refresh()
+      return fmt(copy.attached, { last4: String(answer.last4) })
+    })
+
   const simulate = (name: "authorize" | "settle" | "refund", body: object, cents: number) =>
     run(name, async () => {
       const answer = await control(`/sandbox/simulate/${name}`, body)
@@ -116,6 +130,21 @@ export function CardSandboxTools({
     </>
   )
   const tools = (() => {
+    // DEMO HACK, only for the December 10 2026 demo: see `attach`.
+    if (kind === "setup" && !current && config?.controlBasic)
+      return (
+        <>
+          <p className={styles.small}>{copy.attachNote}</p>
+          <PrimaryGradientButton
+            title={copy.attach}
+            buttonStyle="secondary"
+            testId="card-sandbox-attach"
+            isLoading={busy === "attach"}
+            isDisabled={!!busy}
+            onClick={() => void attach()}
+          />
+        </>
+      )
     if (kind === "apply" && step === "steps")
       return (
         <PrimaryGradientButton

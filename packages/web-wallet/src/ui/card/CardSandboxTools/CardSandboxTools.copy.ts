@@ -21,4 +21,9 @@ export default {
   login: "Use these credentials",
   simulated: "{amount}: {outcome}",
   badAmount: "Give an amount in dollars, such as 25 or 12.50.",
+  // DEMO HACK, only for the December 10 2026 demo.
+  attachNote:
+    "Rain's sandbox can't issue cards right now. This takes an old test card of the sandbox and attaches it to your approved application.",
+  attach: "Attach a test card",
+  attached: "Attached test card •••• {last4}",
 } as const
