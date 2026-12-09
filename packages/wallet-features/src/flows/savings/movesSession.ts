@@ -115,7 +115,7 @@ export function movesPorts(
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = deployment.holdings.filter(isSky)
-      const vaults = deployment.holdings.filter(isVault)
+      const onRail = onExecutor(deployment.holdings)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = {
@@ -136,7 +136,7 @@ export function movesPorts(
       return {
         rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
+          { session, wallet, account, main, contractService, sky, onRail, recoveryAccount },
           secret,
           pinned.portal,
         ),
@@ -151,49 +151,48 @@ const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
 const isVault = (holding: { rail: string }): holding is ExecutorHolding =>
   holding.rail === "executor"
 
+/** The vaults, and Sky's savings where the executor can move them. */
+const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
+  ...holdings.filter(isVault),
+  ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
+]
+
 type RailRoutes = {
   sky: () => ReturnType<typeof skyEscrowRoutes>
   executor: () => ReturnType<typeof executorRoutes>
 }
 
 /**
- * The rails the session binds: Sky's, and the executor's only when `listed` has a vault on it or
- * the account `holdsVault`, so a session with neither builds no executor port and makes no executor
- * read. The executor swaps Sky's holdings that have a view on it. Only a listed holding takes a
+ * The rails the session binds: the executor's first, so new moves use it, then Sky's escrow rail.
+ * The executor's only when `listed` has a holding on it or the account `holdsOnRail`, so a session
+ * with neither builds no executor port and makes no executor read. Only a listed holding takes a
  * move in: an unlisted vault's funds can only leave.
  */
 export function moveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
   routes: RailRoutes,
-  holdsVault: boolean,
+  holdsOnRail: boolean,
 ): BoundRail[] {
   const ids = new Set(listed.map((h) => h.id))
-  const rails = [bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })]
-  if (listed.some(isVault) || holdsVault)
-    rails.push(
-      bindRail({
-        routes: routes.executor(),
-        holdings: holdings.filter(isVault),
-        vaultSwapOnly: holdings.filter(isSky).flatMap((h) => h.executorView ?? []),
-        listed: ids,
-      }),
-    )
-  return rails
+  const sky = bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })
+  const executor = onExecutor(holdings)
+  if (!executor.some((holding) => ids.has(holding.id)) && !holdsOnRail) return [sky]
+  return [bindRail({ routes: routes.executor(), holdings: executor, listed: ids }), sky]
 }
 
 /**
  * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * shares of one of `vaults`.
+ * shares of one of `onRail`.
  */
-const holdsVault = (
-  vaults: readonly ExecutorHolding[],
+const holdsOnRail = (
+  onRail: readonly ExecutorHolding[],
   moves: readonly MoveRecord[],
   balances: RecordSet<BalanceEntry>,
   scope: string,
 ) =>
   moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
-  vaults.some((vault) => (heldShares(balances, scope, vault.l2Token) ?? 0n) > 0n)
+  onRail.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
 
 /** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
@@ -202,9 +201,10 @@ const once = <T>(build: () => T): (() => T) => {
 }
 
 /**
- * `moveRails`, rebound when whether the account holds a vault changes: a vault the profile stops
- * listing keeps its rail while a move on the executor is unfinished or its shares are held. `sighted` binds it
- * too when the deployment has a vault, so a fresh device's replay rebuilds the move.
+ * `moveRails`, rebound when whether the account holds a holding on the executor changes: a vault
+ * the profile stops listing keeps its rail while a move on the executor is unfinished or its shares
+ * are held. `sighted` binds it too when the deployment has one, so a fresh device's replay rebuilds
+ * the move.
  */
 export function liveMoveRails(
   holdings: readonly Holding[],
@@ -217,11 +217,11 @@ export function liveMoveRails(
     scope: string
   },
 ): ReadonlyStore<readonly BoundRail[]> {
-  const vaults = holdings.filter(isVault)
+  const onRail = onExecutor(holdings)
   const held = derived(
     [account.moves, account.balances, account.sighted],
     (moves, balances, sighted) =>
-      (sighted && vaults.length > 0) || holdsVault(vaults, moves.records, balances, account.scope),
+      (sighted && onRail.length > 0) || holdsOnRail(onRail, moves.records, balances, account.scope),
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
@@ -268,7 +268,7 @@ interface AccountParts {
   main: TokenService
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
-  vaults: readonly ExecutorHolding[]
+  onRail: readonly ExecutorHolding[]
   recoveryAccount: Address
 }
 
@@ -277,7 +277,7 @@ function browserAccount(
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, vaults } = parts
+  const { session, wallet, account, main, sky, onRail } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
@@ -288,7 +288,7 @@ function browserAccount(
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
-    const holding = [...sky, ...vaults].find((h) => h.id === request.holdingId)
+    const holding = [...sky, ...onRail].find((h) => h.id === request.holdingId)
     const price =
       direction === "out" && holding
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
@@ -433,7 +433,7 @@ function browserAccount(
       })
       const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
       if (rail === "executor") {
-        const executors = [...new Set(vaults.map((h) => h.executor.address as Address))]
+        const executors = [...new Set(onRail.map((h) => h.executor.address as Address))]
         const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
         return executorMoveBurns(scan, source.blockTimestampMs)
       }

@@ -13,15 +13,14 @@ import { service, type Service } from "../../../engine/runtime/service"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals/withdrawals"
 import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
-import {
-  railHoldings,
-  type BoundRail,
-  type MovePorts,
-  type MoveRoute,
-  type MoveRoutes,
-  type RailPorts,
-  type RouteHolding,
-  type VaultSwapRoutes,
+import type {
+  BoundRail,
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  RailPorts,
+  RouteHolding,
+  VaultSwapRoutes,
 } from "./types"
 
 /**
@@ -142,7 +141,7 @@ export const vaultSwapTargets = (
       bound((rail) => {
         const { routes, listed } = rail
         if (routes.vaultSwap === undefined) return []
-        const holdings = railHoldings(rail)
+        const holdings = rail.holdings
         const into = holdings.filter((h) => listed.has(h.id)).map((h) => h.id)
         return holdings.map((h): [string, readonly string[]] => [
           h.id,
@@ -176,7 +175,7 @@ export async function withVaultSwap<T>(
 ): Promise<T> {
   for (const bound of ports.rails.get()) {
     const run = bound((rail) => {
-      const holdings = railHoldings(rail)
+      const holdings = rail.holdings
       const from = holdings.find((h) => h.id === fromId)
       const into = holdings.find((h) => h.id === toId)
       const vaultSwaps = rail.routes.vaultSwap
@@ -222,7 +221,7 @@ async function withMove<T>(
   for (const bound of ports.rails.get()) {
     const run = bound((rail) => {
       if (rail.routes.rail !== move.rail) return undefined
-      const holding = railHoldings(rail).find((h) => h.id === move.holdingId)
+      const holding = rail.holdings.find((h) => h.id === move.holdingId)
       return holding && (() => use(rail, holding))
     })
     if (run) return run()
@@ -232,9 +231,7 @@ async function withMove<T>(
 
 /** Whether a rail serves a holding `holdingId`. */
 const served = (ports: MovePorts, holdingId: string) =>
-  ports.rails
-    .get()
-    .some((bound) => bound((rail) => railHoldings(rail).some((h) => h.id === holdingId)))
+  ports.rails.get().some((bound) => bound((rail) => rail.holdings.some((h) => h.id === holdingId)))
 
 function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> {
   const { account } = ports
@@ -345,7 +342,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
       return withMove(ports, record, async (rail, holding) => {
         const { routes } = rail
-        const holdings = railHoldings(rail)
+        const holdings = rail.holdings
         const { recover } = routes
         if (!recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)

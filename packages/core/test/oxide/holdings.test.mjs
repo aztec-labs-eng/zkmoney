@@ -390,12 +390,24 @@ test("one bad feature never hides another", () => {
   ])
 })
 
-test("an executor feature without a vault is read as no holding", () => {
-  const d = deployment({
-    "fea-sky-v6": skyFeature(),
-    "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }),
-  })
-  assert.deepEqual(deploymentHoldings(d).rejected, [])
+test("an executor feature without a Sky or vault feature is read as no holding", () => {
+  const d = deployment({ "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }) })
+  assert.deepEqual(deploymentHoldings(d), { holdings: [], rejected: [] })
+})
+
+test("an executor feature Sky's savings cannot use is rejected, and gives Sky no executor view", () => {
+  const read = deploymentHoldings(
+    deployment({
+      "fea-sky-v6": skyFeature(),
+      "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }),
+    }),
+  )
+  assert.deepEqual(read.rejected, [
+    { id: "fea-multistep-v6", code: "holding.unusableAddress", detail: "multiStepExecutor" },
+  ])
+  const [sky] = read.holdings
+  assert.equal(sky.rail, "skyEscrow")
+  assert.equal(sky.executorView, undefined)
 })
 
 test("a vault whose base is another holding's held token keeps its own line", () => {
@@ -527,7 +539,7 @@ test("a holding the wallet lists with no words in holdingCopy is unworded", () =
   assert.deepEqual(unwordedHoldings(read, { holdings: [] }), [])
 })
 
-test("Sky's holding carries its view on the executor, which a swap runs on, and keeps its escrow line", () => {
+test("Sky's holding carries its view on the executor, which its moves and swaps run on", () => {
   const all = deploymentHoldings(
     deployment({
       "fea-sky-v6": skyFeature(),
@@ -554,11 +566,12 @@ test("Sky's holding carries its view on the executor, which a swap runs on, and 
   assert.deepEqual(holdingCatalog(all, ["fea-sky-v6"]).holdings, [sky])
 })
 
-test("Sky's holding has no executor view without a vault, or on an executor short of its adapters", () => {
+test("Sky's holding has an executor view without a vault, and none on an executor short of its adapters", () => {
   const noVault = deploymentHoldings(
     deployment({ "fea-sky-v6": skyFeature(), "fea-multistep-v6": executorFeature() }),
   )
-  assert.equal(noVault.holdings[0].executorView, undefined)
+  assert.deepEqual(noVault.rejected, [])
+  assert.equal(noVault.holdings[0].executorView?.executor.id, "fea-multistep-v6")
   for (const adapter of ["erc4626", "portalDeposit", "skyConverter"]) {
     const short = deploymentHoldings(
       deployment({

@@ -159,7 +159,7 @@ export const VAULT_HOLDING: ExecutorHolding = {
   },
 }
 
-/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor: what a swap to or from a vault runs on. */
+/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor. */
 export const SKY_VIEW: ExecutorHolding = {
   id: SKY_HOLDING.id,
   kind: "yield",

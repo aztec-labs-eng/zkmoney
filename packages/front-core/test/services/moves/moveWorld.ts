@@ -54,7 +54,7 @@ export interface WorldOptions {
   listed?: readonly string[]
   /**
    * The rail the world moves on: Sky's escrows by default, or a vault's multi-step executor. `both`
-   * binds the two, the executor swapping Sky's holding as `SKY_VIEW`.
+   * binds the two, the executor first with Sky's holding as `SKY_VIEW`.
    */
   rail?: "skyEscrow" | "executor" | "both"
   /** Binds no rail until `bind()`, as a wallet does for a rail it learns to bind later. */
@@ -84,8 +84,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
       ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
       commitment: async (secret, recipient) => l1.commitment(secret, recipient),
     },
-    holdings: vaults,
-    ...(both ? { vaultSwapOnly: [SKY_VIEW] } : {}),
+    holdings: both ? [...vaults, SKY_VIEW] : vaults,
     listed: listedIds([...(both ? [SKY_HOLDING.id] : []), ...vaults.map((h) => h.id)]),
   })
   const escrowRail = bindRail({
@@ -94,7 +93,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     listed: listedIds([SKY_HOLDING.id, ...(both ? vaults.map((h) => h.id) : [])]),
   })
   const bound =
-    opts.rail === "executor" ? [executorRail] : both ? [escrowRail, executorRail] : [escrowRail]
+    opts.rail === "executor" ? [executorRail] : both ? [executorRail, escrowRail] : [escrowRail]
   const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : bound)
   const ports: MovePorts = {
     rails: rails.readonly,

@@ -394,6 +394,22 @@ describe("rebuildWithdrawals", () => {
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ savingsMoves: 1 }))
   })
 
+  it("counts the burns `isMove` names as Savings moves", async () => {
+    const report = vi.fn()
+    const [move, plain] = EVENTS
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source: makeSource([move!, plain!]),
+      store: await newStore(),
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      isMove: (event) => event.txHash === move!.txHash,
+      report,
+    })
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ unknown: 2, savingsMoves: 1 }))
+  })
+
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
     await rebuildWithdrawals({
@@ -477,5 +493,10 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
+  })
+
+  it("names a burn paying the executor Sky's savings move on", () => {
+    const sky = [{ rail: "skyEscrow", executorView: { executor: { address: EXECUTOR } } }]
+    expect(isMoveBurn({ executor: EXECUTOR }, sky as Holding[])).toBe(true)
   })
 })
