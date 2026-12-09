@@ -37,6 +37,8 @@ export const PAY_PAGE_PATH = /^\/pay\/[A-Za-z0-9_-]+$/
 export const ROUTE_PAGES: Record<string, PreviewCopy> = {
   "link.html": LINK_PREVIEW,
   "request.html": LINK_PREVIEW,
+  // The publish script of main refuses a bundle without it; this branch has no /split route yet.
+  "split.html": LINK_PREVIEW,
   "pay.html": PAY_PREVIEW,
 }
 
