@@ -265,7 +265,12 @@ type BroadcastEvent = Extract<SipaDepositEvent, { type: `broadcast${string}` }>
 /** Funds are waiting on it: a broadcast backing off runs at once. */
 function markFunded(job: SipaBroadcast, at: number): SipaBroadcast {
   if (job.state === "landed" || job.fundedAt !== undefined) return job
-  return { ...job, fundedAt: at, retryAt: job.state === "queued" ? undefined : job.retryAt }
+  return {
+    ...job,
+    fundedAt: at,
+    retryAt: job.state === "queued" ? undefined : job.retryAt,
+    wait: job.wait === "funds" ? undefined : job.wait,
+  }
 }
 
 /**

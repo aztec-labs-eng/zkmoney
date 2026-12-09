@@ -332,8 +332,8 @@ export interface SipaSlot {
  */
 export type BroadcastState = "queued" | "proving" | "sent" | "landed"
 
-/** What a deferred broadcast waits for. */
-export type SipaBroadcastWait = "unlock" | "registration" | "balanceMove"
+/** What a deferred broadcast waits for. `funds`: on a relay deployment, funds its sweep can move. */
+export type SipaBroadcastWait = "unlock" | "registration" | "balanceMove" | "funds"
 
 export interface SipaBroadcast {
   kind: BroadcastKind
