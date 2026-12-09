@@ -9,7 +9,7 @@ import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
-import { unseenRequest } from "../../logic/notifications/notifications"
+import { openedRow, unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -53,6 +53,8 @@ import {
   backAction,
   barTabs,
   isBarTab,
+  landed,
+  openingTab,
   stackOf,
   type BarTab,
   type Opener,
@@ -195,9 +197,21 @@ export function Root({
   const [guest, setGuest] = useState(false)
   /** Bumped as the first run chosen from Welcome back closes, so Welcome back gets a new sheet. */
   const [wayIns, setWayIns] = useState(0)
-  /** The tab the bar shows. The app opens on Wallet, which holds the way in and the payment notices. */
-  const [bar, setBar] = useState<BarTab>("wallet")
-  const [tab, setTab] = useState<Tab>("wallet")
+  /**
+   * The tab the bar shows. The way in draws on Wallet, so the app opens there until it ends, then
+   * on Accounts, or on Wallet while it carries a payment that has not ended. The demo's account is
+   * open from the start, so it opens on Accounts.
+   */
+  const [bar, setBar] = useState<BarTab>(() =>
+    openingTab(wayIn(state, signIn, Date.now()), payment),
+  )
+  const [tab, setTab] = useState<Tab>(bar)
+  /**
+   * The account still lands on Accounts once the way in ends, or on Wallet while it carries a
+   * payment that has not ended. Opening a tab or a page before then keeps the person where they
+   * went.
+   */
+  const [landing, setLanding] = useState(bar === "wallet")
   /** The contact or saved wallet page open over the tab, if any. */
   const [over, setOver] = useState<Over>()
   const person = over?.kind === "person" ? over.person : undefined
@@ -259,8 +273,19 @@ export function Root({
   // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
   const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!last)
   const method = engine.unlockMethod()
+  const way = wayIn(state, signIn, Date.now())
+  if (landing && way.stage === "done") {
+    setLanding(false)
+    const to = landed(
+      { bar, tab, contactsFrom, person: !!over },
+      { sheet: !!pageSheet || scanning, signingOut: signOut.leaving },
+      payment,
+    )
+    setBar(to.bar)
+    setTab(to.tab)
+  }
   const page = walletFirst(
-    wayIn(state, signIn, Date.now()),
+    way,
     remembered,
     askingSoon || keptSoon || !state || !!autoTag || !!signOut.deleting,
     missed && method && { kind: missed, method: method.kind },
@@ -289,10 +314,14 @@ export function Root({
     if (offered && paged) void engine.request("signUpOffered", null)
   }, [engine, offered, paged])
 
-  /** A sign-in or a sign-up opens its account on Wallet with nothing over it. */
+  /**
+   * A sign-in or a sign-up shows its way in on Wallet with nothing over it, and its account lands on
+   * Accounts.
+   */
   const toWallet = () => {
     setBar("wallet")
     setTab("wallet")
+    setLanding(true)
     setOver(undefined)
     if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
     setScanning(false)
@@ -354,9 +383,9 @@ export function Root({
 
   /**
    * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
-   * opens the account and claims the tag. The new account opens on Wallet, whose setup card offers
-   * Add money for the first deposit, which registers the tag. A try that failed goes on from where it
-   * stopped.
+   * opens the account and claims the tag. The new account lands on Accounts. Wallet's setup card
+   * offers Add money for the first deposit, which registers the tag, and so does Receive. A try that
+   * failed goes on from where it stopped.
    */
   const onSignUp = async () => {
     if (!signUp || signUp.busy) return
@@ -438,6 +467,7 @@ export function Root({
     if (out.leaving) {
       setBar("wallet")
       setTab("wallet")
+      setLanding(true)
       setOver(undefined)
     }
   }
@@ -497,6 +527,7 @@ export function Root({
   const open = (next: Tab) => {
     if (isBarTab(next)) setBar(next)
     setTab(next)
+    setLanding(false)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
     setActivityFilter("All")
@@ -594,7 +625,7 @@ export function Root({
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
-  /** Opens Add to Savings or Move to Wallet, with the figure Try again on Wallet's notice gives. */
+  /** Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives. */
   const openMove = (direction: MoveDirection, amount?: string) => {
     if (!account) return
     sends.clear()
@@ -844,6 +875,7 @@ export function Root({
           setDepositToken(token)
           open("deposit")
         }}
+        onMove={(to, amount) => openMove(to === "savings" ? "in" : "out", amount)}
         onDetail={openDetail}
         onAction={(action) => {
           if (action === "send") openSheet({ kind: "send" })
@@ -852,6 +884,8 @@ export function Root({
           else if (action === "contacts") openContacts()
           else if (action === "addMoney") open("addFunds")
           else if (action === "yourCode") openYourCode()
+          else if (action === "addToSavings") openMove("in")
+          else if (action === "moveToWallet") openMove("out")
           else if (action === "paylinks") {
             open("activity")
             setActivityFilter("Pending")
@@ -1061,9 +1095,7 @@ export function Root({
                   onShown={onNotificationsShown}
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row opens is opened.
-                    const row =
-                      item.txHash &&
-                      account.activity?.items.find(({ tx }) => tx?.hash === item.txHash)
+                    const row = openedRow(item.opens, account.activity?.items ?? [])
                     if (!row) return undefined
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })

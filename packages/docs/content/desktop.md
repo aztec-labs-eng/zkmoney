@@ -9,7 +9,7 @@ For how the desktop app makes your passkey work without the real website, see
 
 ## What you need
 
-- The [zk.money desktop wallet installed](https://download.zk.money).
+- The [zk.money desktop wallet installed](/docs/download).
 - Google Chrome. The desktop app uses the Chrome you already have installed, and other browsers do not work.
 - Your passkey, reachable from this computer. It does not have to be stored on it.
 
@@ -34,7 +34,7 @@ registration or a deposit, are stored only locally and hence it won't be recover
   could act as the real wallet and take your funds. Never download it from a third-party website,
   and check the file you got against its published fingerprint before you open it.
 - **The desktop app does not update itself.** To update, download the latest release from the
-  [download page](https://download.zk.money), check its fingerprint, and install it over the old
+  [download page](/docs/download), check its fingerprint, and install it over the old
   one. Your wallet data and settings are kept.
 - **One tab runs the wallet at a time.** A second tab or window on the wallet says zk.money is open
   in another tab and offers **Use this tab**. Taking over interrupts whatever the other tab was
@@ -71,7 +71,7 @@ your passkey lives.
 The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,
 use one of them or Google Password Manager. [Passkeys](/docs/passkeys) covers the rest.
 
-## Verifying your download
+## <span id="verify"></span>Verifying your download
 
 Every release publishes a file called `SHA256SUMS`, a list of fingerprints with one per installer.
 Checking the fingerprint proves the file on your disk is byte-for-byte the published one, and was

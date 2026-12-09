@@ -29,6 +29,11 @@ export default {
   paylink: "Send a {amount} paylink",
   /** A token Add money lists, typed after "deposit". `{symbol}` is its symbol, as "USDC". */
   deposit: "Deposit {symbol}",
+  /**
+   * A typed move between the wallet and Savings, by where it goes. Its sheet opens with the amount
+   * filled in.
+   */
+  move: { savings: "Add {amount} to Savings", wallet: "Move {amount} to Wallet" },
   /** Copies the account's own tag in place, as the tag chip on Receive does. */
   copyTag: { title: "Copy your tag", keywords: ["my tag", "tag", "username"] },
   actions: {
@@ -46,6 +51,10 @@ export default {
     paylinks: { title: "Paylinks", keywords: ["paylink", "take back", "cancel paylink"] },
     /** Receive's QR code, link and tag. */
     yourCode: { title: "Your QR code", keywords: ["my qr", "qr code", "my tag", "pay code"] },
+    accounts: { title: "Accounts", keywords: ["total value", "balances", "overview"] },
+    savings: { title: "Savings", keywords: ["vaults", "earn", "yield", "interest"] },
+    addToSavings: { title: "Add to Savings", keywords: ["save", "move to savings"] },
+    moveToWallet: { title: "Move to Wallet", keywords: ["move out", "take out"] },
   },
   /** The verbs that start a typed send or request, and the words before its tag or amount. */
   intents: {
@@ -55,6 +64,15 @@ export default {
   },
   /** The verb that names a token Add money lists, as "deposit usdc". */
   depositVerb: "deposit",
+  /**
+   * A typed move, as "add 50 to savings": each verb names where it goes, unless a place follows
+   * the join.
+   */
+  moveWords: {
+    verbs: { add: "savings", move: "wallet" },
+    join: "to",
+    places: ["savings", "wallet"],
+  },
   today: "today",
   yesterday: "yesterday",
   thisWeek: "this week",
