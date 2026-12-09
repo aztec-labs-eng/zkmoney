@@ -12,7 +12,12 @@ import {
 } from "../../../src/logic/appearance/appearance.ts"
 import { signInRoute } from "../../../src/logic/passkey/passkey.ts"
 import { afterSignIn, IDLE, type SignIn } from "../../../src/logic/signIn/signIn.ts"
-import { walletFirst, type WalletSheet } from "../../../src/logic/walletFirst/walletFirst.ts"
+import {
+  walletFirst,
+  type WalletFirst,
+  type WalletSheet,
+  type Welcome,
+} from "../../../src/logic/walletFirst/walletFirst.ts"
 import { wayIn } from "../../../src/logic/wayIn/wayIn.ts"
 import { STEPS, type DemoClock } from "../../../src/logic/demo/demoEngine.ts"
 import { DEMO_ENTRY, offersDemo, startDemo } from "../../../src/logic/demo/demoEntry.ts"
@@ -33,14 +38,21 @@ const SIGNED_OUT: WalletState = {
 }
 
 const SHEETS: Record<WalletSheet["kind"], WalletSheet> = {
-  firstRun: { kind: "firstRun", closed: false },
-  accounts: { kind: "accounts", tags: ["theo", "leo"], closed: true },
-  welcomeBack: { kind: "welcomeBack", tag: "theo", closed: true },
   noWallet: { kind: "noWallet", failure: { code: "wallet.none", detail: "" } },
   notUpgraded: { kind: "notUpgraded", webWallet: "https://zk.money" },
   noPasskey: { kind: "noPasskey" },
   needsTag: { kind: "needsTag" },
 }
+const WELCOMES: Record<Welcome["kind"], Welcome> = {
+  firstRun: { kind: "firstRun", ready: true, closed: false },
+  accounts: { kind: "accounts", tags: ["theo", "leo"], ready: true, closed: true },
+  welcomeBack: { kind: "welcomeBack", tag: "theo", ready: true, closed: true },
+}
+/** Every way in the app shows: each welcome, and each sheet over it. */
+const PAGES: Pick<WalletFirst, "welcome" | "sheet">[] = [
+  ...Object.values(WELCOMES).map((welcome) => ({ welcome })),
+  ...Object.values(SHEETS).map((sheet) => ({ welcome: WELCOMES.firstRun, sheet })),
+]
 
 /** A clock whose waits end only when the test ticks it. */
 function manualClock() {
@@ -76,13 +88,17 @@ function views(): Map<string, string> {
   return files
 }
 
-test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's included, with no state too", () => {
+test("every welcome and way-in sheet opens the demo while no sign-in runs, a failed Log in's included, with no state too", () => {
   const refused = (failure: EngineFailure) => afterSignIn({ ok: false, failure })
   const noWallet = refused({
     code: "passkey.noWallet",
     refusal: { name: "passkey.noWallet", message: "No wallet" },
   })
-  const ways: [WalletSheet["kind"], SignIn, { tag: string; registering?: true }[]][] = [
+  const ways: [
+    Welcome["kind"] | WalletSheet["kind"],
+    SignIn,
+    { tag: string; registering?: true }[],
+  ][] = [
     ["firstRun", IDLE, []],
     ["accounts", IDLE, [{ tag: "theo" }, { tag: "leo" }]],
     ["welcomeBack", IDLE, [{ tag: "theo" }]],
@@ -96,12 +112,31 @@ test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's
     ["noPasskey", refused({ code: "passkey.none" }), []],
   ]
   for (const [kind, signIn, remembered] of ways) {
-    const { sheet } = walletFirst(wayIn(SIGNED_OUT, signIn, 0), remembered, false)
-    assert.equal(sheet?.kind, kind)
-    assert.equal(offersDemo(SIGNED_OUT, sheet), true, kind)
-    assert.equal(offersDemo(undefined, sheet), true, kind)
+    const page = walletFirst(wayIn(SIGNED_OUT, signIn, 0), remembered, { posted: true })
+    assert.equal(page.sheet?.kind ?? page.welcome?.kind, kind)
+    assert.equal(offersDemo(SIGNED_OUT, page), true, kind)
+    assert.equal(offersDemo(undefined, page), true, kind)
   }
-  assert.equal(offersDemo(SIGNED_OUT, undefined), false)
+  assert.equal(offersDemo(SIGNED_OUT, {}), false)
+})
+
+test("a welcome that waits for the page's first state, asks the phone for a passkey, or holds a sign-up's account keeps the demo shut", () => {
+  const welcome = WELCOMES.welcomeBack
+  assert.equal(offersDemo(undefined, { welcome: { ...welcome, ready: false } }), false)
+  assert.equal(
+    offersDemo(SIGNED_OUT, {
+      welcome: { kind: "firstRun", held: true, ready: true, closed: false },
+    }),
+    false,
+  )
+  for (const asking of [
+    { kind: "account", tag: "theo" },
+    { kind: "anyPasskey" },
+    { kind: "unlock", method: "faceID" },
+    { kind: "signUp" },
+  ] as const) {
+    assert.equal(offersDemo(SIGNED_OUT, { welcome: { ...welcome, asking } }), false, asking.kind)
+  }
 })
 
 test("a signed-in account, or a sign-in at any step, never opens the demo, whatever sheet is up", () => {
@@ -112,29 +147,37 @@ test("a signed-in account, or a sign-in at any step, never opens the demo, whate
     (step): WalletState => ({ ...SIGNED_OUT, signIn: { step, since: 0 } }),
   )
   for (const state of [signedIn, ...signingIn]) {
-    for (const sheet of Object.values(SHEETS)) assert.equal(offersDemo(state, sheet), false)
+    for (const page of PAGES) assert.equal(offersDemo(state, page), false)
   }
 })
 
-test("one constant picks the entry: a hold of 2 seconds on the way-in sheet's title", () => {
+test("one constant picks the entry: a hold of 2 seconds on the way in's title", () => {
   assert.deepEqual(DEMO_ENTRY, { kind: "hold", ms: 2_000 })
   const files = views()
   const holds = [...files].filter(([, source]) => /onLongPress|delayLongPress/.test(source))
   assert.deepEqual(
     holds.map(([path]) => path),
-    [join("WayInSheet", "WayInSheet.tsx")],
+    [join("DemoHold", "DemoHold.tsx")],
   )
-  const sheet = holds[0]![1]
+  const hold = holds[0]![1]
   assert.deepEqual(
-    [...sheet.matchAll(/delayLongPress=\{([^}]*)\}/g)].map(([, ms]) => ms),
+    [...hold.matchAll(/delayLongPress=\{([^}]*)\}/g)].map(([, ms]) => ms),
     ["DEMO_ENTRY.ms"],
   )
-  assert.match(sheet, /DEMO_ENTRY\.kind === "hold"/)
-  assert.match(sheet, /DEMO_ENTRY\.kind === "link"/)
+  assert.match(hold, /DEMO_ENTRY\.kind !== "hold"/)
   // The phone taps once when the hold registers, before the finger lifts.
-  assert.match(sheet, /onLongPress=\{\(\) => \{\s*held\.current = true\s*haptic\("held"\)/)
+  assert.match(hold, /onLongPress=\{\(\) => \{\s*held\.current = true\s*haptic\("held"\)/)
+  // The welcome's title and each sheet's head hold, and each shows the link in the hold's place.
+  const titled = [join("WayInSheet", "WayInSheet.tsx"), join("WelcomeScreen", "WelcomeScreen.tsx")]
+  for (const path of titled) {
+    assert.match(files.get(path)!, /<DemoHold onDemo=\{onDemo\}>/, path)
+    assert.match(files.get(path)!, /DEMO_ENTRY\.kind === "link"/, path)
+  }
   const opening = [...files].filter(([, source]) => /\bonDemo\b/.test(source)).map(([path]) => path)
-  assert.deepEqual(opening.sort(), [join("Root", "Root.tsx"), join("WayInSheet", "WayInSheet.tsx")])
+  assert.deepEqual(
+    opening.sort(),
+    [join("DemoHold", "DemoHold.tsx"), join("Root", "Root.tsx"), ...titled].sort(),
+  )
 })
 
 test("the demo's passkey step is simulated, says so, and asks for no passkey", async () => {
