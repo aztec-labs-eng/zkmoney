@@ -8,6 +8,11 @@
 # cannot be resolved from either side. Pinning ahead of merge is legitimate while
 # a feature is in flight; carrying it INTO next/main is what this rejects.
 #
+# With `PIN_BASE` set to the commit a pull request merges into, it also fails
+# when the pin leaves out commits that commit's pin has. An older pin is on main
+# too, so the assertion above passes it, and the merge takes the wallet back to
+# an older oxide.
+#
 # Asks the API rather than cloning: the pin is a gitlink in this repo's own tree,
 # and `compare/main...<pin>` answers ancestry without fetching oxide at all.
 set -euo pipefail
@@ -53,6 +58,59 @@ Remedy — one of:
     then drop the label once oxide has merged.
 Ancestry: https://github.com/${OXIDE_REPO}/compare/${OXIDE_BRANCH}...${pin}
 MSG
+    exit 1
+    ;;
+esac
+
+[ -n "${PIN_BASE:-}" ] || exit 0
+
+if ! git rev-parse --verify --quiet "${PIN_BASE}^{commit}" >/dev/null; then
+  echo "::error::base commit ${PIN_BASE} is not in this clone — the checkout needs fetch-depth: 2 to bring the merge's parents."
+  exit 1
+fi
+base_pin=$(git ls-tree "$PIN_BASE" vendor/oxide | awk '{print $3}')
+if [ -z "$base_pin" ]; then
+  echo "OK — the base has no vendor/oxide pin to compare with"
+  exit 0
+fi
+echo "base's vendor/oxide pin: $base_pin"
+if [ "$base_pin" = "$pin" ]; then
+  echo "OK — pin is the base's pin"
+  exit 0
+fi
+
+# ahead    → the base's pin is a strict ancestor of the pin
+# behind   → the pin is a strict ancestor of the base's: a backward move
+# diverged → neither holds the other, so the pin still leaves out commits the base's has
+if ! compared=$(gh api "repos/${OXIDE_REPO}/compare/${base_pin}...${pin}" --jq '"\(.status) \(.ahead_by) \(.behind_by)"' 2>/dev/null); then
+  compared="unreachable"
+fi
+read -r status ahead behind <<<"$compared"
+
+case "$status" in
+  ahead)
+    echo "OK — pin is ${ahead} commit(s) ahead of the base's pin"
+    ;;
+  behind|diverged)
+    echo "::error::vendor/oxide pin ${pin} leaves out ${behind} commit(s) that the base's pin ${base_pin} has (status: ${status})."
+    cat <<MSG
+Merging this pull request would take the wallet back to an oxide without them.
+Remedy — one of:
+  * If the move is not intended, bring the branch up to the base's pin, or to
+    a commit on ${OXIDE_BRANCH} that holds it:
+      git -C vendor/oxide fetch origin
+      git -C vendor/oxide checkout ${base_pin}
+      git add vendor/oxide
+  * If the pin must go back, say why in the pull request description. This
+    check stays red, so the reviewer sees the move and decides on it.
+Ancestry: https://github.com/${OXIDE_REPO}/compare/${base_pin}...${pin}
+MSG
+    exit 1
+    ;;
+  *)
+    echo "::error::could not compare ${base_pin}...${pin} on ${OXIDE_REPO} (status: ${status})."
+    echo "The read that placed the pin on ${OXIDE_BRANCH} succeeded, so the token reads ${OXIDE_REPO}:"
+    echo "either the base's pin is not a commit there, or the call failed and a re-run clears it."
     exit 1
     ;;
 esac
