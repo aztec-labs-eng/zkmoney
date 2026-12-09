@@ -1,7 +1,7 @@
 import type { ActivityItem, ChatLine, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -51,8 +51,8 @@ interface Props {
   onOpen(item: ActivityItem): void
   /** Opens an open request's sheet, where it is answered. */
   onOpenRequest(request: OpenedRequest): void
-  /** The ask that just reached them: its dollars, and until when the chat says so. */
-  asked?: { amount: string; until: number }
+  /** The dollars of an ask that just reached them, which the chat confirms. */
+  asked?: string
 }
 
 /** An open request's pill is gold, a paid one's green, and a declined or failed one's red. */
@@ -62,9 +62,9 @@ const toneOf = (line: ChatLine) =>
 /**
  * The web's contact page: who they are, the chat the page builds of the transfers and requests with
  * them, and Send and Ask, which each open their sheet. An ask that just reached them shows over the
- * chat for a few seconds. An open request's bubble opens its sheet,
- * where it is answered: Decline or Send one they sent, Cancel or Remind one the user sent. Someone
- * the user has not saved can be added; a saved contact can be renamed or deleted.
+ * chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one they
+ * sent, Cancel or Remind one the user sent. Someone the user has not saved can be added; a saved
+ * contact can be renamed or deleted.
  */
 export function ContactScreen({
   engine,
@@ -92,7 +92,6 @@ export function ContactScreen({
   const [problem, setProblem] = useState<EngineFailure>()
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
-  const askedShown = useShownUntil(asked?.until)
 
   const add = async () => {
     if (!address || adding) return
@@ -161,8 +160,10 @@ export function ContactScreen({
           )}
         </View>
       )}
-      {asked && askedShown && <Toast message={fill(copy.asked, { tag, amount: asked.amount })} />}
-      <ChatScroll empty={chat.length === 0}>
+      <ChatScroll
+        empty={chat.length === 0}
+        over={asked && <Toast message={fill(copy.asked, { tag, amount: asked })} />}
+      >
         {chat.length === 0 &&
           (account.chats?.complete ? (
             <EmptyState icon="history-clock" title={copy.empty.title} body={copy.empty.body} />
@@ -227,19 +228,6 @@ export function ContactScreen({
       </View>
     </>
   )
-}
-
-/** Whether `until` is still to come, turning false once it passes. */
-function useShownUntil(until: number | undefined) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (until === undefined) return
-    const left = until - Date.now()
-    if (left <= 0) return
-    const timer = setTimeout(() => setNow(Date.now()), left)
-    return () => clearTimeout(timer)
-  }, [until])
-  return until !== undefined && now < until
 }
 
 const styles = StyleSheet.create({

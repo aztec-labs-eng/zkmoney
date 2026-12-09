@@ -116,7 +116,7 @@ export function workBar(pace: readonly StepPace[]): WorkBar {
 
 /**
  * A step's time before this phone has one: about twice what an iPhone 17 Pro took on 2026-12-03 in
- * front, from Proving privately to sending, 6 to 12 seconds for a send, and 35 seconds for proving
+ * front, from Making your payment private to sending, 6 to 12 seconds for a send, and 35 seconds for proving
  * away, where the native prover ran 5 to 10 times slower (Niall, 2026-12-03). The last step is
  * sending, which took 0.1 seconds.
  */

@@ -7,7 +7,7 @@ export const copy = {
   /** A paylink over its beat, as `sending` names a send. `{amount}` is dollars. */
   creating: "Creating a {amount} paylink",
   /** The row's status while the page proves the payment. */
-  proving: "Making your payment private",
+  proving: "Proving privately",
   /** The row's time while the payment runs. */
   now: "Now",
   /** Once the phone ended the app's background time while the payment ran. */

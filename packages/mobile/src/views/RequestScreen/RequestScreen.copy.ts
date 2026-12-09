@@ -22,5 +22,5 @@ export const copy = {
     payFrom: "This is a demo link. It opens nothing, and nobody can pay it.",
     shareText: "A zk.money demo request. It opens nothing.",
   },
-  noTag: "Requests need a @tag, and this passkey carries none.",
+  noTag: "A request link needs a @tag, and this passkey carries none.",
 }

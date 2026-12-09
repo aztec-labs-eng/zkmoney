@@ -26,7 +26,7 @@ interface Props {
    * over the field, and `placeholder` stands in for the form's own.
    */
   message?: { value: string; onChange(text: string): void; label?: string; placeholder?: string }
-  /** What went wrong, between the fields and the button. */
+  /** What shows between the fields and the button, such as what went wrong. */
   children?: ReactNode
   submit: string
   /** Off until the form holds something that can go. */
@@ -37,9 +37,9 @@ interface Props {
 }
 
 /**
- * A sheet's amount step: its head, the amount on its tile, the message pill, what went wrong, and the
- * button that goes on. Send's pay sheet and the request to a contact are both this step, so they read
- * and work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
+ * A sheet's amount step: its head, the amount on its tile, the message, what went wrong, and the
+ * button that goes on. Send's pay sheet and the ask to a contact are both this step, so they read and
+ * work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
  */
 export function AmountForm({
   title,

@@ -4,6 +4,7 @@ import { createDemoEngineClient } from "../../../src/logic/demo/demoEngine.ts"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import {
+  askedOver,
   back,
   backAction,
   barTabs,
@@ -32,6 +33,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     ["Activity", at({ tab: "activity" }), ["wallet", "activity"]],
     ["Receive", at({ tab: "request" }), ["wallet", "request"]],
     ["Send", at({ tab: "send" }), ["wallet", "send"]],
+    ["Ask for money", at({ tab: "ask" }), ["wallet", "ask"]],
     ["Add money", at({ tab: "addFunds" }), ["wallet", "addFunds"]],
     ["a deposit address", at({ tab: "deposit" }), ["wallet", "addFunds", "deposit"]],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
@@ -67,6 +69,7 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ["Activity", at({ tab: "activity" }), at({})],
     ["Receive", at({ tab: "request" }), at({})],
     ["Send", at({ tab: "send" }), at({})],
+    ["Ask for money", at({ tab: "ask" }), at({})],
     ["Add money", at({ tab: "addFunds" }), at({})],
     ["a deposit address", at({ tab: "deposit" }), at({ tab: "addFunds" })],
     ["Settings", at({ tab: "settings" }), at({})],
@@ -129,6 +132,19 @@ test("Requests opens over Contacts, so back returns to Contacts, then to the pag
     where = back(where)
   }
   assert.deepEqual(seen, ["requests", "contacts", "send", "wallet"])
+})
+
+test("after an ask, the chat opens over the tab's own page from Ask for money, else over the open page", () => {
+  const cases: [string, Where, Page[]][] = [
+    ["Ask for money over Wallet", at({ tab: "ask" }), ["wallet", "person"]],
+    ["Ask for money over Accounts", at({ bar: "accounts", tab: "ask" }), ["accounts", "person"]],
+    ["the search over Activity", at({ tab: "activity" }), ["wallet", "activity", "person"]],
+    ["the search over Wallet", at({}), ["wallet", "person"]],
+  ]
+  for (const [what, where, pages] of cases) {
+    const chat = { ...where, tab: askedOver(where), person: true }
+    assert.deepEqual(stackOf(chat), pages, what)
+  }
 })
 
 test("an open sheet takes back first, including one that cannot be closed", () => {

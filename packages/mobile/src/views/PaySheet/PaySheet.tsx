@@ -337,6 +337,12 @@ export function PaySheet({
 
   // A withdrawal pays only above its fee, which comes out of the amount.
   const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
+  /** What there is to spend, as the sheet shows it. */
+  const shownBalance = hidden
+    ? copy.hidden
+    : balance
+    ? dollars(balance.atomic, balance.decimals)
+    : "…"
   return (
     <Sheet onClose={onClose}>
       <AmountForm
@@ -348,13 +354,7 @@ export function PaySheet({
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
         available={{
-          text: fill(copy.available, {
-            amount: hidden
-              ? copy.hidden
-              : balance
-              ? dollars(balance.atomic, balance.decimals)
-              : "…",
-          }),
+          text: fill(copy.available, { amount: shownBalance }),
           label: hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined,
         }}
         action={
@@ -366,10 +366,10 @@ export function PaySheet({
               }
         }
         limit={
-          checkAmount(amount, balance) === "over" && balance
-            ? fill(copy.overspent, {
-                balance: hidden ? copy.hidden : dollars(balance.atomic, balance.decimals),
-              })
+          checkAmount(amount, balance) === "over"
+            ? hidden
+              ? copy.overspentHidden
+              : fill(copy.overspent, { balance: shownBalance })
             : belowFee && feeText
             ? fill(copy.address.belowFee, { fee: feeText })
             : undefined

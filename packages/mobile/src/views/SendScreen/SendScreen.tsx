@@ -16,14 +16,17 @@ import {
   StatusBadge,
   Text,
 } from "@obsidion/mobile-ds"
-import { filterContacts, recentOf, rowWords, typedTag } from "../../logic/contacts/contacts"
+import {
+  filterContacts,
+  RECENT_PEOPLE,
+  recentOf,
+  rowWords,
+  typedTag,
+} from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 import { copy } from "./SendScreen.copy"
-
-/** How many people Send offers, as the web's. */
-const RECENT = 4
 
 /**
  * Send to a zk.money user: picked from the recent ones or found by their @tag. A tap on whoever the
@@ -52,7 +55,7 @@ export function SendScreen({
   const all = contacts?.all ?? []
   const lookup = useTagLookup(engine, all, query, account.tag)
   const typed = typedTag(query)
-  const recent = recentOf(contacts, RECENT)
+  const recent = recentOf(contacts, RECENT_PEOPLE)
   // The list and View all show once the page has read the book, so neither moves under a finger.
   const ready = !!contacts?.complete
   // Whom Send pays: the contact the tag names, or whoever the registry found for it.

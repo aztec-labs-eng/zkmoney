@@ -49,6 +49,7 @@ import {
 } from "../../logic/signUp/signUp"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
+  askedOver,
   back,
   backAction,
   barTabs,
@@ -252,8 +253,13 @@ export function Root({
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
-  /** The ask that last reached someone, which their chat confirms until `until`. */
-  const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string; until: number }>()
+  /** The ask that just reached someone, which their chat confirms for a few seconds. */
+  const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
+  useEffect(() => {
+    if (!lastAsk) return
+    const timer = setTimeout(() => setLastAsk(undefined), ASKED_SHOWN_MS)
+    return () => clearTimeout(timer)
+  }, [lastAsk])
   /** The filter Activity opens on: the open paylinks from the search's Paylinks, else all. */
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   /** The person answered the analytics ask, which waits no more for the page to post the answer. */
@@ -569,15 +575,18 @@ export function Root({
     open("contacts")
   }
   /**
-   * An ask reached `tag`: the chat with them opens and says so. From Ask for money, the chat opens
-   * over the tab, so back leaves it for the tab's own page.
+   * An ask reached the sheet's person: the chat with them opens and says so. From Ask for money, the
+   * chat opens over the tab's own page, which back then leads to. A person with no account to show,
+   * neither in the book nor found by the search, gets no chat.
    */
   const afterAsk = (sheet: PageSheet & { kind: "ask" }, amount: string) => {
     closeSheet(sheet)
-    setLastAsk({ tag: sheet.tag, amount, until: Date.now() + ASKED_SHOWN_MS })
+    setLastAsk({ tag: sheet.tag, amount })
     if (person?.tag === sheet.tag) return
-    if (tab === "ask") open(bar)
-    setOver({ kind: "person", person: { tag: sheet.tag, address: sheet.address } })
+    if (!sheet.address && !contactOf(account?.contacts, sheet.tag)) return
+    const under = askedOver({ bar, tab })
+    if (under !== tab) open(under)
+    openPerson({ tag: sheet.tag, address: sheet.address })
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
@@ -782,6 +791,7 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "ask" ? (
       <AskSheet
+        key={opens}
         engine={engine}
         tag={pageSheet.tag}
         initialAmount={pageSheet.amount}
@@ -893,7 +903,7 @@ export function Root({
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
         onRequest={openRequest}
-        onAsk={(tag, amount) => openSheet({ kind: "ask", tag, amount })}
+        onAsk={(tag, amount, address) => openSheet({ kind: "ask", tag, amount, address })}
         onDeposit={(token) => {
           setDepositToken(token)
           open("deposit")
@@ -960,7 +970,7 @@ export function Root({
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
                   onOpenRequest={openAsked}
-                  asked={lastAsk?.tag === person.tag ? lastAsk : undefined}
+                  asked={lastAsk?.tag === person.tag ? lastAsk.amount : undefined}
                 />
               )
             )

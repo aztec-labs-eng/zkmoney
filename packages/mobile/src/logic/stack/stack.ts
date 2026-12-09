@@ -51,6 +51,14 @@ export function landed(where: Where, { sheet, signingOut }: Holds, payment?: Eng
   return { ...where, bar: "accounts", tab: "accounts" }
 }
 
+/**
+ * The page someone's chat opens over once an ask reached them, where the chat confirms it. From Ask
+ * for money it is the tab's own page, so back leaves the chat for that page and not for the picker.
+ * From anywhere else, such as the search, the chat opens over the page that was open.
+ */
+export const askedOver = ({ bar, tab }: Pick<Where, "bar" | "tab">): Tab =>
+  tab === "ask" ? bar : tab
+
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
 
