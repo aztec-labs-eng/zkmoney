@@ -13,6 +13,7 @@ const fakes = {
   init) ;;
   output) cat "$FAKE_TERRAFORM_OUTPUT" ;;
   plan) printf '%s\\n' "$@" > "\${FAKE_TERRAFORM_PLAN_ARGS:-/dev/null}" ;;
+  apply) ;;
   show) cat "$FAKE_TERRAFORM_PLAN" ;;
   *) exit 2 ;;
 esac`,
@@ -278,6 +279,38 @@ test('a relayer release plans only its own addresses', t => {
     FAKE_TERRAFORM_PLAN: w.file('plan.json', plan([`${own[0]}.aws_instance.relayer`, own[1], own[2]])),
     FAKE_TERRAFORM_PLAN_ARGS: args,
   });
+  assert.equal(result.status, 0, result.stderr);
+  const targets = readFileSync(args, 'utf8')
+    .split('\n')
+    .filter(arg => arg.startsWith('-target='))
+    .map(arg => arg.slice('-target='.length));
+  assert.deepEqual(targets, own);
+});
+
+test('a gateway release plans only its own addresses', t => {
+  const w = workspace(t);
+  const own = [
+    'module.oxide_periphery.module.resolver[0]',
+    'aws_ssm_parameter.release["resolver"]',
+    producerRule('resolver-gateway'),
+  ] as const;
+  const args = path.join(w.dir, 'plan-args');
+  const result = w.run(
+    [
+      'bash/resolver/apply_resolver_runtime.sh',
+      w.file('gateway.json', {}),
+      w.file('image.json', { digest: `sha256:${'d'.repeat(64)}` }),
+      path.join(w.dir, 'runtime.json'),
+    ],
+    {
+      TARGET_ENVIRONMENT: 'v6-staging',
+      OPERATOR_ID: 'op1',
+      TF_DATA_DIR: path.join(w.dir, 'tf'),
+      FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput),
+      FAKE_TERRAFORM_PLAN: w.file('plan.json', plan([`${own[0]}.aws_lambda_function.gateway[0]`, own[1], own[2]])),
+      FAKE_TERRAFORM_PLAN_ARGS: args,
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   const targets = readFileSync(args, 'utf8')
     .split('\n')
