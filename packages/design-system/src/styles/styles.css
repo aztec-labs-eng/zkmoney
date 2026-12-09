@@ -1007,6 +1007,12 @@
   mask-composite: exclude;
   pointer-events: none;
 }
+.zkm-holding-select--plain {
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+}
+.zkm-holding-select--plain::before {
+  content: none;
+}
 .zkm-holding-select .zkm-holding-row__text {
   gap: 1px;
 }

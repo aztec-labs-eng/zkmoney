@@ -1,17 +1,13 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { HoldingSelect, RatePill } from "@obsidion/web-ds"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import { PickerMenu } from "../../parts/PickerMenu/PickerMenu"
-import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
 import type { HoldingRowView } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
-import copy from "@obsidion/wallet-features/savings/MoveVault/MoveVault.copy"
-import styles from "./MoveVault.module.css"
-
-/** The coin size of a transfer widget's chip. */
-const TRANSFER_COIN = 32
+import copy from "@obsidion/wallet-features/savings/MoveSide/MoveSide.copy"
+import styles from "./MoveSide.module.css"
 
 /** A vault as a row of a picker: its coin, name and rate. */
 export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
@@ -25,56 +21,61 @@ export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   }
 }
 
-/** A vault as a side of the transfer widget: its asset, and its rate under it. */
-export function vaultTransferAsset(row: HoldingRowView<HoldingWords>): TransferAsset {
-  const face = holdingFace(row)
-  return {
-    icon: <CoinIcon token={{ icon: face.icon }} size={TRANSFER_COIN} />,
-    symbol: face.title,
-    detail: face.rate ?? "",
-  }
-}
-
 /**
- * The vault a move goes through, as a card. `choices` are the vaults that can take the move: with
- * more than one, "Change" opens them in a list under the card, and the one picked goes to `onPick`.
+ * One side of a Savings move, as a card: the account the money leaves or lands in. With more than
+ * one choice in `items`, "Change" opens them in a list under the card, and the one picked goes to
+ * `onPick`. `side` names the card and its chip for tests; `label` names the list.
  */
-export function MoveVault({
-  row,
-  choices,
+export function MoveSide({
+  side,
+  label,
+  icon,
+  title,
+  rate,
+  subtitle,
+  ring,
+  items,
+  selected,
   onPick,
 }: {
-  row: HoldingRowView<HoldingWords> | undefined
-  choices: readonly HoldingRowView<HoldingWords>[]
+  side: "from" | "to"
+  label: string
+  icon: ReactNode
+  title: ReactNode
+  rate?: string
+  subtitle?: ReactNode
+  ring: boolean
+  items: readonly PickerItem[]
+  selected: string | undefined
   onPick: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const card = useRef<HTMLDivElement>(null)
   const change = useRef<HTMLButtonElement>(null)
-  const changeable = choices.length > 1
-  if (open && (!row || !changeable)) setOpen(false)
-  if (!row) return null
-  const face = holdingFace(row)
+  const changeable = items.length > 1
+  if (open && !changeable) setOpen(false)
   return (
-    <div className={styles.card} ref={card}>
+    <div className={styles.card} ref={card} data-testid={`move-${side}`}>
       <HoldingSelect
-        icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
-        title={face.title}
-        rate={face.rate && <RatePill size="xs" label={face.rate} />}
-        subtitle={face.subtitle}
+        icon={icon}
+        title={title}
+        rate={rate && <RatePill size="xs" label={rate} />}
+        subtitle={subtitle}
+        ring={ring}
         changeLabel={copy.change}
         onChange={changeable ? () => setOpen((was) => !was) : undefined}
         expanded={changeable ? open : undefined}
         changeRef={change}
+        changeTestId={`move-change-${side}`}
       />
       {open && (
         <PickerMenu
           anchor={card}
           trigger={change}
           onDismiss={() => setOpen(false)}
-          label={copy.list}
-          items={choices.map(vaultPickerItem)}
-          selected={row.id}
+          label={label}
+          items={items}
+          selected={selected}
           onPick={(id) => {
             setOpen(false)
             onPick(id)

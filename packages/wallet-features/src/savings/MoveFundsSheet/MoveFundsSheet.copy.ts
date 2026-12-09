@@ -1,5 +1,7 @@
 export default {
   fallbackEstimate: "Usually about 40 min",
+  /** The same typical time, to follow other words. */
+  fallbackEta: "about 40 min",
   // Proposed copy, pending review.
   main: "Wallet",
   // Proposed copy, pending review.
@@ -25,6 +27,20 @@ export default {
   from: "From",
   to: "To",
   amountFrom: "Amount to move from {account}",
+  // Proposed copy, pending review.
+  amountLabel: "Amount to move",
+  // Proposed copy, pending review.
+  walletAvailable: "{amount} available",
+  // Proposed copy, pending review.
+  vaultTitle: "Savings · {title}",
+  // Proposed copy, pending review.
+  swap: "Swap From and To",
+  /** Under the fees: when the money lands, and what it earns there. Proposed copy, pending review. */
+  arrives: {
+    earning:
+      "Your money usually arrives in {account} in {eta} and starts earning {apy} APY straight away.",
+    plain: "Your money usually arrives in {account} in {eta}.",
+  },
   assetUsd: "{symbol} · ≈ {usd}",
   available: "Available:",
   max: "Max",

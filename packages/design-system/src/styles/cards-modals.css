@@ -2541,6 +2541,17 @@
   border-radius: var(--radius-8);
   background: var(--gradient-brand);
 }
+/* An account's tile where a coin would stand. */
+.zkm-account-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-12);
+  background: var(--gradient-brand);
+}
 .zkm-menu-row__labels {
   display: flex;
   flex: 1;

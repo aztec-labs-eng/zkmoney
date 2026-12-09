@@ -35,16 +35,35 @@
   color: var(--text-secondary);
 }
 
-/* Main Account's coin in the "Move to" picker. */
-.main {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--gradient-brand);
-  color: #fff;
-  font-weight: 600;
+/* From and To, each card under its label, with the swap button centered between them. */
+.sides {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.sideLabel {
+  font-size: var(--font-size-14);
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+.swap {
+  align-self: center;
+  margin-top: var(--space-8);
+}
+.swap:disabled {
+  opacity: 0.4;
+}
+
+/* When the money lands, in a gold-ringed note under the fees. */
+.arrival {
+  margin: 0;
+  padding: var(--space-16);
+  border: 1px solid rgba(var(--accent-gold-rgb), 0.5);
+  border-radius: var(--radius-16);
+  background: rgba(var(--accent-gold-rgb), 0.06);
+  font-size: var(--font-size-14);
+  line-height: 20px;
+  color: var(--text-primary);
 }
 
 /* The sheet's title, centered between the back and close buttons. */

@@ -98,6 +98,10 @@ export interface HoldingSelectProps {
   expanded?: boolean
   /** The control, so focus can go back to it when that choice closes. */
   changeRef?: Ref<HTMLButtonElement>
+  /** The control's test id. */
+  changeTestId?: string
+  /** False trades the brand-gradient ring for a plain hairline, for the side a move leaves. */
+  ring?: boolean
 }
 
 /** The holding a flow moves through, in a ringed card, with a control to pick another. */
@@ -110,9 +114,11 @@ export function HoldingSelect({
   onChange,
   expanded,
   changeRef,
+  changeTestId,
+  ring = true,
 }: HoldingSelectProps) {
   return (
-    <div className="zkm-holding-select">
+    <div className={ring ? "zkm-holding-select" : "zkm-holding-select zkm-holding-select--plain"}>
       <span className="zkm-holding-row__icon">{icon}</span>
       <span className="zkm-holding-row__text">
         <span className="zkm-holding-row__name">
@@ -128,6 +134,7 @@ export function HoldingSelect({
           className="zkm-btn-reset zkm-pressable zkm-holding-select__change"
           aria-haspopup={expanded === undefined ? undefined : "listbox"}
           aria-expanded={expanded}
+          data-testid={changeTestId}
           onClick={onChange}
         >
           {changeLabel}

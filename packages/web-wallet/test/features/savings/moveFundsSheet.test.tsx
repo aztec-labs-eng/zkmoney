@@ -234,7 +234,7 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
-const change = () => host.querySelector<HTMLButtonElement>(".zkm-holding-select__change")
+const change = () => host.querySelector<HTMLButtonElement>('[data-testid="move-change-to"]')
 const termsBox = () =>
   host.querySelector<HTMLInputElement>('[data-testid="savings-terms"] input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
@@ -289,7 +289,7 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    expect(host.textContent).toContain(copy.title.out)
+    expect(host.textContent).toContain(copy.title.route)
     expect(host.textContent).toContain("Available: $714.28")
     act(() => button(copy.max).click())
     await settle()
@@ -459,9 +459,7 @@ describe("MoveFundsSheet", () => {
       pick(B)
       type("100")
       await settle()
-      expect(
-        `$${host.querySelector<HTMLInputElement>('[data-testid="move-to"] input')!.value}`,
-      ).toBe(usdAtomicFloor(LANDS))
+      expect(host.textContent).toContain(`≈ ${usdAtomicFloor(LANDS)}`)
       act(() => button("Review").click())
       expect(host.textContent).toContain(usdAtomicFloor(LANDS))
       expect(host.textContent).not.toContain(usdAtomic(LANDS))
@@ -515,7 +513,7 @@ describe("MoveFundsSheet", () => {
     it("moves out of the vault picked instead, keeping what was typed", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       type("50")
-      act(() => change()!.click())
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid="move-change-from"]')!.click())
       act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${LINE.id}"]`)!.click())
       expect(input().value).toBe("50")
       await settle()
@@ -591,7 +589,7 @@ describe("MoveFundsSheet", () => {
 
     describe("changing the vault of a move in", () => {
       const VAULT_WORDS = { ...WORDS, rateName: "Other Rate" }
-      const card = () => host.querySelector(".zkm-holding-select")?.textContent ?? ""
+      const card = () => host.querySelector('[data-testid="move-to"]')?.textContent ?? ""
       const list = () => host.querySelector('[role="listbox"]')
       beforeEach(() => {
         withVault(0n)
@@ -715,6 +713,30 @@ describe("MoveFundsSheet", () => {
     act(() => button("Review").click())
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+
+  it("turns a move in around with the swap button, and back, keeping what was typed", async () => {
+    const swap = () => host.querySelector<HTMLButtonElement>('[data-testid="move-swap"]')!
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("21")
+    expect(swap().disabled).toBe(false)
+    act(() => swap().click())
+    expect(input().value).toBe("21")
+    await settle()
+    act(() => button("Review").click())
+    await act(async () => button("Confirm move").click())
+    expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+
+  it("offers no swap out of an exit-only line", () => {
+    const { position } = line.get().lines[0]!
+    line.set({
+      lines: [figures({ ...LINE, exitOnly: true }, position)],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    })
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="move-swap"]')!.disabled).toBe(true)
   })
 })
 
