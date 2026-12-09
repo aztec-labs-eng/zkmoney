@@ -67,6 +67,9 @@ function twoRows(feeToken: string): OxideDeploymentTable {
 const {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
+  buildSipaSweepRelays,
+  sponsoredRelay,
+  balanceOf,
   sendTx,
   getCode,
   broadcasterArtifact,
@@ -74,6 +77,9 @@ const {
 } = vi.hoisted(() => ({
   assertSubsidySweepsSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
+  buildSipaSweepRelays: vi.fn(),
+  sponsoredRelay: vi.fn(),
+  balanceOf: vi.fn(),
   sendTx: vi.fn(),
   getCode: vi.fn(),
   broadcasterArtifact: vi.fn(async (..._args: unknown[]) => ({})),
@@ -84,6 +90,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
+  buildSipaSweepRelays,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   encodeRegistrationProofs: () => "0x",
@@ -115,9 +122,19 @@ const PAYLOAD = {
   recovery: [],
 }
 
-const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
-/** The L1 the broadcast reads the SIPA's code on. */
-const L1 = { getCode }
+const RELAY = {
+  ledger: `0x${"0e".repeat(32)}`,
+  sponsor: `0x${"05".repeat(32)}`,
+  vault: `0x${"7a".repeat(20)}`,
+  executor: `0x${"7b".repeat(20)}`,
+}
+const BENEFICIARY = `0x${"be".repeat(20)}`
+const ACCOUNT = AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`)
+/** The fee-token bridge's tuple: a test of a relay deployment gives it a `relay` section. */
+let feeTuple: object = TUPLE
+const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => feeTuple }
+/** The L1 the broadcast reads the SIPA's code and its token balances on. */
+const L1 = { getCode, readContract: balanceOf }
 /** The page's sponsors, riding the broadcast rail with no subscribe leg. */
 const sponsors = {
   context: async () => ({
@@ -134,7 +151,13 @@ const session = (config: object) =>
     page: {
       config,
       chain: {
-        ...fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }),
+        ...fakeReads({
+          sipaDeploymentTable,
+          broadcasterArtifact,
+          sponsoredRelay,
+          tokenMetadata: async () => ({ symbol: "T", decimals: 18 }),
+          ...tuples,
+        }),
         l1Client: () => L1,
       },
       sponsors,
@@ -149,7 +172,7 @@ function broadcaster(network: Network) {
       node: { getContract: async () => ({}) },
       sendTx,
     } as never,
-    account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
+    account: { getAddress: () => ACCOUNT } as never,
     contractService: { getArtifactForContract: async () => ({}) } as never,
     handle: "alice",
     session: session(config),
@@ -180,6 +203,7 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     getCode.mockReset().mockResolvedValue(undefined)
     sipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
+    feeTuple = TUPLE
   })
 
   it("omits the deploy call for a SIPA that already has code", async () => {
@@ -248,5 +272,94 @@ describe("createRegistrationBroadcaster funding tokens", () => {
         subsidy,
       ]),
     )
+  })
+})
+
+describe("createRegistrationBroadcaster on a relay deployment", () => {
+  const SPONSORED = { sponsor: { address: RELAY.sponsor } }
+  const REQUESTS = [{ id: `0x${"ab".repeat(32)}`, quote: { deadline: 1_800_082_800n } }]
+  const mainnetTable = () => {
+    const table = twoRows(MAINNET_DAI.toString())
+    return {
+      ...table,
+      rows: table.rows.map((row) => ({ ...row, txAmountCap: 10n ** 30n })),
+      beneficiary: BENEFICIARY,
+    }
+  }
+  /** The tokens the registration address holds, by lowercase address. */
+  let held: Record<string, bigint>
+  const tokens = () =>
+    (buildSipaSweepRelays.mock.calls[0][2].routes as { token: string }[]).map(({ token }) =>
+      token.toLowerCase(),
+    )
+
+  afterEach(closeTestSession)
+  beforeEach(async () => {
+    await seedDeviceKeys({ storageId: "a1" })
+    openTestSession()
+    feeTuple = { ...TUPLE, relay: RELAY }
+    held = {}
+    assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
+    buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+    buildSipaSweepRelays.mockReset().mockResolvedValue({ interactions: [], requests: REQUESTS })
+    sponsoredRelay.mockReset().mockResolvedValue(SPONSORED)
+    balanceOf
+      .mockReset()
+      .mockImplementation(
+        async ({ address }: { address: string }) => held[address.toLowerCase()] ?? 0n,
+      )
+    sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
+    getCode.mockReset().mockResolvedValue("0x6080")
+    sipaDeploymentTable.mockReset().mockResolvedValue(mainnetTable())
+  })
+
+  it("requests relays from the account's allowance, tipping the fee beneficiary, and never broadcasts", async () => {
+    await broadcaster(Network.MAINNET)(PAYLOAD as never)
+
+    expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()
+    expect(sponsoredRelay).toHaveBeenCalledWith(expect.anything(), RELAY, ACCOUNT)
+    const [notifier, relay, params] = buildSipaSweepRelays.mock.calls[0]
+    expect(notifier).toEqual({ l2Token: TUPLE.l2Token })
+    expect(relay).toEqual({ ...SPONSORED, tipRecipient: BENEFICIARY })
+    expect(params.intent).toBe(OxideSipaIntent.Registration)
+    expect(sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("names only the token the address holds", async () => {
+    held = { [MAINNET_USDC.toString().toLowerCase()]: 10n ** 9n }
+    await broadcaster(Network.MAINNET)(PAYLOAD as never)
+
+    expect(tokens()).toEqual([MAINNET_USDC.toString().toLowerCase()])
+  })
+
+  it("names every accepted token for an address that is published before it is funded", async () => {
+    await broadcaster(Network.MAINNET)(PAYLOAD as never)
+
+    expect(tokens()).toEqual(
+      [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map((token) => token.toString().toLowerCase()),
+    )
+  })
+
+  it("hands the tx's relay requests to whoever saves its hash", async () => {
+    const saved: unknown[][] = []
+    sendTx.mockImplementation(async (_payload, opts: { onTxHash(hash: string): Promise<void> }) => {
+      await opts.onTxHash("0x01")
+      return { receipt: { txHash: { toString: () => "0x01" } } }
+    })
+    await broadcaster(Network.MAINNET)(PAYLOAD as never, {
+      onTxHash: async (...args) => void saved.push(args),
+    })
+
+    expect(saved).toEqual([["0x01", [{ id: REQUESTS[0]!.id, deadline: 1_800_082_800 }]]])
+  })
+
+  it("sends nothing when the batch would carry more calls than a sponsored tx takes", async () => {
+    // The event, the first relay's `subscribe`, three sweeps and a recovery post.
+    buildSipaSweepRelays.mockResolvedValue({ interactions: Array(6).fill({}), requests: [] })
+
+    await expect(broadcaster(Network.MAINNET)(PAYLOAD as never)).rejects.toMatchObject({
+      code: "deposit.broadcastTooLarge",
+    })
+    expect(sendTx).not.toHaveBeenCalled()
   })
 })

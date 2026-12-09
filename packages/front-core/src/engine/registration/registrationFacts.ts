@@ -51,6 +51,8 @@ export interface RegistrationPageChain
       | "feeTokenBridgeTuple"
       | "sipaDeploymentTable"
       | "broadcasterArtifact"
+      | "sponsoredRelay"
+      | "tokenMetadata"
       | "l1MulticallClient"
       | "nodeGenerations"
     > {}

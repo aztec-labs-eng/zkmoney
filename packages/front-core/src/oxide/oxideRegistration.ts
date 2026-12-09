@@ -67,6 +67,7 @@ import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
+import type { BroadcastTxSaver } from "../engine/deposits/sipaBroadcasts"
 import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
@@ -247,7 +248,7 @@ export interface RegistrationBroadcastPayload {
  */
 export type RegistrationBroadcaster = (
   payload: RegistrationBroadcastPayload,
-  attempt?: { operationId?: string; onTxHash?: (txHash: string) => Promise<void> },
+  attempt?: { operationId?: string; onTxHash?: BroadcastTxSaver },
 ) => Promise<string>
 
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
