@@ -46,7 +46,8 @@ const isZeroAddress = (address: string) => /^0x0{40}$/i.test(address)
 
 /**
  * What a wallet's page saves on its one tap: the wallet under its ENS name, else unnamed. None for a
- * saved wallet, and none while the book reads, since saving a saved wallet would rename it.
+ * saved wallet or the zero address, and none while the book reads, since saving a saved wallet would
+ * rename it.
  */
 export function l1WalletToSave(
   contacts: EngineContacts | undefined,
