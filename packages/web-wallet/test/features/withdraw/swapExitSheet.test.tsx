@@ -111,6 +111,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </label>
   ),
   TopNavIconButton: () => null,
+  SheetHead: ({ title }: { title?: React.ReactNode }) => <h2>{title}</h2>,
 }))
 
 const { SwapExitModal } = await import("../../../src/ui/withdraw/SwapExitModal")

@@ -2255,20 +2255,9 @@ dialog.ww-modal-overlay[data-closing] {
   margin-bottom: 4px;
 }
 /* Flow-modal header (src/ui/parts/Modal.tsx): centered title between fixed control slots. */
-.ww-modal__head {
-  display: grid;
-  grid-template-columns: 36px 1fr 36px;
-  align-items: center;
-  margin-bottom: 24px;
-}
-.ww-modal__head-slot {
-  display: flex;
-}
-.ww-modal__head-slot:last-of-type {
-  justify-content: flex-end;
-}
-.ww-modal__head-title {
-  text-align: center;
+/* A sheet head over a block body; a sheet that lays out with a gap spaces it by that instead. */
+.ww-modal:not(.ww-deposit-warning, .ww-modal--page) > .zkm-sheet-head {
+  margin-bottom: var(--space-16);
 }
 .ww-modal--create {
   position: relative;

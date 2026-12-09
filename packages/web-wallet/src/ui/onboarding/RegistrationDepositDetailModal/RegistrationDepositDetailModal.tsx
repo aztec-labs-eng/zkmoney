@@ -1,4 +1,5 @@
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import {
@@ -27,7 +28,6 @@ import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWa
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
   TextLink,
 } from "@obsidion/web-ds"
@@ -139,19 +139,7 @@ export function RegistrationDepositDetailModal({
   const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 8,
-        }}
-      >
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-          {copy.title}
-        </span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
-      </div>
+      <SheetHeader title={copy.title} onClose={close} closeLabel={copy.close} />
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
         <div style={{ fontSize: 36, fontWeight: 700 }}>{amount || copy.amountFallback}</div>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>

@@ -13,11 +13,12 @@ import {
   type SyntheticEvent,
 } from "react"
 import { createPortal } from "react-dom"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { TopNavIconButton } from "@obsidion/web-ds"
 import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, typingIn, useKeyboardInset } from "./keyboardInset"
 import { settleStep, useStepDir, type StepDir } from "./flow/useFlowSteps"
 import flowStyles from "./flow/flow.module.css"
+import { SheetHeader } from "./SheetHeader/SheetHeader"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
 import { useSheetAttention } from "./AttentionProvider/AttentionProvider"
@@ -970,21 +971,7 @@ function ModalCard({
         </div>
       )}
       {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
-        <div className="ww-modal__head">
-          <span className="ww-modal__head-slot">
-            {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
-          </span>
-          <span className="ww-modal__head-title">
-            {title && (
-              <GradientText size={24} weight={700}>
-                {title}
-              </GradientText>
-            )}
-          </span>
-          <span className="ww-modal__head-slot">
-            {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-          </span>
-        </div>
+        <SheetHeader className="ww-modal__head" title={title} onBack={onBack} onClose={onClose} />
       )}
       <StepsContext.Provider value={null}>{children}</StepsContext.Provider>
     </div>

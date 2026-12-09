@@ -92,7 +92,7 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
      it. The margin cancels the padding, so a sheet that does not scroll lays out as before; the
      inset cancels it too, since a sticky box keeps clear of its scroll box's padding. */
   .ww-modal.ww-modal:not(.ww-modal--page)
-    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+    > :is(.ww-deposit-sheet__head, .ww-modal__head, .zkm-sheet-head):nth-child(
       1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
     ) {
     position: sticky;
@@ -104,7 +104,7 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     background: var(--surface-sheet);
   }
   .ww-modal.ww-modal:not(.ww-modal--page)
-    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+    > :is(.ww-deposit-sheet__head, .ww-modal__head, .zkm-sheet-head):nth-child(
       1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
     )::after {
     content: "";
@@ -115,6 +115,11 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     height: 16px;
     background: linear-gradient(var(--surface-sheet), transparent);
     pointer-events: none;
+  }
+  /* A sheet head keeps its buttons 24px from the top while it sticks. */
+  .ww-modal.ww-modal:not(.ww-modal--page)
+    > .zkm-sheet-head:nth-child(1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)) {
+    padding-top: var(--space-24);
   }
   .ww-modal .ww-pay__head,
   .ww-modal .ww-create-modal__head,

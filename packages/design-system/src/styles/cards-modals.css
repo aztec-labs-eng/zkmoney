@@ -3975,3 +3975,65 @@
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
 }
+
+/* A sheet's top row: the title's first line centered on the controls (SheetHead). The margins
+   cancel the sheet's padding, so the controls sit 24px from its edges. */
+.zkm-sheet-head {
+  display: grid;
+  grid-template-columns: var(--zkm-sheet-head-control) minmax(0, 1fr) var(--zkm-sheet-head-control);
+  column-gap: var(--space-12);
+  align-items: start;
+  align-self: stretch;
+  margin: calc(var(--space-24) - var(--sheet-pad-top, var(--space-24)))
+    calc(var(--space-24) - var(--sheet-pad-x, var(--space-24))) 0;
+}
+.zkm-sheet-head--start {
+  display: flex;
+}
+.zkm-sheet-head--start > :not(.zkm-sheet-head__slot) {
+  flex: 1;
+  min-width: 0;
+}
+.zkm-sheet-head--start > .zkm-sheet-head__slot:empty {
+  display: none;
+}
+.zkm-sheet-head__slot {
+  display: flex;
+  align-items: center;
+  min-height: var(--zkm-sheet-head-control);
+}
+.zkm-sheet-head__slot--end {
+  justify-content: flex-end;
+}
+.zkm-sheet-head__title {
+  margin: 0;
+  padding-top: max(0px, calc((var(--zkm-sheet-head-control) - var(--zkm-sheet-head-line)) / 2));
+  font-size: var(--font-size-22);
+  font-weight: 600;
+  line-height: var(--zkm-sheet-head-line);
+  text-align: center;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.zkm-sheet-head__title > * {
+  line-height: inherit;
+}
+.zkm-sheet-head--start .zkm-sheet-head__title {
+  text-align: left;
+}
+.zkm-sheet-head__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.zkm-sheet-head__main > .zkm-sheet-head__title {
+  flex: none;
+  max-width: 100%;
+}
+.zkm-sheet-head__aside {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--zkm-sheet-head-control);
+}

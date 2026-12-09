@@ -21,7 +21,6 @@ import {
   Icon,
   PrimaryGradientButton,
   Spinner,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
@@ -37,6 +36,7 @@ import {
 } from "../../parts/format"
 import { useProvingOutcome } from "../../parts/hooks"
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { Warning } from "../../parts/Warning"
 import {
   SponsoredActionNotice,
@@ -608,17 +608,13 @@ export function MoveFundsSheet({
       onClose={dismiss}
     >
       {phase !== "working" && (
-        <>
-          {back && (
-            <div className="ww-deposit-warning__back">
-              <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
-            </div>
-          )}
-          <div className="ww-deposit-warning__close">
-            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
-          </div>
-          <h2 className={styles.title}>{title}</h2>
-        </>
+        <SheetHeader
+          title={title}
+          onBack={back}
+          onClose={dismiss}
+          backLabel={copy.back}
+          closeLabel={copy.close}
+        />
       )}
 
       {phase === "amount" && (

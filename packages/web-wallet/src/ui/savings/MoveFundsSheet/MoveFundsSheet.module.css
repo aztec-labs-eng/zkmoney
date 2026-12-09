@@ -66,16 +66,6 @@
   color: var(--text-primary);
 }
 
-/* The sheet's title, centered between the back and close buttons. */
-.title {
-  margin: 0;
-  font-size: var(--font-size-22);
-  font-weight: 600;
-  line-height: 28px;
-  text-align: center;
-  color: var(--text-primary);
-}
-
 /* The review, at the frame's sizes: one gap between every part, the facts in a faint card. */
 .sheet :global(.ww-fund__fields) {
   gap: 20px;

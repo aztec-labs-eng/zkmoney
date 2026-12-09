@@ -1,7 +1,8 @@
-import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { FactBox, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useSession } from "../../../session/session"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
@@ -60,14 +61,7 @@ export function VaultDetails({
       step="vault"
       onClose={onClose}
     >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-      </div>
-      <div className={styles.title}>
-        <GradientText size={22} weight={600}>
-          {copy.title}
-        </GradientText>
-      </div>
+      <SheetHeader title={copy.title} onClose={onClose} closeLabel={copy.close} />
       {row.words ? (
         <FactBox
           layout="columns"
