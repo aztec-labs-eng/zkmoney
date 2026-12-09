@@ -535,7 +535,15 @@ export function Wait({
  * The last payment failed while this one waited for it. Wallet keeps that failure, and this payment
  * goes only if the person sends it anyway.
  */
-function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCancel(): void }) {
+export function Held({
+  what,
+  onSend,
+  onCancel,
+}: {
+  what: string
+  onSend(): void
+  onCancel(): void
+}) {
   const styles = useStyles()
   const { title, send, cancel } = copy.wait.held
   // VoiceOver's focus was on the sheet's wait, which is gone.

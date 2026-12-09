@@ -63,6 +63,24 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
       "Proving privately…",
       0,
     ],
+    [
+      at("proving", {}, { kind: "moveSavings", amount: "25.00", move: "in", since: NOW }),
+      "Adding to Savings",
+      "Proving privately…",
+      0,
+    ],
+    [
+      at("passkey", {}, { kind: "moveSavings", amount: "25.00", move: "out", since: NOW }),
+      "Moving to Wallet",
+      "Confirm with your passkey",
+      0,
+    ],
+    [
+      at("passkey", {}, { kind: "moveSavings", amount: "25.00", since: NOW }),
+      "Moving money",
+      "Confirm with your passkey",
+      0,
+    ],
   ]
   for (const [payment, title, subtitle, done] of cases)
     assert.deepEqual(

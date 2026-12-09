@@ -33,7 +33,7 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
  * leaves no payment.
  */
 export type EnginePayment = {
-  /** The request that pays: a send to a name, a withdrawal, or a paylink. */
+  /** The request that pays: a send to a name, a withdrawal, a paylink, or a move to or from Savings. */
   kind: BusyWork
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
@@ -47,6 +47,8 @@ export type EnginePayment = {
   address?: string
   /** A paylink's address, once its flow names it. */
   url?: string
+  /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
+  move?: "in" | "out"
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
@@ -104,6 +106,7 @@ export function paymentOf(
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
+    ...(run.move && { move: run.move }),
     ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
@@ -230,7 +233,9 @@ export const holdsNext = (payment: EnginePayment | undefined) =>
 
 /** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
-  payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
+  payment.kind === "claimPaylink" ||
+  payment.kind === "cancelPaylink" ||
+  (payment.kind === "moveSavings" && payment.move === "out")
 
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
@@ -365,9 +370,14 @@ export interface PaymentAbout {
   address?: string
   /** A paylink's claim, which brings money in from `tag`, its sender. */
   claim?: true
+  /**
+   * A move to or from Savings, and its direction once the payment names it. `reached`: it failed
+   * after the node had its burn, so its money may have moved.
+   */
+  move?: { direction?: "in" | "out"; reached?: true }
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "move">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -383,6 +393,9 @@ const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => 
   ...(payment.tag && { tag: payment.tag }),
   ...(payment.address && { address: payment.address }),
   ...(payment.kind === "claimPaylink" && { claim: true }),
+  ...(payment.kind === "moveSavings" && {
+    move: payment.move ? { direction: payment.move } : {},
+  }),
 })
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
@@ -393,18 +406,21 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "sent" }
     /** The page stopped waiting for a block that never came. */
     | { kind: "unconfirmed" }
-    /** It failed once Wallet carried it. Its funds stayed where they were. */
+    /**
+     * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
+     * says its money may have moved.
+     */
     | { kind: "failed" }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel or a
- * Savings move, which their own sheets follow, none before the payment reaches Wallet, none from a
- * few seconds after the node has it, and none once it is in a block. A claim's money is in only
- * once a block has it, so its notice runs until then and says so for a few seconds after. `paused`
- * is the page's word that the phone ended the app's background time while the payment ran.
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
+ * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
+ * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
+ * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
+ * phone ended the app's background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -412,9 +428,7 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || payment.kind === "cancelPaylink" || payment.kind === "moveSavings")
-    return undefined
-  if (!onWallet(payment)) return undefined
+  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
   const about = aboutOf(payment)
   const claim = payment.kind === "claimPaylink"
   switch (payment.step) {
@@ -434,7 +448,11 @@ export function paymentNotice(
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
-      return { ...about, kind: "failed" }
+      return {
+        ...about,
+        kind: "failed",
+        ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
+      }
     default:
       return undefined
   }

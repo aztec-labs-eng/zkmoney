@@ -121,7 +121,11 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
     assert.equal(spendable(balance, last)?.atomic, "75000000")
   const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
   const cancel = at("proving", {}, { kind: "cancelPaylink", amount: "25", since: NOW })
-  for (const last of [MINED, failed("sent"), claim, cancel, undefined])
+  // A move to Wallet brings money in; a move to Savings takes it out, as a send does.
+  const move = { kind: "moveSavings", amount: "25", since: NOW } as const
+  const toWallet = at("proving", {}, { ...move, move: "out" })
+  assert.equal(spendable(balance, at("proving", {}, { ...move, move: "in" }))?.atomic, "75000000")
+  for (const last of [MINED, failed("sent"), claim, cancel, toWallet, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -402,10 +406,20 @@ test("Wallet's notice leaves a paylink's cancel to its own sheet", () => {
   assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a Savings move to its own sheet, so it never reads as a paylink", () => {
+test("Wallet's notice words a Savings move as a move, never as a paylink", () => {
   const ran = { kind: "moveSavings", amount: "25", move: "in", since: NOW - 1_000 }
-  assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
-  assert.equal(paymentNotice(failed("sending", ran), NOTHING, false, NOW), undefined)
+  assert.deepEqual(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+    move: { direction: "in" },
+  })
+  assert.deepEqual(paymentNotice(failed("sending", ran), NOTHING, false, NOW), {
+    kind: "failed",
+    amount: "$25.00",
+    move: { direction: "in" },
+  })
 })
 
 test("Wallet's notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
@@ -432,6 +446,15 @@ test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
+  // A move that failed once the node had its burn may have moved its money, and says so.
+  const move = { kind: "moveSavings", amount: "25", move: "in", since: NOW } as const
+  assert.deepEqual(paymentNotice(failed("sent", move), NOTHING, false, NOW)?.move, {
+    direction: "in",
+    reached: true,
+  })
+  assert.deepEqual(paymentNotice(failed("proving", move), NOTHING, false, NOW)?.move, {
+    direction: "in",
+  })
 })
 
 test("Wallet's notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
@@ -564,6 +587,15 @@ const op = (state: OperationView["state"], more: Partial<OperationView> = {}): O
 test("a payment follows the page's run until its Operation holds the transaction, then the Operation", () => {
   const sentAt = NOW - 1_000
   assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
+  // A move to or from Savings keeps its direction.
+  const move: PaymentRun = {
+    ...RUN,
+    kind: "moveSavings",
+    flow: "savings",
+    tag: undefined,
+    move: "in",
+  }
+  assert.equal(paymentOf(move, undefined, sentAt, NOW)?.move, "in")
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",

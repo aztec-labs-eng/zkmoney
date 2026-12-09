@@ -22,6 +22,13 @@ it("says a dropped send to a request link with the account the link was made for
   expect((await openQueued(db)).dropped.get()).toEqual(paid)
 })
 
+it("says a dropped move to or from Savings", async () => {
+  const db = openDatabase(memoryBackend())
+  const move = { kind: "moveSavings", amount: "25" } as const
+  await (await openQueued(db)).hold(move)
+  expect((await openQueued(db)).dropped.get()).toEqual(move)
+})
+
 it("keeps no payment the person cancelled, or one the app asked for", async () => {
   const db = openDatabase(memoryBackend())
   const first = await openQueued(db)

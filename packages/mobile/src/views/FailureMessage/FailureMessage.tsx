@@ -10,21 +10,24 @@ import { copy, tryAgain } from "./FailureMessage.copy"
 /**
  * A failure in the app's words, its debug text, Try again where the request can run again, and Report
  * when it is a fault to report. `tag`, without its @, names the payee in the words that name one.
+ * `words` stand in for the app's, as a move's say whether its money moved.
  */
 export function FailureMessage({
   failure,
   reports,
   tag = "",
+  words: own,
   onRetry,
   style,
 }: {
   failure: EngineFailure
   reports: Reports
   tag?: string
+  words?: string
   onRetry?(): void
   style?: StyleProp<ViewStyle>
 }) {
-  const words = fill(failureWords(failure, copy), { tag })
+  const words = own ?? fill(failureWords(failure, copy), { tag })
   return (
     <View style={[styles.failure, style]}>
       <Announced tone="bad">{words}</Announced>

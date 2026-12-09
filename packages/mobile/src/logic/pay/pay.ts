@@ -59,6 +59,12 @@ function cents(text: string): bigint | undefined {
  */
 export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").replace(/^[.,]/, "0$&")
 
+/** The typed amount as the page takes it, `12.50`, or blank while it is no amount above zero. */
+export function decimalAmount(text: string): string {
+  const value = cents(text)
+  return value === undefined ? "" : decimalText(value)
+}
+
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
 
@@ -109,12 +115,16 @@ export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagC
 
 type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests[M]["params"] }
 
-/** The request a form makes of the page. All but a request link ask the passkey. */
+/**
+ * The request a form makes of the page: a payment, a request link, or a move between the wallet and
+ * Savings. All but a request link ask the passkey.
+ */
 export type PayRequest =
   | Asked<"send">
   | Asked<"withdraw">
   | Asked<"createPaylink">
   | Asked<"createRequestLink">
+  | Asked<"moveSavings">
 
 /**
  * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
@@ -136,9 +146,8 @@ export function payRequest(
   tag: TagCheck,
   balance?: Balance,
 ): PayRequest | undefined {
-  const value = cents(form.amount)
   const note = form.note.trim()
-  const payment = { amount: value === undefined ? "" : decimalText(value), ...(note && { note }) }
+  const payment = { amount: decimalAmount(form.amount), ...(note && { note }) }
   if (mode === "request") {
     // A request leaves the balance alone, and asks for any amount when blank or zero, as the web
     // wallet's does.
@@ -199,7 +208,11 @@ export function afterPay(
 ): { outcome?: PayOutcome; failure?: EngineFailure } {
   // The user closed the passkey sheet: nothing was sent, and nothing needs saying.
   if (!reply.ok) return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
-  if (request.method === "send" || request.method === "withdraw")
+  if (
+    request.method === "send" ||
+    request.method === "withdraw" ||
+    request.method === "moveSavings"
+  )
     return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }

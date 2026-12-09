@@ -22,6 +22,7 @@ import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
+import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import {
@@ -91,6 +92,7 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
+import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
 import { copy as shellCopy } from "../Shell/Shell.copy"
@@ -132,8 +134,8 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
  * request to a contact from their page, a contact's or saved wallet's rename, an open request's from
- * its bubble, or the pay sheet with the account it opened on, since it outlives a page that loses
- * the account.
+ * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
+ * the account, or a move to or from Savings with the figure it opens with.
  */
 type PageSheet =
   | { kind: "send" }
@@ -143,6 +145,7 @@ type PageSheet =
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
+  | { kind: "move"; direction: MoveDirection; amount?: string }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
@@ -215,6 +218,7 @@ export function Root({
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
+  const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
@@ -476,14 +480,19 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
+  const holding = paying ?? moving
   useEffect(() => {
-    if (!paying) return
-    // A link that came while this pay sheet held a payment waits for it to close, however it closes.
+    if (!holding) return
+    // A link that came while this pay or move sheet held a payment waits for it to close, however
+    // it closes.
     return () => links.hold(false)
-  }, [paying, links])
+  }, [holding, links])
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
+  const closeMove = useCallback(() => {
+    if (moving) changeSheet({ close: moving })
+  }, [moving])
   /** Opens a tab's own page, or a page over the open tab's. */
   const open = (next: Tab) => {
     if (isBarTab(next)) setBar(next)
@@ -493,14 +502,21 @@ export function Root({
     setActivityFilter("All")
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
-  // src/logic/payment/sends.ts), and a send's sheet closes on it.
+  // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
+  // the move is on its way.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
   // A payment that stopped while its sheet was away, on a sign-out, leaves nothing to show.
-  useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, closePay)
-  useWhenTrue(sent?.step === "asked" && !!sent.carried, () => {
+  useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, () => {
     closePay()
-    open("wallet")
+    closeMove()
   })
+  useWhenTrue(
+    sent?.step === "asked" && !!sent.carried && sent.request.method !== "moveSavings",
+    () => {
+      closePay()
+      open("wallet")
+    },
+  )
   const openSend = (query = "") => {
     setSendQuery(query)
     open("send")
@@ -578,6 +594,12 @@ export function Root({
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
+  /** Opens Add to Savings or Move to Wallet, with the figure Try again on Wallet's notice gives. */
+  const openMove = (direction: MoveDirection, amount?: string) => {
+    if (!account) return
+    sends.clear()
+    openSheet({ kind: "move", direction, ...(amount && { amount }) })
+  }
   const pay = (to: PayTo) => {
     if (!account) return
     sends.clear()
@@ -666,6 +688,21 @@ export function Root({
         paused={paused}
         onClose={closePay}
         sends={sends}
+        onConfirmed={() => links.hold(true)}
+      />
+    ) : moving ? (
+      <SavingsMoveSheet
+        key={opens}
+        engine={engine}
+        direction={moving.direction}
+        amount={moving.amount}
+        lines={account?.savings?.lines}
+        balance={account?.balance}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        sends={sends}
+        onClose={closeMove}
         onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
@@ -924,6 +961,7 @@ export function Root({
                               ? () => links.show({ ...claiming, carried: undefined })
                               : undefined
                           }
+                          onMoveAgain={openMove}
                         />
                       </>
                     )
@@ -948,6 +986,11 @@ export function Root({
                   pager={pager}
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
+                  moves={
+                    account
+                      ? { onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }
+                      : undefined
+                  }
                 />
               )}
               {holds === "activity" && (

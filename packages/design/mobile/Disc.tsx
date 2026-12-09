@@ -8,10 +8,10 @@ export interface DiscProps {
   letter?: string
   size?: number
   /**
-   * `control` is a search result's quiet mark. `warn` and `bad` put the icon in that color on the
-   * control fill, as a notice that something waits or went wrong.
+   * `control` is a search result's quiet mark. `warn`, `bad` and `good` put the icon in that color on
+   * the control fill, as a notice that something waits, went wrong or is on its way.
    */
-  tone?: "brand" | "control" | "warn" | "bad"
+  tone?: "brand" | "control" | "warn" | "bad" | "good"
   /** `tile` is an option's mark: a rounded square. */
   shape?: "round" | "tile"
 }

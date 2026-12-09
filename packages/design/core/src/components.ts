@@ -36,6 +36,7 @@ export const components = {
   ChainIcon: { native: "ChainIcon", note: "the web wallet's ui/parts ChainIcon" },
   ChatBubble: { native: "ChatBubble", note: "the web wallet's ChatBubble" },
   ChatHeader: { native: "ChatHeader" },
+  CheckRow: { native: "CheckRow", note: "the web wallet's SavingsTermsAccept checkbox" },
   ChecklistRow: { web: "ChecklistRow" },
   Chip: { native: "Chip", note: "the web wallet's .ww-activity__chip" },
   ChipRow: { native: "ChipRow", note: "the web wallet's .ww-chip-row" },

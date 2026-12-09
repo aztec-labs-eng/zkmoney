@@ -38,7 +38,7 @@ export const copy = {
   /** In place of the log out question while the page still proves or sends a payment. */
   logOutWait: {
     title: "Wait for your payment",
-    body: ({ kind, amount, tag }: LogOutStops) => {
+    body: ({ kind, amount, tag, move }: LogOutStops) => {
       switch (kind) {
         case "send":
           return tag
@@ -50,6 +50,12 @@ export const copy = {
           return `Your ${amount} paylink is still being created. Log out once it's ready.`
         case "cancelPaylink":
           return `Your ${amount} paylink is still being cancelled. Log out once it's cancelled.`
+        case "moveSavings":
+          return move === "out"
+            ? `Your ${amount} move to Wallet is still being sent. Log out once it's sent.`
+            : move === "in"
+            ? `Your ${amount} move to Savings is still being sent. Log out once it's sent.`
+            : `Your ${amount} move is still being sent. Log out once it's sent.`
       }
     },
     ok: "OK",

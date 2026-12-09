@@ -35,6 +35,8 @@ export const copy = {
       withdraw: "Withdrawing money",
       moveSavings: "Moving money",
     },
+    /** A move's title by its direction, in place of `title.moveSavings` once the payment names one. */
+    move: { in: "Adding to Savings", out: "Moving to Wallet" },
     /** How the payment ended, as Activity says it, once the node has it or it failed. */
     outcome: { sent: "Sent", failed: "Failed" },
     /**

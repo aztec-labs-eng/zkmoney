@@ -40,6 +40,11 @@ test("Log out waits for a payment the page still proves or sends, and names it",
     stoppedByLogOut({ kind: "withdraw", amount: "40", address: "0xab", since: 0, step: "sending" }),
     { kind: "withdraw", amount: "$40.00" },
   )
+  // A move names its direction, which Log out's words take.
+  assert.deepEqual(
+    stoppedByLogOut({ kind: "moveSavings", amount: "500", move: "out", since: 0, step: "proving" }),
+    { kind: "moveSavings", amount: "$500.00", move: "out" },
+  )
   // A paylink's cancel returns its money: Log out names it as a cancel, not as a create.
   assert.deepEqual(
     stoppedByLogOut({ kind: "cancelPaylink", amount: "5", since: 0, step: "sending" }),
