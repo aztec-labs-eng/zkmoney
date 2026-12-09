@@ -6,7 +6,7 @@ import {
   type OperationHandOffHandle,
 } from "../../../operations/OperationHandOff/OperationHandOff"
 import { OnboardingCard } from "../../OnboardingCard"
-import { ticketAmountFigure } from "../GoldenTicketHead"
+import { ticketAmountFigure } from "../../../parts/GoldenTicket/GoldenTicket"
 import { PaylinkSignupRows } from "../PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "../SignupStepper"
 import styles from "./ClaimReviewStep.module.css"
