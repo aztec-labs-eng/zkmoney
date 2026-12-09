@@ -4,11 +4,12 @@ import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/payli
 import {
   OperationHandOff,
   type OperationHandOffHandle,
-} from "../../operations/OperationHandOff/OperationHandOff"
-import { OnboardingCard } from "../OnboardingCard"
-import { ticketAmountFigure } from "./GoldenTicketHead"
-import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
-import { SignupStepper } from "./SignupStepper"
+} from "../../../operations/OperationHandOff/OperationHandOff"
+import { OnboardingCard } from "../../OnboardingCard"
+import { ticketAmountFigure } from "../GoldenTicketHead"
+import { PaylinkSignupRows } from "../PaylinkSignupRows/PaylinkSignupRows"
+import { SignupStepper } from "../SignupStepper"
+import styles from "./ClaimReviewStep.module.css"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import copy from "@obsidion/wallet-features/onboarding/steps/ClaimReviewStep.copy"
 
@@ -101,10 +102,12 @@ export function ClaimReviewStep({
       </div>
       {/* While the claim runs here, its hand-off below is the one loader. */}
       {busy ? null : settled ? (
-        <div className="ww-invite-spinner" role="status">
+        <div className={`ww-invite-spinner ${styles.working}`} role="status">
           <GradientSpinner />
-          <span className="ww-invite-spinner__label">{status}</span>
-          {statusDetail && <p className="ww-reg-sheet__note">{statusDetail}</p>}
+          <div className={styles.workingText}>
+            <span className="ww-invite-spinner__label">{status}</span>
+            {statusDetail && <p className="ww-reg-sheet__note">{statusDetail}</p>}
+          </div>
         </div>
       ) : (
         <span className="ww-claim-review__status">
