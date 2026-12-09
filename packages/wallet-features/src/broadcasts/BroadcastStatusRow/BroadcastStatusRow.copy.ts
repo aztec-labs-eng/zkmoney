@@ -9,6 +9,7 @@ export default {
   unlock: "Unlock your wallet to publish this address",
   registration: "Publishes once your tag is registered",
   moving: "Publishes once your balance has moved",
+  // Proposed copy, pending review: a relay deployment publishes an unfunded address once funds arrive.
   funds: "Publishes once funds arrive",
   retrying: "Couldn't publish yet. Trying again soon",
   retry: "Re-broadcast",
