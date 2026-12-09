@@ -529,6 +529,8 @@ export type ErrorCode =
   | "pastUser.pasteUnread"
   /** The account service did not answer which paylink a past user's address holds. */
   | "pastUser.linkUnread"
+  /** The screener did not answer for a past user's address, so the check stops before signing. */
+  | "pastUser.unscreened"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"

@@ -6,6 +6,7 @@ import {
   memoryStore,
   offerClaimLink,
   readStash,
+  type AddressScreener,
   type Claims,
   type KeyedSession,
   type PageIdentityConfig,
@@ -30,7 +31,8 @@ import {
   type PastUserProof,
 } from "./pastUserClaim"
 
-const VERIFIED_KEY = "zkm.pastUserVerified"
+/** Versioned, so a pass that a build without screening kept is not recalled unscreened. */
+const VERIFIED_KEY = "zkm.pastUserVerified.v2"
 /** Versioned, so a pass a build without the paylink kept is not recalled. */
 const checkKey = (owner: string) => `zkm.pastUserCheck.v2.${owner}`
 /** The query a link to the past-user check carries, as the site's Verify wallet sends it. */
@@ -47,7 +49,7 @@ export interface PastUserProver {
 /**
  * The page's past-user check: one at a time, so closing its modal leaves it running and its result
  * reopens the modal. A passed check is kept for the tab, per account; before one, the owner-less
- * proof waits for a tag.
+ * proof waits for a tag. `screener` is the page's, so the check reads the verdict its modal showed.
  */
 export function createPastUser(
   stash: TabStash,
@@ -58,6 +60,7 @@ export function createPastUser(
   now: () => number,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
   claims: Pick<Claims, "request">,
+  screener: AddressScreener,
 ): PastUser {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
@@ -137,6 +140,12 @@ export function createPastUser(
       let shown = true
       dispatch(owner, { type: "connected", account })
       try {
+        // Screened again before the old wallet signs, as a withdrawal's recipient is before its burn:
+        // a blocked address earns no tag and no paylink. A screener throw also stops the check.
+        const verdict = await screener.screen(account).catch((cause: unknown) => {
+          throw new WalletError("pastUser.unscreened", undefined, { cause })
+        })
+        if (!verdict.compliant) return dispatch(owner, { type: "ended", step: "blocked" })
         const signature = await sign(account)
         dispatch(owner, { type: "signed" })
         if (obsidionAccount) {
@@ -205,6 +214,8 @@ export function createPastUser(
       } catch (err) {
         if (err instanceof WalletError && err.code === "pastUser.alreadyUsed")
           dispatch(owner, { type: "ended", step: "claimed" })
+        else if (err instanceof WalletError && err.code === "pastUser.unscreened")
+          dispatch(owner, { type: "failed", error: "pastUser.unscreened" })
         else
           dispatch(owner, {
             type: "failed",

@@ -11,7 +11,7 @@ export type TabKey =
   | `obsidion.name-grant${string}`
   | "obsidion.drawn-offer"
   | `obsidion.tag-${string}`
-  | "zkm.pastUserVerified"
+  | "zkm.pastUserVerified.v2"
   | `zkm.pastUserCheck.${string}`
   | `obsidion.link-read:${string}`
   | `zkm.once.${string}`

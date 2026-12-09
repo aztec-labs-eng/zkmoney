@@ -558,6 +558,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "request-link",
     "migration",
     "migration-arrival",
+    // screening_blocked from the past-user check (VerifyPastUserModal).
+    "past-user",
   ),
   fresh: BOOL,
   // backup_sheet_opened: where the backup sheet opened from; backup_cancelled: where it was
