@@ -8,10 +8,11 @@ import type { BridgeInStart } from "../../deposit/depositStart"
 export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"
 
 /**
- * Why a send stopped before the wallet was asked: an RPC that refused or never answered, capacity
- * known not to take the deposit, or a deposit fee that moved since the review.
+ * Why a send stopped before the bridge call: an RPC that refused or never answered, capacity known
+ * not to take the deposit, a deposit fee that moved since the review, a recipient that no longer
+ * takes the bridge-in, or any other error, which was reported.
  */
-export type BridgeInFailure = "unreachable" | "capacity" | "fee-changed"
+export type BridgeInFailure = "unreachable" | "capacity" | "fee-changed" | "held" | "stopped"
 
 /** What was typed, and in which field: the other follows from the quote. MAX sticks until edited. */
 export interface BridgeInAmount {

@@ -5,6 +5,7 @@
 import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
+  approvalsUpTo,
   memoryStore,
   type BridgeInPays,
   type BridgeInQuote,
@@ -209,6 +210,10 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
       let started: string | undefined
       let failure: BridgeInFailure | undefined
       try {
+        if (send.heldBack?.()) {
+          failure = "held"
+          return
+        }
         // A new capacity read and fee before an address is taken or the wallet is asked.
         await runFundingPreflight({
           store: send.capacity,
@@ -235,12 +240,15 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             : { inputAmount: reviewed.inputAmount }),
         }
         const quoteSend = () => deps.quote(sendRequest).read(ended)
+        // The most a quote for this send may pull: the review's charge and its margin, within the
+        // balance. The approvals grant it, so a quote within the margin needs no other approval.
+        const margin = (charged * (100n + REPRICE_PERCENT)) / 100n
+        const pullCap = balance !== undefined && balance < margin ? balance : margin
         // A fresh quote the portal refuses goes back to the review, which says why.
         const worse = (q: BridgeInQuote) =>
           !!send.admit(q).problem ||
-          q.maxInputAmount * 100n > charged * (100n + REPRICE_PERCENT) ||
-          (!fixed && q.outputAmount * 100n < reviewed.outputAmount * (100n - REPRICE_PERCENT)) ||
-          (balance !== undefined && q.maxInputAmount > balance)
+          q.maxInputAmount > pullCap ||
+          (!fixed && q.outputAmount * 100n < reviewed.outputAmount * (100n - REPRICE_PERCENT))
         const reprice = (quote: BridgeInQuote) =>
           dispatch({ type: "repriced", key: send.key, quote })
         let fresh = await quoteSend()
@@ -250,7 +258,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         const reader = deps.reader(chainId)
         let call = fresh.txs.at(-1)
         if (!call) return
-        const approvals = fresh.txs.slice(0, -1)
+        const approvals = approvalsUpTo(fresh, pullCap)
         // Approvals move nothing: each one lands before the next.
         for (const tx of approvals) {
           const hash = await walletClient.sendTransaction({
@@ -265,21 +273,19 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             throw new WalletError("tx.failed", `Approval ${hash} reverted`)
         }
         // The bridge call reverts about a minute after its quote: the approvals' time is not spent
-        // from it. Its own approvals are ignored, as the ones just granted cover it.
+        // from it. Its own approvals are ignored, as the ones just granted cover what it may pull.
         if (approvals.length > 0) {
           const approved = fresh
           fresh = await quoteSend()
           call = fresh.txs.at(-1)
-          if (
-            !call ||
-            worse(fresh) ||
-            fresh.maxInputAmount > approved.maxInputAmount ||
-            !isAddressEqual(call.to, approved.txs.at(-1)!.to)
-          )
+          if (!call || worse(fresh) || !isAddressEqual(call.to, approved.txs.at(-1)!.to))
             return reprice(fresh)
         }
         // A payment that landed while the approvals did stops the bridge call.
-        if (send.heldBack?.()) return
+        if (send.heldBack?.()) {
+          failure = "held"
+          return
+        }
         // Lets the tracker find the call by its nonce should its hash never come back.
         const nonceHint = await reader.getTransactionCount({
           address: account,
@@ -315,7 +321,10 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         if (isFundingRefusal(e))
           failure = e.code === "deposit.capacityChanged" ? "capacity" : "fee-changed"
         else if (isUnreachable(e)) failure = "unreachable"
-        else if (!platform.l1Wallet.isRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
+        else if (!platform.l1Wallet.isRejection(e) && !ended.aborted) {
+          report(e, "deposit:bridge-in")
+          failure = "stopped"
+        }
       } finally {
         dispatch({ type: "stopped", failure })
       }
