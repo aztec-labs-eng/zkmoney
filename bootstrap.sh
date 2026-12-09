@@ -381,11 +381,13 @@ function v5_deps {
   cached v5-deps "${V5_DEPS_HASH:-$(hash_of v5_deps_patterns)}" build_v5_deps v5_deps_outputs
 }
 
-# The app e2e suites' anvil, from the Aztec toolchain, and Oxide's bridge e2e harness. The harness reads the generated
-# @oxide/noir-contracts.js, so it builds after e2e-runtime.
+# The app e2e suites' anvil, from the Aztec toolchain, Oxide's bridge e2e harness and aztec-relay's relayer for the
+# relay suites. The harness reads the generated @oxide/noir-contracts.js, so it builds after e2e-runtime. The relayer
+# reads @aztec-relay/relay-lib's dest, which web-deps builds.
 function app_deps {
   toolchain
   pnpm --filter @obsidion/oxide-build run build:e2e-harness
+  packages/tooling/sandbox-env/scripts/e2e-world/prepare-aztec-relay.sh
 }
 
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every

@@ -16,7 +16,7 @@
 #         │               │            └─ v5-deps (its runner fetch imports the workspace packages' dists)
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
 #         │                               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
-#         │                               ├─ app-deps ── app-tests (full only; also waits for web-deps and v5-deps)
+#         │                               ├─ app-deps (also waits for web-deps) ── app-tests (full only; also waits for v5-deps)
 #         │                               └─ v5-tests (full only; also waits for web-deps and v5-deps)
 #         └─ desktop-deps
 #
@@ -118,8 +118,9 @@ wallet-dist: e2e-world
 v5-deps: web-deps
 	$(call build,$@,v5_deps)
 
-# The app e2e suites' anvil (the Aztec toolchain's) and Oxide's bridge e2e harness, which reads @oxide/noir-contracts.js.
-app-deps: e2e-runtime
+# The app e2e suites' anvil (the Aztec toolchain's), Oxide's bridge e2e harness, which reads @oxide/noir-contracts.js,
+# and aztec-relay's relayer for the relay suites, which reads the @aztec-relay/relay-lib that web-deps builds.
+app-deps: e2e-runtime web-deps
 	$(call build,$@,app_deps)
 
 #==============================================================================
