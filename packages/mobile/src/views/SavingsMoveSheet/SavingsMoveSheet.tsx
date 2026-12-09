@@ -279,7 +279,7 @@ export function SavingsMoveSheet({
             : undefined
         }
         submit={copy.review}
-        ready={!closed && reviewable(ask, quote)}
+        ready={!closed && !quoted.pricing && reviewable(ask, quote)}
         busy={typed && quoted.pricing}
         onSubmit={() => setStep("review")}
       >
