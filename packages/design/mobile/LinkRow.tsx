@@ -8,7 +8,7 @@ export interface LinkRowProps {
 }
 
 /**
- * How far a link's tap target reaches past its text. Above and below one line of micro text, it
+ * How far a link's tap target reaches past its text. Above and below one line of nano text, it
  * makes the link at least the 44 points tall Apple asks for. Wrapped lines sit twice as far apart,
  * so the reaches of two links meet between them instead of overlapping.
  */
@@ -26,7 +26,7 @@ export function LinkRow({ links }: LinkRowProps) {
           onPress={onPress}
           style={({ pressed }) => pressed && pressable.pressed}
         >
-          <Text variant="micro" tone="secondary">
+          <Text variant="nano" tone="secondary">
             {label}
           </Text>
         </Pressable>

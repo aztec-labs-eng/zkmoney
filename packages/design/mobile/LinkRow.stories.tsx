@@ -8,8 +8,8 @@ const meta = {
   component: LinkRow,
   args: {
     links: [
-      { label: "TERMS AND CONDITIONS", onPress: action("terms") },
-      { label: "PRIVACY POLICY", onPress: action("privacy") },
+      { label: "Terms and conditions", onPress: action("terms") },
+      { label: "Privacy policy", onPress: action("privacy") },
     ],
   },
 } satisfies Meta<typeof LinkRow>
