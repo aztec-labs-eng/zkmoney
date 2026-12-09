@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
-import { readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
+import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { feesUnit } from '../fees/fees.js';
 import {
@@ -168,7 +168,7 @@ test('a new name-core on retained pipeline accounts uses the recorded services a
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  const gadgets = readBridgeGadgets('v6-staging', 'brg-susds-v6b');
+  const document = readSeedDocument('v6-staging', 'brg-susds-v6b', 'bfc-v6');
   const previous = f.nameCoreCandidate().contracts;
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-name-core-handover-'));
   const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
@@ -179,30 +179,26 @@ test('a new name-core on retained pipeline accounts uses the recorded services a
     }
     rmSync(directory, { recursive: true, force: true });
   });
-  // The fee token's Portal answers its global limit.
-  const fakeCast = (globalLimit: string) => {
-    const responses = {
-      [`codehash ${seed.feeTokenAddress}`]: seed.feeTokenCodeHash,
-      [`call ${portal} GLOBAL_LIMIT()(uint256)`]: globalLimit,
-      [`call ${accounts.contracts.nameRegistry} registrationController()(address)`]: previous.registrationController,
-      [`call ${accounts.contracts.nameRegistry} resolver()(address)`]: previous.resolver,
-    };
-    writeFileSync(
-      path.join(directory, 'cast'),
-      `#!/usr/bin/env node
+  const responses = {
+    [`codehash ${seed.feeTokenAddress}`]: seed.feeTokenCodeHash,
+    [`call ${accounts.contracts.nameRegistry} registrationController()(address)`]: previous.registrationController,
+    [`call ${accounts.contracts.nameRegistry} resolver()(address)`]: previous.resolver,
+  };
+  writeFileSync(
+    path.join(directory, 'cast'),
+    `#!/usr/bin/env node
 const responses = ${JSON.stringify(responses)};
 const key = process.argv.slice(2, process.argv[2] === 'call' ? 5 : 4).join(' ');
 if (!(key in responses)) process.exit(2);
 console.log(responses[key]);
 `,
-      { mode: 0o755 },
-    );
-  };
+    { mode: 0o755 },
+  );
   Object.assign(process.env, {
     PATH: `${directory}${path.delimiter}${environment.PATH ?? ''}`,
     ETH_RPC_URL: 'http://127.0.0.1:1',
   });
-  const prepare = () => nameCoreInputs(
+  const prepared = await nameCoreInputs(
     'v6-staging',
     'nc-next',
     'main',
@@ -213,21 +209,11 @@ console.log(responses[key]);
     } as Parameters<typeof nameCoreInputs>[3],
     { id: 'ftb-v1', variables: { owner } } as unknown as Parameters<typeof nameCoreInputs>[4],
     {
-      dai: {
-        id: 'brg-dai-v1',
-        oxide: { txAmountCap: '5166000000000000000000' },
-        gadgets,
-        variables: { underlyingAddress: seed.feeTokenAddress, portal },
-      },
+      dai: { id: 'brg-dai-v1', document, variables: { underlyingAddress: seed.feeTokenAddress, portal } },
     } as unknown as Parameters<typeof nameCoreInputs>[5],
     f.store,
     undefined,
   );
-  // A registration deposits through the fee token's Portal, so its minimum stays below the Portal's global limit.
-  fakeCast(seed.registrationMin);
-  await assert.rejects(prepare(), /registration minimum exceeds the global limit of dai/);
-  fakeCast('100000000000000000000000 [1e23]');
-  const prepared = await prepare();
   assert.equal(prepared.variables.previousRegistrationController, previous.registrationController.toLowerCase());
   assert.equal(prepared.variables.previousResolver, previous.resolver.toLowerCase());
   assert.deepEqual((prepared.nameRows as Record<string, Json>).dai!.depositConfig, ['3', '0', '4']);

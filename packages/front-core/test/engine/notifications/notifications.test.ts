@@ -400,7 +400,6 @@ describe("saving", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
-      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -577,7 +576,6 @@ describe("notificationStamps and claimReversalReports", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
-      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -610,7 +608,6 @@ describe("notificationStamps and claimReversalReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
-    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
@@ -716,7 +713,6 @@ describe("backupAddEndingReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
-    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })

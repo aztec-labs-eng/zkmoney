@@ -1,14 +1,8 @@
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
-import {
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  SettingsRow,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
@@ -30,8 +24,6 @@ import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/regi
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import { payWaysSummary } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
@@ -41,13 +33,11 @@ import { shownPayment } from "@obsidion/wallet-features/flows/receive/watchReque
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import copy from "@obsidion/wallet-features/receive/ReceiveScreen/ReceiveScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import type { ReceiveLocationState, SplitFormLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import styles from "./ReceiveScreen.module.css"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
@@ -64,8 +54,6 @@ const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
 export function ReceiveScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const location = useLocation()
-  const left = (location.state as ReceiveLocationState | null)?.form
   const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
@@ -74,7 +62,6 @@ export function ReceiveScreen() {
   const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
   const contacts = useContactDirectory()
   const tag = useStore(session.identity, (identity) => identity.value?.handle)
-  const ways = usePayWays(session).details?.methods ?? []
   const codes = session.receiveCodes
   const demo =
     import.meta.env.DEV && session.page.demo.active() && codes
@@ -83,12 +70,7 @@ export function ReceiveScreen() {
   const openRequests = () => navigate(REQUESTS_PATH)
   const flow = useScreenFlow({ contacts: contacts.contacts, openRequests }, (latest) =>
     openReceiveFlow(
-      {
-        session,
-        demo,
-        request: (args, signal) => requestFromContact(session, args, signal),
-        from: left,
-      },
+      { session, demo, request: (args, signal) => requestFromContact(session, args, signal) },
       latest,
     ),
   )
@@ -159,7 +141,7 @@ export function ReceiveScreen() {
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(session.page.platform.errors.report, tag ?? "")
-  const [who, setWho] = useState<"contact" | "anyone">(left?.who ?? "anyone")
+  const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
@@ -235,22 +217,6 @@ export function ReceiveScreen() {
           </span>
           {amountProblem && <span className="zkm-field__error">{amountProblem}</span>}
         </label>
-        {session.splits && (
-          <button
-            type="button"
-            className={`zkm-btn-reset ww-receive__full ${styles.split}`}
-            onClick={() =>
-              navigate("/splits/new", {
-                state: {
-                  split: { total: form.amount, note: form.note },
-                } satisfies SplitFormLocationState,
-              })
-            }
-          >
-            <Icon name="calculator" size={14} />
-            {copy.split}
-          </button>
-        )}
         <label className="zkm-field">
           <span className="zkm-field__label ww-request-form__label">
             {copy.note} <i>{copy.optional}</i>
@@ -268,25 +234,6 @@ export function ReceiveScreen() {
         </label>
         {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
-      {session.payDetails && (
-        <div className="ww-contacts__group">
-          <SettingsRow
-            label={copy.otherWays}
-            labelSize={15}
-            description={ways.length > 0 ? payWaysSummary(ways) : copy.noWays}
-            trailing={<span className={styles.edit}>{ways.length > 0 ? copy.edit : copy.add}</span>}
-            onClick={() => {
-              navigate(location, {
-                replace: true,
-                state: {
-                  form: { amount: form.amount, note: form.note, who },
-                } satisfies ReceiveLocationState,
-              })
-              navigate("/pay-ways")
-            }}
-          />
-        </div>
-      )}
       <span className="ww-receive__who">{copy.whoFrom}</span>
       <div className="ww-request-who" role="tablist" aria-label={copy.whoFromLabel} data-who={who}>
         {tab("contact", copy.aContact, "person")}
@@ -316,7 +263,7 @@ export function ReceiveScreen() {
             </button>
             <span className="ww-request-anyone__text">
               <b>{copy.scanOrShare}</b>
-              <span>{ways.length > 0 ? copy.payFromWays : copy.payFrom}</span>
+              <span>{copy.payFrom}</span>
               <button
                 type="button"
                 className="zkm-btn-reset ww-receive__full"

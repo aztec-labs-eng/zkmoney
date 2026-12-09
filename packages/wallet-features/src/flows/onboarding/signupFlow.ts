@@ -1265,7 +1265,7 @@ export function openSignupFlow<P extends CreateTypes>(
           void bestEffort("unknown", commitTicketSpeed(gated))
         }
         // A route means a laptop creation, the only gate that checks for a phone.
-        if (route) attempt.noteSheet({ reach, choice })
+        if (route) attempt.notePhoneReach(reach)
         const tried: CreateAttempt<P> = { choice, route, reach, creation }
         attempted = tried
         if (ticketId && restarting) {

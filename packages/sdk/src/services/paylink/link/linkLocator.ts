@@ -27,14 +27,7 @@ export const LINK_SEED_BYTES = 16
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
-  /** An account's ways to get paid outside zk.money; a request or split names its seed. */
-  PayDetails = 3,
-  /** A split bill: its shares and which of them are paid, republished as they change. */
-  Split = 4,
 }
-
-/** The kinds a short link's fragment opens. A pay-details record is only ever named by another. */
-const FRAGMENT_KINDS: ReadonlySet<number> = new Set([LinkKind.Paylink, LinkKind.Request, LinkKind.Split])
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345
@@ -177,9 +170,9 @@ export function decodeLinkFragment(
   if (!/^[A-Za-z0-9_-]+$/.test(fragment)) return undefined
   const bytes = base64UrlToBytes(fragment)
   if (bytes.length !== LINK_SEED_BYTES + 1) return undefined
-  const kind = bytes[0]!
-  if (!FRAGMENT_KINDS.has(kind)) return undefined
-  return { kind: kind as LinkKind, seed: new Uint8Array(bytes.subarray(1)) }
+  const kind = bytes[0]
+  if (kind !== LinkKind.Paylink && kind !== LinkKind.Request) return undefined
+  return { kind, seed: new Uint8Array(bytes.subarray(1)) }
 }
 
 /** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
@@ -247,24 +240,13 @@ export async function linkAnnounceInteraction(
   key: LinkKey,
   bytes: Uint8Array,
 ): Promise<ContractFunctionInteraction> {
-  const [announce] = await linkAnnounceInteractions(wallet, contractService, kind, key, [bytes])
-  return announce!
-}
-
-/** One `announce` call per payload, all under the link's tag, for a record that spans several logs. */
-export async function linkAnnounceInteractions(
-  wallet: ObsidionWallet,
-  contractService: LinkAnnouncer,
-  kind: LinkKind,
-  key: LinkKey,
-  payloads: readonly Uint8Array[],
-): Promise<ContractFunctionInteraction[]> {
   const classId = await announceClassId(contractService)
   if (!classId) throw new Error("This deployment states no link locator")
   const artifact = await contractService.getArtifactForClass(classId, DEFAULT_CONTRACTS.linkLocator)
   const instance = await classOnlyInstance(artifact)
   await registerContractInPXE(wallet.pxe, instance, artifact)
-  const locator = Contract.at(instance.address, artifact, wallet)
-  const tag = await linkTag(await linkSecret(kind, key.seed))
-  return payloads.map((bytes) => locator.methods.announce!(tag, sealLinkPayload(kind, key, bytes)))
+  return Contract.at(instance.address, artifact, wallet).methods.announce!(
+    await linkTag(await linkSecret(kind, key.seed)),
+    sealLinkPayload(kind, key, bytes),
+  )
 }

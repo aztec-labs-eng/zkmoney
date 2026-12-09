@@ -197,7 +197,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         telemetry,
         requestSource,
         request.id,
-        requestAmountBucket(Number(request.amount)),
+        requestAmountBucket(request.amount),
         request.tag,
       )
     } else if (isSend) {

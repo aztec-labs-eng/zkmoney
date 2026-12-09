@@ -17,7 +17,6 @@ import { rememberPointers } from './lib/unit_record.js';
 import { loadAwsParams } from './load_aws_params.js';
 import { publishNamesPlan } from './names/common.js';
 import { namesSmoke } from './names/names_smoke.js';
-import { planNightlyIdsCommand } from './nightly/plan_nightly_ids.js';
 import { ensCutover } from './operations/ens_cutover.js';
 import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
@@ -62,7 +61,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
-  plan_nightly_ids: planNightlyIdsCommand,
   publish_deployment_manifest: publishDeploymentManifest,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),

@@ -45,12 +45,14 @@ function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
 }
 
 // A root deploys the gadgets of the bridges that one deployment of Oxide's bridges file lists, and the app units that
-// serve them. `oxideDeployment` is that deployment's ID in the bridges file.
+// serve them. `oxideDeployment` is that deployment's ID in the bridges file, and `bridgeFactory` the factory that the
+// published bytes of Oxide's bridge seeds name.
 export function rootSelection(selectionValue: unknown) {
   const selection = record(selectionValue, 'root selection');
   const allowed = [
     'environment',
     'oxideDeployment',
+    'bridgeFactory',
     'bridges',
     'channel',
     'accounts',
@@ -65,6 +67,7 @@ export function rootSelection(selectionValue: unknown) {
   );
   const environment = stringField(selection.environment, 'environment', environmentName);
   const oxideDeploymentId = parseUnitId('entry', selection.oxideDeployment, 'Oxide deployment ID');
+  const factoryId = parseUnitId('bridgeFactory', selection.bridgeFactory);
   const bridgeIds = selectedIds(selection.bridges, 'bridge');
   const tableIds = selectedIds(selection.forwardingTables, 'forwardingTable');
   const featureIds = selectedIds(selection.features, 'feature');
@@ -88,6 +91,7 @@ export function rootSelection(selectionValue: unknown) {
     selection,
     environment,
     oxideDeploymentId,
+    factoryId,
     bridgeIds,
     tableIds,
     featureIds,
@@ -200,6 +204,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const {
     selection,
     environment,
+    factoryId,
     bridgeIds,
     tableIds,
     featureIds,
@@ -224,7 +229,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const { jar } = feesJar(environment, feesId, common);
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
-    bridges[key] = await bridgeInputs(environment, id, common, root.bridges[key]!, store, jar);
+    bridges[key] = await bridgeInputs(environment, id, factoryId, common, root.bridges[key]!, store, jar);
   }
   const operationExecutorCodeHash = operationExecutorRuntimeHash();
   const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;

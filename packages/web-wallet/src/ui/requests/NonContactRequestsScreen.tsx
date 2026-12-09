@@ -27,7 +27,6 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
-import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 
 /** The non-contact inbox over the account's contact book. */
@@ -172,7 +171,7 @@ export function NonContactRequestsScreen() {
           request: {
             id: request.id,
             tag: request.contactTag,
-            amount: savedRequestAmountDisplay(request),
+            amount: request.amount,
             note: request.note,
           },
         },

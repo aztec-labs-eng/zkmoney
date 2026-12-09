@@ -8,17 +8,13 @@ import type { PayStage } from "./contactPay"
  * link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  * and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
  * (no local row — the fulfilled signal must not require one), the packet's requester pin, and
- * the note.
+ * the note. amount 0 = any-amount link (starts on the amount phase).
  */
 export interface ContactPayRouteState {
   request?: {
     id: string
     tag?: string
-    /**
-     * The amount in whole tokens as the link shows it; "" for any amount, which starts on the
-     * amount phase.
-     */
-    amount: string
+    amount: number
     source?: "link"
     requesterPin?: string
     note?: string
@@ -76,7 +72,7 @@ export type ContactPayEvent =
 export const contactPayStart = (route: ContactPayRoute): ContactPayState => ({
   entry: route.contact,
   upgrades: new Map(),
-  phase: route.request && route.request.amount !== "" ? "confirm" : "amount",
+  phase: route.request && route.request.amount > 0 ? "confirm" : "amount",
   stage: "resolving",
   failedOnce: false,
   refused: false,

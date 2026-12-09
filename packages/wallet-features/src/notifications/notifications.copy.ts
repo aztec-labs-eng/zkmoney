@@ -108,11 +108,6 @@ export default {
     faucet: "Faucet",
     unknown: "Unknown",
   },
-  /** A split share the account was tagged in; once paid, its line is the pay sheet's. */
-  splitShare: {
-    asked: "{tag} asked for {amount}",
-    pay: "Pay",
-  },
   paylink: {
     amount: "{amount} ",
     to: " to {to}",

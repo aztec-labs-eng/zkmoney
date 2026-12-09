@@ -187,6 +187,7 @@ export function forwardingTableInputs(
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
   const bridge = bridges[seed.beneficiaryRow];
   requireValue(bridge, `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`);
+  requireValue(bridge.document.deployment.rollupVersion === rollupVersion, 'the beneficiary row serves another L2');
   const current = readCurrent(store, forwardingTableUnit, id);
   const initialBeneficiary = current?.record.initialBeneficiary ?? forwardingTableBeneficiary(bridge);
   requireAnchor(

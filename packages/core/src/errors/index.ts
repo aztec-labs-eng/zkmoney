@@ -133,10 +133,6 @@ export type ErrorCode =
   | "request.linkInvalid"
   /** A request link's address could not be checked against the active deployment. */
   | "request.deploymentUnread"
-  /** A pay-details record that is malformed, oversized, or of an unknown format. */
-  | "payDetails.invalid"
-  /** A split's record that is malformed, oversized, or of an unknown format. */
-  | "split.invalid"
   /** No ready deposit address could be read for a receive code, so the code has none yet. */
   | "receive.addressUnread"
   /** The printable code's image couldn't be drawn or downloaded, so no file was saved. */

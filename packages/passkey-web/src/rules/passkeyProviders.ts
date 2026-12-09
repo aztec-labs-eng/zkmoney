@@ -22,7 +22,7 @@ import type { LocalManager } from "./laptopCreation.js"
 import type { DevicePosture } from "../browser/devicePosture.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
-import type { PasskeyProvider } from "@obsidion/core/passkeyTelemetry"
+import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
 
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.
@@ -78,7 +78,7 @@ export const PROTON_PASS_AAGUID = "50726f74-6f6e-5061-7373-50726f746f6e"
 const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
   // Chromium's profile store on any build without Google branding, named for the commonest one.
-  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "chromium_profile" },
+  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "other" },
   ...Object.fromEntries(
     APPLE_ICLOUD_AAGUIDS.map((id) => [
       id,
@@ -116,10 +116,7 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   [PROTON_PASS_AAGUID]: { name: PROTON_PASS, slug: "proton_pass" },
   [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
   // Windows' synced provider, a plugin beside Windows Hello: named, not admitted.
-  "d3452668-01fd-4c12-926c-83a4204853aa": {
-    name: "Microsoft Password Manager",
-    slug: "microsoft_password_manager",
-  },
+  "d3452668-01fd-4c12-926c-83a4204853aa": { name: "Microsoft Password Manager", slug: "other" },
 }
 
 /**

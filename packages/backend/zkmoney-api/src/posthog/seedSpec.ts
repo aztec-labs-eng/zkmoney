@@ -12,11 +12,6 @@
  * counts, not people, matching the privacy design.
  */
 
-import {
-  PASSKEY_CEREMONY_ENUM_PROPS,
-  PASSKEY_TELEMETRY_PLATFORMS,
-} from "@obsidion/core/passkeyTelemetry"
-
 export interface InsightSpec {
   name: string
   /** Names this insight was seeded under before; a reseed renames such an insight in place. */
@@ -106,9 +101,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
-  "docs_page_viewed",
-  "docs_page_depth",
-  "docs_searched",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -217,11 +209,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "code",
   "cta",
   "section",
-  "doc",
-  "from_doc",
-  "from_search",
-  "depth",
-  "found",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -330,10 +317,51 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "geo_region",
 ])
 
-/** Every `passkey_ceremony` prop value and platform, which seeded HogQL may quote. */
-export const KNOWN_VALUES: ReadonlySet<string> = new Set<string>([
-  ...PASSKEY_TELEMETRY_PLATFORMS,
-  ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
+/** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
+export const KNOWN_VALUES: ReadonlySet<string> = new Set([
+  "web",
+  "web-signup",
+  "campaign-web",
+  "create",
+  "sign_in",
+  "approve_tx",
+  "succeeded",
+  "cancelled",
+  "refused",
+  "failed",
+  "abandoned",
+  "phone_unreachable",
+  "icloud_keychain",
+  "google_password_manager",
+  "chrome_profile",
+  "windows_hello",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+  "yubikey",
+  "ledger",
+  "trezor",
+  "not_reported",
+  "other",
+  "unknown",
+  "yes",
+  "no",
+  "prompt_closed",
+  "laptop",
+  "1",
+  "2+",
+  "same_device",
+  "phone_qr",
+  "security_key",
+  "under_1s",
+  "1_10s",
+  "10_60s",
+  "over_60s",
+  "backup",
+  "ios",
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -351,7 +379,6 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
   "paylink",
   "request_link",
-  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -725,8 +752,7 @@ const ACQUISITION_ROWS = `
     and {filters}`
 
 /** Links someone shared: everything but a visit with no link. */
-const REFERRED_CHANNELS =
-  "('invite', 'paylink', 'ticket', 'request_link', 'split_link', 'pay_page')"
+const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_page')"
 
 const ACQUISITION: DashboardSpec = {
   name: "Acquisition",
@@ -757,13 +783,13 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink (with ticket, a payment link that paid for the account), request_link, split_link (a split bill's link), pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
-  countIf(channel in ('paylink', 'ticket')) as paylink,
+  countIf(channel = 'paylink') as paylink,
+  countIf(channel = 'ticket') as ticket,
   countIf(channel = 'request_link') as request_link,
-  countIf(channel = 'split_link') as split_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
   countIf(channel = 'site') as site,
@@ -775,7 +801,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "request_link", "split_link", "pay_page", "invite", "site", "none"],
+          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -825,7 +851,7 @@ group by channel, source order by accounts desc, landings desc`,
     {
       name: "Referred share of accounts",
       description:
-        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link, split_link or pay_page.",
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -2531,9 +2557,7 @@ select properties.reason as reason,
   countIf(properties.provider = 'icloud_keychain') as icloud_keychain,
   countIf(properties.provider = 'google_password_manager') as google_password_manager,
   countIf(properties.provider = 'chrome_profile') as chrome_profile,
-  countIf(properties.provider = 'chromium_profile') as chromium_profile,
   countIf(properties.provider = 'windows_hello') as windows_hello,
-  countIf(properties.provider = 'microsoft_password_manager') as microsoft_password_manager,
   countIf(properties.provider = '1password') as \`1password\`,
   countIf(properties.provider = 'bitwarden') as bitwarden,
   countIf(properties.provider = 'nordpass') as nordpass,
@@ -3423,96 +3447,6 @@ group by day order by day`,
         query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
           breakdown: ["section"],
         }),
-      },
-    ],
-  },
-  {
-    name: "Docs site",
-    description:
-      "docs.zk.money page views, reading depth, exits and searches (internal-docs/analytics/dashboards.md, Docs site). No identifier and no consent prompt: every panel counts events, never people.",
-    insights: [
-      {
-        name: "Docs pages read",
-        description: "Page views by page. Views, not readers.",
-        query: trends([ev("docs_page_viewed", { label: "Page views" })], {
-          breakdown: ["doc"],
-        }),
-      },
-      {
-        name: "Docs entries and exits by page",
-        description:
-          "Per page: views, first views of a tab (entries) and views with no next page in the tab (exits). A high exit share is where readers leave. Exits are an estimate at the start of the range. Do not filter the dashboard by doc: every view then counts as an exit.",
-        query: hogql(
-          `
-select v.doc as doc,
-  v.views as views,
-  v.entries as entries,
-  greatest(v.views - ifNull(m.moved_on, 0), 0) as exits,
-  round(greatest(v.views - ifNull(m.moved_on, 0), 0) / v.views, 3) as exit_share
-from (
-  select properties.doc as doc, count() as views, countIf(properties.from_doc is null) as entries
-  from events
-  where event = 'docs_page_viewed' and {filters}
-  group by doc
-) v
-left join (
-  select properties.from_doc as doc, count() as moved_on
-  from events
-  where event = 'docs_page_viewed' and properties.from_doc is not null and {filters}
-  group by doc
-) m on m.doc = v.doc
-order by exits desc`,
-          "-30d",
-          { display: "table" },
-        ),
-      },
-      {
-        name: "Docs reading depth",
-        description: "Page views that showed 25, 50, 75 and 100 percent of the page.",
-        query: trends([ev("docs_page_depth", { label: "Views that reached the depth" })], {
-          breakdown: ["depth"],
-        }),
-      },
-      {
-        name: "Docs pages read to the end",
-        description: "Page views that showed the end of the page, by page.",
-        query: trends(
-          [
-            ev("docs_page_depth", {
-              filters: [where("depth", "100")],
-              label: "Views that reached the end",
-            }),
-          ],
-          { breakdown: ["doc"] },
-        ),
-      },
-      {
-        name: "Docs searches by result",
-        description:
-          "Searches by whether the site search found anything. The words stay in the API's database.",
-        query: trends([ev("docs_searched", { label: "Searches" })], {
-          breakdown: ["found"],
-        }),
-      },
-      {
-        name: "Docs searches by page",
-        description: "Searches by the page the reader searched from.",
-        query: trends([ev("docs_searched", { label: "Searches" })], {
-          breakdown: ["doc"],
-        }),
-      },
-      {
-        name: "Docs pages opened from search",
-        description: "Page views opened from a search result, by page.",
-        query: trends(
-          [
-            ev("docs_page_viewed", {
-              filters: [where("from_search", true)],
-              label: "Views from search",
-            }),
-          ],
-          { breakdown: ["doc"] },
-        ),
       },
     ],
   },

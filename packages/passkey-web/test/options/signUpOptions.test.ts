@@ -9,7 +9,7 @@ import {
   withoutManager,
 } from "../../src/rules/laptopCreation.js"
 import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "@obsidion/core/passkeyTelemetry"
+import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   PHONE_STEPS_COPY,
   SECURITY_KEY_NAME,
@@ -402,8 +402,7 @@ describe("signUpOptionsFor", () => {
       ]) {
         const s = sheet(ua, over)
         expect(s.selected).toBe("computer")
-        const edgeLine = ua === UA.windows11Edge ? [C.computer.edgeHello] : []
-        expect(option(s, "computer").advice).toEqual([...edgeLine, L.extension, L.refusedOften])
+        expect(option(s, "computer").advice).toEqual([L.extension, L.refusedOften])
         expect(s.line).toBeUndefined()
       }
     })
@@ -592,14 +591,10 @@ describe("signUpOptionsFor", () => {
     })
 
     it("is This computer's one manager on Windows 11 in Edge and Brave, and in Firefox as shipped", () => {
-      // Edge's prompt also offers Microsoft Password Manager, so its sheet says which to choose.
-      for (const [ua, edgeLine] of [
-        [UA.windows11Edge, [C.computer.edgeHello]],
-        [UA.windowsBrave, []],
-      ] as const) {
+      for (const ua of [UA.windows11Edge, UA.windowsBrave]) {
         expect(option(sheet(ua), "computer")).toMatchObject({
           supported: [WINDOWS_HELLO],
-          advice: [...edgeLine, L.installExtension],
+          advice: [L.installExtension],
           helloWarning: C.computer.helloWarning,
         })
       }

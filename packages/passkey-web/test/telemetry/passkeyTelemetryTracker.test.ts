@@ -31,7 +31,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
   type PasskeyPlatformAuthenticator,
-} from "@obsidion/core/passkeyTelemetry"
+} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
@@ -647,7 +647,7 @@ describe("each run owns the requests it makes", () => {
   })
 })
 
-describe("the laptop sheet's note", () => {
+describe("the laptop phone check", () => {
   const closed = () => new DOMException("Dismissed", "NotAllowedError")
 
   it("rides on every event the handle sends after the note, later runs included", async () => {
@@ -656,7 +656,7 @@ describe("the laptop sheet's note", () => {
       scripted(h.telemetry.requestHook, h.advance, [{ error: closed() }, { answer: QR_CREATE }]),
     )
     const handle = h.telemetry.begin({ ceremony: "create" })
-    handle.noteSheet({ reach: "no-hybrid", choice: "computer" })
+    handle.notePhoneReach("no-hybrid")
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
     await handle.run((own) => own(ceremony).create(createRequest()))
     expect(h.sent).toEqual([
@@ -664,13 +664,8 @@ describe("the laptop sheet's note", () => {
         outcome: "cancelled",
         reason: "prompt_closed",
         phone_reach: "no_hybrid",
-        choice: "computer",
       }),
-      expect.objectContaining({
-        outcome: "succeeded",
-        phone_reach: "no_hybrid",
-        choice: "computer",
-      }),
+      expect.objectContaining({ outcome: "succeeded", phone_reach: "no_hybrid" }),
     ])
   })
 
@@ -680,10 +675,10 @@ describe("the laptop sheet's note", () => {
       scripted(h.telemetry.requestHook, h.advance, [{ answer: QR_CREATE }, { answer: QR_CREATE }]),
     )
     const ok = h.telemetry.begin({ ceremony: "create" })
-    ok.noteSheet({ reach: "ok" })
+    ok.notePhoneReach("ok")
     await ok.run((own) => own(ceremony).create(createRequest()))
     const floor = h.telemetry.begin({ ceremony: "create" })
-    floor.noteSheet({ reach: "below-floor" })
+    floor.notePhoneReach("below-floor")
     await floor.run((own) => own(ceremony).create(createRequest()))
     expect(h.sent[0]).toMatchObject({ phone_reach: "ok" })
     expect(h.sent[1]).not.toHaveProperty("phone_reach")
@@ -692,7 +687,7 @@ describe("the laptop sheet's note", () => {
   it("rides on a cancel before any request", () => {
     const h = harness()
     const handle = h.telemetry.begin({ ceremony: "create" })
-    handle.noteSheet({ reach: "unknown" })
+    handle.notePhoneReach("unknown")
     handle.end({ outcome: "cancelled", reason: "in_app_cancel" })
     expect(h.sent).toEqual([
       expect.objectContaining({ reason: "in_app_cancel", prompts: "0", phone_reach: "unknown" }),
@@ -704,7 +699,7 @@ describe("the laptop sheet's note", () => {
     const first = h.telemetry.begin({ ceremony: "create" })
     first.end({ outcome: "cancelled", reason: "in_app_cancel" })
     const second = h.telemetry.begin({ ceremony: "create" })
-    second.noteSheet({ reach: "ok" })
+    second.notePhoneReach("ok")
     second.end({ outcome: "cancelled", reason: "in_app_cancel" })
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).not.toHaveProperty("phone_reach")
@@ -717,7 +712,7 @@ describe("the laptop sheet's note", () => {
     )
     const handle = h.telemetry.begin({ ceremony: "create" })
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
-    handle.noteSheet({ reach: "ok" })
+    handle.notePhoneReach("ok")
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).not.toHaveProperty("phone_reach")
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
@@ -734,7 +729,7 @@ describe("the laptop sheet's note", () => {
       ]),
     )
     const noted = h.telemetry.begin({ ceremony: "create" })
-    noted.noteSheet({ reach: "ok" })
+    noted.notePhoneReach("ok")
     await noted.run((own) => own(ceremony).create(createRequest()))
     await ceremony.assert(assertRequest())
     expect(h.sent[1]).toMatchObject({ ceremony: "untracked" })
@@ -751,7 +746,7 @@ describe("the laptop sheet's note", () => {
       ]),
     )
     const noted = h.telemetry.begin({ ceremony: "create" })
-    noted.noteSheet({ reach: "no-hybrid" })
+    noted.notePhoneReach("no-hybrid")
     const replaced = noted.run(async (own) => {
       await late.promise
       return own(ceremony).create(createRequest())

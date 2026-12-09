@@ -1014,9 +1014,6 @@ importers:
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
-      ibantools:
-        specifier: 4.5.4
-        version: 4.5.4
       ox:
         specifier: ^0.6.9
         version: 0.6.12(typescript@5.7.3)(zod@4.4.3)
@@ -11551,9 +11548,6 @@ packages:
   hyperdyperid@1.2.0:
     resolution: {integrity: sha512-Y93lCzHYgGWdrJ66yIktxiaGULYc6oGiABxhcO5AufBeOyoIdZF7bIfLaOrbM0iGIOXQQgxxRrFEnb+Y6w1n4A==}
     engines: {node: '>=10.18'}
-
-  ibantools@4.5.4:
-    resolution: {integrity: sha512-6jX1gh4aH6XH+o0ey+wtkMTzkcvsEta7DakIOZSng9voZYpMw3U+gK1+tZChk3aRcPcloEt0NOzksjaRZiqXbw==}
 
   iconv-lite@0.4.24:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
@@ -30666,8 +30660,6 @@ snapshots:
     optional: true
 
   hyperdyperid@1.2.0: {}
-
-  ibantools@4.5.4: {}
 
   iconv-lite@0.4.24:
     dependencies:

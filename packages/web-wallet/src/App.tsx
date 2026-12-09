@@ -38,7 +38,6 @@ import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
-import { SplitLandingScreen } from "./ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
@@ -50,9 +49,6 @@ import {
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { DepositRoute } from "./ui/deposit/DepositRoute/DepositRoute"
 import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
-import { PayWaysScreen } from "./ui/payDetails/PayWaysScreen/PayWaysScreen"
-import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
-import { SplitScreen } from "./ui/splits/SplitScreen/SplitScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
@@ -441,27 +437,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                               </Route>
                             </Route>
                           ))}
-                          {/* A split bill's link: a payer picks their share and pays it. */}
-                          {["split", "s"].map((path) => (
-                            <Route
-                              key={path}
-                              path={path}
-                              element={
-                                <SplitLandingScreen
-                                  node={services.node}
-                                  chainIdentity={
-                                    activeTab.pxeBoot.kind === "pxe"
-                                      ? activeTab.pxeBoot.identity
-                                      : undefined
-                                  }
-                                />
-                              }
-                            >
-                              <Route element={<BootHold />}>
-                                <Route index element={<OnboardingScreen embedded />} />
-                              </Route>
-                            </Route>
-                          ))}
                           {/* A donation link: public, and a visitor signs up from it. */}
                           <Route path="d" element={<DonateLanding />}>
                             <Route element={<BootHold />}>
@@ -551,9 +526,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             path={NON_CONTACT_REQUESTS_PATH}
                                             element={<NonContactRequestsScreen />}
                                           />
-                                          <Route path="pay-ways" element={<PayWaysScreen />} />
-                                          <Route path="splits/new" element={<SplitFormScreen />} />
-                                          <Route path="splits/:index" element={<SplitScreen />} />
                                         </Route>
                                         <Route path="connect" element={<ConnectReceiveScreen />} />
                                         <Route path="contacts/:idOrTag" element={<ContactRoute />}>

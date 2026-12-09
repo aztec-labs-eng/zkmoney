@@ -1,10 +1,4 @@
-import {
-  GradientInitialAvatar,
-  Icon,
-  Spinner,
-  TopNavIconButton,
-  avatarColors,
-} from "@obsidion/web-ds"
+import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
@@ -169,8 +163,6 @@ function EntryRow({
   onDismiss: (id: string) => void
 }) {
   const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
-  // A split share names its requester, and an owed one is paid from its row.
-  const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
   return (
     <div className="ww-notifications__item">
@@ -179,39 +171,18 @@ function EntryRow({
         className="zkm-btn-reset zkm-pressable ww-notifications__row"
         onClick={() => onOpen(entry)}
       >
-        {share ? (
-          <GradientInitialAvatar
-            name={share.contactTag}
-            colors={avatarColors(share.contactTag)}
-            size={44}
-          />
-        ) : (
-          <div className="zkm-avatar__disc zkm-activity-row__glyph">
-            <Icon name={ICON[entry.icon] ?? "bell"} size={20} color="#fff" />
-          </div>
-        )}
+        <div className="zkm-avatar__disc zkm-activity-row__glyph">
+          <Icon name={ICON[entry.icon] ?? "bell"} size={20} color="#fff" />
+        </div>
         <span className={styles.notificationsBody}>
           <span className="ww-notifications__title">{title}</span>
           <span className="ww-notifications__desc">{description}</span>
         </span>
-        {!share && (
-          <span className="ww-notifications__time">
-            {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs, today)}
-          </span>
-        )}
-        {!share && !entry.read && (
-          <span className="ww-notifications__dot" aria-label={copy.panel.unread} />
-        )}
+        <span className="ww-notifications__time">
+          {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs, today)}
+        </span>
+        {!entry.read && <span className="ww-notifications__dot" aria-label={copy.panel.unread} />}
       </button>
-      {share?.status === "pending" && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
-          onClick={() => onOpen(entry)}
-        >
-          {copy.splitShare.pay}
-        </button>
-      )}
       {/* Live rows have no dismiss: they leave when the work settles. */}
       {!entry.pending && (
         <button

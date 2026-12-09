@@ -181,21 +181,6 @@ function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): Ad
     : undefined
 }
 
-/**
- * Edge saves in Microsoft Password Manager unless the user picks Windows Hello in its prompt, so a
- * refusal of it on a row that admits Windows Hello names that pick.
- */
-function microsoftPasswordManagerAdvice(
-  aaguid: string | undefined,
-  localManagers: readonly LocalManager[] | undefined,
-  userAgent: UserAgentInfo | undefined,
-): Advice | undefined {
-  if (providerSlugFor(aaguid) !== "microsoft_password_manager") return undefined
-  return localManagers?.includes("windows_hello") && userAgent?.browserFamily === "edge"
-    ? { advice: "microsoftPasswordManager" }
-    : undefined
-}
-
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
 function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
   if (
@@ -301,10 +286,7 @@ export async function runPasskeyCreation(
       throw providerUnsupported(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         localManagers,
-        advice:
-          advice ??
-          samsungPassAdvice(route, created.aaguid) ??
-          microsoftPasswordManagerAdvice(created.aaguid, localManagers, options.userAgent),
+        advice: advice ?? samsungPassAdvice(route, created.aaguid),
         userAgent: options.userAgent,
       })
     }

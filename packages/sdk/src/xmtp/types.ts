@@ -85,11 +85,6 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
- *   - `request-paid-another-way` — a payer with no account says they paid with one of the
- *     requester's other ways to pay. A plain request reads paid at once; a split share waits for
- *     its requester to confirm it.
- *   - `request-deposit-address` — a payer with no account names the deposit address they were
- *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
@@ -121,27 +116,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
-    /** The payer's share of a split bill. A wallet that predates it drops it and shows a plain request. */
-    splitShare: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal("request-declined"),
     requestId: PaymentRequestIdSchema,
     networkId: z.string().min(1),
-  }),
-  z.object({
-    kind: z.literal("request-paid-another-way"),
-    requestId: PaymentRequestIdSchema,
-    networkId: z.string().min(1),
-    /** The id, in the requester's pay-details record, of the way the payer used. */
-    method: z.number().int().min(1).max(255),
-  }),
-  z.object({
-    kind: z.literal("request-deposit-address"),
-    requestId: PaymentRequestIdSchema,
-    networkId: z.string().min(1),
-    /** The L1 deposit address the payer was shown. */
-    sipaAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   }),
 ])
 

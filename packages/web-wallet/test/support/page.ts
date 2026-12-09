@@ -411,8 +411,6 @@ export function testPage(
     notificationsOpen: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
-    splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
-    payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),

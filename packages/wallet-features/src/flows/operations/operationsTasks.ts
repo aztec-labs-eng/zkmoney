@@ -10,13 +10,11 @@ import {
   task,
   type BackupRotations,
   type Operations,
-  type PayDetailsStore,
   type Prover,
   type ProvingProgress,
   type ReadonlyStore,
   type Service,
   type SessionCore,
-  type Splits,
   type Task,
   type Withdrawals,
 } from "@obsidion/front-core/headless"
@@ -41,21 +39,16 @@ export interface OperationsPage {
   now: () => number
 }
 
-/**
- * The session's withdrawals and its operations, and a signed-in session's backup rotations, splits
- * and pay details.
- */
+/** The session's withdrawals, its operations, and a signed-in session's backup rotations. */
 interface Stores {
   withdrawals: Withdrawals
   operations: Operations
   backupRotations: Pick<BackupRotations, "view"> | null
-  splits: Pick<Splits, "view"> | null
-  payDetails: Pick<PayDetailsStore, "view"> | null
 }
 
 /** Builds a session's operation tasks over its core and its page's prover, clock and active time. */
 export function operationsWork(core: SessionCore, page: OperationsPage): OperationsWork {
-  const { deps, withdrawals, operations, backupRotations, splits, payDetails } = core
+  const { deps, withdrawals, operations, backupRotations } = core
   const { wallet } = deps
   return {
     provingMarks: provingMarks(page.prover.progress, operations),
@@ -65,8 +58,6 @@ export function operationsWork(core: SessionCore, page: OperationsPage): Operati
       withdrawals,
       operations,
       backupRotations,
-      splits,
-      payDetails,
       activeSince: () => page.activeSince.get(),
       now: page.now,
     }),
@@ -133,16 +124,15 @@ export function interruptedSweep({
  * End what an earlier tab left before submit: every operation, and the session's withdrawals.
  * One tab runs the wallet and this one starts nothing before `activeSince`, when it became the
  * active tab, so a record that started by then and holds no hash can never be sent. A flow saves
- * its hash on its operation and its own record in one write, so the two never disagree. The
- * operations a record still names outlive retention: {@link namedOperations}. Every one does while
- * those records fail to read.
+ * its hash on its operation and its own record in one write, so the two never disagree. An
+ * operation a backup move send still names outlives retention, since the move reads the send's
+ * fate by its hash until a checkpoint holds it; every one does while the rotations fail to read.
  */
 export async function recoverInterrupted(
-  stores: Stores,
+  { withdrawals, operations, backupRotations }: Stores,
   activeSince: number,
   now: number,
 ): Promise<void> {
-  const { withdrawals, operations } = stores
   // A store that did not open is not empty, so nothing is failed until a later boot reads it.
   if (
     !(await bestEffort(
@@ -151,35 +141,18 @@ export async function recoverInterrupted(
     ))
   )
     return
-  const named = await bestEffort("unknown", namedOperations(stores))
-  // Records that did not read may name any operation, so every one past retention stays.
+  const named = backupRotations
+    ? await bestEffort(
+        "unknown",
+        loadRecords(backupRotations.view).then(
+          (records) => new Set(records.flatMap(sendOperations)),
+        ),
+      )
+    : new Set<string>()
+  // Rotations that did not read may name any operation, so every one past retention stays.
   const held = named ? (operationId: string) => named.has(operationId) : () => true
   await Promise.all([
     bestEffort("storage.unavailable", operations.sweep(activeSince, now, held)),
     bestEffort("storage.unavailable", withdrawals.failInterrupted(now, now - activeSince)),
   ])
-}
-
-/**
- * The operations a record still needs past retention. A backup move reads its send's fate by its
- * hash until a checkpoint holds it. A split or the pay details whose publish failed are published
- * again by their Task, which finds the failure by that operation.
- */
-async function namedOperations({
-  operations,
-  backupRotations,
-  splits,
-  payDetails,
-}: Stores): Promise<Set<string>> {
-  const [records, rotations, splitRecords, details] = await Promise.all([
-    loadRecords(operations.view),
-    backupRotations ? loadRecords(backupRotations.view) : [],
-    splits ? loadRecords(splits.view) : [],
-    payDetails ? loadRecords(payDetails.view) : [],
-  ])
-  const failed = new Set(records.filter((r) => r.state === "failed").map((r) => r.operationId))
-  const unpublished = [...splitRecords, ...details].flatMap(({ operationId }) =>
-    operationId && failed.has(operationId) ? [operationId] : [],
-  )
-  return new Set([...rotations.flatMap(sendOperations), ...unpublished])
 }

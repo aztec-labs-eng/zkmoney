@@ -5,7 +5,6 @@ import {
   type Feed,
   type FeedItem,
 } from "@obsidion/front-core/headless"
-import type { LinkShareRoute } from "../splits/splitLanding"
 
 /** A transfer or a created link: the items a transaction row shows. */
 type RowItem = Extract<FeedItem, { kind: "tx" | "link" }>
@@ -37,11 +36,8 @@ export type DetailTarget =
   /** A bridge-in from another chain, by origin hash. */
   | { kind: "bridgeIn"; id: string }
 
-/**
- * What a just-created paylink, a tapped notification, or a split's link for a signed-in payer puts
- * in router state.
- */
-export interface RouterState extends Partial<LinkShareRoute> {
+/** What a just-created paylink or a tapped notification puts in router state. */
+export interface RouterState {
   openTxHash?: string
   /** A creator paylink row by its claim URL: the key a row has before its tx hash. */
   openPaylink?: string

@@ -85,54 +85,21 @@ export interface WebXmtpClientOptions {
   signal?: AbortSignal
 }
 
-/** An EOA as an XMTP signer: the wallet's bootstrap EOA, or a throwaway key nobody keeps. */
-export function eoaXmtpSigner(eoa: PrivateKeyAccount): {
+/** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
+export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): {
   signer: Signer
   identifier: Identifier
 } {
   const identifier: Identifier = {
-    identifier: eoa.address,
+    identifier: bootstrap.address,
     identifierKind: IdentifierKind.Ethereum,
   }
   const signer: Signer = {
     type: "EOA",
     getIdentifier: () => identifier,
-    signMessage: async (message: string) => hexToBytes(await eoa.signMessage({ message })),
+    signMessage: async (message: string) => hexToBytes(await bootstrap.signMessage({ message })),
   }
   return { signer, identifier }
-}
-
-/** Which of `addresses` `client` can message, keyed as the SDK returns them. */
-export async function canMessageOn(
-  client: NativeClient,
-  addresses: string[],
-): Promise<Record<string, boolean>> {
-  const identifiers: Identifier[] = addresses.map((address) => ({
-    identifier: address,
-    identifierKind: IdentifierKind.Ethereum,
-  }))
-  return Object.fromEntries(await client.canMessage(identifiers))
-}
-
-/**
- * Opens (or finds) `client`'s DM with `peerAddress` and sends `content` encoded by `codec`;
- * resolves to the XMTP message id. browser-sdk v7 sends pre-encoded content: the shared codec
- * produces the wire bytes.
- */
-export async function sendEncoded<T>(
-  client: NativeClient,
-  peerAddress: string,
-  codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
-  content: T,
-): Promise<string> {
-  const dm = await client.conversations.createDmWithIdentifier({
-    identifier: peerAddress,
-    identifierKind: IdentifierKind.Ethereum,
-  })
-  const encoded = codec.encode(content)
-  return dm.send(encoded as Parameters<typeof dm.send>[0], {
-    shouldPush: codec.shouldPush(content),
-  })
 }
 
 /**
@@ -296,7 +263,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       )
     }
     const bootstrap = deriveBootstrapKey(options.msk)
-    const { signer, identifier } = eoaXmtpSigner(bootstrap)
+    const { signer, identifier } = bootstrapXmtpSigner(bootstrap)
     const clientOptions = {
       env: options.env,
       dbEncryptionKey: options.dbEncryptionKey,
@@ -410,11 +377,15 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─
 
   async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
-    return canMessageOn(this.client, addresses)
+    const identifiers: Identifier[] = addresses.map((address) => ({
+      identifier: address,
+      identifierKind: IdentifierKind.Ethereum,
+    }))
+    return Object.fromEntries(await this.client.canMessage(identifiers))
   }
 
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
-    return sendEncoded(this.client, peerAddress, webPaymentRequestCodec, content)
+    return this.sendEncoded(peerAddress, webPaymentRequestCodec, content)
   }
 
   async sendConnectBack(
@@ -425,13 +396,29 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     if (!(reachability[peerXmtp.toLowerCase()] === true || reachability[peerXmtp] === true)) {
       return { ok: false, reason: "recipient-not-reachable" }
     }
-    await sendEncoded(
-      this.client,
+    await this.sendEncoded(
       peerXmtp,
       webConnectBackCodec,
       buildConnectBack({ version: content.version, uuid: content.uuid, tag: content.tag }),
     )
     return { ok: true }
+  }
+
+  /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.
+   *  browser-sdk v7 sends pre-encoded content — the shared codec produces the wire bytes. */
+  private async sendEncoded<T>(
+    peerAddress: string,
+    codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
+    content: T,
+  ): Promise<string> {
+    const dm = await this.client.conversations.createDmWithIdentifier({
+      identifier: peerAddress,
+      identifierKind: IdentifierKind.Ethereum,
+    })
+    const encoded = codec.encode(content)
+    return dm.send(encoded as Parameters<typeof dm.send>[0], {
+      shouldPush: codec.shouldPush(content),
+    })
   }
 
   // ── Device sync (front-core `DeviceSyncPort`) ─────────────────────────────

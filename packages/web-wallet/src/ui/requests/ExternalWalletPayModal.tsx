@@ -264,13 +264,18 @@ export function ExternalWalletPayModal({
   // Another chain bridges in what lands as the request's token; a fixed amount is paid on the L1.
   const routes = bridge && bridgeIn && !bridgeMode && !fixed ? bridgeRoutes(bridge, [token]) : []
 
-  const figure = total || amountDisplay
   const summary = (
     <div className="ww-paylink-summary">
       <span className="ww-paylink-summary__label">
         {fmt(payCopy.summaryLabel, { tag: packet.requesterTag })}
       </span>
-      {figure && <span className="ww-paylink-summary__amount">{usdBalance(figure)}</span>}
+      <span
+        className={`ww-paylink-summary__amount${
+          amountDisplay ? "" : " ww-paylink-summary__amount--open"
+        }`}
+      >
+        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : payCopy.anyAmount}
+      </span>
       {total && (
         <span className="ww-paylink-summary__note" data-testid="request-fee">
           {fmt(payCopy.feeIncluded, { fee: tokenFigure(fee, token.symbol) })}

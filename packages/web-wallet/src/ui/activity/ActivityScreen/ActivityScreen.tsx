@@ -28,9 +28,6 @@ import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/Activ
 import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"
 import { ActivityListSkeleton } from "../../parts/Skeletons"
-import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
-import { withSplitEntries } from "@obsidion/wallet-features/splits/splitFeed"
-import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 
@@ -89,9 +86,7 @@ export function ActivityScreen() {
 function Activity({ pages }: { pages: TransferPages }) {
   const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
-  const session = useSession()
-  const { transfers, reads, page: sessionPage } = session
-  const splits = useSplits(session).records
+  const { transfers, reads, page: sessionPage } = useSession()
   const today = useStore(sessionPage.wallClock, localDay)
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
@@ -107,16 +102,14 @@ function Activity({ pages }: { pages: TransferPages }) {
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
-    : groupByDay(withSplitEntries(selectActivity(items, filter), splits), today).map(
-        ([label, items]) => [
-          label,
-          items.map((item) => (
-            <Fragment key={item.id}>
-              {item.kind === "split" ? <SplitRow entry={item} /> : <ActivityRow item={item} />}
-            </Fragment>
-          )),
-        ],
-      )
+    : groupByDay(selectActivity(items, filter), today).map(([label, items]) => [
+        label,
+        items.map((item) => (
+          <Fragment key={item.id}>
+            <ActivityRow item={item} />
+          </Fragment>
+        )),
+      ])
 
   return (
     <div className="ww-panel">

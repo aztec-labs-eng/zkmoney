@@ -15,7 +15,7 @@
     "rollupVersion": "679261766"
   },
   "holdingCopy": {
-    "fea-sky-0468b991": {
+    "fea-sky-mig-v6-4": {
       "rateName": "Sky Savings Rate",
       "yieldFrom": "Sky Savings Rate, set by Sky governance",
       "moveBack": "Any time",
@@ -47,6 +47,7 @@
     "allowUnprofitableRelayer": true,
     "sharedSeeds": true,
     "nightly": {
+      "branch": "main",
       "features": ["sky", "multistep"]
     },
     "l1ObserverTokenSymbols": ["TST", "sUSDS"],

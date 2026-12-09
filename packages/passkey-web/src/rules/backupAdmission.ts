@@ -8,7 +8,7 @@ import type {
 } from "../ceremony/passkeyCeremony.js"
 import { preferredSlot } from "./evidence.js"
 import { providerAllowed, providerNameFor, providerSlugFor } from "./passkeyProviders.js"
-import type { PasskeyProvider } from "@obsidion/core/passkeyTelemetry"
+import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
 import {
   type OsFamily,
   type UserAgentInfo,

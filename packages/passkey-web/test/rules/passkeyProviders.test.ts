@@ -31,7 +31,6 @@ import {
 import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
-const MICROSOFT_PASSWORD_MANAGER = "d3452668-01fd-4c12-926c-83a4204853aa"
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
 const A_KEY = [...SECURITY_KEY_AAGUIDS][0]!
@@ -399,8 +398,6 @@ describe("isNonDiscoverable", () => {
 describe("providerSlugFor", () => {
   it("counts each named provider under its slug", () => {
     expect(providerSlugFor(APPLE_ICLOUD_AAGUID.toUpperCase())).toBe("icloud_keychain")
-    expect(providerSlugFor(BRAVE)).toBe("chromium_profile")
-    expect(providerSlugFor(MICROSOFT_PASSWORD_MANAGER)).toBe("microsoft_password_manager")
   })
 
   it("counts each Ledger and Trezor under its own slug, and every other measured key as a YubiKey", () => {
@@ -417,7 +414,8 @@ describe("providerSlugFor", () => {
     expect(providerSlugFor("unknown")).toBe("unknown")
   })
 
-  it("counts an id it cannot name as another provider", () => {
+  it("counts an id it cannot name, or names without a slug, as another provider", () => {
     expect(providerSlugFor(UNMEASURED)).toBe("other")
+    expect(providerSlugFor(BRAVE)).toBe("other")
   })
 })

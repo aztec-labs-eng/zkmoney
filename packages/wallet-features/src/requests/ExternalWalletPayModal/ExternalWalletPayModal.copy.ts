@@ -20,6 +20,7 @@ export default {
   },
   capacityDetail: "To fit current capacity, send at most {amount}.",
   summaryLabel: "Pay @{tag}",
+  anyAmount: "Any amount",
   feeIncluded: "Includes a {fee} deposit fee",
   expired: "This link has expired. Ask @{tag} for a new one.",
   sent: "Payment sent. @{tag} receives it once Ethereum confirms it.",

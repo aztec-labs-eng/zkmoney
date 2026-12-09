@@ -167,13 +167,9 @@ describe("laptopCreationFor", () => {
   })
 
   it("offers another Chromium on Windows 11 Windows Hello and the extensions, with the Chrome tip", () => {
-    for (const brand of [brave, chromium]) {
+    for (const brand of [edge, brave, chromium]) {
       expect(laptopCreationFor(windows(brand))).toEqual(helloOn())
     }
-  })
-
-  it("marks Edge on Windows 11, whose prompt also offers Microsoft Password Manager", () => {
-    expect(laptopCreationFor(windows(edge))).toEqual({ ...helloOn(), edge: true })
   })
 
   it("keeps Windows Hello off another Chromium on Windows 10 or without hints, with no Windows 10 mark", () => {
@@ -351,10 +347,7 @@ describe("laptopCreationFor", () => {
     it("names in a Chrome tip only what that system's Chrome row still admits", () => {
       const noGpm = (key: "windowsChrome" | "linuxChrome" | "macChrome") =>
         withdrawing({ [key]: ["gpm"] })
-      expect(laptopCreationFor(windows(edge), noGpm("windowsChrome"))).toEqual({
-        ...helloOn(false),
-        edge: true,
-      })
+      expect(laptopCreationFor(windows(edge), noGpm("windowsChrome"))).toEqual(helloOn(false))
       expect(laptopCreationFor(windows(edge, "10.0.0"), noGpm("windowsChrome"))).toEqual(
         extensionsOn("windows", [], false),
       )
@@ -402,12 +395,7 @@ describe("laptopCreationFor", () => {
           windows(edge),
           withdrawing({ windowsEdgeBrave: ["1password", "proton"] }),
         ),
-      ).toEqual({
-        ...helloOn(),
-        managers: ["windows_hello"],
-        withdrawn: ["1password", "proton"],
-        edge: true,
-      })
+      ).toEqual({ ...helloOn(), managers: ["windows_hello"], withdrawn: ["1password", "proton"] })
       expect(
         laptopCreationFor(
           mac("14.6", edge),

@@ -1,75 +1,95 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { parseBridgeGadgets, readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
-import {
-  type BridgeBody,
-  bridgeUnit,
-  publishBridgeFacts,
-  readBridge,
-  unchangedBridge,
-} from '../bridge/bridge_receipt.js';
+import { readBridge } from '../bridge/bridge_receipt.js';
 import type { OxideBridge } from '../bridge/bridges_file.js';
 import { findClaimFpcSeed, readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
-import { bridgeInputs, withdrawalSubsidyPricing } from '../bridge/prepare_bridge_inputs.js';
+import {
+  bridgeGadgetFields,
+  deploymentSeedBytes,
+  parseSeedDocument,
+  parseSeedFile,
+  seedsDirectory,
+  withBridgeFactory,
+} from '../bridge/parse_bridge_seed.js';
+import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { forwardingTableBeneficiary } from '../forwarding_table/forwarding_table.js';
-import { environmentsDirectory } from '../lib/commands.js';
-import { anchorSha256, unitDirectory } from '../lib/unit_record.js';
 import { addBridge, bridgeCandidate, hex, memoryStore } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
-const seeds = path.join(environmentsDirectory(), 'deployments/seeds');
-const readGadgets = (environment: string, file: string) =>
-  JSON.parse(readFileSync(path.join(seeds, environment, 'bridge-gadgets', file), 'utf8')) as Json & { pricing: Json };
+const readSeed = (environment: string, file: string) =>
+  JSON.parse(readFileSync(path.join(seedsDirectory(), environment, 'bridges', file), 'utf8')) as Json & {
+    deployment: Json;
+    policies: { pricing: Json };
+  };
+const unpriced = {
+  withdrawalSubsidyStartPriceWei: '0',
+  stablecoinWithdrawalSubsidyStartPriceWei: '0',
+  refundSubsidyStartPriceWei: '0',
+  maxSubsidyPerWithdrawal: '0',
+  maxSubsidyPerStablecoinWithdrawal: '0',
+  maxSubsidyPerRefund: '0',
+  subsidyPerProverClaim: '0',
+};
 
-test('every bridge gadgets seed parses to its own values', () => {
-  const environments = readdirSync(seeds).filter(environment =>
-    existsSync(path.join(seeds, environment, 'bridge-gadgets')),
-  );
-  assert.deepEqual(environments.sort(), ['devnext', 'v6-dev', 'v6-prod', 'v6-staging']);
-  for (const environment of environments)
-    for (const file of readdirSync(path.join(seeds, environment, 'bridge-gadgets')))
-      assert.deepEqual(parseBridgeGadgets(readGadgets(environment, file)), readGadgets(environment, file), file);
+test('every v6 bridge seed of Oxide parses to its own values and publishes the deployment bytes that it names', () => {
+  for (const environment of ['v6-dev', 'v6-staging', 'v6-prod'])
+    for (const file of readdirSync(path.join(seedsDirectory(), environment, 'bridges'))) {
+      const { claimFpc: _, ...seed } = readSeed(environment, file);
+      const parsed = parseSeedFile(readSeed(environment, file));
+      // The deployer reads neither a deposit policy nor Oxide's ClaimFPC, and a pricing field that a seed leaves out
+      // pays nothing.
+      assert.deepEqual(
+        parsed,
+        { ...seed, policies: { pricing: { ...unpriced, ...seed.policies.pricing } } },
+        `${environment} ${file}`,
+      );
+      // The published bytes, whose hash is fixed for the bridge, are the seed's deployment with the run's factory.
+      const deployment = Object.entries(seed.deployment);
+      deployment.splice(2, 0, ['bridgeFactory', 'bfc-v6']);
+      assert.equal(
+        deploymentSeedBytes(withBridgeFactory(parsed, 'bfc-v6')).toString(),
+        `${JSON.stringify(Object.fromEntries(deployment), null, 2)}\n`,
+        `${environment} ${file}`,
+      );
+    }
 });
 
-test('a bridge gadgets seed holds exactly the settings that the deployer reads', () => {
-  const dai = readGadgets('v6-prod', 'brg-dai-v6.json');
-  const { maxSubsidyPerRefund: _, ...incomplete } = dai.pricing;
-  const cases: [Json, RegExp][] = [
-    [{ ...dai, token: {} }, /bridge gadgets seed must contain exactly/],
-    [{ ...dai, pricing: incomplete }, /pricing must contain exactly/],
-    [{ ...dai, pricing: { ...dai.pricing, subsidyPerProverClaim: '0' } }, /pricing must contain exactly/],
-    [{ ...dai, pricing: { ...dai.pricing, maxSubsidyPerRefund: '-1' } }, /maxSubsidyPerRefund/],
-    [{ ...dai, withdrawalSubsidyEnabled: 'true' }, /invalid withdrawalSubsidyEnabled/],
-    [{ ...dai, withdrawalFee: 'PENDING_WITHDRAWAL_FEE' }, /withdrawalFee/],
-  ];
-  for (const [seed, error] of cases) assert.throws(() => parseBridgeGadgets(seed), error);
-});
-
-test('zk.money deploys no gadgets for a bridge without a gadgets seed, such as the WETH bridge', () => {
-  assert.throws(() => readBridgeGadgets('v6-prod', 'brg-weth-v6'), /missing checked-in bridge gadgets seed/);
+test("the WETH bridge has no ClaimFPC seed, and Oxide's seed of it no withdrawal executor fields and no subsidy pricing", () => {
+  const weth = withBridgeFactory(parseSeedFile(readSeed('v6-prod', 'brg-weth-v6.json')), 'bfc-v6');
   assert.equal(findClaimFpcSeed('v6-prod', 'brg-weth-v6'), null);
+  assert.deepEqual(weth.policies.pricing, unpriced);
+  assert.throws(
+    () => bridgeGadgetFields(weth.deployment, 'brg-weth-v6'),
+    /the seed of bridge brg-weth-v6 has no withdrawal executor fields/,
+  );
 });
 
-test('with the withdrawal subsidy off, both withdrawal subsidies pay nothing', () => {
-  const gadgets = readBridgeGadgets('v6-prod', 'brg-dai-v6');
-  const zero = { startPriceWei: '0', maxSubsidy: '0' };
-  assert.deepEqual(withdrawalSubsidyPricing({ ...gadgets, withdrawalSubsidyEnabled: false }), {
-    withdrawalFlowPricing: [zero, zero, zero, zero],
-    stablecoinWithdrawalPricing: zero,
-  });
-  assert.deepEqual(withdrawalSubsidyPricing(gadgets).stablecoinWithdrawalPricing, {
-    startPriceWei: gadgets.pricing.stablecoinWithdrawalSubsidyStartPriceWei,
-    maxSubsidy: gadgets.pricing.maxSubsidyPerStablecoinWithdrawal,
-  });
+test('a bridge seed carries only the sections, policies, pricing and gadget fields that the deployer knows', () => {
+  const dai = readSeed('v6-prod', 'brg-dai-v6.json');
+  const pricing = dai.policies.pricing;
+  const cases: [Json, RegExp][] = [
+    [{ ...dai, fees: {} }, /must contain deployment, policies and token, and can contain claimFpc/],
+    [{ ...dai, policies: { pricing, rewards: {} } }, /policies must contain pricing, and can contain deposits/],
+    [{ ...dai, policies: {} }, /policies must contain pricing, and can contain deposits/],
+    [
+      { ...dai, policies: { pricing: { ...pricing, depositFee: '1' } } },
+      /policies.pricing has unexpected fields: depositFee/,
+    ],
+    [{ ...dai, policies: { pricing: { ...pricing, maxSubsidyPerRefund: '-1' } } }, /maxSubsidyPerRefund/],
+    [{ ...dai, deployment: { ...dai.deployment, withdrawalFee: undefined } }, /must have all of .* or none/],
+  ];
+  for (const [seed, error] of cases) assert.throws(() => parseSeedFile(JSON.parse(JSON.stringify(seed))), error);
 });
 
 test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executors pay the fees' jar", async t => {
-  const gadgets = readBridgeGadgets('v6-prod', 'brg-dai-v6');
+  const seed = readSeed('v6-prod', 'brg-dai-v6.json');
+  const document = parseSeedDocument({ ...seed, deployment: { ...seed.deployment, bridgeFactory: 'bfc-v6' } });
+  const deployment = document.deployment;
   // A fake `cast` answers the decimals of the underlying token.
   const directory = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-bridge-inputs-'));
   const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
@@ -89,20 +109,21 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
     chainId: 1,
     registryAddress: hex('2', 40),
     registryCodeHash: hex('3', 64),
-    rollupVersion: '2070860440',
+    rollupVersion: deployment.rollupVersion,
     rollup: hex('4', 40),
     portalOwner: hex('5', 40),
   };
   const oxide = {
-    underlying: '0x6b175474e89094c44da98b954eedeac495271d0f',
-    underlyingCodeHash: hex('1', 64),
+    underlying: deployment.underlyingAddress,
+    underlyingCodeHash: deployment.underlyingCodeHash,
     portal: hex('6', 40),
     portalCodeHash: hex('7', 64),
     l2Token: hex('8', 64),
+    l2TokenImmutables: { maxNoteAmount: deployment.txAmountCap },
   } as unknown as OxideBridge;
   const jar = hex('9', 40);
   const inputs = (claimFpc: ReturnType<typeof findClaimFpcSeed>) =>
-    bridgeInputs('v6-prod', 'brg-dai-v6', common, oxide, memoryStore('v6-prod'), jar, gadgets, claimFpc);
+    bridgeInputs('v6-prod', 'brg-dai-v6', 'bfc-v6', common, oxide, memoryStore('v6-prod'), jar, document, claimFpc);
   const funded = await inputs(readClaimFpcSeed('v6-prod', 'brg-dai-v6'));
   const unfunded = await inputs(null);
   assert.match(funded.fpcFunder!, /^0x[0-9a-fA-F]{40}$/);
@@ -110,10 +131,6 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
   assert.equal(unfunded.variables.fpcBeneficiary, null);
   assert.equal(unfunded.evidence.claimFpc, null);
   assert.equal(unfunded.evidence.fpcFunder, null);
-  // The bridge's token and its code hash are the ones that the bridges file lists, in its case.
-  assert.equal(funded.variables.underlyingAddress, oxide.underlying);
-  assert.equal(funded.variables.underlyingCodeHash, oxide.underlyingCodeHash);
-  assert.equal(funded.variables.plainWithdrawalExecutorFee, gadgets.withdrawalFee);
   // The executors pay the jar either way, so they keep the runtimes of the bridge with a funder.
   assert.equal(unfunded.evidence.withdrawalFeeBeneficiary, jar);
   assert.deepEqual(unfunded.evidence.pins, funded.evidence.pins);
@@ -122,6 +139,25 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
   // A new forwarding table's first beneficiary is the funder of its beneficiary row's bridge.
   assert.equal(forwardingTableBeneficiary(funded), funded.fpcFunder!.toLowerCase());
   assert.throws(() => forwardingTableBeneficiary(unfunded), /bridge brg-dai-v6 has no FPC funder/);
+});
+
+test('a missing pricing field is "0", unless the seed turns the withdrawal subsidy on', () => {
+  const weth = readSeed('v6-prod', 'brg-weth-v6.json');
+  const partial = parseSeedFile({ ...weth, policies: { pricing: { maxSubsidyPerRefund: '5' } } });
+  assert.deepEqual(partial.policies.pricing, { ...unpriced, maxSubsidyPerRefund: '5' });
+  const dai = readSeed('v6-prod', 'brg-dai-v6.json');
+  assert.equal(dai.deployment.withdrawalSubsidyEnabled, true);
+  const { maxSubsidyPerRefund: _, ...incomplete } = dai.policies.pricing;
+  assert.throws(
+    () => parseSeedFile({ ...dai, policies: { ...dai.policies, pricing: incomplete } }),
+    /withdrawal subsidy on misses maxSubsidyPerRefund/,
+  );
+  // With the subsidy off, a seed that keeps the gadget fields may still leave pricing fields out.
+  const off = { ...dai, deployment: { ...dai.deployment, withdrawalSubsidyEnabled: false } };
+  assert.equal(
+    parseSeedFile({ ...off, policies: { ...dai.policies, pricing: incomplete } }).policies.pricing.maxSubsidyPerRefund,
+    '0',
+  );
 });
 
 test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them', () => {
@@ -145,46 +181,4 @@ test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or
       /has an FPC funder, its ClaimFPC and its creation proof, or none of them/,
       id,
     );
-});
-
-// The current revisions of three bridges, as dev, staging and prod hold them: their fixed values and anchors include
-// the seed of Oxide that their first revision republished.
-const receipts = [
-  ['v6-dev', 'brg-dai-globals', 'efee1c08b1205e078c9ad71f9a5efb72f9e825195f3dd21801a9a504ada6eb6d'],
-  ['v6-staging', 'brg-tst-v6b', 'aa8b2c365eccebe0be9ad8ab1a83d16f440bfc76b722263e90af56e271d3bfbf'],
-  ['v6-prod', 'brg-dai-v6', 'a971934751dd7b025277e35f01e1830a8cfd722307761615ba3d8537fe8d4760'],
-] as const;
-
-test('a bridge whose receipt holds a republished seed keeps it, so a run needs no new bridge ID', () => {
-  for (const [environment, id, sha256] of receipts) {
-    const store = memoryStore(environment);
-    const bytes = readFileSync(new URL(`fixtures/receipts/${environment}-${id}.json`, import.meta.url));
-    const ref = store.addBytes(unitDirectory('bridge', id), bytes);
-    assert.equal(ref.sha256, sha256);
-    store.setCurrent(unitDirectory('bridge', id), ref);
-    const current = readBridge(store, ref);
-    assert.ok(current.seed, `${id} has a seed`);
-    const { anchorSha256: anchor, seed } = current;
-    // A run's facts: the same bridge and gadgets, with no seed.
-    const body = Object.fromEntries(
-      Object.entries(current).filter(
-        ([key]) =>
-          !['kind', 'id', 'environment', 'stage', 'anchorSha256', 'previous', 'requires', 'seed'].includes(key),
-      ),
-    ) as unknown as BridgeBody;
-    assert.notEqual(anchorSha256(bridgeUnit, body, {}), anchor, 'without the seed, the anchor would change');
-    // The run verifies the same facts again, so it publishes nothing.
-    assert.deepEqual(unchangedBridge(store, id, body), ref);
-    // A run that deploys another withdrawal executor publishes a revision with the same seed and anchor.
-    const moved = { ...body, plainWithdrawalExecutor: hex('d', 40) };
-    const next = readBridge(store, publishBridgeFacts(store, id, moved));
-    assert.deepEqual(next.previous, ref);
-    assert.deepEqual(next.seed, seed);
-    assert.equal(next.anchorSha256, anchor);
-    assert.equal(next.plainWithdrawalExecutor, hex('d', 40));
-    // A bridge first recorded now has no seed.
-    const fresh = readBridge(store, publishBridgeFacts(store, `${id}-new`, body));
-    assert.equal(fresh.seed, undefined);
-    assert.equal(fresh.anchorSha256, anchorSha256(bridgeUnit, body, {}));
-  }
 });

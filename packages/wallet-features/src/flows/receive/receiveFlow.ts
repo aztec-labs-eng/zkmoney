@@ -87,22 +87,13 @@ export function openReceiveFlow(
     session,
     demo,
     request,
-    from,
-  }: {
-    session: ReceiveSession
-    demo?: ReceiveDemo
-    request: RequestContact
-    /** The form as Receive was left with it, such as for Other ways to pay, to show again. */
-    from?: Pick<ReceiveScreenState, "amount" | "note">
-  },
+  }: { session: ReceiveSession; demo?: ReceiveDemo; request: RequestContact },
   latest: () => ReceiveInputs,
 ): ReceiveFlow {
   const work = session.receiveCode
   if (!work) throw new WalletError("wallet.notReady", "no account session")
   const { visits } = work
-  const screen = memoryStore<ReceiveScreenState>(
-    from ? { ...RECEIVE_SCREEN, amount: from.amount, note: from.note } : RECEIVE_SCREEN,
-  )
+  const screen = memoryStore(RECEIVE_SCREEN)
   const dispatch = (event: ReceiveScreenEvent) =>
     screen.set(receiveScreenTransition(screen.get(), event))
   /** The dev demo's stand-in for the wallet's code, once loaded. */

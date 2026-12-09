@@ -26,8 +26,6 @@ export type OxideBridge = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  // The Portal's transaction cap, which is also the L2 token's largest note (`l2TokenImmutables.maxNoteAmount`).
-  txAmountCap: string;
   proverSubsidy: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
@@ -107,7 +105,6 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
     const key = stringField(bridge.key, what(`bridges[${index}].key`), /^[a-z0-9]{1,12}$/);
     requireValue(!(key in bridges), `${deploymentId} lists bridge key ${key} twice`);
     const field = (name: string, pattern: RegExp) => stringField(bridge[name], what(`${key} ${name}`), pattern);
-    const l2TokenImmutables = record(bridge.l2TokenImmutables, what(`${key} l2TokenImmutables`));
     bridges[key] = {
       key,
       bridgeId: parseUnitId('bridge', bridge.bridgeId, what(`${key} bridgeId`)),
@@ -117,8 +114,7 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
       portal: getAddress(field('portal', address)),
       portalCodeHash: field('portalCodeHash', bytes32),
       l2Token: field('l2Token', bytes32),
-      l2TokenImmutables,
-      txAmountCap: stringField(l2TokenImmutables.maxNoteAmount, what(`${key} maxNoteAmount`), decimal),
+      l2TokenImmutables: record(bridge.l2TokenImmutables, what(`${key} l2TokenImmutables`)),
       proverSubsidy: field('proverSubsidy', address),
       firstProverProofSubmitter: field('firstProverProofSubmitter', address),
       frozenNotesRefundVerifier: field('frozenNotesRefundVerifier', address),

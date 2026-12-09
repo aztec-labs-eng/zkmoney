@@ -163,7 +163,6 @@ describe("nativePasskeyLock", () => {
       "link.html",
       "pay.html",
       "request.html",
-      "split.html",
     ])
     for (const html of pages.values()) {
       const where = placement(html)

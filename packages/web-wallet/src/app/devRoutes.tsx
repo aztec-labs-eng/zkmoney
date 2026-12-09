@@ -16,7 +16,6 @@ import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
-import { SplitLandingScreen } from "../ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
 import { onboardingMockLinks } from "./onboardingMockLinks"
 import copy from "./devRoutes.copy"
@@ -33,7 +32,6 @@ interface MockListing {
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
 const PAY = "Pay a request"
-const SPLIT = "Pay a split"
 
 const DEPOSIT_MOCKS = {
   "landing-empty": { group: "Landing", about: "New address only, no saved wallets" },
@@ -212,7 +210,6 @@ const PAY_MOCKS = {
     group: PAY,
     about: "The pay flow: network and coin, then the address or a wallet",
   },
-  "pay-ways": { group: PAY, about: "Names a bank account and Revolut: Other ways to pay" },
   "pay-unresolved": { group: PAY, about: "A payment may already be on its way: Pay again" },
   "pay-bridge-amount": { group: PAY, about: "Bridge amount: $26 from Base" },
   "pay-bridge-review": { group: PAY, about: "Review before approving" },
@@ -222,11 +219,6 @@ const PAY_MOCKS = {
   "pay-bridge-failed": { group: PAY, about: "The bridge didn't go through: Try again" },
   "pay-bridge-expired": { group: PAY, about: "Expired before it filled: Try again" },
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
-  "split": { group: SPLIT, about: "Same amounts, an open place, two paid (try ?tag=)" },
-  "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
-  "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
-  "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
-  "split-mine": { group: SPLIT, about: "Signed in, with a share in your name: Home pays it" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
@@ -319,24 +311,7 @@ export function DevMock({
   if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
-  if (screens.split)
-    return (
-      <SplitLandingScreen
-        node={node}
-        chainIdentity={screens.split.chainIdentity}
-        seed={screens.split.seed}
-        account={!!screens.split.account}
-        reports={screens.split.reports}
-      />
-    )
-  return (
-    <RequestLandingScreen
-      node={node}
-      chainIdentity={chainIdentity}
-      start={screens.pay}
-      reports={screens.payReports}
-    />
-  )
+  return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 
 /** A link to every mock of `area`. */

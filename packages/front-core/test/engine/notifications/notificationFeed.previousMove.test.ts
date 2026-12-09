@@ -23,7 +23,6 @@ const sources = (previousMove?: PreviousMove): NotificationSources => ({
   moves: [],
   processing: new Map(),
   registrations: [],
-  requests: [],
   operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...(previousMove && { previousMove }),

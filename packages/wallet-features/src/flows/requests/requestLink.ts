@@ -6,11 +6,7 @@
  * the accountless surface must reject it (token pairing is unverifiable).
  */
 import { formatUnits } from "viem"
-import {
-  requestMoney,
-  type PaymentRequest,
-  type RequestInlinePacket,
-} from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@obsidion/front-core/headless"
 
 export type RequestLinkProblem = "expired" | "wrongNetwork" | "wrongToken" | "legacyUnverifiable"
 
@@ -35,10 +31,4 @@ export function validateRequestPacket(
 export function requestAmountDisplay(packet: RequestInlinePacket): string {
   if (packet.amountAtomic <= 0n) return ""
   return formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
-}
-
-/** A saved request's amount as its link shows it; "" for an any-amount request. */
-export function savedRequestAmountDisplay(request: PaymentRequest): string {
-  const { atomic, decimals } = requestMoney(request)
-  return atomic > 0n ? formatUnits(atomic, decimals) : ""
 }

@@ -25,6 +25,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
 
+import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { noSipaBroadcasterReason } from '../composer/compose_deployment.js';
 import { readForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { bytes32, l1Artifacts, parseJson, record, requireValue, stringField } from '../lib/commands.js';
@@ -133,11 +134,12 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const feeKey = feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   const feeRow = tableRows[feeKey]!;
   const bridge = nameCoreBridges(store, nameCore)[feeKey]!;
+  const seed = parseSeed(store.fetch(bridge.seed));
   const contracts = nameCore.contracts;
   const sipaFactories = nameCoreSipaFactories(nameCore);
   const choices = nameCoreSeed(nameCore);
   const a = {
-    token: bridge.underlying as Address,
+    token: seed.underlyingAddress as Address,
     portal: bridge.portal as Address,
     factory: sipaFactories.registration as Address,
     nameRegistry: accounts.contracts.nameRegistry as Address,

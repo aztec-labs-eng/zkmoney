@@ -4622,6 +4622,14 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-reqpay .ww-paylink-summary__amount {
   font-size: 32px;
 }
+/* An open request names no figure: the line reads as a note, not an amount. */
+.ww-paylink-summary__amount.ww-paylink-summary__amount--open {
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
 /* The sheet is the one scroller; the stack inside it does not scroll or inset again. */
 .ww-reqpay .ww-deposit__stealth {
   overflow: visible;

@@ -9,6 +9,7 @@ import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { type BridgesFile, type OxideDeployment, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName } from '../feature/feature_seed.js';
@@ -93,7 +94,7 @@ export type BridgeFields = {
   deployedAtBlock: string;
   token: string;
   underlying: string;
-  // The runtime code hash of the underlying token, from the bridges file.
+  // The runtime code hash of the underlying token, from the bridge seed.
   underlyingCodeHash: string;
   portal: string;
   // The runtime code hash of the Portal, from its creation proof.
@@ -269,7 +270,7 @@ export type ComposeRequest = {
 
 export type FeatureRecords = { ref: CatalogRef; feature: FeatureRecord };
 
-export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt };
+export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt; seed: BridgeSeed };
 
 // Oxide's half of a deployment comes from its bridges file: the deployment that lists the bridges of the records.
 export type Records = {
@@ -383,7 +384,7 @@ export function resolveRecords(
   const bridges: BridgeRecords[] = request.bridges.map(({ key, ref }) => {
     const bridge = readBridge(store, ref);
     requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
-    return { key, ref, bridge };
+    return { key, ref, bridge, seed: parseSeed(store.fetch(bridge.seed)) };
   });
   const ids = bridges.map(item => item.bridge.id);
   requireValue(new Set(ids).size === ids.length, 'a deployment names a bridge twice');
@@ -502,12 +503,12 @@ export function resolveRecords(
     `the deployment's bridges (${keys.join(', ')}) are not the forwarding-table rows of name-core ` +
       `(${Object.keys(tableRows).sort().join(', ')})`,
   );
-  for (const { key, ref, bridge } of bridges) {
+  for (const { key, ref, bridge, seed } of bridges) {
     const row = tableRows[key!]!;
     requireSatisfied(nameCore.requires[bridgeRole(key!)], ref, bridge, `name-core binds another bridge than ${bridge.id} for row ${key}`);
     requireValue(row.bridge === bridge.id, `row ${key} serves another bridge than ${bridge.id}`);
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
-    requireValue(equalHex(row.token, bridge.underlying), `row ${key} lists another token than the Portal holds`);
+    requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
   }
   feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
@@ -845,7 +846,7 @@ function value(output: string): string {
 // its gadgets run the code their creation proofs recorded and point at that Portal, and its warnings.
 async function liveBridge(records: Records, item: BridgeRecords, rpc: string, warnings: string[]): Promise<void> {
   const { chain } = records;
-  const { bridge } = item;
+  const { bridge, seed } = item;
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge record');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
   const portal = bridge.portal;
@@ -856,7 +857,7 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   for (const [signature, expected, name] of [
     ['TEE_REGISTRY()(address)', bridge.teeRegistry, 'Portal TeeRegistry'],
     ['L2_TOKEN()(bytes32)', bridge.token, 'Portal L2 token'],
-    ['UNDERLYING()(address)', bridge.underlying, 'Portal underlying'],
+    ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
     ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
     ['ROLLUP()(address)', l2.rollup, 'Portal Rollup'],
     ['INBOX()(address)', l2.inbox, 'Portal Inbox'],
@@ -870,6 +871,8 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
       'unprocessed-deposit verifier',
     ],
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
+    ['RATE()(uint256)', seed.rate, 'Portal rate'],
+    ['GLOBAL_LIMIT()(uint256)', seed.globalLimit, 'Portal global limit'],
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The gadgets this bridge revision names run the code it recorded and point at this Portal.
@@ -1059,7 +1062,7 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
   const { channel, nameCore, operator, accounts } = records;
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to an app entry');
-  const { bridge } = smokeBridge(records);
+  const { bridge, seed } = smokeBridge(records);
   for (const role of smokeRoles)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
   if (namesSkipped(evidence)) {
@@ -1114,14 +1117,14 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   };
   requireValue(emitted(portal, 'Deposit(bytes32,uint256,bytes32,uint256)'), 'the sweep emitted no Portal deposit');
   requireValue(emitted(sipa, 'Sweep(uint256,uint256)'), 'the relayer transaction did not sweep the test SIPA');
-  requireValue(equalHex(deposit.token, bridge.underlying), 'funded-deposit token differs from Portal underlying');
+  requireValue(equalHex(deposit.token, seed.underlyingAddress), 'funded-deposit token differs from Portal underlying');
   const balances = Array.isArray(deposit.balances) ? deposit.balances.map(value => record(value, 'balance')) : [];
   for (const holder of [sipa, portal]) {
     const balance = balances.find(item => equalHex(item.address, holder));
     requireValue(balance, `missing balance evidence for ${holder}`);
     for (const point of ['before', 'after'] as const) {
       const observed = await client.readContract({
-        address: bridge.underlying.toLowerCase() as Address,
+        address: seed.underlyingAddress.toLowerCase() as Address,
         abi: metadataAbi,
         functionName: 'balanceOf',
         args: [holder.toLowerCase() as Address],
@@ -1285,7 +1288,7 @@ export async function composeDeployment(args: string[], operations = composeOper
     deploymentId,
     portal: served.bridge.portal,
     rollupVersion: served.bridge.rollupVersion,
-    token: served.bridge.underlying,
+    token: served.seed.underlyingAddress,
   });
   const needsSmoke = smokeRequired(store, records, serving);
   let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;

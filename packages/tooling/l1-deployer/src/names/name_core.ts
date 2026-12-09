@@ -2,8 +2,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
-import { type BridgeGadgets, readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
+import {
+  type BridgeSeedDocument,
+  bridgeGadgetFields,
+  deploymentSeedSha256,
+  parseSeed,
+  readSeedDocument,
+} from '../bridge/parse_bridge_seed.js';
 import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeaturePins } from '../feature/feature_pins.js';
@@ -629,7 +635,7 @@ export async function nameCoreInputs(
           bridge: bridge.id,
           token: bridge.variables.underlyingAddress.toLowerCase(),
           portal: bridge.variables.portal.toLowerCase(),
-          gadgets: bridge.gadgets,
+          document: bridge.document,
         },
       ];
     }),
@@ -640,17 +646,14 @@ export async function nameCoreInputs(
   );
   requireSeedRows(seed, rows);
   const feeTokenBridge = feeTokenRow(rows, seed.feeTokenAddress);
-  // A registration deposits its minimum less the registration fee into the fee token's Portal. The Portal's global
-  // limit is one of its immutables, which the code hash that the bridges file lists fixes.
-  const feeBridge = bridges[feeTokenBridge]!;
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const globalLimit = cast(rpc, feeBridge.variables.portal, 'GLOBAL_LIMIT()(uint256)').split(' ')[0]!;
+  // A registration deposits its minimum less the registration fee into the fee token's Portal.
+  const feeDeployment = rows[feeTokenBridge]!.document.deployment;
   requireValue(
-    BigInt(seed.registrationMin) <= BigInt(feeBridge.oxide.txAmountCap),
+    BigInt(seed.registrationMin) <= BigInt(feeDeployment.txAmountCap),
     `registration minimum exceeds the transaction amount cap of ${feeTokenBridge}`,
   );
   requireValue(
-    BigInt(seed.registrationMin) < BigInt(globalLimit),
+    BigInt(seed.registrationMin) < BigInt(feeDeployment.globalLimit),
     `registration minimum exceeds the global limit of ${feeTokenBridge}`,
   );
   const current = readCurrent(store, nameCoreUnit, id);
@@ -660,6 +663,7 @@ export async function nameCoreInputs(
       `accounts identity is fixed for name-core ${id}`,
     );
   const chain = environmentChain(environment);
+  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   requireValue(
     liveCodeHash(seed.feeTokenAddress, rpc).toLowerCase() === seed.feeTokenCodeHash.toLowerCase(),
     'fee token code hash differs from its seed',
@@ -728,8 +732,9 @@ export async function nameCoreInputs(
   };
   const nameRows = Object.fromEntries(
     Object.entries(rows)
-      .filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled)
-      .map(([key, row]) => [
+      .map(([key, row]) => [key, row, bridgeGadgetFields(row.document.deployment, row.bridge)] as const)
+      .filter(([, , gadgets]) => gadgets.withdrawalSubsidyEnabled)
+      .map(([key, row, gadgets]) => [
         key,
         {
           nameCore: 'main',
@@ -739,8 +744,8 @@ export async function nameCoreInputs(
           mixer,
           owner,
           token: row.token,
-          priceFeedAddress: row.gadgets.withdrawalPriceFeedAddress,
-          priceFeedCodeHash: row.gadgets.withdrawalPriceFeedCodeHash,
+          priceFeedAddress: gadgets.withdrawalPriceFeedAddress,
+          priceFeedCodeHash: gadgets.withdrawalPriceFeedCodeHash,
           depositConfig: depositConfig(seed, key),
           previousDepositConfig: (sameSubsidy(key) && calls[`setDepositConfig_${key}`]) || ['0', '0', '0'],
           sweepGasCeilings: Object.fromEntries(
@@ -786,13 +791,13 @@ type Resolved = {
   accounts: AccountsReceipt;
   table: ForwardingTableReceipt;
   channel: ChannelReceipt;
-  rows: Record<string, { bridge: string; portal: string; token: string; gadgets: BridgeGadgets }>;
+  rows: Record<string, { bridge: string; portal: string; token: string; document: BridgeSeedDocument }>;
   requires: Requires;
 };
 
 // The accounts, the forwarding table, the bridge of each row and the channel that a name-core revision binds, with the
-// gadgets seed of each row's bridge. The table and the channel must be on the bridges' L2, because the factories route
-// through the table and the deposit subsidies pay only the channel executor's relays.
+// bridge seed of each row. The table and the channel must be on the bridges' L2, because the factories route through
+// the table and the deposit subsidies pay only the channel executor's relays.
 function resolveNameCore(
   store: Store,
   environment: string,
@@ -811,8 +816,13 @@ function resolveNameCore(
   const rows: Resolved['rows'] = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
     requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
-    const gadgets = readBridgeGadgets(environment, bridge.id);
-    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, gadgets };
+    const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
+    const document = readSeedDocument(environment, bridge.id, factory);
+    requireValue(
+      deploymentSeedSha256(document) === bridge.seed.sha256,
+      `checked-in seed of ${bridge.id} differs from its bridge receipt`,
+    );
+    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, document };
   }
   return {
     accounts,
@@ -911,7 +921,9 @@ export async function publishNameCore(input: {
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
   // The deposit subsidy of each row that has one, with the settings that the name-core seed gives.
-  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled);
+  const subsidized = Object.entries(resolved.rows).filter(
+    ([, row]) => bridgeGadgetFields(row.document.deployment, row.bridge).withdrawalSubsidyEnabled,
+  );
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
   for (const [key] of subsidized) {

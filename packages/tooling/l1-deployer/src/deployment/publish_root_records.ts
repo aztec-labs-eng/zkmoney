@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, unchangedBridge } from '../bridge/bridge_receipt.js';
 import { oxideBridge, oxideDeployment } from '../bridge/bridges_file.js';
+import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
 import { publishFees } from '../fees/fees.js';
@@ -71,25 +73,37 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   const bridgeRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.bridgeIds)) {
     const bridge = evidence('bridges', key);
+    const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
+    const seedHash = stringField(bridge.seedSha256, 'seed hash');
     const inputs = {
       common,
       bridgesFile: { url: file.url, sha256: file.sha256 },
       oxide: { deployment: oxide, bridge: oxideBridge(oxide, id) },
       evidence: bridge,
+      txAmountCap: seed.txAmountCap,
       unit: unit('bridge', key),
       rpc,
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
-    // read again on the chain. The run verifies and publishes only a bridge that differs.
+    // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.
     const unchanged =
       bridge.previous !== null &&
-      unchangedBridge(store, id, bridgeFacts({ ...inputs, proofOf: recordedDeploymentProof }));
+      unchangedBridge(
+        store,
+        id,
+        bridgeFacts({
+          ...inputs,
+          seed: bridgeSeedRef(id, selection.factoryId, seedHash),
+          proofOf: recordedDeploymentProof,
+        }),
+      );
     if (unchanged) {
       bridgeRefs[key] = unchanged;
       continue;
     }
     const facts = bridgeFacts({
       ...inputs,
+      seed: publishBridgeSeed(id, selection.factoryId, bucket, seedHash),
       proofOf: (contract, name) => liveDeploymentProof(rpc, contract, name),
     });
     bridgeRefs[key] = publishBridgeFacts(store, id, facts);

@@ -18,15 +18,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
-  linkAnnounceInteractions: async (
+  linkAnnounceInteraction: async (
     _wallet: unknown,
     _contractService: unknown,
     _kind: number,
     key: { seed: Uint8Array },
-    payloads: readonly Uint8Array[],
   ) => {
     h.announced.push(hex(key.seed))
-    return payloads.map(() => ({ request: async () => ({ calls: [] }) }))
+    return { request: async () => ({ calls: [] }) }
   },
 }))
 

@@ -30,7 +30,7 @@ The wallet's analytics have two streams.
 - **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people. The [daily wallet count](#daily-wallets-every-browser) rides the same stream, whatever the consent answer.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
-The marketing page pings, the docs site pings, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
+The marketing page pings, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
 
 So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. The daily wallet count is the one count that covers every browser. In particular:
 
@@ -66,7 +66,7 @@ Caveats:
 
 ## Dashboards
 
-Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Fifteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, and the marketing site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -136,10 +136,10 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
-| Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel`, `ticket` counted with `paylink` | `onboarding_account_created` |
+| Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel` | `onboarding_account_created` |
 | Accounts by source | HogQL stacked bars: accounts saved with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
 | Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
-| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `split_link`, `pay_page`) | `onboarding_account_created` |
+| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
@@ -223,14 +223,14 @@ streams out of the denominator. A new wallet is first seen at its first boot aft
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`) and the sign-up sheet's option (`choice`), on failed rows that ended on a thrown value the
+creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
 which password-manager script wraps the page's passkey creation (`extension`, read as the row is
 sent), what the page-start lock did to the browser's own `create` and `get` (`native_lock_create`,
 `native_lock_get`, read the same way), on assertions where the passkey was made as its user handle claims (`made_on`), device
 class, and OS and browser families with majors. The values are the closed list in
-`packages/core/src/passkeyTelemetry/index.ts`.
+`packages/passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
@@ -540,7 +540,7 @@ Consented wallet events carry two properties that zkmoney-api sets, in the Postg
 
 Nothing finer is kept. The raw IP address, city, postal code, coordinates, time zone and ASN are not stored or exported, no identifier is added, the browser is never asked for its location, and the export still sets `$geoip_disable` and turns person profiles off, so PostHog adds no location of its own.
 
-Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, `ios` or `android`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, marketing page pings, docs site pings, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
+Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, `ios` or `android`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, marketing page pings, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
 
 The consent check itself happens in the wallet: it sends these events only after `analyticsConsent` is on, and never in demo mode. The API cannot see consent. A modified client or a hand-made request with the same envelope would get the country and region of its own connection.
 
@@ -586,38 +586,6 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 | Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
 | Film opens | Trends | `marketing_film_opened` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
-
-### 11. Docs site
-
-The docs (`packages/docs/src/metrics.ts`) send three identifier-free pings with `platform = docs-web`, on the marketing site's footing: no id, cookie, consent prompt or geography. `docs.zk.money` and `download.zk.money` report to production and every other built host to staging. The dev server sends nothing.
-
-| Event | When | Props |
-| --- | --- | --- |
-| `docs_page_viewed` | Each page the router shows, not a jump within a page | `doc`, `from_doc` (the page counted before it in the tab, none on the tab's first view), `from_search` (opened from a search result: never the tab's first view or a Back or Forward move) |
-| `docs_page_depth` | Once per view per depth reached, while the tab is visible | `doc`, `depth`: `25`, `50`, `75` or `100` percent of the article above the screen's bottom edge |
-| `docs_searched` | Search text that rests 1.5 seconds or is left by opening a page, once per text per page load | `doc`, `found`, `query` |
-
-`doc` is the doc id in `packages/docs/src/docs.ts`, `search` or `not_found`. A new page must join `DOCS_PAGES` in `packages/backend/zkmoney-api/src/routes/events.ts` to forward; `packages/docs/test/metrics.test.ts` mirrors that list and fails until its copy matches.
-
-`query` holds the search's words and stays in Postgres: the export has no rule for it, and the row is stored without the user agent. The site sends a search only when it is one to six words, each letters only, or up to four letters then up to four digits, as in `erc20` (`searchWords`). That refuses links, numbers, addresses and hashes; a secret made of plain words still passes. Read the words with a floor:
-
-```sql
-SELECT payload->>'query' AS query, count(*) AS searches,
-       count(*) FILTER (WHERE payload->>'found' = 'false') AS without_result
-FROM events
-WHERE event = 'docs_searched' AND created_at >= now() - interval '30 days'
-GROUP BY 1 HAVING count(*) >= 5 ORDER BY searches DESC;
-```
-
-| Panel | Insight | Events |
-| --- | --- | --- |
-| Docs pages read | Trends, breakdown `doc` | `docs_page_viewed` |
-| Docs entries and exits by page | HogQL table per `doc`: views, entries (no `from_doc`) and exits (views no later view names as its `from_doc`). Exits are an estimate at the start of the range, and a dashboard filter on `doc` breaks the table | `docs_page_viewed` |
-| Docs reading depth | Trends, breakdown `depth` | `docs_page_depth` |
-| Docs pages read to the end | Trends, `depth = 100`, breakdown `doc` | `docs_page_depth` |
-| Docs searches by result | Trends, breakdown `found` | `docs_searched` |
-| Docs searches by page | Trends, breakdown `doc` | `docs_searched` |
-| Docs pages opened from search | Trends, `from_search = true`, breakdown `doc` | `docs_page_viewed` |
 
 ### Health (pinned to every dashboard)
 

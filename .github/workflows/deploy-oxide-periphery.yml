@@ -3,57 +3,11 @@
 # the target's Oxide environment (targets/<target>.json). Every job runs in the target's GitHub environment
 # oxide-periphery-<target>, whose required reviewers hold each run until that target's switch-over
 # (iac/oxide-periphery/README.md). One concurrency group per target, so no two runs that apply iac/oxide-periphery or
-# the Etherplan root of a target overlap. nightly-dev.yml calls it with the unit IDs that plan_nightly_ids chooses.
+# the Etherplan root of a target overlap.
 name: Deploy Oxide periphery
 run-name: Deploy Oxide periphery / ${{ inputs.target }} / ${{ inputs.unit_tag }}
 
 on:
-  workflow_call:
-    inputs:
-      target:
-        required: true
-        type: string
-      unit_tag:
-        required: true
-        type: string
-      oxide_deployment:
-        required: true
-        type: string
-      bridge_ids:
-        required: false
-        type: string
-      forwarding_table_id:
-        required: false
-        type: string
-      deployment_id:
-        required: false
-        type: string
-      channel_id:
-        required: false
-        type: string
-      accounts_id:
-        required: false
-        type: string
-      name_core_id:
-        required: false
-        type: string
-      operator_id:
-        required: false
-        type: string
-      fees_id:
-        required: false
-        type: string
-      features:
-        required: false
-        type: string
-      publication:
-        required: false
-        default: plan
-        type: string
-      version_bump:
-        required: false
-        default: patch
-        type: string
   workflow_dispatch:
     inputs:
       target:
@@ -68,6 +22,10 @@ on:
       oxide_deployment:
         description: ID of the Oxide deployment in the environment's bridges file whose bridges this deployment serves
         required: true
+        type: string
+      bridge_factory_id:
+        description: Bridge factory that Oxide's bridge seeds name; defaults to bfc-<unit_tag>
+        required: false
         type: string
       bridge_ids:
         description: Optional row bridge overrides as key=bridge-id, separated by commas; each row of the name-core seed defaults to brg-<key>-<unit_tag>
@@ -158,11 +116,16 @@ jobs:
           oxide=$(oxide_environment "$DEPLOY_TARGET")
           echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
           echo "TARGET_ENVIRONMENT=$oxide" >> "$GITHUB_ENV"
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       - name: Check the deployment request
         id: request
         env:
           UNIT_TAG: ${{ inputs.unit_tag }}
           OXIDE_DEPLOYMENT: ${{ inputs.oxide_deployment }}
+          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
           BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
           CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
           ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
@@ -175,17 +138,14 @@ jobs:
           [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
           shared_seeds=$(jq -er '.oxidePeriphery.sharedSeeds | if type == "boolean" then tostring else error("sharedSeeds must be true or false") end' "targets/$DEPLOY_TARGET.json")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
-          # zk.money holds the app seeds and the gadget settings of each bridge. Oxide's bridges file lists the bridges
-          # of each of its deployments and their L2.
+          # zk.money holds the app seeds; Oxide keeps the bridge and bridge factory seeds.
           app_seeds="$DEPLOYER/environments/deployments/seeds/$TARGET_ENVIRONMENT"
-          bridges_file="$(jq -er .oxidePeriphery.bridgeSite "targets/$DEPLOY_TARGET.json")bridges/releases.json"
-          rollup_version=$(curl -fsSL --max-time 60 "$bridges_file" | jq -er --arg id "$OXIDE_DEPLOYMENT" \
-            '[.deployments[] | select(.deploymentId == $id)] | if length == 1 then .[0].rollupVersion
-              else error("the bridges file does not list \($id) once") end')
+          oxide_seeds="vendor/oxide/environments/deployments/seeds/$TARGET_ENVIRONMENT"
+          factory_seed="$oxide_seeds/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
           table_seed="$app_seeds/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
           core_seed="$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json"
           fees_seed="$app_seeds/fees/$(seed_of "$FEES_ID").json"
-          [[ -f $table_seed && -f $core_seed && -f $fees_seed ]]
+          [[ -f $factory_seed && -f $table_seed && -f $core_seed && -f $fees_seed ]]
           unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID" "$FEES_ID")
           declare -A overrides=()
           IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
@@ -202,7 +162,7 @@ jobs:
           for key in $(jq -er '[.deployment.sweepFees[] | keys[]] | unique[]' "$core_seed"); do
             id=${overrides[$key]:-brg-$key-$UNIT_TAG}
             unset "overrides[$key]"
-            [[ -f "$app_seeds/bridge-gadgets/$(seed_of "$id").json" ]]
+            [[ -f "$oxide_seeds/bridges/$(seed_of "$id").json" ]]
             bridge_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
@@ -231,15 +191,15 @@ jobs:
           done
           pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
           selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg oxide "$OXIDE_DEPLOYMENT" \
-            --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
+            --arg factory "$BRIDGE_FACTORY_ID" --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
             --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" --arg fees "$FEES_ID" \
             --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" --argjson features "$(pairs_json "${feature_pairs[@]}")" \
-            '{environment: $environment, oxideDeployment: $oxide, bridges: $bridges,
+            '{environment: $environment, oxideDeployment: $oxide, bridgeFactory: $factory, bridges: $bridges,
               channel: $channel, accounts: $accounts, fees: $fees,
               forwardingTables: {main: $table}, nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
           {
             echo "selection=$selection"
-            echo "rollup_version=$rollup_version"
+            echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
           } >> "$GITHUB_OUTPUT"
           echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
 

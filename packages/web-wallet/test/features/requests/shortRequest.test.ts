@@ -21,7 +21,7 @@ import {
 } from "@obsidion/sdk"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import {
-  announceLink,
+  announceCode,
   codePayload,
   publishCode,
   requestLinkSummary,
@@ -141,7 +141,7 @@ describe("codePayload", () => {
   })
 })
 
-describe("announceLink", () => {
+describe("announceCode", () => {
   beforeEach(() => {
     session = openTestSession({ auth, primed })
   })
@@ -151,7 +151,7 @@ describe("announceLink", () => {
     const { wallet, sent } = fakeWallet()
     const op = handle()
     const key = randomLinkKey()
-    await announceLink(depsOver(wallet), LinkKind.Request, key, [bytes], op)
+    await announceCode(depsOver(wallet), key, bytes, op)
 
     const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
     const announce = await linkAnnounceInteraction(
@@ -180,13 +180,7 @@ describe("announceLink", () => {
     const page = { ...session.page, sponsors: { ...session.page.sponsors, accounts } }
     const paying = Object.assign(Object.create(session), { page })
     const { wallet, sent } = fakeWallet()
-    await announceLink(
-      { ...depsOver(wallet), session: paying },
-      LinkKind.Request,
-      randomLinkKey(),
-      [bytes],
-      handle(),
-    )
+    await announceCode({ ...depsOver(wallet), session: paying }, randomLinkKey(), bytes, handle())
 
     const [{ payload, options }] = sent
     // The FPC's `user` is `sponsor`'s last argument.
@@ -205,7 +199,7 @@ describe("announceLink", () => {
       deadline: "2",
     })
     const { wallet, sent } = fakeWallet()
-    await announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle())
+    await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
     expect(
       await session.subscriptionChecks
@@ -222,13 +216,9 @@ describe("announceLink", () => {
         throw refused
       }),
     )
-    const thrown = await announceLink(
-      depsOver(wallet),
-      LinkKind.Request,
-      randomLinkKey(),
-      [bytes],
-      handle(),
-    ).catch((e: unknown) => e)
+    const thrown = await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle()).catch(
+      (e: unknown) => e,
+    )
     expect(thrown).toBeInstanceOf(TxInFlightError)
     expect(thrown).toMatchObject({ txHash: TX, cause: refused })
   })
@@ -237,9 +227,9 @@ describe("announceLink", () => {
     session.subscriptionChecks = checksHolding(true)
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
-    await expect(
-      announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle()),
-    ).rejects.toBe(refused)
+    await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())).rejects.toBe(
+      refused,
+    )
   })
 })
 
