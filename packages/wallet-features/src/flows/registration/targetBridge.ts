@@ -32,9 +32,21 @@ export function targetBridge(
 ): { amount: string; fee: string } | undefined {
   const { ask, fee, floor } = target
   if (ask === undefined || fee === undefined) return undefined
-  const swapped = floor === undefined ? 0n : swappedFloor(floor)
-  const settled = swapped > ask ? swapped : ask
-  const cent = 10n ** BigInt(decimals - 2)
-  const landed = ((settled + cent - 1n) / cent) * cent
+  const swapped = floor === undefined ? 0n : coinFloor(floor, true, decimals)
+  const landed = upToCent(swapped > ask ? swapped : ask, decimals)
   return { amount: formatUnits(landed, decimals), fee: formatUnits(fee, decimals) }
+}
+
+/**
+ * The least a coin must land at a target's address for its sweep, in the settlement coin's units. A
+ * coin the sweep swaps is judged on the least the swap may settle, so it lands the floor that swap
+ * needs, rounded up to the cent. `decimals` is the settlement coin's.
+ */
+export function coinFloor(floor: bigint, swapped: boolean, decimals: number): bigint {
+  return swapped ? upToCent(swappedFloor(floor), decimals) : floor
+}
+
+const upToCent = (amount: bigint, decimals: number) => {
+  const cent = 10n ** BigInt(decimals - 2)
+  return ((amount + cent - 1n) / cent) * cent
 }

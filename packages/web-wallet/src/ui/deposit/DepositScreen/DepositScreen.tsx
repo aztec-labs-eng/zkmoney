@@ -36,6 +36,7 @@ import {
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
+  coinFloor,
   targetBridge,
   targetHeldBack,
 } from "@obsidion/wallet-features/flows/registration/targetBridge"
@@ -652,13 +653,17 @@ function DepositScreenBody({
       : (capacityKnown && capacityEligibility.zero) || (fitsNow !== undefined && funded > fitsNow)
       ? "capacity"
       : undefined
-  // The least the funding sheet may credit, in the picked coin: the floor less what the sweep
-  // takes (the sheet adds that fee to what it sends) and less what the address already holds.
+  // The least the funding sheet may credit, in the picked coin: the floor that coin must land, less
+  // what the sweep takes (the sheet adds that fee to what it sends) and what the address holds.
+  const targetFloor =
+    target?.floor !== undefined
+      ? coinFloor(target.floor, token.swapped, settlement.decimals)
+      : undefined
   const targetMinimum =
-    target?.floor !== undefined && target.fee !== undefined
+    targetFloor !== undefined && target?.fee !== undefined
       ? formatUnits(
           settledInCoin(
-            target.floor - target.fee - held > 0n ? target.floor - target.fee - held : 0n,
+            targetFloor - target.fee - held > 0n ? targetFloor - target.fee - held : 0n,
             decimals,
           ),
           token.decimals,

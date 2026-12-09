@@ -4,7 +4,11 @@
  * the settlement coin still covers it.
  */
 import { describe, expect, it } from "vitest"
-import { targetBridge, targetHeldBack } from "../../../src/flows/registration/targetBridge"
+import {
+  coinFloor,
+  targetBridge,
+  targetHeldBack,
+} from "../../../src/flows/registration/targetBridge"
 
 const E18 = 10n ** 18n
 const ask = { ask: 10n * E18, fee: 5n * E18, floor: 6n * E18 }
@@ -31,6 +35,15 @@ describe("targetBridge", () => {
     ["an unpriced fee", { ask: ask.ask }],
   ])("lands nothing for %s", (_, target) => {
     expect(targetBridge(target, 18)).toBeUndefined()
+  })
+})
+
+describe("coinFloor", () => {
+  it.each([
+    ["the floor itself for a coin the sweep keeps", false, 10n * E18],
+    ["the floor its swap needs, up to the cent, for a coin it swaps", true, 1011n * 10n ** 16n],
+  ])("is %s", (_, swapped, floor) => {
+    expect(coinFloor(10n * E18, swapped, 18)).toBe(floor)
   })
 })
 
