@@ -30,7 +30,7 @@ What does NOT belong here:
 - Noir source or contract codegen → `@obsidion/contracts`.
 - Screen flows, view **Selectors**, hooks, words, **Tasks** and anything else that combines the
   building blocks, however many features use it → `@obsidion/wallet-features`.
-- Browser-only runtime adapters, such as bb.js's start options → `web-wallet/src/`, and WebAuthn → `@obsidion/passkey-web`.
+- A browser adapter tied to one front, such as the web's bb.js start options → `web-wallet/src/`, and WebAuthn → `@obsidion/passkey-web`.
 
 This package depends on `@obsidion/sdk` for shared types (account /
 wallet / address / network shapes) and for a small number of utility
