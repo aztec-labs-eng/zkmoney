@@ -1,5 +1,6 @@
 import type {
   ActivityItem,
+  EngineActivity,
   EngineContacts,
   EngineNotifications,
   NotificationItem,
@@ -86,17 +87,18 @@ export function openedRow(
 }
 
 /**
- * What a tap on an entry does: open the Activity row it names, or else mark it read, where it stays
- * listed. A read entry with no row does nothing. The web's bell clears an ended entry it opens, even
- * one with nowhere to go; here only an entry whose row opens clears.
+ * What a tap on an entry does: open the Activity row it names, or else mark it read. A read entry
+ * with no row does nothing, and so does one whose row Activity may still list once it has loaded.
+ * The web's bell counts the same tap as opening the entry, which clears an ended one other than a
+ * payment's result; here it only turns read.
  */
 export function entryTap(
   item: NotificationItem,
-  items: readonly ActivityItem[],
+  activity: EngineActivity | undefined,
 ): { open: ActivityItem } | "read" | undefined {
-  const row = openedRow(item.opens, items)
+  const row = openedRow(item.opens, activity?.items ?? [])
   if (row) return { open: row }
-  return item.read ? undefined : "read"
+  return item.read || (item.opens && !activity?.complete) ? undefined : "read"
 }
 
 /** A row of the list: a bell entry, or a request a contact sent or their reminder of it. */

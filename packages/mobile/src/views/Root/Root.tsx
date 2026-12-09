@@ -1095,7 +1095,7 @@ export function Root({
                   onShown={onNotificationsShown}
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row opens is opened.
-                    const tap = entryTap(item, account.activity?.items ?? [])
+                    const tap = entryTap(item, account.activity)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>

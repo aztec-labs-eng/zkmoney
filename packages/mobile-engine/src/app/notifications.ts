@@ -164,7 +164,8 @@ export function openNotifications(
           requests.clear([params.id])
           return null
         case "open": {
-          // As the web's: an ended entry clears. A live one stays, read.
+          // As the web's: a payment's result turns read, and any other ended entry clears. A live
+          // one stays, read.
           const opened = entry(params.id)
           flow.opened(opened)
           if (opened.pending) read(opened)

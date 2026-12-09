@@ -1,6 +1,7 @@
 import {
   createNotifications,
   createOperations,
+  derived,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -218,20 +219,16 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("marks a tapped entry read on the spot, keeps it listed, and keeps a live one listed as it opens", async () => {
+  it("marks a tapped entry read on the spot, keeps it listed, and marks a live one read as it opens", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
     await Promise.all([notifications.ready, operations.ready])
-    const send: OperationRecord = {
-      operationId: "send-3",
-      flow: "send",
-      summary: "$12.00 to @ada",
-      state: "settled",
-      startedAt: NOW - 4,
-      endedAt: NOW - 3,
-    }
-    const applied = vi.spyOn(operations, "apply")
+    await operations.begin(
+      { operationId: "send-3", flow: "send", summary: "$12.00 to @ada" },
+      NOW - 4,
+    )
+    await operations.apply("send-3", { type: "settled", at: NOW - 3 })
     const releasing = {
       localId: "w1",
       l2TxHash: HASH,
@@ -240,14 +237,18 @@ describe("openNotifications", () => {
       amount: "25",
       startTime: NOW - 2,
     } as unknown as WithdrawalRecord
-    const sources = {
-      ...SOURCES,
-      withdrawals: { records: [releasing], hydrated: true },
-      operations: { ended: [send], running: [], records: [send] },
-    }
+    // The bell reads the operations from their store, as the Session's sources do.
+    const sources = derived(
+      [operations.ended, operations.running, operations.view] as const,
+      (ended, running, { records }): NotificationSources => ({
+        ...SOURCES,
+        withdrawals: { records: [releasing], hydrated: true },
+        operations: { ended, running, records },
+      }),
+    )
     const seconds = memoryStore(NOW)
     const session = {
-      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      bell: bell(sources, memoryStore({ settled: true }), notifications, seconds),
       notifications,
       operations,
       db,
@@ -285,13 +286,12 @@ describe("openNotifications", () => {
     list.action({ action: "read", id: "operation:send-3" })
     list.action({ action: "open", id: "bridge:withdrawal:w1:inflight" })
     await vi.waitFor(() =>
-      expect(items().slice(0, 2)).toEqual([
+      expect(items()).toEqual([
         ["contact:added:0xa", true],
         ["bridge:withdrawal:w1:inflight", true],
+        ["operation:send-3", true],
       ]),
     )
-    // An operation's entry is read on its record, which the bell's sources follow.
-    expect(applied).toHaveBeenCalledWith("send-3", { type: "read", at: NOW })
     expect(() => list.action({ action: "read", id: "gone" })).toThrow(
       expect.objectContaining({ code: "invariant" }),
     )

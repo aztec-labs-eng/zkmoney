@@ -189,7 +189,7 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
   assert.equal(opened(undefined), undefined)
 })
 
-test("a tap opens the entry's row, else marks it read where it stays, and does nothing to a read one with no row", () => {
+test("a tap opens the entry's row, else marks it read, and does nothing to a read one with no row or before Activity loads", () => {
   const row: ActivityItem = {
     id: "0xd",
     ts: 1,
@@ -199,9 +199,17 @@ test("a tap opens the entry's row, else marks it read where it stays, and does n
     amount: "+$10.12",
     kind: "deposit",
   }
-  assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), [row]), { open: row })
-  assert.deepEqual(entryTap(item({ read: true, opens: { deposit: "0xd" } }), [row]), { open: row })
-  assert.equal(entryTap(item(), [row]), "read")
-  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), [row]), "read")
-  assert.equal(entryTap(item({ read: true }), [row]), undefined)
+  const loaded = { items: [row], complete: true }
+  assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), loaded), { open: row })
+  assert.deepEqual(entryTap(item({ read: true, opens: { deposit: "0xd" } }), loaded), { open: row })
+  assert.equal(entryTap(item(), loaded), "read")
+  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), loaded), "read")
+  assert.equal(entryTap(item({ read: true }), loaded), undefined)
+  // While Activity loads, a row it lists opens, an entry whose row it doesn't list yet waits, and
+  // one that names no row turns read.
+  const loading = { items: [row], complete: false }
+  assert.deepEqual(entryTap(item({ opens: { deposit: "0xd" } }), loading), { open: row })
+  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), loading), undefined)
+  assert.equal(entryTap(item({ opens: { deposit: "0xd" } }), undefined), undefined)
+  assert.equal(entryTap(item(), undefined), "read")
 })
