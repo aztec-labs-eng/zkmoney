@@ -26,9 +26,12 @@ export type NotificationOpens =
    * any case. The address's own row stands in for a payment it no longer lists apart.
    */
   | { deposit: string }
-  /** A withdrawal's row by its id, else the row whose transaction is its burn, such as a Savings move's. */
+  /**
+   * A withdrawal's row by its id, or a Savings move's by its burn's id, else the row whose
+   * transaction is its burn.
+   */
   | { withdrawal: string; tx?: string }
-  /** A request link's row, by the request's id. */
+  /** A request link's row by the request's id: its own, or the receive that paid it. */
   | { request: string }
 
 /**

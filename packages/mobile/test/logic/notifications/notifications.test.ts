@@ -146,7 +146,26 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
       savings: { title: "x", amount: "+$5" },
       ...tx(`0x${"0f".repeat(32)}`),
     },
+    {
+      ...base,
+      id: "move:m2",
+      direction: "in",
+      kind: "savingsMove",
+      move: "out",
+      state: "moving",
+      savings: { title: "x", amount: "-$5" },
+      burn: "burn-of-m2",
+    },
     { ...base, id: "r1", direction: "in", kind: "request", paid: false, link: true },
+    {
+      ...base,
+      id: "r3",
+      direction: "in",
+      kind: "transfer",
+      state: "success",
+      counterparty: {},
+      ...tx(`0x${"03".repeat(32)}`),
+    },
   ]
   const opened = (opens: NotificationItem["opens"]) => openedRow(opens, rows)?.id
   // A hash in either case finds its transaction's row.
@@ -157,11 +176,14 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
   // A payment no longer listed apart is the address's own row now.
   assert.equal(opened({ deposit: `${ADDRESS.toLowerCase()}:7` }), ADDRESS)
   assert.equal(opened({ deposit: `0x${"99".repeat(20)}` }), undefined)
-  // A withdrawal by its id, before its burn has a hash; a Savings move by its burn.
+  // A withdrawal by its id, before its burn has a hash; a Savings move by its burn's id or hash.
   assert.equal(opened({ withdrawal: "w1" }), "w1")
+  assert.equal(opened({ withdrawal: "burn-of-m2" }), "move:m2")
   assert.equal(opened({ withdrawal: "burn-of-m1", tx: `0x${"0F".repeat(32)}` }), "move:m1")
   assert.equal(opened({ withdrawal: "group-leg" }), undefined)
+  // A request link by its id, or the receive that paid it.
   assert.equal(opened({ request: "r1" }), "r1")
+  assert.equal(opened({ request: "r3" }), "r3")
   assert.equal(opened({ request: "r2" }), undefined)
   assert.equal(opened(undefined), undefined)
 })
