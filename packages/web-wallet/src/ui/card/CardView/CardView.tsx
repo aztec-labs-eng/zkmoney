@@ -26,6 +26,7 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { CardFundsModal } from "../CardFundsModal/CardFundsModal"
 import { CardVaultFailed } from "../CardStatus/CardStatus"
 import { CardTransactionModal } from "../CardTransactionModal/CardTransactionModal"
+import { PendingWithdrawal } from "../PendingWithdrawal/PendingWithdrawal"
 import { ReplaceCardSheet } from "../ReplaceCardSheet/ReplaceCardSheet"
 import styles from "../card.module.css"
 
@@ -68,6 +69,7 @@ export function CardView({
           </div>
         </div>
       )}
+      <PendingWithdrawal flow={flow} cardId={current.cardId} vault={vault} />
       <div className={styles.actions}>
         <Action icon="plus" label={copy.view.addFunds} onClick={() => setSheet("deposit")} />
         <Action
@@ -299,7 +301,9 @@ function OldVault({
   always?: boolean
 }) {
   const s = useStore(flow.state)
-  const view = oldVaultView(useCardVault(card, old.cardId))
+  const read = useCardVault(card, old.cardId)
+  const view = oldVaultView(read)
+  const vault = read.status === "ready" ? read.value : undefined
   if (!always && view.kind === "empty") return null
   const available = view.kind === "funds" ? view.available : 0n
   const figures = vaultFigures({ available, held: view.kind === "funds" ? view.held : 0n })
@@ -326,13 +330,17 @@ function OldVault({
           {errorMessage(s.failure.error)}
         </p>
       )}
-      {available > 0n && (
-        <PrimaryGradientButton
-          title={copy.cancelled.move}
-          buttonStyle="secondary"
-          isLoading={s.busy === "withdraw"}
-          onClick={() => void flow.withdraw(old.cardId, available)}
-        />
+      {vault?.set && vault.withdrawal ? (
+        <PendingWithdrawal flow={flow} cardId={old.cardId} vault={vault} />
+      ) : (
+        available > 0n && (
+          <PrimaryGradientButton
+            title={copy.cancelled.move}
+            buttonStyle="secondary"
+            isLoading={s.busy === "withdraw"}
+            onClick={() => void flow.withdraw(old.cardId, available)}
+          />
+        )
       )}
     </div>
   )

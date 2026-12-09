@@ -84,7 +84,14 @@ export interface SandboxEndpoints {
   paylinkDomain: string
   oxideManifestUrl: string
   /** The card services that `SANDBOX_CARD=1` starts. Absent: the sandbox runs no card program. */
-  card?: { cardholderApiUrl: string; cardVaultsUrl: string; waitlistUrl: string }
+  card?: {
+    cardholderApiUrl: string
+    cardVaultsUrl: string
+    waitlistUrl: string
+    /** The card deployment's addresses, once its start file wrote them. */
+    cardRegistry?: string
+    cardServiceAccount?: string
+  }
 }
 
 export interface SandboxProfileInputs {
@@ -117,6 +124,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // The sandbox launcher pins account-service to 5060 (+ PORT_OFFSET); SERVICE_PORTS.accountService
 // is the bare service's default and the wallet proxy's, not what the sandbox stack listens on.
 const SANDBOX_ACCOUNT_SERVICE_PORT = 5060
+/** Where sandbox-up.sh writes its logs and the card start file, unless SANDBOX_LOG_DIR names another directory. */
+const DEFAULT_SANDBOX_LOG_DIR = "/tmp/webwallet-sandbox-logs"
 
 /**
  * The account-service port is read from its generated .env.sandbox (a PORT_OFFSET band rides
@@ -125,6 +134,7 @@ const SANDBOX_ACCOUNT_SERVICE_PORT = 5060
 export function sandboxEndpoints(
   env: NodeJS.ProcessEnv = process.env,
   accountServiceEnvFile: string = DEFAULT_ACCOUNT_SERVICE_ENV,
+  cardFile: string = join(env.SANDBOX_LOG_DIR || DEFAULT_SANDBOX_LOG_DIR, "card-sandbox.json"),
 ): SandboxEndpoints {
   const port = existsSync(accountServiceEnvFile)
     ? /^PORT=(\d+)$/m.exec(readFileSync(accountServiceEnvFile, "utf8"))?.[1]
@@ -143,9 +153,22 @@ export function sandboxEndpoints(
         cardholderApiUrl: "http://localhost:5111",
         cardVaultsUrl: "http://localhost:5113",
         waitlistUrl: "http://localhost:5114",
+        ...cardAddresses(cardFile),
       },
     }),
   }
+}
+
+/**
+ * The registry and the card service account of the card start file. The sandbox writes the file
+ * after this profile, so sandbox-up.sh makes the profile again once the card services run.
+ */
+function cardAddresses(file: string): { cardRegistry?: string; cardServiceAccount?: string } {
+  if (!existsSync(file)) return {}
+  const { addresses } = JSON.parse(readFileSync(file, "utf8")) as {
+    addresses: { registry: string; cardServiceAccount: string }
+  }
+  return { cardRegistry: addresses.registry, cardServiceAccount: addresses.cardServiceAccount }
 }
 
 /** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */

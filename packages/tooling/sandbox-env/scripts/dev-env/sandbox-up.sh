@@ -732,6 +732,11 @@ if [ "${SANDBOX_CARD:-0}" = "1" ]; then
     }
   fi
   say "card services OK (ports and addresses: $CARD_JSON)"
+  # The profile of step 5c came before the card start file. The config service reads the profile on each request.
+  say "generating the sandbox config profile again, with the card addresses"
+  (cd "$CONFIG_DIR" && SANDBOX_LOG_DIR="$LOG_DIR" pnpm generate:sandbox --envelope "$ENVELOPE_JSON") \
+    > "$LOG_DIR/config-profile.log" 2>&1 || {
+    echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 fi
 
 say "endpoint summary"

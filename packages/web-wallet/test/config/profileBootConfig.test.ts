@@ -199,6 +199,21 @@ describe("profile mode", () => {
     expect(config.card).toEqual(card)
   })
 
+  it("gives the card vault addresses only when the profile names both", async () => {
+    const registry = `0x${"1".repeat(64)}`
+    const cardServiceAccount = `0x${"2".repeat(64)}`
+    const cardOf = async (addresses: object) => {
+      const profile = sandboxProfile() as Record<string, any>
+      Object.assign(profile.versions["0.0.1"], { ...CARD_SERVICES, ...addresses })
+      return (await boot({ ...PROFILE_ENV, VITE_CARD_ENABLED: "true" }, serve(profile))).config.card
+    }
+    expect((await cardOf({ cardRegistry: registry }))?.vault).toBeUndefined()
+    expect((await cardOf({ cardRegistry: registry, cardServiceAccount }))?.vault).toEqual({
+      registry,
+      cardServiceAccount,
+    })
+  })
+
   it("build overrides win for RPCs, while the profile owns XMTP and account service", async () => {
     const result = await boot(
       {

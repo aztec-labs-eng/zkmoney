@@ -160,6 +160,8 @@ export interface CardConfig {
   waitlistUrl: string
   /** The local sandbox's services: the wallet names its caller with the sandbox header. */
   sandbox: boolean
+  /** The Aztec addresses that each card vault needs. Absent: the profile names none. */
+  vault?: { registry: string; cardServiceAccount: string }
 }
 
 /**
@@ -507,7 +509,8 @@ function cardConfig(
   env: Record<string, string | undefined>,
   boot: WalletProfileBoot,
 ): CardConfig | undefined {
-  const { cardholderApiUrl, cardVaultsUrl, waitlistUrl, cardSandbox } = boot.version
+  const { cardholderApiUrl, cardVaultsUrl, waitlistUrl, cardSandbox, cardRegistry } = boot.version
+  const { cardServiceAccount } = boot.version
   if (env.VITE_CARD_ENABLED !== "true" || !cardholderApiUrl || !cardVaultsUrl || !waitlistUrl)
     return undefined
   return {
@@ -515,6 +518,8 @@ function cardConfig(
     cardVaultsUrl: sameOrigin(cardVaultsUrl, "/svc/card-vaults"),
     waitlistUrl: sameOrigin(waitlistUrl, "/svc/waitlist"),
     sandbox: cardSandbox === true,
+    ...(cardRegistry &&
+      cardServiceAccount && { vault: { registry: cardRegistry, cardServiceAccount } }),
   }
 }
 

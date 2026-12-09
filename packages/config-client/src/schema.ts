@@ -149,6 +149,10 @@ const versionSchema = z.strictObject({
   waitlistUrl: httpUrl.optional(),
   /** The card services run in the local sandbox: the wallet names its caller with the sandbox header. */
   cardSandbox: z.boolean().optional(),
+  /** The signer registry of the card program, an Aztec address. Each card vault names it. */
+  cardRegistry: field32.optional(),
+  /** The card service's Aztec account. The wallet's PXE finds the notes it sends a card vault. */
+  cardServiceAccount: field32.optional(),
   /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by

@@ -28,6 +28,16 @@ export async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAdd
   })
 }
 
+/**
+ * Registers the SponsoredFPC in `pxe` and gives its payment method. Sandbox only: the SponsoredFPC
+ * pays any fee, so no deployment has one.
+ */
+export async function registerSponsoredFeePaymentMethod(pxe: PXE) {
+  await pxe.registerContractClass(await getSponsoredFpcArtifact())
+  await pxe.registerContract(await getSponsoredFPCInstance())
+  return getSponsoredFeePaymentMethod(pxe)
+}
+
 export async function getSponsoredFPCAddress() {
   return (await getSponsoredFPCInstance()).address
 }

@@ -27,6 +27,11 @@
       "source": "./src/opfs/index.ts",
       "types": "./dist/opfs/index.d.ts",
       "default": "./dist/opfs/index.js"
+    },
+    "./card-vault": {
+      "source": "./src/card/vault/index.ts",
+      "types": "./dist/card/vault/index.d.ts",
+      "default": "./dist/card/vault/index.js"
     }
   },
   "private": true,
@@ -38,6 +43,7 @@
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
     "test:l1": "vitest run -c vitest.l1.config.ts",
+    "test:sandbox": "vitest run -c vitest.sandbox.config.ts",
     "bench:sipa": "vitest run -c vitest.bench.config.ts",
     "test:testnet:tee-smoke": "vitest run -c vitest.testnet.config.ts",
     "test:e2e:reorg": "scripts/run_test.sh test/e2e/reorg.e2e.ts",

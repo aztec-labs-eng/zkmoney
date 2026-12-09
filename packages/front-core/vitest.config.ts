@@ -6,9 +6,16 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./test/setup.ts"],
-    // Suites with their own Node configs: live testnet gates (vitest.testnet.config.ts) and L1
-    // tests on the in-process L1 sim (vitest.l1.config.ts).
-    exclude: ["test/testnet/**", "**/*.l1.test.ts", "**/node_modules/**", "**/dist/**"],
+    // Suites with their own Node configs: live testnet gates (vitest.testnet.config.ts), L1
+    // tests on the in-process L1 sim (vitest.l1.config.ts) and the sandbox suite
+    // (vitest.sandbox.config.ts).
+    exclude: [
+      "test/testnet/**",
+      "**/*.l1.test.ts",
+      "**/*.sandbox.test.ts",
+      "**/node_modules/**",
+      "**/dist/**",
+    ],
     // Run tests sequentially to prevent React concurrent rendering issues
     pool: "forks",
     maxWorkers: 1,

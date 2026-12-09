@@ -350,6 +350,8 @@ export type ErrorCode =
   | "card.vaultTaken"
   /** This build has no vault calls for a card yet. */
   | "card.vaultsUnavailable"
+  /** The vault's withdrawal delay is not over: `detail` names the time it ends. */
+  | "card.withdrawalNotReady"
   /** This build has no zkPassport step yet. */
   | "card.identityUnavailable"
   /** A withdrawal has no burn hash, so nothing finalizes it; `detail` names the record. */

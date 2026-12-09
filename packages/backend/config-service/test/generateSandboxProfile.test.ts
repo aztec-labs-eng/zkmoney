@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "fs"
+import { mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it, vi } from "vitest"
@@ -278,9 +278,25 @@ describe("sandbox profile document", () => {
 
   it("names the card services, with the sandbox caller, only when the sandbox runs them", async () => {
     expect(liveVersion(await build())).not.toHaveProperty("cardholderApiUrl")
-    const card = sandboxEndpoints({ SANDBOX_CARD: "1" }).card
+    const card = sandboxEndpoints({ SANDBOX_CARD: "1" }, "/nonexistent", "/nonexistent").card
     const version = liveVersion(await build({ endpoints: { ...ENDPOINTS, card } }))
     expect(version).toMatchObject({ ...card, cardSandbox: true })
+    expect(version).not.toHaveProperty("cardRegistry")
+  })
+
+  it("names the card deployment's addresses once the card start file has them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "card-sandbox-"))
+    const file = join(dir, "card-sandbox.json")
+    const registry = `0x${"1".repeat(64)}`
+    const cardServiceAccount = `0x${"2".repeat(64)}`
+    writeFileSync(file, JSON.stringify({ addresses: { registry, cardServiceAccount } }))
+    try {
+      const card = sandboxEndpoints({ SANDBOX_CARD: "1" }, "/nonexistent", file).card
+      const version = liveVersion(await build({ endpoints: { ...ENDPOINTS, card } }))
+      expect(version).toMatchObject({ cardRegistry: registry, cardServiceAccount })
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
   })
 
   it("takes the rollup from the pinned entry, separately from the wallet version", async () => {

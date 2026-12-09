@@ -209,6 +209,12 @@ export default {
     move: "Move to my balance",
     newCard: "Get a new card",
   },
+  withdrawal: {
+    waiting:
+      "{amount} moves to your balance after {time}. The vault holds each withdrawal for 5 minutes.",
+    ready: "{amount} is ready to move to your balance.",
+    finish: "Move {amount}",
+  },
   addFunds: {
     title: "Add funds to your card",
     from: "zk.money balance",

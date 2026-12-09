@@ -144,7 +144,16 @@ export type CardVaultState =
       available: bigint
       /** What pending card transactions hold. */
       held: bigint
+      /** The withdrawal this device requested. The funds stay in `available` until `withdraw` moves them. */
+      withdrawal?: CardVaultWithdrawal
     }
+
+/** A requested withdrawal. The vault moves it only after its delay. */
+export interface CardVaultWithdrawal {
+  amount: bigint
+  /** Milliseconds since the Unix epoch: from then on, `withdraw` with `amount` moves the funds. */
+  withdrawableAt: number
+}
 
 /**
  * The vault steps of a card, which run in the browser with the person's account. The vault calls
@@ -157,7 +166,12 @@ export interface CardVaults {
   setUp(cardId: string): Promise<void>
   /** Moves `amount` from the primary balance to the card's vault, in one Aztec transaction. */
   deposit(cardId: string, amount: bigint): Promise<void>
-  /** Moves `amount` from the card's vault to the primary balance. */
+  /**
+   * Moves `amount` from the card's vault to the primary balance, in two steps. The first call
+   * requests the withdrawal: `read` then gives it with its `withdrawableAt`. A call with the same
+   * amount after that time moves the funds. Before that time it fails with
+   * `card.withdrawalNotReady`. A call with another amount requests that amount instead.
+   */
   withdraw(cardId: string, amount: bigint): Promise<void>
 }
 
