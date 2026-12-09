@@ -1,8 +1,7 @@
 # Deploys zk.money's Oxide periphery and the wallet to the dev target every night from main
 # (internal-docs/oxide-periphery/nightly-dev.md): it plans the unit IDs against the deployment that Oxide's v6-dev
 # bridges/current.json names, deploys the periphery and publishes the app manifest, and deploys every layer of the
-# dev wallet. A failed run posts to the channel that the repository variable
-# NIGHTLY_ALERTS_SLACK_CHANNEL names.
+# dev wallet.
 name: Nightly dev deploy
 
 on:
@@ -135,27 +134,3 @@ jobs:
       backend: true
       web_wallet: true
     secrets: inherit
-
-  notify:
-    name: Post the failure to Slack
-    needs: [plan, periphery, wallet]
-    if: failure()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Post to the nightly alerts channel
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          CHANNEL: ${{ vars.NIGHTLY_ALERTS_SLACK_CHANNEL }}
-          ONCALL_GROUP: S0C6WET84RX
-          RESULTS: >-
-            plan ${{ needs.plan.result }}, periphery ${{ needs.periphery.result }}, wallet ${{ needs.wallet.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          text="<!subteam^$ONCALL_GROUP> The nightly dev deploy failed: $RESULTS. $RUN_URL"
-          reply="$(jq -n --arg channel "$CHANNEL" --arg text "$text" '{channel: $channel, text: $text}' |
-            curl -fsS https://slack.com/api/chat.postMessage \
-              -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
-              -H "Content-Type: application/json; charset=utf-8" \
-              --data @-)"
-          jq -e .ok <<< "$reply" > /dev/null || { echo "::error::Slack: $(jq -r .error <<< "$reply")"; exit 1; }

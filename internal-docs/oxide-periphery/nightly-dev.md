@@ -8,7 +8,7 @@
 2. **Periphery.** `deploy-oxide-periphery.yml` deploys the root, the resolver and its operator, composes the app deployment and publishes the app manifest (`publication: manifest`).
 3. **Wallet.** `deploy-new-version.yml` deploys every layer of `dev`, with the environment app manifest (`https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json`) and the planned Portal as `OXIDE_PORTAL`.
 
-Each step runs only after the one before succeeds. A failed step posts to the channel in the repository variable `NIGHTLY_ALERTS_SLACK_CHANNEL`, mentioning the Oxide on-call group.
+Each step runs only after the one before succeeds. A failed run sends no notice; check its result in the Actions tab.
 
 ## What the plan reads
 
@@ -51,12 +51,11 @@ A new `dep` on Portals that an earlier deployment lists leaves two entries on on
 
 ## When a night fails
 
-1. Open the run from the Slack notice. The plan's step summary names the IDs and the deployment they replace.
+1. Open the failed run in the Actions tab. The plan's step summary names the IDs and the deployment they replace.
 2. A failure in a called workflow is a failure of that workflow: fix it as for a manual run, then dispatch `Nightly dev deploy` on `main`, or wait for the next night. The rerun plans the same IDs and continues from the records that the failed run wrote.
 3. An error that a value is fixed for the ID of a zk.money unit means the plan missed a fixed input. Add it to `plan_nightly_ids` and its tests.
 
 ## Set up
 
-- The repository variable `NIGHTLY_ALERTS_SLACK_CHANNEL` holds the channel ID, and the repository secret `SLACK_BOT_TOKEN` posts to it.
 - The `oxide-periphery-dev` and `dev` GitHub environments allow `main`.
 - The dev config store is bootstrapped once: dispatch `Deploy zkMoney` for `dev` with `bootstrap_generation` and `no_previous_generation` after clearing `profiles/v6/` and `artifacts/v6/` ([Delivery](../architecture/delivery.md)).
