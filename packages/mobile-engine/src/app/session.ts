@@ -26,6 +26,7 @@ import {
   highFees,
   keyedService,
   linkStatuses,
+  linkVouchers,
   memoryStore,
   mergedRows,
   notificationStamps,
@@ -125,6 +126,7 @@ import {
   type LinkStatus,
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import { linkVoucherUses } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
@@ -178,8 +180,9 @@ declare module "@obsidion/front-core/headless" {
     claims: Claims
     /** The page's reads of each paylink's status, which a claim flow follows. */
     linkStatus: LinkStatuses
-    // A paylink's claim names these for a claim that funds a registration, which the app never makes.
+    /** Holds an address's registration broadcast while a ticket's claim sends it in its own burn. */
     holdBroadcast: PaylinkSession["holdBroadcast"]
+    /** What a ticket's claim rebuilds the registration's broadcast with, from the registration's work. */
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
     savingsLine: ReadonlyStore<SavingsLine>
@@ -362,7 +365,13 @@ export function mobilePage(
         signal,
       ),
   )
-  return { ...mobile, linkStatus }
+  /** The sponsored transactions each paylink's escrow still holds, read afresh for each claim sheet. */
+  const vouchers: ReturnType<typeof linkVouchers> = linkVouchers(
+    query,
+    { wallet, contractService: page.contractService },
+    (fragment, token, chain) => linkVoucherUses({ page: mobile }, chain, fragment, token),
+  )
+  return { ...mobile, linkStatus, linkVouchers: vouchers }
 }
 
 /** The page keeps no deposit while a sweep processes it. */
@@ -711,8 +720,13 @@ const mobileFront =
         shortLinks: sessionShortLinks(sponsored, requests),
         claims: createClaims(),
         linkStatus: page.linkStatus,
-        // The app's claim funds no registration, so no claim holds its broadcast.
-        holdBroadcast: refuse("registration broadcast"),
+        holdBroadcast: (address: string) => {
+          const release = broadcasts.hold(address)
+          return () => {
+            release()
+            wakeBroadcasts()
+          }
+        },
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,
         reads,
