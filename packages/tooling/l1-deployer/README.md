@@ -43,7 +43,7 @@ The deployer reads the Etherplan backend and the records bucket from the target'
 
 ## Workflows
 
-Every workflow takes a deploy target, runs in the GitHub environment `oxide-periphery-<target>` with the role `github-actions-oxide-periphery-<target>` (`iac/accounts/<tier>/oxide_periphery_deploy_role.tf`), and shares one concurrency group per target with every other workflow that applies `iac/oxide-periphery`. The environment's required reviewers hold every run until that target's switch-over. `devnext` deploys from `next`.
+Periphery deploy jobs use the role `github-actions-oxide-periphery-<target>` and share one concurrency group per target with other jobs that apply `iac/oxide-periphery`. Production periphery releases run in `periphery-production` from tags approved in **Release Prod**. The standalone production observer and other targets use `oxide-periphery-<target>`, where required reviewers hold deploy jobs until switch-over. `devnext` deploys from `next`.
 
 | Workflow | What it does |
 | --- | --- |
