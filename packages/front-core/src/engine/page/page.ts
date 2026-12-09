@@ -62,6 +62,7 @@ import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
 import { recoveryLogs, type RecoveryLogs } from "../recovery/recoveryLogs"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
+import type { IXmtpSender } from "../../xmtp/types"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   CHAIN_READS_PREFIX,
@@ -853,6 +854,11 @@ export interface WalletPlatform {
   l1: L1Exits
   /** What this build asks a registration to deposit, and the quote and admission rules over it. */
   registrationAsks: ReturnType<typeof frontAskRules>
+  /**
+   * Builds a messaging client under a fresh key nobody keeps, so a payer with no account can tell a
+   * requester how they paid. Absent where the front sends no such report.
+   */
+  throwawayMessenger?: () => Promise<IXmtpSender & { close(): void | Promise<void> }>
 }
 
 /** What the page's sign-in and signup read of the resolved config, beside its chain's. */

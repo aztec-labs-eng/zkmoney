@@ -30,14 +30,15 @@ import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/Sh
 export function SharePaylinkModal({
   request,
   requesterTag,
-  payer,
+  paidBy,
   justCreated = false,
   onCancel,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
-  payer?: { displayName: string }
+  /** Who paid a fulfilled link: its zk.money payer, or the way its payer said they paid. */
+  paidBy?: string
   /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
   /** Offers Cancel beside Share on an unpaid link. */
@@ -156,8 +157,8 @@ export function SharePaylinkModal({
           {status.active && expiry && (
             <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
+          {paidBy && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
           )}
         </div>
       </div>

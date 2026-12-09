@@ -73,6 +73,7 @@ import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
+import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -85,6 +86,8 @@ import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usdFigure } from "../../parts/format"
+import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
@@ -114,7 +117,9 @@ import {
   type DetailTarget,
   type RouterState,
 } from "@obsidion/wallet-features/flows/activity/routedDetail"
+import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import { Opened } from "../../parts/useScreenFlow"
+import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -154,6 +159,10 @@ type Sheet =
    * it reopens the sheet it came from, if any.
    */
   | { passkeys: { back?: DetailTarget } }
+  /** A split share's pay sheet, which its Send opens in place of the contact send screen. */
+  | { sharePay: string }
+  /** The share a signed-in payer took on its split's link, paid here as E2.Z2 draws it. */
+  | { linkShare: LinkShare }
   | null
 
 export interface ActivityHost {
@@ -312,20 +321,23 @@ export function ActivityDetailHost({
   )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
+  const { details: payWays } = usePayWays(session)
   const send = (request: PaymentRequest) =>
-    // ContactPayScreen prefills the amount, works for an unsaved requester tag, and the send's
-    // meta pays the request.
+    // A split share pays in its own sheet. ContactPayScreen prefills the amount, works for an
+    // unsaved requester tag, and the send's meta pays the request.
     guard("send", () =>
-      navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: request.id,
-            tag: request.contactTag,
-            amount: request.amount,
-            note: request.note,
-          },
-        },
-      }),
+      request.splitShare
+        ? setSheet({ sharePay: request.id })
+        : navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
+            state: {
+              request: {
+                id: request.id,
+                tag: request.contactTag,
+                amount: savedRequestAmountDisplay(request),
+                note: request.note,
+              },
+            },
+          }),
     )
   const decline = (id: string) =>
     void declineRequestById(session, id).catch((cause: unknown) =>
@@ -353,7 +365,9 @@ export function ActivityDetailHost({
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  const routed = routedDetail(feed, routerState)
+  // A split's link sends its share the same way.
+  const linkShare = routerState?.openLinkShare
+  const routed: Sheet | undefined = linkShare ? { linkShare } : routedDetail(feed, routerState)
 
   const host: ActivityHost = {
     feed,
@@ -420,6 +434,10 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "sharePay" in sheet)
+      return <SharePaySheet requestId={sheet.sharePay} onClose={close} />
+    if (sheet && "linkShare" in sheet)
+      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
     // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
@@ -646,11 +664,15 @@ export function ActivityDetailHost({
       }
       case "requestLink": {
         const request = requestById(detail.id)
+        const way = payWays?.methods.find((m) => m.id === request?.claimedPaid?.method)
         return request ? (
           <SharePaylinkModal
             request={request}
             requesterTag={handle ?? ""}
-            payer={payerForPaidLink(request, feed.csv.transactions, contacts)}
+            paidBy={
+              payerForPaidLink(request, feed.csv.transactions, contacts)?.displayName ??
+              (way && payWayName(way))
+            }
             onCancel={() => open({ kind: "cancelLink", id: request.id })}
             onClose={close}
           />

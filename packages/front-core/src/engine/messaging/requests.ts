@@ -62,6 +62,17 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /** A share of one of the account's split bills: the split's index, and the share's place in it. */
+  split?: { index: number; share: number }
+  /**
+   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
+   * share. It reads paid, with no payment to show.
+   */
+  paidOutside?: boolean
+  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  claimedPaid?: { method: number; at: number }
+  /** An incoming request for this account's share of someone's split bill. */
+  splitShare?: boolean
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -90,10 +101,21 @@ export interface Requests {
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
-  cancel(id: string): Promise<{ applied: boolean }>
+  /** With `w`, it joins that transaction. */
+  cancel(id: string, w?: Write): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** The requester confirmed a split share was paid another way. */
+  /** With `w`, it joins that transaction. */
+  markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
+  /**
+   * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
+   * request reads paid at once; a split share waits for its requester to confirm.
+   */
+  claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
+  setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -158,12 +180,19 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "paidOutside" }
+  | { type: "claimPaid"; method: number; at: number }
+  | { type: "depositAddress"; sipaAddress: string }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
+ * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
+ * A claim marks a plain request paid, since its requester checks their own bank or app; a split
+ * share only records it until its requester confirms, because its paid state reaches every payer.
+ * Only an outgoing split share is given the deposit address its payer was shown.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -184,6 +213,20 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+  }
+  if (row.direction !== "outgoing" || row.unlisted) return undefined
+  switch (event.type) {
+    case "paidOutside":
+      return { ...row, paidOutside: true }
+    case "claimPaid": {
+      if (row.claimedPaid) return undefined
+      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
+      return row.split ? claimed : { ...claimed, paidOutside: true }
+    }
+    case "depositAddress":
+      return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
+        ? undefined
+        : { ...row, sipaAddress: event.sipaAddress }
   }
 }
 
@@ -211,10 +254,10 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     await store.ready
     return db.write(fn)
   }
-  const apply = async (id: string, event: RequestEvent) => {
+  const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
-    return writing(undefined, async (w) => {
+    return writing(w, async (w) => {
       const row = await store.get(id, w)
       const paid = row?.status === "paid" || fulfilled
       const next =
@@ -243,10 +286,13 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
         return { inserted: true }
       }),
     decline: (id) => apply(id, { type: "decline" }),
-    cancel: (id) => apply(id, { type: "cancel" }),
+    cancel: (id, w) => apply(id, { type: "cancel" }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
+    claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
+    setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
     remove: store.remove,
   }
 }
@@ -284,6 +330,10 @@ export function resolveRequests(
   for (const request of stored) {
     if (request.status === "paid") {
       paid.set(request.id, request.fulfillmentTxHash)
+      continue
+    }
+    if (request.paidOutside) {
+      paid.set(request.id, undefined)
       continue
     }
     const txs = byRequest.get(request.id.toLowerCase()) ?? []
