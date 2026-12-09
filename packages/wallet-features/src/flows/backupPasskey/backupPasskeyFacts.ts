@@ -8,9 +8,11 @@ import {
   l1PublicClient,
   requireTupleField,
   isMoveSettled,
+  isWithdrawalGroupTerminal,
   operationIndex,
   unreadDeposits,
   preauthorizedTransfers,
+  withdrawalGroupsOf,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type BackupAddQuote,
@@ -185,9 +187,29 @@ export function selectBackupLinks(
   return backupLinks(links.records, statusOf, { account, network, token, nowSec })
 }
 
-/** Whether a withdrawal of this wallet's is still on its way. */
-export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "phase">[]) =>
-  records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
+/**
+ * Whether a withdrawal of this wallet's is still on its way, as Activity lists it. A Savings move's
+ * burn is left to `savingsMoving`: Activity never lists it as a withdrawal, so one still in flight
+ * after its move settled would block the add with nothing pending there. A legacy group counts as
+ * its one row, where a leg sent again replaces its first try.
+ */
+export function withdrawalInFlight(
+  moves: readonly Pick<MoveRecord, "withdrawalLocalId" | "replayedFrom">[],
+  burns: readonly WithdrawalRecord[],
+): boolean {
+  const local = new Set(moves.map((move) => move.withdrawalLocalId))
+  const replayed = new Set(moves.flatMap((move) => move.replayedFrom?.toLowerCase() ?? []))
+  const single = burns.some(
+    (burn) =>
+      !burn.groupId &&
+      !WITHDRAWAL_TERMINAL_PHASES.has(burn.phase) &&
+      !burn.skyMove &&
+      !burn.vaultMove &&
+      !local.has(burn.localId) &&
+      !(burn.l2TxHash && replayed.has(burn.l2TxHash.toLowerCase())),
+  )
+  return single || withdrawalGroupsOf(burns).some((group) => !isWithdrawalGroupTerminal(group))
+}
 
 /** Move burns that funded something and no move carries yet: the replay has not rebuilt them. */
 export function unadoptedBurns(
