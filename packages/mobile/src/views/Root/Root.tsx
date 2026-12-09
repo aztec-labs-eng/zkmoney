@@ -199,13 +199,17 @@ export function Root({
   const [wayIns, setWayIns] = useState(0)
   /**
    * The tab the bar shows. The way in draws on Wallet, so the app opens there until it ends, then
-   * on Accounts. The demo's account is open from the start, so it opens on Accounts.
+   * on Accounts, or on Wallet while it carries a payment that has not ended. The demo's account is
+   * open from the start, so it opens on Accounts.
    */
-  const [bar, setBar] = useState<BarTab>(() => openingTab(wayIn(state, signIn, Date.now())))
+  const [bar, setBar] = useState<BarTab>(() =>
+    openingTab(wayIn(state, signIn, Date.now()), payment),
+  )
   const [tab, setTab] = useState<Tab>(bar)
   /**
-   * The account still lands on Accounts once the way in ends. Opening a tab or a page before then
-   * keeps the person where they went.
+   * The account still lands on Accounts once the way in ends, or on Wallet while it carries a
+   * payment that has not ended. Opening a tab or a page before then keeps the person where they
+   * went.
    */
   const [landing, setLanding] = useState(bar === "wallet")
   /** The contact or saved wallet page open over the tab, if any. */
@@ -275,6 +279,7 @@ export function Root({
     const to = landed(
       { bar, tab, contactsFrom, person: !!over },
       { sheet: !!pageSheet || scanning, signingOut: signOut.leaving },
+      payment,
     )
     setBar(to.bar)
     setTab(to.tab)

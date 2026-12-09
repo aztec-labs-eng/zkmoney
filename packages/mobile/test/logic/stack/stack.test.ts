@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createDemoEngineClient } from "../../../src/logic/demo/demoEngine.ts"
+import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import {
   back,
@@ -200,6 +201,40 @@ test("as the way in ends, Wallet's own page turns to Accounts, and a page or she
     [at({ bar: "accounts", tab: "request" }), FREE],
   ]
   for (const [where, holds] of stays) assert.deepEqual(landed(where, holds), where)
+})
+
+test("at the first balance, a payment that has not ended lands on Wallet, and none on Accounts", () => {
+  const SEND = { kind: "send", amount: "25.00", tag: "leo", since: 1_000 } as const
+  const MOVE = { kind: "moveSavings", amount: "50", move: "in", since: 1_000 } as const
+  const pay = (about: object, step: EnginePayment["step"], more: object = {}) =>
+    ({ ...about, step, ...more } as EnginePayment)
+  const sent = { txHash: "0x0e" }
+  const running: [string, EnginePayment][] = [
+    ["a send the node has", pay(SEND, "sent", sent)],
+    ["a send no block took in five minutes", pay(SEND, "settled", { ...sent, inBlock: false })],
+    ["a move that proves", pay(MOVE, "proving")],
+    ["a move the node has", pay(MOVE, "sent", sent)],
+    ["a withdrawal the node has", pay({ ...SEND, kind: "withdraw" }, "sent", sent)],
+    ["a paylink the node has", pay({ ...SEND, kind: "createPaylink" }, "sent", sent)],
+  ]
+  for (const [name, payment] of running) {
+    assert.deepEqual(landed(at({}), FREE, payment), at({}), name)
+    assert.equal(openingTab({ stage: "done" }, payment), "wallet", name)
+  }
+  const ended: [string, EnginePayment | undefined][] = [
+    ["no payment", undefined],
+    ["a send in a block", pay(SEND, "settled", { ...sent, inBlock: true })],
+    ["a move in a block", pay(MOVE, "settled", { ...sent, inBlock: true })],
+    [
+      "a send that failed",
+      pay(SEND, "failed", { during: "proving", failure: { code: "tx.interrupted" } }),
+    ],
+    ["a paylink's cancel, its own sheet's", pay({ ...SEND, kind: "cancelPaylink" }, "sent", sent)],
+  ]
+  for (const [name, payment] of ended) {
+    assert.deepEqual(landed(at({}), FREE, payment), at({ bar: "accounts", tab: "accounts" }), name)
+    assert.equal(openingTab({ stage: "done" }, payment), "accounts", name)
+  }
 })
 
 test("the bar holds Savings last, only while it shows", () => {

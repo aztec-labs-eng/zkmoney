@@ -1,3 +1,4 @@
+import { stillRunning, type EnginePayment } from "../payment/payment.ts"
 import type { WayIn } from "../wayIn/wayIn.ts"
 
 /** The app's pages: each tab's own, and the pages that open over a tab's page. */
@@ -30,18 +31,22 @@ export const barTabs = (savings: boolean): readonly BarTab[] =>
 
 /**
  * The tab the app opens on: Accounts, or Wallet while the way in, which draws on Wallet, still
- * runs. `landed` takes Wallet to Accounts once the way in ends.
+ * runs, or while Wallet carries a payment that has not ended. `landed` takes Wallet to Accounts
+ * once the way in ends.
  */
-export const openingTab = ({ stage }: Pick<WayIn, "stage">): BarTab =>
-  stage === "done" ? "accounts" : "wallet"
+export const openingTab = ({ stage }: Pick<WayIn, "stage">, payment?: EnginePayment): BarTab =>
+  stage === "done" && !stillRunning(payment) ? "accounts" : "wallet"
 
 /**
  * Where the app goes as the way in ends with the account's first balance: Wallet's own page, where
  * the way in drew, turns to Accounts. Wallet stays while a page or a sheet the person opened is
  * over it, and while the account signs out, whose page still shows the account until it reloads.
+ * It also stays while Wallet carries a payment that has not ended, such as one an earlier page left
+ * as the app closed, so Wallet shows how it goes.
  */
-export function landed(where: Where, { sheet, signingOut }: Holds): Where {
-  if (where.tab !== "wallet" || where.person || sheet || signingOut) return where
+export function landed(where: Where, { sheet, signingOut }: Holds, payment?: EnginePayment): Where {
+  if (where.tab !== "wallet" || where.person || sheet || signingOut || stillRunning(payment))
+    return where
   return { ...where, bar: "accounts", tab: "accounts" }
 }
 
