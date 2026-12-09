@@ -43,7 +43,7 @@ import { depositAttribution, depositGrossFigure, depositHeadline } from "../acti
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useDepositCeiling } from "@obsidion/wallet-features/flows/deposit/useDepositCeiling"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
@@ -85,7 +85,7 @@ export function DepositDetailModal({
   notice?: string
   session: Parameters<typeof useSipaProcessing>[0] &
     Parameters<typeof useDepositTokens>[0] &
-    Parameters<typeof useRowTxAmountCap>[0]
+    Parameters<typeof useDepositCeiling>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -106,11 +106,14 @@ export function DepositDetailModal({
 }) {
   const { l1TxUrl, l1AddressUrl } = useL1Links()
   const depositTokens = useDepositTokens(session)
-  const txAmountCap = useRowTxAmountCap(
-    session,
-    settlementToken(depositTokens, record.tokenAddress),
-  )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  // A verified deposit is measured against its own ceiling, not the row's cap.
+  const ceiling = useDepositCeiling(
+    session,
+    record,
+    settlementToken(depositTokens, record.tokenAddress),
+    rowDecimals,
+  )
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
@@ -333,7 +336,8 @@ export function DepositDetailModal({
           {unsweepableCopy(record, {
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
-            txAmountCap,
+            txAmountCap: ceiling.cap,
+            limit: ceiling.limit,
           })}
         </p>
       )}

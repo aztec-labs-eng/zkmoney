@@ -44,6 +44,9 @@ const { desktopBridgeChannel, injectedWalletChannel } = await import(
 )
 type L1ExitStage = import("@obsidion/front-core").L1ExitStage
 const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
+const { selectDepositCeiling } = await import(
+  "@obsidion/wallet-features/flows/deposit/depositCeiling"
+)
 afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
@@ -453,6 +456,32 @@ describe("unsweepableCopy", () => {
       expect(text).toContain(`Each deposit is limited to ${LIMIT_USD} sent, including fees.`)
       expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
     }
+  })
+
+  it.each([
+    ["below", { tierLimit: 1_000n * 10n ** 18n }, "2000", 1_000n],
+    ["above", { tierLimit: 100_000n * 10n ** 18n }, "120000", 100_000n],
+  ])(
+    "measures a verified deposit against its tier's limit, %s its row's cap",
+    (_, reads, amount, most) => {
+      const r = record({ amount, fee: ONE_DAI, verified: { authorizations: [] } })
+      const facts = { amounts: depositAmounts(r), nativeEth: false }
+      const { cap, limit } = selectDepositCeiling(r, TX_AMOUNT_CAP, 18, reads)
+      expect(cap).toBe(most * 10n ** 18n)
+      const text = unsweepableCopy(r, { ...facts, txAmountCap: cap, limit })
+      // It names its own limit, where the plain row's cap would name the published one.
+      expect(text).not.toBe(unsweepableCopy(r, { ...facts, txAmountCap: TX_AMOUNT_CAP }))
+      expect(text).toContain(limit!)
+      expect(text).not.toContain(LIMIT_USD)
+    },
+  )
+
+  it("measures a plain deposit against its row's cap, and a verified one only once its reads land", () => {
+    const reads = { tierLimit: 1_000n * 10n ** 18n }
+    expect(selectDepositCeiling(record(), TX_AMOUNT_CAP, 18, reads)).toEqual({ cap: TX_AMOUNT_CAP })
+    const verified = record({ verified: { authorizations: [] } })
+    expect(selectDepositCeiling(verified, TX_AMOUNT_CAP, 18, undefined).cap).toBeUndefined()
+    expect(selectDepositCeiling(verified, TX_AMOUNT_CAP, undefined, reads).cap).toBeUndefined()
   })
 
   it("names the fee in the token sent", () => {

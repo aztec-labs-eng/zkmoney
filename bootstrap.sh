@@ -273,7 +273,7 @@ function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
 }
 
-# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the oxide test contract it extracts
+# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the Oxide contracts it extracts
 # from Oxide's pins (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
   local njs=vendor/oxide/yarn-project/noir-contracts.js
@@ -281,7 +281,8 @@ function e2e_runtime_outputs {
   echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
   echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
   local p
-  for p in passkey_test_account_contract oxide_token_contract broadcaster_contract; do
+  for p in passkey_test_account_contract oxide_token_contract broadcaster_contract deposit_auth_contract \
+    zkpassport_credentials_contract stub_credentials_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
   done
 }

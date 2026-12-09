@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Address, PublicClient } from 'viem';
+import type { Address } from 'viem';
 
 import { planRowWrites, type RowTarget } from '../names/table_rows.js';
+import { tableClient } from './fixtures.js';
 
 const table = `0x${'1'.repeat(40)}` as Address;
 const portal = `0x${'2'.repeat(40)}`;
@@ -13,16 +14,7 @@ const row: RowTarget = {
   factories: { [factory]: { sweepTip: '5', beneficiaryFee: '6' } },
 };
 
-function client(code: string | undefined, reads: string[] = []): PublicClient {
-  return {
-    getCode: async () => code,
-    readContract: async ({ functionName }: { functionName: string }) => {
-      reads.push(functionName);
-      if (functionName === '$rows') return portal;
-      return [portal, portal, 6n, 5n];
-    },
-  } as unknown as PublicClient;
-}
+const client = (code: string | undefined, reads: string[] = []) => tableClient(code, { portal, fees: [6n, 5n] }, reads);
 
 test('a table that the run has not deployed yet gets every row as a new row, without reading it', async () => {
   const reads: string[] = [];

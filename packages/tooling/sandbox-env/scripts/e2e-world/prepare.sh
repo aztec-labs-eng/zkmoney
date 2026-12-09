@@ -27,7 +27,8 @@ for artifact in "${BUILT_ARTIFACTS[@]}"; do
   pkg=$(basename "$(dirname "$artifact")")
   mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
 done
-node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract
+node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
+  deposit_auth_contract zkpassport_credentials_contract stub_credentials_contract
 # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
 # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
 # to resolve — reach into the store.

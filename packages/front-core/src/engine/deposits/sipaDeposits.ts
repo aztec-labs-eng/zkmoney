@@ -303,6 +303,8 @@ export interface SipaDeposit {
   slot?: SipaSlot
   /** The address's broadcast, owed by this wallet until it lands. */
   broadcast?: SipaBroadcast
+  /** Set when the address is created on the verified rail, which publishes no plain broadcast. */
+  verified?: VerifiedRail
 }
 
 /**
@@ -367,6 +369,127 @@ export type BroadcastJob = SipaBroadcast & { address: string }
  */
 export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
   Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "operationId" | "republishSince">>
+
+/** A verified address's authorizations, newest last. */
+export interface VerifiedRail {
+  authorizations: VerifiedAuthorization[]
+  /** When a view first handed the address out; until then it is the pool's. */
+  shownAt?: number
+}
+
+/**
+ * One `DepositAuth.authorize` for the address, and the sweep broadcasts that carry it. The
+ * authorization and each broadcast run as Operations of their own; a step is done once its
+ * Operation settles.
+ */
+export interface VerifiedAuthorization {
+  operationId: string
+  /** Unix seconds, as the portal checks it. */
+  deadline: number
+  /** The largest deposit it admits, raw units of the portal's token. */
+  maxAmount: string
+  authorized?: true
+  /** Carries a checkpoint log witness, which the portal takes until the checkpoint is proven. */
+  log?: VerifiedBroadcast
+  /** Carries an Outbox witness, which the portal takes until the deadline. */
+  outbox?: VerifiedBroadcast
+}
+
+/**
+ * One send of a sweep broadcast. A sweep executes the relayer's operation once, so the next funding
+ * is swept only after the same broadcast is sent again.
+ */
+export interface VerifiedBroadcast {
+  operationId: string
+  landed?: true
+  /** The newest inbox index of the address's sweeps when it was sent. */
+  after?: string
+}
+
+/** Which witness a verified broadcast carries. */
+export type VerifiedWitness = "log" | "outbox"
+
+/**
+ * How long before its authorization's deadline a verified address stops taking deposits, seconds.
+ * The portal checks the deadline when the sweep runs, so a deposit needs time after it is sent: L1
+ * confirmation, a bridge's fill (Across fills within 6 hours) and the sweep. Twelve hours covers
+ * them, and stays well under the 2 days left at which a kept address under a valid credential is
+ * authorized again (`REAUTHORIZE_SECONDS`), so that address renews before it stops.
+ */
+export const VERIFIED_DEPOSIT_MARGIN_SECONDS = 12 * 60 * 60
+
+/** The last moment, Unix seconds, a verified address authorized until `deadline` takes deposits. */
+export const verifiedDepositsEnd = (deadline: number) => deadline - VERIFIED_DEPOSIT_MARGIN_SECONDS
+
+/**
+ * Whether a verified address takes deposits at `now`, ms, counting only authorizations before
+ * their `verifiedDepositsEnd`. `ready` once the broadcast such an authorization relies on has
+ * landed: its Outbox one once sent, as the epoch is then proven and the portal refuses a log
+ * witness, else its log one. Until then the newest such authorization is `authorizing`, then
+ * `publishing` once it is on L1. A shown address takes deposits while `ready` or `publishing`: its
+ * next sweep's broadcast may be out while its authorization holds. `deadline` is the
+ * authorization's.
+ */
+export type VerifiedReadiness =
+  | { status: "none" }
+  | { status: "authorizing" }
+  | { status: "publishing"; /** Unix seconds. */ deadline: number }
+  | { status: "ready"; address: Address; /** Unix seconds. */ deadline: number }
+
+export function verifiedReadiness(
+  record: Pick<SipaDeposit, "sipaAddress" | "verified">,
+  now: number,
+): VerifiedReadiness {
+  const live = (record.verified?.authorizations ?? []).filter(
+    (a) => verifiedDepositsEnd(a.deadline) * 1000 > now,
+  )
+  for (let i = live.length - 1; i >= 0; i--) {
+    const { log, outbox, deadline } = live[i]!
+    if ((outbox ?? log)?.landed) return { status: "ready", address: record.sipaAddress, deadline }
+  }
+  const newest = live.at(-1)
+  if (!newest) return { status: "none" }
+  return newest.authorized
+    ? { status: "publishing", deadline: newest.deadline }
+    : { status: "authorizing" }
+}
+
+/**
+ * Until when, Unix seconds, a shown verified address takes deposits at `now`, ms: while it is
+ * `ready` or `publishing`. Undefined once it does not.
+ */
+export function verifiedTakesUntil(
+  record: Pick<SipaDeposit, "sipaAddress" | "verified">,
+  now: number,
+): number | undefined {
+  const readiness = verifiedReadiness(record, now)
+  return readiness.status === "ready" || readiness.status === "publishing"
+    ? verifiedDepositsEnd(readiness.deadline)
+    : undefined
+}
+
+/**
+ * The most one sweep of a verified address may credit, raw units of its portal's token:
+ * `tierLimit`, what an authorization of its tier admits, since the wallet authorizes the address
+ * again for a balance its own authorizations do not cover; else its newest authorization's. The
+ * portal takes it in parts, so no single portal cap applies.
+ */
+export function verifiedDepositLimit(
+  verified: VerifiedRail,
+  tierLimit: bigint | undefined,
+): bigint | undefined {
+  const newest = verified.authorizations.at(-1)
+  return tierLimit ?? (newest && BigInt(newest.maxAmount))
+}
+
+/**
+ * Whether a hand-out at `at` may take the record: a plain address while its broadcast is still the
+ * pool's, a verified one while nobody was shown it and it takes deposits.
+ */
+function pooledAt(record: SipaDeposit, at: number): boolean {
+  if (!record.verified) return record.broadcast?.kind === "pool"
+  return record.verified.shownAt === undefined && verifiedReadiness(record, at).status === "ready"
+}
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {
@@ -437,7 +560,7 @@ const PREFIX = "acct/sipaDeposits"
 export const sipaCursorKey = (portal: string, recipient: string) =>
   `acct/sipaCursor/${portal.toLowerCase()}/${recipient.toLowerCase()}`
 
-/** The earlier SIPA sets the recipient's cursors were read with. */
+/** The earlier and verified SIPA sets the recipient's cursors were read with. */
 export const sipaSetsKey = (recipient: string) => `acct/sipaSets/${recipient.toLowerCase()}`
 
 /**
@@ -593,7 +716,8 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     handOut: (candidates, at) =>
       writing(undefined, async (w) => {
         for (const address of candidates) {
-          if ((await store.get(sipaDepositId(address), w))?.broadcast?.kind !== "pool") continue
+          const record = await store.get(sipaDepositId(address), w)
+          if (!record || !pooledAt(record, at)) continue
           const [shown] = await applyAll([[address, { type: "shown", at }]], w)
           return shown
         }

@@ -43,6 +43,10 @@ import type { FundStart } from "../../deposit/depositStart"
 import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"
 
+/** The address stopped taking deposits before the transfer was asked for. */
+const isRetired = (e: unknown): e is WalletError =>
+  e instanceof WalletError && e.code === "deposit.addressRetired"
+
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
 
@@ -181,6 +185,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: inputs.fee,
             freshFee: inputs.target ? inputs.fee : fresh.feeDisplay,
+            ceiling: fresh.ceiling,
             now,
           }),
         onSubmitted: (txHash) => {
@@ -229,7 +234,8 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         return report(e, "deposit:confirm")
       }
       // Stopped before any transfer: the form shows why.
-      if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })
+      if (isHoldRefusal(e) || isRetired(e))
+        return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       // Stopped before any transfer: the review shows the new fee.
       if (isFundingRefusal(e) && e.code === "deposit.feeChanged") {
         latest().onFeeChanged?.()

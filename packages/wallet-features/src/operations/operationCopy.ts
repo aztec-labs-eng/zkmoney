@@ -125,6 +125,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     thrown: copy.migrationArrival,
     describeFailure: () => copy.migrationArrival,
   },
+  "credential": {
+    ...flows.credential,
+    icon: "checkmark.circle",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "authorize": {
+    ...flows.authorize,
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

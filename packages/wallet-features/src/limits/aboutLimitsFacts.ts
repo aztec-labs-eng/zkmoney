@@ -8,9 +8,17 @@ import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-cor
 import { capacityStateLabel } from "./fundingCapacity"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
-export function productLimitFacts(): ProductLimitFacts {
+/**
+ * The published limit of each operation, and a verified address's `deposit` ceiling in its place:
+ * a decimal display of a coin counted as $1.
+ */
+export function productLimitFacts(deposit?: string): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
-  return { send: maximum, deposit: maximum, withdrawal: maximum }
+  return {
+    send: maximum,
+    deposit: deposit ? { maximumUsd: deposit } : maximum,
+    withdrawal: maximum,
+  }
 }
 
 export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts {

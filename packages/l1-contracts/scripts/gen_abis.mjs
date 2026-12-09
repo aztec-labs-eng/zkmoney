@@ -72,6 +72,7 @@ const TARGETS = {
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   AddPasskeySIPA: { root: FOUNDRY_OUT, rel: 'AddPasskeySIPA.sol/AddPasskeySIPA.json' },
+  VerifiedDepositSIPA: { root: FOUNDRY_OUT, rel: 'VerifiedDepositSIPA.sol/VerifiedDepositSIPA.json' },
   AccountMetadataController: {
     root: FOUNDRY_OUT,
     rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',
@@ -82,6 +83,10 @@ const TARGETS = {
   DepositSIPAFactory: { root: FOUNDRY_OUT, rel: 'DepositSIPAFactory.sol/DepositSIPAFactory.json' },
   RegistrationSIPAFactory: { root: FOUNDRY_OUT, rel: 'RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json' },
   AddPasskeySIPAFactory: { root: FOUNDRY_OUT, rel: 'AddPasskeySIPAFactory.sol/AddPasskeySIPAFactory.json' },
+  VerifiedDepositSIPAFactory: {
+    root: FOUNDRY_OUT,
+    rel: 'VerifiedDepositSIPAFactory.sol/VerifiedDepositSIPAFactory.json',
+  },
   ForwardingTable: { root: FOUNDRY_OUT, rel: 'ForwardingTable.sol/ForwardingTable.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

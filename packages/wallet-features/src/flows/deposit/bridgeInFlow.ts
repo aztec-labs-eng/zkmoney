@@ -11,6 +11,7 @@ import {
   type BridgeInQuoteRequest,
   type BridgeIns,
   type DepositAdmission,
+  type DepositQuoteRail,
   type PortalCapacityStore,
   type QueryEntry,
   type ReadonlyStore,
@@ -45,8 +46,8 @@ export interface BridgeInDeps {
   /** The page's quote per request. */
   quote: (request: BridgeInQuoteRequest) => QueryEntry<BridgeInQuote>
   reader: (chainId: number) => OriginReader
-  /** The deposit fee of the row for `token`, read now, decimal in its token. */
-  depositFee: (token: string) => Promise<string>
+  /** The deposit fee of the row for `token` on `rail`, read now, decimal in its token. */
+  depositFee: (token: string, rail?: DepositQuoteRail) => Promise<string>
   bridgeIns: Pick<BridgeIns, "start" | "markSent" | "apply">
   contacts?: SavedWallets | null
   /** Wakes the tracker that follows the sent bridge-in. */
@@ -96,8 +97,15 @@ export interface BridgeInSend {
   admit: (quote: BridgeInQuote) => DepositAdmission
   /** The landing row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
-  /** The deposit fee the review showed, decimal, and the row token it is read for. */
-  depositFee: { shown: string; row: string }
+  /** The deposit fee the review showed, decimal, and the row token and rail it is read for. */
+  depositFee: { shown: string; row: string; rail?: DepositQuoteRail }
+  /** A verified address's ceiling, base units: it takes the one-transaction cap's place. */
+  ceiling?: bigint
+  /**
+   * Whether `recipient` takes deposits on the review's rail. Asked once it is known and again right
+   * before the bridge call, since the quote, the approvals and the nonce read take time.
+   */
+  takes?: (recipient: Address) => boolean
 }
 
 export interface BridgeInFlow {
@@ -210,11 +218,17 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           required: admission.required,
           unknownCapacity: UNKNOWN_CAPACITY,
           shownFee: send.depositFee.shown,
-          freshFee: await deps.depositFee(send.depositFee.row),
+          freshFee: await deps.depositFee(send.depositFee.row, send.depositFee.rail),
+          ceiling: send.ceiling,
           now,
         })
         const to = await send.recipient()
         if (!to) return
+        const lapsed = () => !!send.takes && !send.takes(to)
+        if (lapsed()) {
+          failure = "lapsed"
+          return
+        }
         const charged = bridgeCharged(reviewed, fixed)
         // A deposit sends exactly the review's From, a request lands exactly its amount.
         const sendRequest: BridgeInQuoteRequest = {
@@ -278,6 +292,11 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           address: account,
           blockTag: "pending",
         })
+        // The quote, the approvals and the nonce read took time: the recipient is asked again.
+        if (lapsed()) {
+          failure = "lapsed"
+          return
+        }
         const feeUsd = send.feeUsd(fresh)
         started = (
           await bridgeIns.start({

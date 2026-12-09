@@ -1,16 +1,27 @@
+// @vitest-environment node
 /** Which self-derived addresses a view may take, and which slot the next derivation uses. */
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createSipaDeposits,
+  deriveSelfSipaKey,
   fixed,
+  loadRecords,
   memoryBackend,
   memoryStore,
   openDatabase,
   SELF_SLOTS,
+  startRuntime,
   type IdentityView,
   type SipaDeposit,
+  type SipaKeys,
+  verifiedSipaSet,
 } from "@obsidion/front-core"
+import { deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 import {
   createSipaAddresses,
   inSipaPool,
@@ -19,7 +30,9 @@ import {
   unpublishedSlots,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
-import { answered } from "../../../support/query"
+import { testPageChain } from "../../../support/pageChain"
+import { answered, testChain } from "../../../support/query"
+import { fakeSipaFactoryL1 } from "../../../support/sipaFactoryL1"
 
 const MAX_NONCE = 1_000_000
 const nonceOf = (slot: number) => MAX_NONCE - 1 - slot
@@ -157,4 +170,132 @@ describe("the unpublished slot cap", () => {
     void addresses.depositAddress("alice")
     await vi.waitFor(() => expect(getBlock).toHaveBeenCalledOnce())
   })
+})
+
+describe("the slot floor after local data loss", () => {
+  const DAY_MS = 86_400_000
+  const today = Math.floor(Date.now() / DAY_MS)
+  const IMPLEMENTATION = "0x00000000000000000000000000000000000000e1" as Address
+  const DERIVED = "0x00000000000000000000000000000000000000c9" as Address
+  const KEYS = {
+    msk: new Fr(7n),
+    recipient: AztecAddress.fromStringUnsafe(`0x0a${"a1".repeat(31)}`),
+    stealthKey: { scalar: 1n },
+    recoveryAccount: "0x4444444444444444444444444444444444444444",
+  } as unknown as SipaKeys
+  const PLAIN = {
+    rollupVersion: "7",
+    portal: `0x${"0c".repeat(20)}`,
+    depositSIPAFactory: `0x${"f1".repeat(20)}`,
+    forwardingTable: `0x${"fb".repeat(20)}`,
+    accountFactory: "0x00000000000000000000000000000000000000ac",
+    sipaRecoveryProtocol: "account",
+    token: "0x00000000000000000000000000000000000000d1",
+    l2Token: `0x${"0c".repeat(32)}`,
+    deployedAt: new Date((today - 30) * DAY_MS).toISOString(),
+  } as OxideEnvTuple
+  // The verified factory sits on the same portal, table and token.
+  const SETS = {
+    plain: PLAIN,
+    verified: verifiedSipaSet(PLAIN, {
+      sipaFactory: `0x${"f2".repeat(20)}`,
+      depositImplementation: IMPLEMENTATION,
+      forwardingTable: PLAIN.forwardingTable!,
+    }),
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ["verified", "plain"],
+    ["plain", "verified"],
+  ] as const)(
+    "a new %s address takes no slot the token's events show used, beside a full %s pool",
+    async (fills, used) => {
+      fakeSipaFactoryL1(
+        [SETS.plain.depositSIPAFactory!, SETS.verified.depositSIPAFactory!] as Address[],
+        IMPLEMENTATION,
+        DERIVED,
+      )
+      const key = deriveSelfSipaKey(KEYS.msk)
+      const event = (slot: number) => ({
+        event: {
+          shared_secret_salt: deriveSelfSipaSecret(key, today, selfSipaNonce(slot)).toBigInt(),
+          resweepable: true,
+          intent_hash_hi: 0n,
+          intent_hash_lo: 0n,
+        },
+      })
+      // Only the chain remembers today's first two slots, on the one token.
+      const getPrivateEvents = async (_: unknown, filter: { contractAddress: AztecAddress }) =>
+        filter.contractAddress.toString() === PLAIN.l2Token ? [event(0), event(1)] : []
+      const store = createSipaDeposits({
+        db: openDatabase(memoryBackend()),
+        account: true,
+        now: () => Date.now(),
+      })
+      // The other rail's pool is full, so only `fills` derives.
+      const full = {
+        ...record({ sipaAddress: "0x00000000000000000000000000000000000000b1" }),
+        recipientL2Address: KEYS.recipient.toString(),
+        networkId: "0xnet",
+        l1ChainId: 31337,
+        slot: { day: today - 1, nonce: 1, deployment: sipaPoolDeployment(SETS[used]) },
+      }
+      await store.apply(full.sipaAddress, {
+        type: "derived",
+        fields: used === "verified" ? { ...full, verified: { authorizations: [] } } : full,
+      })
+      if (used === "plain")
+        await store.oweBroadcast(full.sipaAddress, { kind: "pool", source: { type: "slot" } })
+      const timestamp = BigInt(Math.floor((today * DAY_MS + 60_000) / 1000))
+      const wallet = {
+        node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
+        networkId: "0xnet",
+        getPrivateEvents,
+      } as never
+      const addresses = createSipaAddresses({
+        page: {
+          config: defaultConfig,
+          chain: testPageChain(defaultConfig, testChain(), { tuple: SETS.plain }),
+          now: () => Date.now(),
+        },
+        store,
+        wallet: fixed("wallet", wallet),
+        keys: fixed("keys", KEYS),
+        discovery: () => fixed("discovery", {} as never),
+        identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
+        railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
+        wakeBroadcasts: () => {},
+        wake: async () => {},
+        verified: { set: async () => SETS.verified, paid: () => new Set() },
+      })
+      const runtime = startRuntime([addresses.pool], {
+        db: openDatabase(memoryBackend()),
+        milestones: { after: async () => true, reached: () => true },
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+        now: () => Date.now(),
+        sinceLoad: () => performance.now(),
+      })
+
+      await runtime.wake(addresses.pool)
+      runtime.stop()
+      // The pool fills the plain rail alone: `verifiedFill` fills the verified one.
+      if (fills === "verified") {
+        expect(await loadRecords(store.view)).toHaveLength(1)
+        await addresses.fillVerified(wallet, KEYS, Date.now())
+      }
+
+      const derived = (await loadRecords(store.view)).find(
+        (r) => r.sipaAddress !== full.sipaAddress,
+      )
+      expect(derived?.slot).toEqual({
+        day: today,
+        nonce: selfSipaNonce(2),
+        deployment: sipaPoolDeployment(SETS[fills]),
+      })
+      expect(!!derived?.verified).toBe(fills === "verified")
+    },
+  )
 })

@@ -1,15 +1,19 @@
 /**
  * The funding path's last check runs immediately before any transfer request, on the injected-wallet path and on the
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
- * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
+ * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer. A verified
+ * address is funded in its route's coin alone, on its own row, up to its own ceiling, while it takes deposits.
  */
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import {
   createPortalCapacityStore,
+  VERIFIED_DEPOSIT_MARGIN_SECONDS,
+  type DepositDisplayFacts,
   type PortalCapacityStore,
   type L1TokenBalance,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
@@ -44,22 +48,41 @@ const USDT = `0x${"da".repeat(20)}` as Address
 const DECIMALS: Record<Address, number> = { [TOKEN]: 18, [USDC]: 6, [USDT]: 6 }
 
 const stamp = vi.fn(async () => undefined)
+/** The wallet's records by address: a target with none is funded on the plain rail. */
+const records = new Map<string, SipaDeposit>()
+/** The page's wall clock, ms. */
+let clock = 0
+const PLAIN_FACTS: DepositDisplayFacts = {
+  fee: "0.5",
+  token: TOKEN,
+  sweepFeeAtomic: parseUnits("0.5", 18),
+  txAmountCap: TX_AMOUNT_CAP,
+}
+/** The verified factory's row: its own fee, and a ceiling above the one-transaction cap. */
+const VERIFIED_CEILING = 20_000n * 10n ** 18n
+const VERIFIED_FACTS: DepositDisplayFacts = {
+  ...PLAIN_FACTS,
+  fee: "0.7",
+  sweepFeeAtomic: parseUnits("0.7", 18),
+  verifiedCeiling: VERIFIED_CEILING,
+}
 const deps: FundDepositDeps = {
   pace,
   config: undefined as never,
-  deposits: { apply: stamp },
+  deposits: { apply: stamp, get: async (address) => records.get(address) },
+  now: () => clock,
   wakeBroadcasts: () => {},
   tuple: async () => ({ token: TOKEN, portal: `0x${"70".repeat(20)}` } as OxideEnvTuple),
   publicClient: {
     waitForTransactionReceipt: (async () => ({ status: "success" })) as never,
   },
   tokenMetadata: async (token) => ({ symbol: "", decimals: DECIMALS[token] ?? 18 }),
-  displayFacts: async () => ({
-    fee: "0.5",
-    token: TOKEN,
-    sweepFeeAtomic: parseUnits("0.5", 18),
-    txAmountCap: TX_AMOUNT_CAP,
-  }),
+  // As the loader does, a verified quote is for the coin sent, and refuses any but the route's.
+  displayFacts: async (token, rail) => {
+    if (rail !== "verified") return PLAIN_FACTS
+    if (token?.settlesIn !== TOKEN) throw new WalletError("config.invalid")
+    return VERIFIED_FACTS
+  },
   balance: async () => {
     order.push("balance")
     return { raw: 10n ** 30n } as L1TokenBalance
@@ -85,6 +108,8 @@ beforeAll(async () => void (deps.config = await sandboxConfig()))
 beforeEach(() => {
   order.length = 0
   writes.length = 0
+  records.clear()
+  clock = Date.now()
   stamp.mockClear()
   bridge.active = false
   bridge.submit.mockReset()
@@ -297,5 +322,87 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
     bridge.active = true
     await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(bridge.submit).not.toHaveBeenCalled()
+  })
+})
+
+describe("fundDeposit to a verified address", () => {
+  const ABOVE_CAP = "6000"
+  const target = { address: SIPA, name: "alice.oxide.eth" }
+  const fund = (preflight: (fresh: { feeDisplay: string; ceiling?: bigint }) => Promise<void>) =>
+    deposit({
+      target,
+      amountDisplay: ABOVE_CAP,
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "DAI",
+      preflight,
+    })
+  /** The shown address, verified and published: it takes deposits until `until`, ms. */
+  const shownVerified = (until: number) =>
+    records.set(SIPA, {
+      sipaAddress: SIPA,
+      verified: {
+        authorizations: [
+          {
+            operationId: "authorize",
+            deadline: Math.floor(until / 1000) + VERIFIED_DEPOSIT_MARGIN_SECONDS,
+            maxAmount: "20000",
+            authorized: true,
+            log: { operationId: "log", landed: true },
+          },
+        ],
+      },
+    } as SipaDeposit)
+
+  it("transfers an amount above the one-transaction cap and within its ceiling, at its row's fee", async () => {
+    shownVerified(clock + 3_600_000)
+    const preflight = vi.fn(async () => {})
+    await fund(preflight)
+    expect(preflight).toHaveBeenCalledWith({ feeDisplay: "0.7", ceiling: VERIFIED_CEILING })
+    expect(writes).toEqual([{ address: TOKEN, args: [SIPA, parseUnits(ABOVE_CAP, 18)] }])
+  })
+
+  it("refuses the same amount to a plain address, requesting nothing", async () => {
+    await expect(fund(async () => {})).rejects.toMatchObject({ code: "deposit.overCap" })
+    expect(writes).toEqual([])
+  })
+
+  it("requests no transfer from the wallet once it stops taking deposits", async () => {
+    shownVerified(clock - 1_000)
+    await expect(fund(async () => {})).rejects.toMatchObject({ code: "deposit.addressRetired" })
+    expect(writes).toEqual([])
+  })
+
+  it("requests no transfer when it stops taking deposits while the capacity check waits", async () => {
+    shownVerified(clock + 60_000)
+    const preflight = vi.fn(async () => void (clock += 120_000))
+    await expect(fund(preflight)).rejects.toMatchObject({ code: "deposit.addressRetired" })
+    expect(preflight).toHaveBeenCalledOnce()
+    expect(writes).toEqual([])
+  })
+
+  it("requests no transfer of another coin, which its address would never sweep", async () => {
+    shownVerified(clock + 3_600_000)
+    const usdc = deposit({
+      target,
+      amountDisplay: "10",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "USDC",
+      token: { address: USDC, decimals: 6, settlesIn: TOKEN },
+      preflight: async () => {},
+    })
+    await expect(usdc).rejects.toMatchObject({ code: "config.invalid" })
+    expect(writes).toEqual([])
+  })
+
+  it("refuses the desktop helper's send when it stops taking deposits while the helper is open", async () => {
+    bridge.active = true
+    shownVerified(clock + 60_000)
+    bridge.submit.mockImplementation(async (submission: { recheck: () => Promise<void> }) => {
+      clock += 120_000
+      await submission.recheck()
+      return HASH
+    })
+    await expect(fund(async () => {})).rejects.toMatchObject({ code: "deposit.addressRetired" })
+    expect(stamp).not.toHaveBeenCalled()
   })
 })

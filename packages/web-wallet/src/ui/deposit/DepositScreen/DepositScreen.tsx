@@ -89,29 +89,41 @@ import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
   DepositAddressSheet,
+  LimitsFooter,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
+import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
+import { TabLine } from "../../operations/TabLine"
+import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
+import { depositScreenVerified } from "@obsidion/wallet-features/flows/depositVerified"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { depositScreenStart } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
+  selectAddressTakesDeposits,
   selectDemoAddress,
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
   selectQuote,
+  selectQuoteRail,
   selectSwitch,
+  selectVerifiedLimitLine,
+  selectVerifiedWaiting,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
+import { railWaits } from "@obsidion/wallet-features/flows/deposit/depositRail"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
+import { formatLocalTime } from "../../../lib/date"
 import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -242,6 +254,7 @@ function DepositScreenBody({
         identity: session.identity,
         registrations: session.registrations,
         sipaAddresses: session.sipaAddresses,
+        verified: depositScreenVerified(session),
         demoDepositAddress: session.demoDepositAddress,
         prover: session.page.prover.state,
         holds: session.unresolvedSends.view,
@@ -272,8 +285,15 @@ function DepositScreenBody({
   const step = screen.awaiting ? "awaiting" : "address"
 
   const target = useStore(steps.target)
+  const [verifying, setVerifying] = useState(false)
+  // A target's deposit is a fixed ask, so no limit asks to be raised.
+  const verifyEntry = useVerifyEntry(session, token.address)
+  const increaseLimit = !target && (
+    <IncreaseLimitPill standing={verifyEntry?.standing} onClick={() => setVerifying(true)} />
+  )
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
+  const rail = useStore(steps.rail)
   // A start that holds the address back as creating or capped.
   const seededAddress = opening?.address
   const heldBack = seededAddress === "creating" || seededAddress === "capped"
@@ -286,9 +306,15 @@ function DepositScreenBody({
   const withheld = !!shown?.withheld
   const paused = !!shown?.paused
   const sending = !!shown?.sending
+  const now = useStore(session.page.wallClock)
+  // A verified address past its deadline takes no deposits: the sheet says so and offers the next.
+  const lapsed = useStore(
+    session.sipaDeposits.view,
+    (set) => !!shown && !target && !selectAddressTakesDeposits(set, shown.address, now),
+  )
   // Nothing copies, scans or funds an address that waits on its broadcast, on paused registrations,
-  // or on a transfer this wallet sent it.
-  const unoffered = withheld || paused || sending
+  // on a transfer this wallet sent it, or once it stops taking deposits.
+  const unoffered = withheld || paused || sending || lapsed
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [refreshing, setRefreshing] = useState(false)
@@ -341,6 +367,10 @@ function DepositScreenBody({
   // still takes the real fee. Copy/Deposit stay disabled until it loads.
   const { facts, pending: quoteLoading, failed: quoteFailed } = selectQuote(useStore(quote))
   const fee = facts?.fee
+  // A verified address's ceiling, in the row's token, replaces the cap and the published limit.
+  const verifiedCeiling = target ? undefined : facts?.verifiedCeiling
+  const verifiedLimit =
+    verifiedCeiling === undefined ? undefined : formatUnits(verifiedCeiling, settlement.decimals)
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
@@ -351,10 +381,13 @@ function DepositScreenBody({
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
     if (!offering || fee == null || (claiming && !target)) return
-    // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
+    // The sheet moves the wallet's funds, so it opens only for an address whose broadcast landed.
     if (shown) return steps.open({ kind: "fund" })
-    if (!generating) void handOut.handOut().then((ok) => ok && steps.open({ kind: "fund" }))
-  }, [offering, fee, shown, generating, handOut, claiming, target, steps])
+    if (generating) return
+    // While the rail waits, the address sheet says why; the funding sheet opens once one shows.
+    if (railWaits(rail)) steps.coin(token.symbol)
+    void handOut.handOut().then((ok) => ok && steps.open({ kind: "fund" }))
+  }, [offering, fee, shown, generating, handOut, claiming, target, steps, rail, token])
 
   const switching = selectSwitch(screen, l1)
   /** Fund or bridge in from the connected wallet; a saved one must be the account it has selected. */
@@ -404,15 +437,20 @@ function DepositScreenBody({
     decimals: token.decimals,
     swap,
     feeAtomic: target ? target.fee : facts?.sweepFeeAtomic,
-    txAmountCap: facts?.txAmountCap,
+    txAmountCap: verifiedCeiling ?? facts?.txAmountCap,
+    verified: verifiedCeiling !== undefined,
   }
   const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(session)
-  const now = useStore(session.page.wallClock)
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, now)
+  const capacityEligibility = targetEligibility(
+    capacity,
+    { status: "unknown" },
+    now,
+    verifiedCeiling,
+  )
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",
@@ -421,6 +459,8 @@ function DepositScreenBody({
     exactCredit: !swap,
   })
   const capacityKnown = capacityEligibility.kind === "amount-unknown"
+  // A verified address's ceiling is its limit: no shared capacity meters it.
+  const authorized = capacityEligibility.kind === "authorized"
   // No figure fits a swap: the settlement credited is set by the swap.
   const fitsNow =
     !swap && capacityKnown && !capacityEligibility.zero
@@ -431,7 +471,7 @@ function DepositScreenBody({
       ? "$0"
       : fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
       ? usdFigureGrouped(formatUnits(fitsNow, token.decimals))
-      : formatPublicLimit()
+      : formatPublicLimit(verifiedLimit)
   const capacityNote =
     capacityView.tone === "ok" || capacityView.tone === "checking"
       ? undefined
@@ -465,35 +505,50 @@ function DepositScreenBody({
       }
     />
   )
-  /** The address sheet re-reads the limit in place; the privacy step leaves it to About limits. */
+  /**
+   * The address sheet re-reads the limit in place; the privacy step leaves it to About limits. A
+   * verified address's row is its ceiling, which no capacity read changes.
+   */
   const limitRow = (checkAgain: boolean) => (
     <LimitsRow
-      label={depositCopy.limits.now}
+      label={authorized ? depositCopy.limits.perDeposit : depositCopy.limits.now}
       value={
-        capacityKnown
-          ? fmt(depositCopy.limits.nowValue, { limit: limitNow })
+        capacityKnown || authorized
+          ? fmt(authorized ? depositCopy.limits.perDepositValue : depositCopy.limits.nowValue, {
+              limit: limitNow,
+            })
           : capacityEligibility.kind === "checking"
           ? depositCopy.quotePending
           : depositCopy.limits.unchecked
       }
       testId="deposit-limit-now"
       info={
-        <InfoButton
-          label={depositCopy.limits.aboutCapacity}
-          testId="about-capacity-link"
-          outline
-          onClick={() => setAboutLimits("capacity")}
-        />
-      }
-      action={
-        checkAgain && (
-          <CheckAgainPill
-            clock={session.page}
-            checking={capacityEligibility.kind === "checking"}
-            onClick={capacity.retry}
-            testId="funding-capacity-retry"
+        authorized ? (
+          <InfoButton
+            label={depositCopy.limits.aboutLimit}
+            outline
+            onClick={() => setAboutLimits("limit")}
+          />
+        ) : (
+          <InfoButton
+            label={depositCopy.limits.aboutCapacity}
+            testId="about-capacity-link"
+            outline
+            onClick={() => setAboutLimits("capacity")}
           />
         )
+      }
+      action={
+        checkAgain
+          ? !authorized && (
+              <CheckAgainPill
+                clock={session.page}
+                checking={capacityEligibility.kind === "checking"}
+                onClick={capacity.retry}
+                testId="funding-capacity-retry"
+              />
+            )
+          : increaseLimit
       }
     />
   )
@@ -553,6 +608,7 @@ function DepositScreenBody({
       >
         {depositCreditNote(token, settlement)}
       </p>
+      <LimitsFooter>{increaseLimit}</LimitsFooter>
     </>
   )
   const limitsDetails = {
@@ -617,7 +673,7 @@ function DepositScreenBody({
   // Copying is the hand-off: after the copied feedback the sheet waits for the funds. A refused
   // clipboard copies nothing, so the sheet stays put.
   const copyAddress = () => {
-    if (!shown) return
+    if (!shown || lapsed) return
     void writeClipboard(shown.address).then((ok) => ok && steps.copied())
   }
   /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
@@ -675,6 +731,23 @@ function DepositScreenBody({
           sentCoin.symbol,
         )
       : undefined
+  /** What the sheet says of a verified address: its ceiling and deadline, or that it stopped. */
+  const verifiedLine =
+    shown && !target
+      ? selectVerifiedLimitLine(
+          { records },
+          shown.address,
+          verifiedCeiling === undefined
+            ? undefined
+            : { atomic: verifiedCeiling, decimals: settlement.decimals },
+          now,
+          formatLocalTime,
+        )
+      : undefined
+  // A bridge-in pays the screen's address, so it is priced on that address's rail. A verified one
+  // takes its route's coin alone.
+  const quoteRail = selectQuoteRail({ records }, shown?.address, rail)
+  const onlyCoin = quoteRail === "verified" ? steps.verifiedCoin() : undefined
   const bridgeRecipient = async () =>
     (shown?.address as Address | undefined) ??
     ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
@@ -795,7 +868,11 @@ function DepositScreenBody({
       publishing={!!shown?.publishing}
       withheld={withheld}
       paused={paused}
-      creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
+      creatingNote={
+        capped ? errorWords["deposit.addressesPublishing"] : selectVerifiedWaiting(rail)
+      }
+      verifiedLine={verifiedLine}
+      onNextAddress={lapsed ? steps.nextAddress : undefined}
       canCopy={ready}
       copied={screen.copied}
       onCopy={copyAddress}
@@ -807,6 +884,7 @@ function DepositScreenBody({
       arriving={arriving}
       swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
+      perDeposit={authorized}
       limits={limitsDrawer}
       capacityNote={capacityNote}
       arrivalMinutes={arrivalMinutes}
@@ -825,7 +903,7 @@ function DepositScreenBody({
       walletLabel={walletLabel}
       readError={readError}
       problem={spottedProblem}
-      limitLabel={formatPublicLimit()}
+      limitLabel={formatPublicLimit(verifiedLimit)}
       arrived={landed}
       onOpenActivity={() => navigate("/activity")}
       ask={owed && <RegistrationAskLine />}
@@ -858,6 +936,7 @@ function DepositScreenBody({
         deposit={shown}
         token={token}
         fee={depositFee}
+        ceiling={verifiedCeiling}
         target={target?.kind}
         minimum={targetMinimum}
         valuation={valuation}
@@ -879,6 +958,7 @@ function DepositScreenBody({
         }}
         onSendFailed={() => steps.shut("sent")}
         onFeeChanged={quote.refresh}
+        onIncreaseLimit={target ? undefined : () => setVerifying(true)}
         onApproving={(submission) =>
           holds.apply({
             type: "held",
@@ -946,7 +1026,15 @@ function DepositScreenBody({
           details={limitsDetails}
           capacity={sourceFromTarget(capacity)}
           settlementSymbol={settlement.symbol}
+          depositLimit={verifiedLimit}
           onClose={() => setAboutLimits(undefined)}
+        />
+      )}
+      {verifying && verifyEntry && (
+        <VerifySheet
+          ports={verifyEntry.ports}
+          issuingLine={(id) => <TabLine operationId={id} />}
+          onClose={() => setVerifying(false)}
         />
       )}
     </>
@@ -996,10 +1084,14 @@ function DepositScreenBody({
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
+        rail={quoteRail}
+        onlyCoin={onlyCoin}
         start={opening?.bridge}
         onSent={dropAddress}
         onRetry={() => {
           steps.shut("bridge")
+          // An address that stopped taking deposits gives way to the next one.
+          steps.nextAddress()
           if (flow) flow.nav.restart()
           else steps.pick("coin")
         }}

@@ -4,7 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { PublicClient } from 'viem';
 
+import type { RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureUnit, verifiedContracts } from '../feature/feature_record.js';
 import {
   declaredVariables,
@@ -17,6 +20,7 @@ import {
   readFeatureSeedFile,
   withFeatureBridges,
 } from '../feature/feature_seed.js';
+import { featureInputs } from '../feature/prepare_feature_inputs.js';
 import { root } from '../lib/commands.js';
 import { planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import type { UnitResult } from '../lib/unit_result.js';
@@ -27,6 +31,7 @@ import {
   featureSeed,
   hex,
   memoryStore,
+  tableClient,
 } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -172,6 +177,69 @@ test('every checked-in feature seed parses and sets only variables its module or
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
+});
+
+test("a verified feature lists its factory on name-core's dai row unless the row lists it with the seed's fees", async () => {
+  const verification = { depositAuth: hex('3', 64), tiers: [] };
+  const portal = hex('a', 40);
+  const bridges = (daiVerification?: unknown) =>
+    ({
+      dai: {
+        id: 'brg-dai-zkp2',
+        variables: { underlyingAddress: hex('d', 40), portal },
+        evidence: { oxide: { verification: daiVerification } },
+      },
+      susds: { id: 'brg-susds-zkp2', variables: { underlyingAddress: hex('5', 40), portal: hex('b', 40) } },
+    }) as unknown as Record<string, Awaited<ReturnType<typeof bridgeInputs>>>;
+  const factory = hex('f', 40);
+  const pins = {
+    depositSIPAFactory: { address: factory, codeHash: hex('1', 64), created: [] },
+  } as unknown as FeaturePins;
+  const nameCore = { forwardingTable: 'main', lastForwardingRow: 'row1', rows: ['dai', 'susds'] };
+  const prepare = async (
+    live?: PublicClient,
+    core: Parameters<typeof featureInputs>[7] = nameCore,
+    oxide: unknown = verification,
+  ) =>
+    (
+      await featureInputs(
+        'zkpassport',
+        'fea-verified-zkp2',
+        bridges(oxide),
+        { rollupVersion: '679261766' } as RootCommon,
+        hex('e', 64),
+        live ? pins : {},
+        memoryStore('zkpassport'),
+        core && { ...core, ...(live ? { live: { table: hex('7', 40), client: live } } : {}) },
+      )
+    ).variables;
+  const unbound = await prepare();
+  assert.deepEqual(
+    [unbound.forwardingTable, unbound.lastForwardingRow, unbound.daiBridge, unbound.daiUnderlying, unbound.written],
+    ['main', 'row1', 'dai', hex('d', 40), true],
+  );
+  // The seed's fees: a 0.25 DAI sweep tip and no beneficiary fee.
+  const seedFees: [bigint, bigint] = [0n, 250000000000000000n];
+  for (const [client, written] of [
+    [tableClient(undefined, { portal: hex('0', 40) }), true],
+    [tableClient('0x1234', { portal }), true],
+    [tableClient('0x1234', { portal, fees: seedFees }), false],
+  ] as [PublicClient, boolean][])
+    assert.equal((await prepare(client)).written, written);
+  for (const [run, message] of [
+    [
+      () => prepare(tableClient('0x1234', { portal, fees: [1n, 250000000000000000n] })),
+      /a listed factory keeps its fees/,
+    ],
+    [() => prepare(tableClient('0x1234', { portal: hex('0', 40) })), /lists no dai row yet/],
+    [() => prepare(undefined, nameCore, null), /lists without a verification/],
+    [() => prepare(undefined, null), /binds bridge key dai as dai, which is not a row of the selected name-core/],
+    [
+      () => prepare(undefined, { ...nameCore, rows: ['susds'] }),
+      /binds bridge key dai as dai, which is not a row of the selected name-core/,
+    ],
+  ] as [() => Promise<unknown>, RegExp][])
+    await assert.rejects(run, message);
 });
 
 test('a feature seed file binds bridge keys, and the run gives the bridge of each key', () => {

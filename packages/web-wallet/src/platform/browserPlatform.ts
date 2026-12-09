@@ -44,6 +44,7 @@ import { browserGoldenTicketProver } from "./goldenTicketProver"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import { browserZkPassport } from "./zkPassport"
 
 const shown = () => document.visibilityState === "visible"
 
@@ -161,6 +162,7 @@ export function browserPlatform(
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    zkPassport: browserZkPassport(network),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible,

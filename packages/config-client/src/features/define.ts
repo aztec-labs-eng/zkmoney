@@ -10,6 +10,8 @@ export interface OxideRole {
   contracts?: readonly string[]
   /** Bridge roles it must bind to a bridge of the deployment. */
   bridges?: readonly string[]
+  /** Each bridge it binds carries `verification`: its portal takes authorized deposits. */
+  verification?: true
   /** The wallet feature still runs without it; its own logic decides what is lost. */
   optional?: boolean
 }

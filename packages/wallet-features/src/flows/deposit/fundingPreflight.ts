@@ -4,6 +4,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import {
+  authorizedEligibility,
   capacityAllowsFunding,
   fundingEligibility,
   type CapacityEligibility,
@@ -47,6 +48,11 @@ export async function runFundingPreflight(input: {
   /** The fee the form showed and the one read for this send, compared as display strings of one token. */
   shownFee?: string
   freshFee?: string
+  /**
+   * A verified address's ceiling, base units: the only limit on a deposit to it, as the portal
+   * leaves an authorized deposit out of shared capacity. No bucket is read.
+   */
+  ceiling?: bigint
   now: () => number
 }): Promise<void> {
   if (
@@ -57,9 +63,13 @@ export async function runFundingPreflight(input: {
     throw new WalletError("deposit.feeChanged")
   }
   const policy = input.unknownCapacity ?? "hold"
-  const eligibility: CapacityEligibility = input.store
-    ? await freshEligibility(input.store, input.required, policy, input.now)
-    : { kind: "unavailable", error: new Error("capacity bucket not known") }
+  const { required, ceiling } = input
+  const eligibility: CapacityEligibility =
+    ceiling !== undefined
+      ? authorizedEligibility(required.status === "known" ? required.atomic : undefined, ceiling)
+      : input.store
+      ? await freshEligibility(input.store, required, policy, input.now)
+      : { kind: "unavailable", error: new Error("capacity bucket not known") }
   if (!capacityAllowsFunding(eligibility, policy)) {
     throw new WalletError("deposit.capacityChanged", eligibility.kind)
   }

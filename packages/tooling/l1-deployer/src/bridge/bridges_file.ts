@@ -13,6 +13,7 @@ import { parseUnitId } from '../lib/unit_id.js';
 
 const hex64 = /^[a-f0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
+const zeroBytes32 = /^0x0{64}$/;
 
 // One bridge of a deployment, as the bridges file lists it. The gadget fields of a bridge from before the split stay
 // in the file, and zk.money's records take them from its own root instead.
@@ -36,6 +37,15 @@ export type OxideBridge = {
   // The addresses of the gadgets that Oxide published before the split. A root that reuses every contract deploys
   // these again.
   published: Record<string, string>;
+  // The Portal's DepositAuth and the tiers that it admits, on a bridge whose deposits need a verified identity.
+  verification?: OxideVerification;
+};
+
+// A bridge's verification as Oxide's deployer lists it: the L2 DepositAuth, and for each tier its L2 credentials
+// contract, its policy and its deposit limit.
+export type OxideVerification = {
+  depositAuth: string;
+  tiers: { tier: number; credentials: string; policyId: number; depositLimit: string }[];
 };
 
 // The fields that the bridges of one deployment share: the bridge factory, its L2 and the fleet that serves it.
@@ -124,6 +134,9 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
       published: Object.fromEntries(
         gadgetFields.filter(name => bridge[name] !== undefined).map(name => [name, String(bridge[name])]),
       ),
+      ...(bridge.verification === undefined
+        ? {}
+        : { verification: parseVerification(bridge.verification, what(`${key} verification`)) }),
     };
   }
   const chainId = Number(stringField(deployment.chainId, what('chainId'), decimal));
@@ -140,6 +153,41 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
     pcr0: stringField(deployment.pcr0, what('pcr0'), /^[a-f0-9]{96}$/),
     enclaveUrl: stringField(deployment.enclaveUrl, what('enclaveUrl'), /^https:\/\/[^@]+$/),
     bridges,
+  };
+}
+
+// A verification with the shape that the wallet's Oxide manifest parser takes, so that a malformed one stops the
+// compose instead of failing the bridge in the wallet.
+function parseVerification(value: unknown, what: string): OxideVerification {
+  const verification = record(value, what);
+  const nonZero = (item: unknown, field: string) => {
+    const at = stringField(item, field, bytes32);
+    requireValue(!zeroBytes32.test(at), `${field} is zero`);
+    return at;
+  };
+  requireValue(
+    Array.isArray(verification.tiers) && verification.tiers.length > 0,
+    `${what} tiers must be a non-empty list`,
+  );
+  return {
+    depositAuth: nonZero(verification.depositAuth, `${what} depositAuth`),
+    tiers: (verification.tiers as unknown[]).map((item, index) => {
+      const tier = record(item, `${what} tiers[${index}]`);
+      const count = (name: 'tier' | 'policyId') => {
+        const n = tier[name];
+        requireValue(
+          typeof n === 'number' && Number.isSafeInteger(n) && n >= 0,
+          `${what} tiers[${index}].${name} must be a non-negative integer`,
+        );
+        return n as number;
+      };
+      return {
+        tier: count('tier'),
+        credentials: nonZero(tier.credentials, `${what} tiers[${index}].credentials`),
+        policyId: count('policyId'),
+        depositLimit: stringField(tier.depositLimit, `${what} tiers[${index}].depositLimit`, /^[1-9][0-9]*$/),
+      };
+    }),
   };
 }
 

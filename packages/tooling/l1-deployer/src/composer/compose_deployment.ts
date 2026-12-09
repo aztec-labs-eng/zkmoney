@@ -8,7 +8,14 @@ import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHe
 import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { type BridgesFile, type OxideDeployment, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import {
+  type BridgesFile,
+  type OxideDeployment,
+  type OxideVerification,
+  bridgesFileUrl,
+  oxideDeployment,
+  readBridgesFile,
+} from '../bridge/bridges_file.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
@@ -65,7 +72,7 @@ import {
   nameCoreTableRows,
   nameCoreUnit,
 } from '../names/name_core.js';
-import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
+import { feeTokenRow, parseFees, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
@@ -122,6 +129,8 @@ export type BridgeFields = {
   unprocessedDepositRefundVkSha256: string;
   // The deposit subsidy of the bridge's forwarding-table row, when it has one.
   depositSubsidy?: string;
+  // Oxide's verification of the bridge's deposits, from the bridges file, when it lists one.
+  verification?: OxideVerification;
 };
 
 // The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, the addresses of
@@ -538,6 +547,7 @@ export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string 
 function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
   const { bridge, key } = item;
   const depositSubsidy = key === null ? undefined : records.nameCore?.depositSubsidies[key];
+  const verification = key === null ? undefined : records.oxide.bridges[key]?.verification;
   return {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
@@ -568,6 +578,7 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
     ...(depositSubsidy ? { depositSubsidy } : {}),
+    ...(verification ? { verification } : {}),
   };
 }
 
@@ -1177,6 +1188,18 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     nameCoreTableRows(nameCore!),
   );
   requireValue(missing.length === 0, `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`);
+  // A verified factory pins this table, which still lists it on the dai row with the feature's fees.
+  for (const { feature } of records.features.filter(item => item.feature.project === 'verified')) {
+    const factory = feature.contracts.depositSIPAFactory!.address;
+    requireEqual(call(rpc, factory, 'FORWARDING_TABLE()(address)'), forwardingTable!.table, `${feature.id} table`);
+    const dai = records.bridges.find(item => item.bridge.id === feature.requires['bridge:dai']!.id)!.bridge;
+    const { sweepTip, beneficiaryFee } = feature.seed.variables;
+    const fees = parseFees({ sweepTip, beneficiaryFee }, `${feature.id} fees`);
+    const row = { token: dai.underlying, portal: dai.portal, factories: { [factory.toLowerCase()]: fees } };
+    const client = createPublicClient({ transport: http(rpc) });
+    const unlisted = await planRowWrites(client, forwardingTable!.table as Address, { dai: row });
+    requireValue(unlisted.length === 0, `${feature.id} factory is not listed on the dai row`);
+  }
   await liveSmoke(records, rpc, smoke, warnings);
 }
 

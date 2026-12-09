@@ -96,6 +96,7 @@ abstract contract OxidePortalBase is Test {
   uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
+  bytes32 internal constant NO_DEPOSIT_AUTH = bytes32(0);
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -260,7 +261,8 @@ abstract contract OxidePortalBase is Test {
       }),
       TX_AMOUNT_CAP,
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      NO_DEPOSIT_AUTH
     );
   }
 

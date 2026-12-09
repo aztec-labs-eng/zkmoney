@@ -35,6 +35,7 @@
     "@oxide/deploy-lib": "workspace:*",
     "@oxide/end-to-end": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
+    "@oxide/noir-contracts.js": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "@oxide/refund-proof": "workspace:*",

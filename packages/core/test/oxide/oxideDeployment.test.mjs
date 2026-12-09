@@ -447,3 +447,66 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
     undefined,
   )
 })
+
+const TIER_0 = {
+  tier: 0,
+  credentials: l2("c1"),
+  policyId: 0,
+  depositLimit: "20000000000000000000000",
+}
+const TIER_1 = { tier: 1, credentials: l2("c1"), policyId: 1, depositLimit: "50000" }
+const VERIFICATION = { depositAuth: l2("d1"), tiers: [TIER_0, TIER_1] }
+/** `VERIFICATION` listing `tiers`. */
+const withTiers = (...tiers) => ({ ...VERIFICATION, tiers })
+
+/** `twoBridges` with `verification` on the DAI bridge. */
+const withVerification = (verification = VERIFICATION) => {
+  const manifest = twoBridges()
+  manifest.deployments[0].bridges[0].verification = verification
+  return manifest
+}
+
+test("a bridge with verification parses with every tier and is found like any bridge", async () => {
+  const mainnet = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: DAI_PORTAL,
+    network: Network.MAINNET,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => withVerification() }),
+  })
+
+  for (const deployment of [
+    pinnedOxideDeployment(withVerification(), { portal: DAI_PORTAL }).deployment,
+    oxideManifestDeployments(withVerification())[0],
+    mainnet.deployment,
+  ]) {
+    assert.deepEqual(
+      deployment.bridges.map((b) => [b.portal, b.tuple.verification]),
+      [
+        [DAI_PORTAL, VERIFICATION],
+        [USDC_PORTAL, undefined],
+      ],
+    )
+    assert.equal(bridgeByToken(deployment, DAI)?.portal, DAI_PORTAL)
+    assert.equal(bridgeByPortal(deployment, DAI_PORTAL)?.key, "dai")
+  }
+  assert.deepEqual(mainnet.pinned.tuple.verification, VERIFICATION)
+})
+
+test("a malformed verification fails its deployment", () => {
+  for (const verification of [
+    null,
+    { ...VERIFICATION, depositAuth: l2("00") },
+    { depositAuth: l2("d1"), ...TIER_0 },
+    withTiers(),
+    withTiers(TIER_0, null),
+    withTiers({ ...TIER_0, credentials: `0x${"c1".repeat(20)}` }),
+    withTiers({ ...TIER_0, tier: -1 }),
+    withTiers(TIER_0, { ...TIER_1, depositLimit: "0" }),
+  ]) {
+    assert.throws(
+      () => pinnedOxideDeployment(withVerification(verification), { portal: USDC_PORTAL }),
+      OxideManifestValidationError,
+    )
+    assert.deepEqual(oxideManifestDeployments(withVerification(verification)), [])
+  }
+})

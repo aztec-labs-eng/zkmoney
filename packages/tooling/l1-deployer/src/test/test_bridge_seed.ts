@@ -36,12 +36,12 @@ const unpriced = {
 };
 
 test('every v6 bridge seed of Oxide parses to its own values and publishes the deployment bytes that it names', () => {
-  for (const environment of ['v6-dev', 'v6-staging', 'v6-prod'])
+  for (const environment of ['v6-dev', 'v6-staging', 'v6-prod', 'zkpassport'])
     for (const file of readdirSync(path.join(seedsDirectory(), environment, 'bridges'))) {
-      const { claimFpc: _, ...seed } = readSeed(environment, file);
+      const { claimFpc: _, verification: _limits, ...seed } = readSeed(environment, file);
       const parsed = parseSeedFile(readSeed(environment, file));
-      // The deployer reads neither a deposit policy nor Oxide's ClaimFPC, and a pricing field that a seed leaves out
-      // pays nothing.
+      // The deployer reads neither a deposit policy, Oxide's ClaimFPC nor the DepositAuth limits, and a pricing field
+      // that a seed leaves out pays nothing.
       assert.deepEqual(
         parsed,
         { ...seed, policies: { pricing: { ...unpriced, ...seed.policies?.pricing } } },
@@ -72,7 +72,7 @@ test('a bridge seed carries only the sections, policies, pricing and gadget fiel
   const dai = readSeed('v6-prod', 'brg-dai-v6.json');
   const pricing = dai.policies?.pricing;
   const cases: [Json, RegExp][] = [
-    [{ ...dai, fees: {} }, /must contain deployment and token, and can contain policies and claimFpc/],
+    [{ ...dai, fees: {} }, /must contain deployment and token, and can contain policies, claimFpc and verification/],
     [{ ...dai, policies: { pricing, rewards: {} } }, /policies must contain pricing, and can contain deposits/],
     [{ ...dai, policies: {} }, /policies must contain pricing, and can contain deposits/],
     [

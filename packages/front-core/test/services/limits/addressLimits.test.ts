@@ -138,6 +138,21 @@ describe("maximum send amount", () => {
     const route = { kind: "deposit", decimals: 6, swap: true } as const
     expect(maximumSendAtomic(route, QUARTER_USD)).toBe(usdc(LIMIT) * 4n)
   })
+
+  it("is a verified address's ceiling plus its fee, past the published limit and with no valuation", () => {
+    const ceiling = dai("50000")
+    const route = {
+      kind: "deposit",
+      decimals: 18,
+      swap: false,
+      feeAtomic: FEE,
+      txAmountCap: ceiling,
+      verified: true,
+    } as const
+    expect(maximumSendAtomic(route, NOMINAL_USD_VALUATION)).toBe(ceiling + FEE)
+    expect(maximumSendAtomic(route, undefined)).toBe(ceiling + FEE)
+    expect(maximumCreditAtomic(route, undefined)).toBe(ceiling)
+  })
 })
 
 describe("maximum credit", () => {
@@ -338,6 +353,11 @@ describe("address share decision", () => {
     expect(
       addressShareDecision(e({ kind: "fits", requiredAtomic: 1n, low: true, ...observed }), true),
     ).toBe("allow")
+  })
+
+  it("allows a verified address's amount within its ceiling, which no capacity meters", () => {
+    expect(addressShareDecision(e({ kind: "authorized" }), true)).toBe("allow")
+    expect(addressShareDecision(e({ kind: "authorized" }), false)).toBe("allow")
   })
 
   it("warns about zero capacity with or without an amount", () => {

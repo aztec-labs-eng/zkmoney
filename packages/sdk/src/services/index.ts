@@ -29,6 +29,8 @@ export * from "./sipa/sipaChain.js"
 export * from "./sipa/sipaStealth.js"
 export * from "./sipa/sipaSelfResolve.js"
 export * from "./sipa/sipaIntents.js"
+export * from "./verified/depositAuthorization.js"
+export * from "./verified/verifiedSipa.js"
 export * from "./passkeyRotation.js"
 export * from "./token/spendShape.js"
 export * from "./name/registrationMessage.js"
@@ -39,6 +41,8 @@ export * from "./token/transferMeta.js"
 export * from "./token/transferEventSource.js"
 export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
+export * from "./verified/verifiedContracts.js"
+export * from "./verified/credential.js"
 
 export {
   plainUserPayload,

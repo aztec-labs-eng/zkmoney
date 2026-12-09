@@ -20,6 +20,9 @@ import { saveIdentity } from "../../../src/session/account"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
+import { credentialFixture } from "./credential-read"
+import { VERIFIED_PROFILE, verifiedDeployment, verifiedTuple } from "./verified-route"
+import { seedVerifiedAddress, verifiedFixture } from "./verified-seed"
 import {
   answerSavingsReads,
   savingsDeployment,
@@ -31,7 +34,7 @@ import {
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
-  const tuple = {
+  const baseTuple = {
     ...DEMO_OXIDE_TUPLE,
     l2Token: TOKEN,
     swapEscrowFactoryV2: SIPA,
@@ -40,18 +43,32 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
     l2Broadcaster: `0x${"b0".repeat(32)}`,
   }
   const savings = savingsFixture()
-  const deployment = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
-  // A savings fixture's profile lists its holdings and names them.
-  const opened = savings
-    ? {
-        ...boot,
-        config: {
-          ...boot.config,
-          holdings: savingsListed(savings),
-          holdingCopy: savingsWords(savings),
-        },
-      }
-    : boot
+  // A credential fixture binds the verified route, so the entries to the verify sheet show.
+  const verified = credentialFixture() !== null
+  const tuple = verified ? verifiedTuple(baseTuple) : baseTuple
+  const deployment = savings
+    ? savingsDeployment(savings)
+    : verified
+    ? verifiedDeployment(DEMO_OXIDE_TUPLE)
+    : DEMO_OXIDE_DEPLOYMENT
+  // A savings fixture's profile lists its holdings and names them; a credential fixture's turns
+  // on verified deposits.
+  const opened =
+    savings || verified
+      ? {
+          ...boot,
+          config: {
+            ...boot.config,
+            ...(savings && {
+              holdings: savingsListed(savings),
+              holdingCopy: savingsWords(savings),
+            }),
+            ...(verified && {
+              features: { ...boot.config.features, verifiedDeposits: VERIFIED_PROFILE },
+            }),
+          },
+        }
+      : boot
   const seeded = await actual(scenario, opened, demo, errors, {
     primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
@@ -75,6 +92,9 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)
+  // `?verifiedFixture=<step>`: the account's verified address, at that step of its authorization.
+  const verifiedStep = verifiedFixture()
+  if (verifiedStep) await seedVerifiedAddress(session, verifiedStep)
   // `?balanceFixture=<tokens>` replaces the seeded wallet balance.
   const balance = query.get("balanceFixture")
   if (balance) {

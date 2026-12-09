@@ -1,13 +1,22 @@
 /** What the deposit screen shows, from its flow's state. */
+import { formatUnits } from "viem"
 import {
   holdArrival,
   permittedAccount,
+  selectSipaDeposit,
+  verifiedTakesUntil,
   type DepositDisplayFacts,
+  type DepositQuoteRail,
   type QueryState,
+  type RecordSet,
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
+import sheetCopy from "../../deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import { fmt } from "../../fmt"
+import { formatPublicLimit } from "../../limits/publicLimitWords"
+import { recordRail, takesDeposits, type DepositRail } from "./depositRail"
 import type {
   AccountWait,
   DepositEntry,
@@ -120,3 +129,62 @@ export const selectEntry = (
   startKey: string | undefined,
 ): DepositEntry | undefined =>
   s.entry ?? (startKey !== undefined && startKey !== s.startHandled ? {} : undefined)
+
+/** Whether the screen's `address` takes deposits at `now`, ms (`takesDeposits`). */
+export const selectAddressTakesDeposits = (
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  address: string,
+  now: number,
+): boolean => takesDeposits(selectSipaDeposit(records, address), now)
+
+/** The rail the screen's quote is for: the shown address's, else the one it will hand out on. */
+export function selectQuoteRail(
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  shown: string | undefined,
+  rail: DepositRail,
+): DepositQuoteRail {
+  if (shown) return recordRail(selectSipaDeposit(records, shown))
+  return rail.kind === "verified" ? "verified" : "plain"
+}
+
+/**
+ * Whether `recipient` takes deposits at `now`, ms, on the rail a funding was priced on: a hand-out
+ * made meanwhile may be on the other rail, whose fee and ceiling differ.
+ */
+export const selectRecipientTakes = (
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  recipient: string,
+  rail: DepositQuoteRail,
+  now: number,
+): boolean => {
+  const record = selectSipaDeposit(records, recipient)
+  return recordRail(record) === rail && takesDeposits(record, now)
+}
+
+/** Why the sheet has no address yet while the verified rail prepares one; unset otherwise. */
+export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
+  if (rail.kind !== "verified" || rail.ready.kind === "ready") return undefined
+  return sheetCopy.verified.waiting[rail.ready.kind]
+}
+
+/**
+ * What the sheet says of verified `address` at `now`, ms. While it takes deposits: the most one
+ * credits, its `ceiling` in base units of a coin of `decimals`, and the last moment it takes them
+ * (`verifiedTakesUntil`), which `formatDate` words from Unix seconds. Once it stops: that it has.
+ * Unset for an address that is not verified, and while its ceiling is unread.
+ */
+export function selectVerifiedLimitLine(
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  address: string,
+  ceiling: { atomic: bigint; decimals: number } | undefined,
+  now: number,
+  formatDate: (seconds: number) => string,
+): string | undefined {
+  const record = selectSipaDeposit(records, address)
+  if (!record?.verified) return undefined
+  const until = verifiedTakesUntil(record, now)
+  if (until === undefined) return sheetCopy.verified.lapsed
+  if (!ceiling) return undefined
+  const limit = formatPublicLimit(formatUnits(ceiling.atomic, ceiling.decimals))
+  return fmt(sheetCopy.verified.limitUntil, { limit, date: formatDate(until) })
+}

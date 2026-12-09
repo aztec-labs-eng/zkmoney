@@ -24,6 +24,7 @@ import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  sipaSweeps,
   type SIPADepositPhase,
   type SipaDeposit,
 } from "../deposits/sipaDeposits"
@@ -283,7 +284,8 @@ export interface DepositContext {
  * healthy rotation, and its panel recovers the funding once the flow finds it stranded. A
  * registration-backed deposit follows the registration's own gate on the stuck clock, and one whose
  * address the current deployment no longer derives is recovered at once. A confirmed capacity
- * blocker withholds the sweep, never the recovery.
+ * blocker withholds the sweep, never the recovery. A verified address offers Recover alone: its
+ * sweep is its authorization's broadcast.
  */
 export function depositExitOffer(
   record: SipaDeposit,
@@ -293,9 +295,11 @@ export function depositExitOffer(
   const retired =
     registration?.retiredAt !== undefined && !!record.messageSecret && isAwaitingSweep(record)
   const reason = retired ? "unsweepable" : recoveryReasonFor(record, now)
-  const sweepable = registration
-    ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
-    : canSelfSweep(record, now)
+  const sweepable =
+    !record.verified &&
+    (registration
+      ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
+      : canSelfSweep(record, now))
   const canSweep = sweepable && sipaSweepAllowed(processing)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || sweepable
@@ -313,7 +317,7 @@ export function depositDetailOffer(
 ): DepositOffer | null {
   const clocked = depositExitOffer(record, context)
   if (clocked) return clocked
-  if (!isAwaitingSweep(record) || isAccountMoveSipa(record)) return null
+  if (!isAwaitingSweep(record) || isAccountMoveSipa(record) || record.verified) return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   if (context.registration && !canManualRegistrationSweep(context.registration)) return null
   if (!sipaSweepAllowed(context.processing)) return null
@@ -518,14 +522,15 @@ export function backupFee(
   if (fundingRecovery(record, rotations, deposit, ops)) return undefined
   const released = withdrawalAmounts(record)
   const sent = released.grossAtomic
-  // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
-  // record's own.
-  const sweep =
+  // The first claimed sweep keeps the credit's figures: money paid to the address later rewrites
+  // the record's own. Its latest part carries its fee.
+  const parts =
     record.phase === "done" && deposit && isAccountMoveSipa(deposit)
-      ? deposit.sweeps?.[0]
+      ? sipaSweeps(deposit.sweeps ?? [])[0]
       : undefined
-  if (sweep?.fee != null) {
-    const returned = BigInt(sweep.netAmount)
+  const sweep = parts?.at(-1)
+  if (parts && sweep?.fee != null) {
+    const returned = parts.reduce((sum, part) => sum + BigInt(part.netAmount), 0n)
     // Other money paid to the address before the sweep would read as returned.
     if (!released.feeKnown || returned + BigInt(sweep.fee) !== released.netAtomic) return undefined
     return { amount: sent - returned, hold: returned, returned: true }

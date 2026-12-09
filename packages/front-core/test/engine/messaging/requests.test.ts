@@ -412,6 +412,21 @@ describe("resolveRequests", () => {
     expect(resolve([link], [], [sweep(TOKEN.toUpperCase())])[REQ].status).toBe("fulfilled")
   })
 
+  it("reads a link paid by a sweep credited in parts, as the address's own payment or a past one", () => {
+    const link = request({ kind: "link", contactTag: "", sipaAddress: SIPA })
+    const sweeps = [
+      { inboxIndex: "1", sweepTxHash: "0xs" as const, netAmount: "600000" },
+      { inboxIndex: "2", sweepTxHash: "0xs" as const, netAmount: "400000" },
+    ]
+    const own = deposit({ inboxIndex: "2", netAmount: "400000", sweepTxHash: "0xs", sweeps })
+    const past = deposit({ phase: "sweeping", sweepTxHash: undefined, inboxIndex: "2", sweeps })
+    for (const paid of [own, past])
+      expect(resolve([link], [], [paid])[REQ]).toMatchObject({
+        status: "fulfilled",
+        paidByDeposit: { inboxIndex: "2" },
+      })
+  })
+
   it("counts a deposit's payment once, and only once it is claimed and covers the amount", () => {
     const link = request({ kind: "link", contactTag: "", sipaAddress: SIPA.toUpperCase() })
     expect(resolve([link], [], [deposit({ phase: "sweeping" })])[REQ].status).toBe("pending")

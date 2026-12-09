@@ -106,6 +106,26 @@ describe("depositExitOffer", () => {
     const recovered = { ...stuck, phase: "recovered" } as SipaDeposit
     expect(depositExitOffer(recovered, { ...retired, now: NOW })).toBeNull()
   })
+
+  it("offers a verified deposit only Recover: stuck past the clock, or one no sweep can move", () => {
+    const verified = { ...stuck, verified: { authorizations: [] } } as SipaDeposit
+    expect(depositExitOffer(verified, { now: stuck.startTime })).toBeNull()
+    expect(depositExitOffer(verified, { now: NOW })).toEqual({
+      reason: "stuck",
+      canSweep: false,
+      sweepable: false,
+      waiting: true,
+      action: "recover",
+    })
+    const unsweepable = { ...verified, phase: "recoverable" } as SipaDeposit
+    expect(depositExitOffer(unsweepable, { now: stuck.startTime })).toEqual({
+      reason: "unsweepable",
+      canSweep: false,
+      sweepable: false,
+      waiting: false,
+      action: "recover",
+    })
+  })
 })
 
 describe("depositDetailOffer", () => {
@@ -116,6 +136,11 @@ describe("depositDetailOffer", () => {
       canSweep: true,
       action: "sweep",
     })
+  })
+
+  it("offers no sweep for a verified deposit's funds still at the address", () => {
+    const verified = { ...fresh, verified: { authorizations: [] } } as SipaDeposit
+    expect(depositDetailOffer(verified, { now: NOW })).toBeNull()
   })
 
   it("offers nothing once the funds have left the address or never arrived", () => {
@@ -424,6 +449,14 @@ describe("backupFee", () => {
     expect(backupFee({ ...funding, phase: "finalizing_l1" }, [attempt()], undefined)).toEqual(held)
     const sweep = { index: "1", blockHash: `0x${"0a".repeat(32)}` as Hex, credited: cents(80n) }
     expect(backupFee(funding, [attempt({ phase: "swept", sweep })], unclaimed)).toEqual(held)
+  })
+
+  it("splits a funding whose sweep was credited in parts by all the parts returned", () => {
+    const parts = [
+      { ...sweep, netAmount: cents(25n), fee: "0" },
+      { ...sweep, inboxIndex: "2", netAmount: cents(35n) },
+    ]
+    expect(backupFee(funding, [], { ...credit, sweeps: parts })).toEqual(returned)
   })
 
   it("prices a funding rebuilt from chain, which names no intent, by the address it paid", () => {

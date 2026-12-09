@@ -8,6 +8,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
@@ -24,7 +25,7 @@ import { computeStealthRecipientHash } from "../../../src/core/services/deposits
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
-import type { SipaRow } from "../../../src/oxide/sipaRows"
+import { verifiedSipaSet, type SipaRow, type SipaSetRows } from "../../../src/oxide/sipaRows"
 import { FakeL1, type CloneArgs } from "./fakeL1"
 import { FakeL2 } from "./fakeL2"
 
@@ -39,6 +40,8 @@ export const DEPOSIT_IMPL = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Addr
 export const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000c02" as Address
 export const ADD_PASSKEY_IMPL = "0x0000000000000000000000000000000000000c03" as Address
 export const FUNDER = "0x00000000000000000000000000000000000000f1" as Address
+export const VERIFIED_FACTORY = "0x00000000000000000000000000000000000000f5" as Address
+export const VERIFIED_DEPOSIT_IMPL = "0x0000000000000000000000000000000000000c05" as Address
 export const L2_TOKEN = `0x0${"12".repeat(31)}2`
 export const SAVINGS_L2_TOKEN = `0x0${"34".repeat(31)}4`
 export const NETWORK = "0x00000000000000000000000000000000000000e1"
@@ -81,10 +84,80 @@ export const SAVINGS_ROW: SipaRow = {
   intents: ["deposit"],
 }
 
+/** The verified set: its factory's row on the deployment's table routes DAI into the one portal. */
+export const VERIFIED: SipaSetRows = {
+  tuple: verifiedSipaSet(TUPLE, {
+    sipaFactory: VERIFIED_FACTORY,
+    depositImplementation: VERIFIED_DEPOSIT_IMPL,
+    forwardingTable: TABLE,
+  }),
+  rows: [{ ...DAI_ROW, swapped: [], intents: ["deposit"] }],
+  depositLimit: 10n * 10n ** 18n,
+}
+/** How a verified address derives. */
+export const VERIFIED_SIPA = {
+  perTypeFactory: VERIFIED_FACTORY,
+  implementation: VERIFIED_DEPOSIT_IMPL,
+}
+
 /** A salt as a test names it. */
 export const salt = (n: number) => new Fr(BigInt(n) * 0x1000n + 0x7n)
 
-export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
+/** The address an event announces, derived as discovery derives it. */
+export const deriveSipa = async (
+  s: Fr,
+  opts: {
+    intentHash?: Hex
+    implementation?: Address
+    resweepable?: boolean
+    recipient?: AztecAddress
+    /** An earlier SIPA set's factory and table. */
+    sipaFactory?: Address
+    forwardingTable?: Address
+    /** A per-type deposit factory, such as the verified one. */
+    perTypeFactory?: Address
+  } = {},
+) => {
+  const recipient = opts.recipient ?? RECIPIENT
+  const commitment = await computeStealthRecipientHash(s, recipient)
+  const intentHash =
+    opts.intentHash ?? (`0x${keccak256(commitment.toBuffer()).toString("hex")}` as Hex)
+  const recoveryCommitment = deriveRecoveryCommitment(s, EthAddress.fromString(RECOVERY_ACCOUNT))
+  const clone: CloneArgs = {
+    intentHash,
+    recoveryCommitment: recoveryCommitment.toString() as Hex,
+    forwardingTable: opts.forwardingTable ?? TABLE,
+    resweepable: opts.resweepable ?? true,
+    implementation: opts.implementation ?? DEPOSIT_IMPL,
+  }
+  const address = opts.perTypeFactory
+    ? computeSIPAAddress({
+        sipaFactory: EthAddress.fromString(opts.perTypeFactory),
+        implementation: EthAddress.fromString(clone.implementation),
+        intentHash: Buffer.from(intentHash.slice(2), "hex"),
+        recoveryCommitment,
+        resweepable: clone.resweepable,
+      }).toString()
+    : computeIntentSIPAAddress(opts.sipaFactory ?? FACTORY, {
+        implementation: clone.implementation,
+        intentHash,
+        recoveryCommitment: clone.recoveryCommitment,
+        rollupVersion: BigInt(TUPLE.rollupVersion),
+        resweepable: clone.resweepable,
+        forwardingTable: clone.forwardingTable,
+      })
+  return {
+    salt: s,
+    recipient,
+    address: address.toLowerCase() as Address,
+    commitment: commitment.toString() as Hex,
+    intentHash,
+    clone,
+  }
+}
+
+/** The world over `rows`, and over the verified set's while `verified` is on. */
+export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verified?: SipaSetRows) {
   const l1 = new FakeL1({ factory: FACTORY, table: TABLE, portals: [PORTAL, SAVINGS_PORTAL] })
   const l2 = new FakeL2()
   for (const t of [DAI_ROW.token, SAVINGS_ROW.token, ...DAI_ROW.swapped])
@@ -92,6 +165,10 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
   l1.implementations.set(1, DEPOSIT_IMPL)
   l1.implementations.set(2, REGISTRATION_IMPL)
   l1.bless(4, ADD_PASSKEY_IMPL, 1n)
+  const verifiedFactory = l1.contract(VERIFIED_FACTORY, "typed-factory")
+  verifiedFactory.implementation = VERIFIED_DEPOSIT_IMPL
+  verifiedFactory.table = TABLE
+  l1.row(DAI, VERIFIED_FACTORY, { portal: PORTAL, sweepTip: FEE })
   for (const row of rows) {
     l1.caps.set(row.portal.toLowerCase(), CAP)
     for (const t of [row.token, ...row.swapped])
@@ -102,59 +179,16 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
 
-  /** The address an event announces, derived as discovery derives it. */
-  const derive = async (
-    s: Fr,
-    opts: {
-      intentHash?: Hex
-      implementation?: Address
-      resweepable?: boolean
-      recipient?: AztecAddress
-      /** An earlier SIPA set's factory and table. */
-      sipaFactory?: Address
-      forwardingTable?: Address
-    } = {},
-  ) => {
-    const recipient = opts.recipient ?? RECIPIENT
-    const commitment = await computeStealthRecipientHash(s, recipient)
-    const intentHash =
-      opts.intentHash ?? (`0x${keccak256(commitment.toBuffer()).toString("hex")}` as Hex)
-    const recoveryCommitment = deriveRecoveryCommitment(s, EthAddress.fromString(RECOVERY_ACCOUNT))
-    const clone: CloneArgs = {
-      intentHash,
-      recoveryCommitment: recoveryCommitment.toString() as Hex,
-      forwardingTable: opts.forwardingTable ?? TABLE,
-      resweepable: opts.resweepable ?? true,
-      implementation: opts.implementation ?? DEPOSIT_IMPL,
-    }
-    const address = computeIntentSIPAAddress(opts.sipaFactory ?? FACTORY, {
-      implementation: clone.implementation,
-      intentHash,
-      recoveryCommitment: clone.recoveryCommitment,
-      rollupVersion: BigInt(TUPLE.rollupVersion),
-      resweepable: clone.resweepable,
-      forwardingTable: clone.forwardingTable,
-    })
-    return {
-      salt: s,
-      recipient,
-      address: address.toLowerCase() as Address,
-      commitment: commitment.toString() as Hex,
-      intentHash,
-      clone,
-    }
-  }
-
   return {
     l1,
     l2,
     db,
     store,
     stealth,
-    derive,
+    derive: deriveSipa,
     /** A deposit address the account's PXE learned of from its `SIPA` event. */
-    async announced(n: number, opts: Parameters<typeof derive>[1] & { l2Token?: string } = {}) {
-      const sipa = await derive(salt(n), opts)
+    async announced(n: number, opts: Parameters<typeof deriveSipa>[1] & { l2Token?: string } = {}) {
+      const sipa = await deriveSipa(salt(n), opts)
       l2.emit(opts.l2Token ?? L2_TOKEN, sipa.recipient, {
         salt: sipa.salt,
         resweepable: opts.resweepable,
@@ -171,7 +205,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     sweep(
       sipa: { address: Address; commitment: Hex; clone?: CloneArgs },
       index: bigint,
-      opts: { t?: Address; row?: SipaRow; block?: bigint; credit?: bigint } = {},
+      opts: { t?: Address; row?: SipaRow; block?: bigint; credit?: bigint; parts?: bigint[] } = {},
     ) {
       const t = opts.t ?? DAI
       const gross = l1.balanceOf(sipa.address, t)
@@ -185,6 +219,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         portal: (opts.row ?? DAI_ROW).portal,
         block: opts.block ?? l1.head - 40n,
         clone: sipa.clone,
+        parts: opts.parts,
       })
     },
     /** A record this device saved before any event, as a hand-out or a seed writes it. */
@@ -226,6 +261,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         stealthPublicKey: stealth.publicKey,
         recoveryAccount: RECOVERY_ACCOUNT,
         rows,
+        verified,
         l1ChainId: 1,
         networkId: NETWORK,
         historyStartBlock: async () => l1.head - 100_000n,

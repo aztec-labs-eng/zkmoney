@@ -137,7 +137,12 @@ export class FakeL1 {
 
   constructor(readonly contracts: { factory?: Address; table?: Address; portals: Address[] }) {
     if (contracts.factory) this.abis.set(lower(contracts.factory), IntentSIPAFactoryAbi as Abi)
-    if (contracts.table) this.abis.set(lower(contracts.table), IntentForwardingTableAbi as Abi)
+    // The deployment's table keys a row by intent, and by factory for a per-type factory beside it.
+    if (contracts.table)
+      this.abis.set(lower(contracts.table), [
+        ...IntentForwardingTableAbi,
+        ...ForwardingTableAbi,
+      ] as Abi)
     for (const portal of contracts.portals) this.abis.set(lower(portal), OxidePortalAbi as Abi)
     this.client = createPublicClient({
       chain: mainnet,
@@ -187,8 +192,8 @@ export class FakeL1 {
     this.vaultAssets.set(lower(address), asset)
   }
 
-  row(token: Address, intent: number, row: TableRow): void {
-    this.rows.set(rowId(token, intent), row)
+  row(token: Address, key: RowKey, row: TableRow): void {
+    this.rows.set(rowId(token, key), row)
   }
 
   /** `sipa` has a clone's code, cloned with `args`. */
@@ -263,6 +268,8 @@ export class FakeL1 {
     tx?: Hex
     /** The swept clone's arguments; zero when the test does not care. */
     clone?: CloneArgs
+    /** The credits of the parts the portal makes of the deposit, at inbox indexes from `index`. */
+    parts?: bigint[]
   }): { tx: Hex; key: Hex } {
     const tx = s.tx ?? this.tx()
     if (s.clone || !this.clones.has(lower(s.sipa)))
@@ -276,7 +283,6 @@ export class FakeL1 {
           implementation: zeroAddress,
         },
       )
-    const key = pad(toHex(0x5000n + s.index), { size: 32 })
     const at = { tx, block: s.block }
     for (const forger of s.alsoEmitted ?? [])
       this.emit(forger, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
@@ -289,14 +295,19 @@ export class FakeL1 {
     )
     this.setBalance(s.sipa, s.token, this.balanceOf(s.sipa, s.token) - s.gross)
     this.emit(s.sipa, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
-    this.emit(
-      s.portal,
-      OxidePortalEventsAbi as Abi,
-      "Deposit",
-      { recipientCommitment: s.commitment, amount: s.credit, key, index: s.index },
-      at,
-    )
-    return { tx, key }
+    const keys = (s.parts ?? [s.credit]).map((amount, i) => {
+      const index = s.index + BigInt(i)
+      const key = pad(toHex(0x5000n + index), { size: 32 })
+      this.emit(
+        s.portal,
+        OxidePortalEventsAbi as Abi,
+        "Deposit",
+        { recipientCommitment: s.commitment, amount, key, index },
+        at,
+      )
+      return key
+    })
+    return { tx, key: keys[0]! }
   }
 
   /** A reorg leaves `tx` out: its logs go. Balances are the test's to set. */

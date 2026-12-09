@@ -178,14 +178,16 @@ function parsePricing(value: unknown, subsidized: boolean): BridgePolicies['pric
 
 // Oxide's seeds from before the split also carry the ClaimFPC that the bridge's FPC funder pays. zk.money reads its
 // own ClaimFPC seed instead (claim_fpc_seed.ts), so this ignores that section.
+// A verified bridge's seed carries its DepositAuth limits. Oxide's Portal deploy applies them, and the composer reads
+// the bridge's verification from the bridges file, so this ignores that section too.
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
   const unknown = Object.keys(document).filter(
-    section => !['deployment', 'policies', 'token', 'claimFpc'].includes(section),
+    section => !['deployment', 'policies', 'token', 'claimFpc', 'verification'].includes(section),
   );
   requireValue(
     unknown.length === 0 && ['deployment', 'token'].every(section => section in document),
-    'bridge seed document must contain deployment and token, and can contain policies and claimFpc',
+    'bridge seed document must contain deployment and token, and can contain policies, claimFpc and verification',
   );
   const token = record(document.token, 'bridge token');
   requireValue(

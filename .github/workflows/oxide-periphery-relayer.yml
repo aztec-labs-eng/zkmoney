@@ -11,7 +11,7 @@ on:
         description: Deploy target (targets/<target>.json)
         required: true
         type: choice
-        options: [dev, devnext, staging]
+        options: [dev, devnext, zkpassport, staging]
       relayer_id:
         description: ID of the relayer (rly-*)
         required: true

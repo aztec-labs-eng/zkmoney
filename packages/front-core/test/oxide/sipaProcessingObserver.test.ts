@@ -560,6 +560,17 @@ describe("createSipaProcessingObserver", () => {
     stop()
   })
 
+  it("gives a verified deposit above one portal cap no reason and no blocker", async () => {
+    const { observer, upsert } = setup()
+    await upsert({ amount: "20000", verified: { authorizations: [] } })
+    const stop = observer.states.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(observer.states.get().has(SIPA.toLowerCase())).toBe(false)
+    expect(observer.stateFor(SIPA)).toBeUndefined()
+    stop()
+  })
+
   it("follows the page's clock only while it follows a capacity bucket", async () => {
     const { observer, clockFollowers, upsert } = setup()
     await upsert()
