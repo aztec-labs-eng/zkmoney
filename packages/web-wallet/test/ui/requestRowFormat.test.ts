@@ -7,7 +7,7 @@ describe("rowTimestamp", () => {
   it("joins the date label and the time label", () => {
     const at = new Date(2026, 1, 3, 11, 15).getTime()
     const now = new Date(2026, 1, 10, 9, 0).getTime()
-    expect(rowTimestamp(at, now)).toBe("03 February, 11:15")
+    expect(rowTimestamp(at, now)).toBe("03 February, 11:15") // debt-check-ignore: a figure, not copy
   })
 })
 

@@ -280,7 +280,7 @@ describe("a deposit's detail headline and gross", () => {
       amount: "0.123456789",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
-    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH")
-    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH")
+    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH") // debt-check-ignore: a figure, not copy
   })
 })

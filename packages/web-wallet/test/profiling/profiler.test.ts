@@ -303,7 +303,7 @@ describe("TEE signer interceptor", () => {
   it("leaves a cleared signer cleared, so the service still refuses to sign", async () => {
     const probe = await service()
     probe.setTeeSigner(undefined)
-    expect(() => probe.signer()).toThrow("TEE signer not wired")
+    expect(() => probe.signer()).toThrow("TEE signer not wired") // debt-check-ignore: the sdk's untyped developer error, not copy
   })
 })
 
