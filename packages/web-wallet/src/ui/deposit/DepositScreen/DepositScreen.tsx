@@ -994,12 +994,15 @@ function DepositScreenBody({
   )
 
   const symbols = listed(coins.map((coin) => coin.symbol))
+  // The bridge sheet shows over Home's step, which stays under it for when it goes.
+  const bridgeShown = bridging && !!bridge && bridgeIn
   const flowStep =
-    !sheetOpen && !fundOpen && !sentRecord && !arrivedShown && !aboutLimits ? flow : "closed"
+    !sheetOpen && !fundOpen && !bridgeShown && !sentRecord && !arrivedShown && !aboutLimits
+      ? flow
+      : "closed"
   const bridgeSheet = (flow?: InFlow & { nav: DepositFlowNav }) =>
-    bridging &&
-    bridge &&
-    bridgeIn && (
+    bridgeShown &&
+    bridge && (
       <BridgeInModal
         bridge={bridge}
         depositMinutes={arrivalMinutes}
@@ -1033,7 +1036,13 @@ function DepositScreenBody({
         onChangeOrigin={flow?.nav.change}
         onChangeWallet={flow?.nav.changeWallet}
         onBack={flow?.onBack}
-        onClose={flow?.onClose ?? (() => steps.shut("bridge"))}
+        onClose={
+          flow?.onClose ??
+          (() => {
+            steps.shut("bridge")
+            closeFlow()
+          })
+        }
       />
     )
   const switchSheet = (flow?: InFlow) =>
@@ -1097,10 +1106,7 @@ function DepositScreenBody({
                         <button
                           type="button"
                           className="zkm-btn-reset ww-deposit__link"
-                          onClick={() => {
-                            steps.pick("closed")
-                            beginBridge()
-                          }}
+                          onClick={() => beginBridge()}
                         >
                           {depositCopy.coinNote.bridgeIn}
                         </button>
@@ -1117,10 +1123,7 @@ function DepositScreenBody({
                 type="button"
                 className="zkm-btn-reset ww-deposit__link"
                 data-testid="deposit-bridge-link"
-                onClick={() => {
-                  steps.pick("closed")
-                  beginBridge()
-                }}
+                onClick={() => beginBridge()}
               >
                 {depositCopy.coinNote.bridgeInWallet}
               </button>
