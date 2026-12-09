@@ -113,8 +113,10 @@ export type * from "./protocol/withdraw"
  * row carries its burn's withdrawal id, `burn`.
  * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
  * marks a live entry read as its row opens.
+ * Version 41 adds a Savings line's `risk`, a move quote's `choices`: the vaults the move can go
+ * through, which the app's `holding` picks from, and a move's `vault` on its payment.
  */
-export type ProtocolVersion = 40
+export type ProtocolVersion = 41
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

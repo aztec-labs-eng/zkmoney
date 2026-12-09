@@ -9,6 +9,8 @@ interface Props {
   subtitle?: string
   /** Over the title, such as the demo's pill. */
   mark?: ReactNode
+  /** Between the head and the amount, such as the vault a Savings move goes through. */
+  lead?: ReactNode
   onClose(): void
   amount: string
   /** Takes the amount as typed, less what an amount is not written with. */
@@ -42,6 +44,7 @@ export function AmountForm({
   title,
   subtitle,
   mark,
+  lead,
   onClose,
   amount,
   onAmount,
@@ -60,6 +63,7 @@ export function AmountForm({
   return (
     <>
       <SheetHead title={title} subtitle={subtitle} mark={mark} onClose={onClose} />
+      {lead}
       <AmountField
         label={copy.amount}
         value={amount}

@@ -23,12 +23,59 @@ export interface MoveForm {
   max: boolean
 }
 
-/** The page's quote request for the form as it stands. The page picks the vault, as the web's does. */
-export const moveAsk = (direction: MoveDirection, form: MoveForm): SavingsMoveAsk => ({
+/**
+ * The page's quote request for the form as it stands, through the vault the person picked. Until
+ * they pick one, the page picks it, as the web's does.
+ */
+export const moveAsk = (
+  direction: MoveDirection,
+  form: MoveForm,
+  holding?: string,
+): SavingsMoveAsk => ({
   direction,
+  ...(holding !== undefined && { holding }),
   amount: decimalAmount(form.amount),
   ...(form.max && { max: true as const }),
 })
+
+/**
+ * The vaults the person can pick for a move in `direction`: the quote's choices, in its order,
+ * which is Savings'.
+ * None while there is only one, which the head names, and none from a quote the page turned the
+ * other way, as when Savings only lets money out.
+ */
+export function vaultChoices(
+  direction: MoveDirection,
+  quote: SavingsMoveQuote | undefined,
+  lines: readonly EngineSavingsLine[] | undefined,
+): EngineSavingsLine[] {
+  if (quote?.direction !== direction) return []
+  const vaults = quote.choices.flatMap((id) => lines?.find((line) => line.id === id) ?? [])
+  return vaults.length > 1 ? vaults : []
+}
+
+/**
+ * The vault picked, while this move's quote still offers it. A vault Try again stored can have left
+ * the choices since: then none, and the page picks one.
+ */
+export const offeredVault = (
+  direction: MoveDirection,
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+) =>
+  holding !== undefined && quote?.direction === direction && !quote.choices.includes(holding)
+    ? undefined
+    : holding
+
+/**
+ * The quote the amount step shows: the page's reply to this ask, else its last while that was for
+ * the vault picked, so another vault's figures never stand in for it.
+ */
+export const shownQuote = (
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+  last: SavingsMoveQuote | undefined,
+) => quote ?? (holding === undefined || last?.vault?.id === holding ? last : undefined)
 
 /** A debit or a fee, rounded up to the cent, so it never reads as less than it is. */
 const debit = (figure: EngineDollars) => feeDollars(figure.atomic, figure.decimals)
@@ -74,8 +121,8 @@ export function feeNote(direction: MoveDirection, max: boolean): string {
 }
 
 /**
- * A problem in words, as the web's move sheet says it, the vault switch it offers left out. The
- * public limit goes unnamed: its figure is core's, which the app doesn't bundle.
+ * A problem in words, as the web's move sheet says it. The public limit goes unnamed: its figure is
+ * core's, which the app doesn't bundle.
  */
 export function problemWords(problem: SavingsMoveProblem, direction: MoveDirection): string {
   switch (problem.kind) {
@@ -186,10 +233,10 @@ export const doneWords = (quote: SavingsMoveQuote, direction: MoveDirection) => 
 })
 
 /**
- * The move the review confirms: the figure it showed, or MAX, at the price its quote read. None
- * while it can't go: unpriced, with a problem, or into Savings with the vault's terms unticked.
- * `acceptedFor` is the vault whose terms the person ticked, since one provider's terms never stand
- * for another's, as on the web.
+ * The move the review confirms: the figure it showed, or MAX, at the price its quote read, through
+ * the vault it named. None while it can't go: unpriced, with a problem, or into Savings with the
+ * vault's terms unticked. `acceptedFor` is the vault whose terms the person ticked, since one
+ * provider's terms never stand for another's, as on the web.
  */
 export function moveRequest(
   ask: SavingsMoveAsk,
@@ -197,10 +244,11 @@ export function moveRequest(
   acceptedFor: string | undefined,
 ): SavingsMove | undefined {
   if (!quote?.price || quote.problems.length > 0 || quote.direction !== ask.direction) return
-  if (ask.direction === "out") return { ...ask, direction: "out" }
   const vault = quote.vault
+  const through = vault && { holding: vault.id }
+  if (ask.direction === "out") return { ...ask, ...through, direction: "out" }
   return vault?.terms && acceptedFor === vault.id
-    ? { ...ask, direction: "in", terms: vault.id }
+    ? { ...ask, ...through, direction: "in", terms: vault.id }
     : undefined
 }
 

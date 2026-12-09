@@ -19,6 +19,8 @@ export interface EngineSavingsLine {
   name?: string
   /** Who runs it, as the profile names them. */
   provider?: string
+  /** How risky it is, in the profile's words: "Low · backed 1:1 by dollar assets". */
+  risk?: string
   /** Its yearly rate at 18 decimals, as decimal text; absent until read. */
   rate?: string
   /** `rate` as the web shows it, to the nearest tenth: "4.8%". */

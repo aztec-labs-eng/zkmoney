@@ -15,6 +15,7 @@ export type PaymentEvent =
       requesterPin?: string
       address?: string
       move?: "in" | "out"
+      vault?: string
       /** When a prepared send began, before its request: its Operation began then. */
       startedAt?: number
     }
@@ -66,6 +67,7 @@ export function paymentTransition(
       requesterPin,
       address,
       move,
+      vault,
       startedAt = at,
     } = event
     return {
@@ -77,6 +79,7 @@ export function paymentTransition(
       ...(requesterPin && { requesterPin }),
       ...(address && { address }),
       ...(move && { move }),
+      ...(vault && { vault }),
       startedAt,
       step: "preparing",
       since: at,

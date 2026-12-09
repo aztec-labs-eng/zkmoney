@@ -38,6 +38,15 @@ describe("payment transition", () => {
     })
   })
 
+  it("keeps a Savings move's direction and vault", () => {
+    const move = { ...BEGIN, work: "moveSavings", flow: "savings", move: "in", vault: "steak" }
+    expect(paymentTransition(undefined, move as PaymentEvent, AT)).toMatchObject({
+      kind: "moveSavings",
+      move: "in",
+      vault: "steak",
+    })
+  })
+
   it("dates a prepared send from its prepare, where its Operation began", () => {
     const prepared = { ...BEGIN, startedAt: AT - 600 } as PaymentEvent
     expect(paymentTransition(undefined, prepared, AT)).toMatchObject({
