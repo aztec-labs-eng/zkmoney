@@ -348,7 +348,8 @@ export function Root({
    * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
    */
   const onSignIn = async (credentialId?: string) => {
-    if (!route || signOut.deleting || (signUp && !closable(signUp))) return
+    if (!route || signOut.deleting || signIn.busy || keptTurn === "opening") return
+    if (signUp && !closable(signUp)) return
     setSignUp(undefined)
     setMayAskEarly(false)
     const asked = asking(Date.now(), credentialId)
@@ -372,7 +373,7 @@ export function Root({
    * waits on Welcome back, which says so.
    */
   const onReopen = async () => {
-    if (signOut.deleting) return
+    if (signOut.deleting || signIn.busy || signUp?.busy || keptTurn === "opening") return
     setKeptTurn("opening")
     setMissed(undefined)
     const opening = await engine.openKeptAccount()
@@ -410,6 +411,7 @@ export function Root({
   const onSignUp = async () => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
+    if (signIn.busy || keptTurn === "opening") return
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)

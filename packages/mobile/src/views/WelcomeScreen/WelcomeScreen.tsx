@@ -139,12 +139,14 @@ export function WelcomeScreen({
       : unlock.kind === "stopped"
       ? copy.stoppedLine
       : copy.relearnLine[unlock.method]
+  // While the app asks the phone, or before the welcome is ready, its actions and links take no tap.
+  const taps = asking || !ready ? "none" : "auto"
   const asks = (kind: NonNullable<typeof asking>["kind"], tag?: string) =>
     asking?.kind === kind &&
     (tag === undefined || (asking.kind === "account" && asking.tag === tag))
-  // A link that asks the phone spins in the links' place, and the links wait while the app asks.
+  // A link that asks the phone spins in the links' place.
   const linked = (ways: ReactNode) => (
-    <View style={styles.row} pointerEvents={asking || !ready ? "none" : "auto"}>
+    <View style={styles.row} pointerEvents={taps}>
       {asks("anyPasskey") || asks("signUp") ? <GradientSpinner size={size.menuIcon} /> : ways}
     </View>
   )
@@ -235,7 +237,7 @@ export function WelcomeScreen({
       title = copy.accounts.title
       lead = unlock ? unlockLine(unlock) : copy.accounts.line
       actions = (
-        <Card style={styles.list} pointerEvents={ready ? "auto" : "none"}>
+        <Card style={styles.list}>
           {tags.map((tag, at) => (
             <View key={tag}>
               {at > 0 && <Divider />}
@@ -248,7 +250,7 @@ export function WelcomeScreen({
                   if (ready && !off && !asking) onOpen(tag)
                 }}
                 onSwipe={(open) => setSwiped(open ? tag : undefined)}
-                onRemove={() => ready && remove(tag)}
+                onRemove={() => ready && !asking && remove(tag)}
               />
             </View>
           ))}
@@ -341,7 +343,7 @@ export function WelcomeScreen({
           </Animated.View>
         </View>
         <Animated.View style={{ opacity: entrance.shown }} {...hidden}>
-          {actions}
+          <View pointerEvents={taps}>{actions}</View>
           <View
             style={[
               styles.foot,
