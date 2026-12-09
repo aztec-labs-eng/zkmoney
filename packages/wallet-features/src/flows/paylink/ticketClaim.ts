@@ -244,15 +244,17 @@ export function ticketClaim(
 /**
  * The session's claim of its ticket signup's link: `ticketClaim` with the claim's verdict, which
  * an upgrade or a balance move holds. The verdict reads `record`, the account's L1 metadata record,
- * once it is loaded; `demo` is the demo switch, which skips the upgrade lock.
+ * once it is loaded; `demo` is the demo switch, which skips the upgrade lock. `io` is the claim's
+ * other calls, which a test replaces.
  */
 export function sessionTicketClaim(
   needs: TicketClaimNeeds,
   own: TicketClaimSession,
   verdict: { record?: Query<[], AccountRecordState> | null; demo?: { active(): boolean } },
+  io: typeof TICKET_CLAIM_IO = TICKET_CLAIM_IO,
 ): Task {
   return ticketClaim(needs, own, {
-    ...TICKET_CLAIM_IO,
+    ...io,
     open: async (own, address) => {
       const record = verdict.record?.().get()
       const named = record?.status === "ready" ? record.value : undefined
