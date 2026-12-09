@@ -11,17 +11,18 @@ import type {
  */
 export const WITHDRAWAL_RECHECK_MS = 5 * 60_000
 
-/** About one block: a return to the front this soon after a read reads nothing. */
+/** About one block: a return to the front this soon after any read ended reads nothing. */
 export const WITHDRAWAL_RECHECK_GAP_MS = 60_000
 
 type Rescan = ReturnType<typeof rescanWithdrawals>
 
 /**
- * Reads the account's withdrawals again every `every` ms while the app is in front, and once each
- * time it comes back to front, so a withdrawal made on another device reaches Activity and the
- * tracker without a new sign-in. Hidden, it pauses. Its first run reads through `first`, the
- * Session's one rescan, so it joins that pass. Only a run that ends clean moves the next run to a
- * `fresh` rescan, so an aborted or failed pass is joined or retried, never run twice at once.
+ * Reads the account's withdrawals again every `WITHDRAWAL_RECHECK_MS` while the app is in front,
+ * and once each time it comes back to front, so a withdrawal made on another device reaches
+ * Activity and the tracker without a new sign-in. Hidden, it pauses. Its first read goes through
+ * `first`, the Session's one rescan, so it joins that pass. Each later read takes a `fresh` rescan,
+ * because a rescan keeps every token it once read clean. A run joins the task's read still going,
+ * such as one that hiding cut off, so the task never reads twice at once.
  */
 export function withdrawalRecheck(
   needs: {
@@ -35,22 +36,32 @@ export function withdrawalRecheck(
     shares: (account: ObsidionAccount) => Promise<RescanToken[]>
     /** The page's wall time, ms epoch. */
     now: () => number
-    every?: number
   },
 ): Task {
-  let rescan = deps.first
+  let first: Rescan | undefined = deps.first
   let readAt = -Infinity
+  let reading: Promise<void> | undefined
+  const read = async (wallet: ObsidionWallet, account: ObsidionAccount, token: TokenService) => {
+    const rescan = first ?? deps.fresh()
+    first = undefined
+    const owner = account.getAddress().toString()
+    const tokens = [{ tokenService: token }, ...(await deps.shares(account))]
+    try {
+      await rescan(wallet, owner, tokens)
+    } finally {
+      readAt = deps.now()
+    }
+  }
   return task("withdrawalRecheck", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
-    every: deps.every ?? WITHDRAWAL_RECHECK_MS,
+    every: WITHDRAWAL_RECHECK_MS,
     async run({ wallet, account, token, signal }) {
-      if (deps.now() - readAt < WITHDRAWAL_RECHECK_GAP_MS) return
-      const owner = account.getAddress().toString()
-      const tokens = [{ tokenService: token }, ...(await deps.shares(account))]
-      await within(rescan(wallet, owner, tokens), "withdrawalRecheck", { signal })
-      readAt = deps.now()
-      rescan = deps.fresh()
+      // A clock set back since the last read never holds the next one off.
+      const since = deps.now() - readAt
+      if (since >= 0 && since < WITHDRAWAL_RECHECK_GAP_MS) return
+      reading ??= read(wallet, account, token).finally(() => (reading = undefined))
+      await within(reading, "withdrawalRecheck", { signal })
     },
   })
 }

@@ -98,3 +98,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2523: the takeover spec failed in CI on mobile-only PRs (#5169 at ad9d615554, CI3 67e6bf95a20c2755; #5235 at
+  # 84d4141142, CI3 709dfbb803af4687) and passed on a rerun with no change. Add an error_regex once the CI log is read;
+  # remove this entry once the deflake finds why the spec fails.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/payments/takeover\.spec\.ts'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]

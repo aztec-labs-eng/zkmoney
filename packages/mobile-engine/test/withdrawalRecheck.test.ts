@@ -15,11 +15,15 @@ import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
+  type RescanToken,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { withdrawalRecheck } from "../src/app/withdrawalRecheck"
+import {
+  WITHDRAWAL_RECHECK_GAP_MS as GAP,
+  WITHDRAWAL_RECHECK_MS as EVERY,
+  withdrawalRecheck,
+} from "../src/app/withdrawalRecheck"
 
-const EVERY = 5 * 60_000
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xowner" }) } as unknown as ObsidionAccount
 const NEEDS = {
   wallet: fixed("wallet", {} as ObsidionWallet),
@@ -31,7 +35,11 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   for (const stop of stops.splice(0)) stop()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
+
+/** A Savings share token whose every read fails. */
+const FAILING_SHARE = { tokenService: {}, tuple: { l2Token: "0xshare" } } as RescanToken
 
 const burn = (n: number): WithdrawalRecord =>
   ({
@@ -46,13 +54,14 @@ const burn = (n: number): WithdrawalRecord =>
   } as WithdrawalRecord)
 
 /** A Session's rescan and recheck over one chain, and the passes each read of it makes. */
-function session() {
+function session(shares: () => Promise<RescanToken[]> = async () => []) {
   const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
   const chain: WithdrawalRecord[] = []
   const reads = { passes: 0, held: undefined as Promise<void> | undefined }
-  const scan: Parameters<typeof rescanWithdrawals>[1] = async () => {
+  const scan: Parameters<typeof rescanWithdrawals>[1] = async (_deps, _wallet, _owner, token) => {
     reads.passes++
     await reads.held
+    if (token.tuple) throw new Error("the share token's read failed")
     const created: WithdrawalRecord[] = []
     for (const burned of [...chain]) {
       const { record, adopted } = await withdrawals.adopt({ ...burned, networkId: "0xnet" })
@@ -63,11 +72,10 @@ function session() {
   const rescans = () => rescanWithdrawals({} as RescanDeps, scan)
   const first = rescans()
   const visible = memoryStore(true)
-  const shares = async () => []
   const runtime = startRuntime(
     [
       withdrawalRescan(NEEDS, first, shares),
-      withdrawalRecheck(NEEDS, { first, fresh: rescans, shares, now: Date.now, every: EVERY }),
+      withdrawalRecheck(NEEDS, { first, fresh: rescans, shares, now: Date.now }),
     ],
     {
       db: openDatabase(memoryBackend()),
@@ -103,7 +111,7 @@ describe("withdrawalRecheck", () => {
 
     s.hide()
     s.chain.push(burn(3))
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(GAP / 2)
     s.show()
     await vi.advanceTimersByTimeAsync(0)
     expect(await s.listed(), "back in front within a minute of the last read").toEqual(["w1", "w2"])
@@ -130,5 +138,59 @@ describe("withdrawalRecheck", () => {
     expect(await s.listed()).toEqual(["w1"])
     await vi.advanceTimersByTimeAsync(EVERY)
     expect(s.reads.passes, "the next recheck").toBe(2)
+  })
+
+  it("reads again a minute after a read that hiding cut off ended while hidden", async () => {
+    const s = session()
+    let release = () => {}
+    s.reads.held = new Promise((resolve) => (release = resolve))
+    await vi.advanceTimersByTimeAsync(0)
+    s.hide()
+    await vi.advanceTimersByTimeAsync(0)
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    s.chain.push(burn(1))
+    await vi.advanceTimersByTimeAsync(GAP)
+    s.show()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await s.listed()).toEqual(["w1"])
+  })
+
+  it("reads on time after the clock is set back", async () => {
+    const s = session()
+    await vi.advanceTimersByTimeAsync(0)
+    vi.setSystemTime(Date.now() - 2 * EVERY)
+    s.chain.push(burn(1))
+    await vi.advanceTimersByTimeAsync(EVERY)
+    expect(await s.listed()).toEqual(["w1"])
+  })
+
+  it("reads the chain again after a first read whose share tokens failed to load", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    // The sign-in rescan's first load and the recheck's both fail.
+    let loads = 0
+    const s = session(async () => {
+      if (loads++ < 2) throw new Error("the holdings read failed")
+      return []
+    })
+    await vi.advanceTimersByTimeAsync(GAP)
+    s.chain.push(burn(1))
+    await vi.advanceTimersByTimeAsync(EVERY)
+    expect(await s.listed()).toEqual(["w1"])
+  })
+
+  it("keeps reading Main while a share token's read fails every time", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const s = session(async () => [FAILING_SHARE])
+    await vi.advanceTimersByTimeAsync(0)
+    const passes = s.reads.passes
+    s.hide()
+    s.show()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.reads.passes, "back in front within a minute of the failed read").toBe(passes)
+
+    s.chain.push(burn(1))
+    await vi.advanceTimersByTimeAsync(EVERY)
+    expect(await s.listed()).toEqual(["w1"])
   })
 })
