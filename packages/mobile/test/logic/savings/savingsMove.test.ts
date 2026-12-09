@@ -13,6 +13,7 @@ import {
   moveFailureWords,
   moveRequest,
   movingWords,
+  quoteSource,
   problemWords,
   reviewable,
   reviewHead,
@@ -191,6 +192,17 @@ test("a move in goes only with the vault's terms ticked, and names the vault it 
   assert.equal(moveRequest(ask, { ...IN, vault: { ...SKY, id: "fea-sky" } }, "sky"), undefined)
   const out = moveAsk("out", { amount: "500", max: false })
   assert.deepEqual(moveRequest(out, OUT, undefined), { ...out, direction: "out" })
+})
+
+test("a move's price is read again once the balance or a vault's figures change", () => {
+  const balance = { atomic: "4820150000", decimals: 6, complete: true }
+  const line = { id: "sky", open: true, terms: [], rate: "48000000000000000" }
+  const opened = quoteSource(undefined, [line])
+  const read = quoteSource(balance, [{ ...line, balance: { atomic: "7800000000", decimals: 6 } }])
+  assert.notEqual(opened, read)
+  assert.notEqual(read, quoteSource({ ...balance, atomic: "1" }, [line]))
+  // A vault's name doesn't change what the move prices.
+  assert.equal(opened, quoteSource(undefined, [{ ...line, name: "Sky Savings Rate" }]))
 })
 
 test("a move failed by the page's reply, or later by Wallet's payment once its burn is dropped", () => {

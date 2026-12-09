@@ -691,6 +691,7 @@ export function Root({
         direction={moving.direction}
         amount={moving.amount}
         lines={account?.savings?.lines}
+        balance={account?.balance}
         signedOut={!state?.account}
         hidden={hidden}
         paused={paused}

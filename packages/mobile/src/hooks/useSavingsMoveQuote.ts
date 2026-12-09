@@ -13,10 +13,13 @@ const SETTLE_MS = 250
  * The page's price for `ask`, or its failure, once it replies for that ask. `last` is the last price
  * it gave for any ask, which the form shows while the next one is priced. `retry` asks again for the
  * same ask, and holds no price for it until the page replies, as after a price that changed.
+ * `source` names what the price reads (`quoteSource`): a change asks again, and keeps the reply it
+ * has until the new one comes.
  */
 export function useSavingsMoveQuote(
   engine: EngineClient,
   ask: SavingsMoveAsk,
+  source: string,
 ): { quote?: SavingsMoveQuote; last?: SavingsMoveQuote; failure?: EngineFailure; retry(): void } {
   const key = JSON.stringify(ask)
   const [reply, setReply] = useState<{
@@ -39,7 +42,7 @@ export function useSavingsMoveQuote(
       current = false
       clearTimeout(timer)
     }
-  }, [engine, key, attempt])
+  }, [engine, key, attempt, source])
   const retry = useCallback(() => {
     setReply(undefined)
     setAttempt((n) => n + 1)

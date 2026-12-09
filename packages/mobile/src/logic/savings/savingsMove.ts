@@ -1,4 +1,5 @@
 import type {
+  EngineBalance,
   EngineDollars,
   EngineFailure,
   EngineSavingsLine,
@@ -202,6 +203,21 @@ export function moveRequest(
     ? { ...ask, direction: "in", terms: vault.id }
     : undefined
 }
+
+/**
+ * What a move's price reads from the account: the wallet's balance and what each Savings vault
+ * holds, offers and earns. The sheet prices its move again when this changes, such as once the
+ * reads that were still loading when it opened finish.
+ */
+export const quoteSource = (
+  balance: Pick<EngineBalance, "atomic" | "complete"> | undefined,
+  lines: readonly EngineSavingsLine[] | undefined,
+) =>
+  JSON.stringify([
+    balance?.atomic,
+    balance?.complete,
+    lines?.map(({ id, balance, rate, open }) => [id, balance?.atomic, rate, open]),
+  ])
 
 /**
  * Why the move failed: the page's reply, else Wallet's payment, which fails after a reply that

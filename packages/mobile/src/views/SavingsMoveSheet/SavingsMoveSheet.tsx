@@ -1,4 +1,5 @@
 import type {
+  EngineBalance,
   EngineFailure,
   EngineSavingsLine,
   SavingsMoveQuote,
@@ -41,6 +42,7 @@ import {
   moveRequest,
   movingWords,
   problemWords,
+  quoteSource,
   reviewable,
   reviewHead,
   reviewProblems,
@@ -63,6 +65,8 @@ interface Props {
   amount?: string
   /** Savings' vaults, whose rates the heads name. */
   lines?: readonly EngineSavingsLine[]
+  /** The wallet's balance, which the price reads with `lines`. */
+  balance?: EngineBalance
   /** No account is open: a form has nothing to move from. */
   signedOut: boolean
   hidden: boolean
@@ -85,6 +89,7 @@ export function SavingsMoveSheet({
   direction,
   amount = "",
   lines,
+  balance,
   signedOut,
   hidden,
   paused,
@@ -113,7 +118,7 @@ export function SavingsMoveSheet({
   /** The move as this ask last saw it, kept should iOS end the page, which empties its Stores. */
   const [last, setLast] = useState<EnginePayment>()
   const ask = moveAsk(direction, form)
-  const quoted = useSavingsMoveQuote(engine, ask)
+  const quoted = useSavingsMoveQuote(engine, ask, quoteSource(balance, lines))
   const { quote } = quoted
   const shown = quote ?? quoted.last
   const priced = reviewed ?? shown
