@@ -1,8 +1,7 @@
 /**
  * The closed vocabulary of the `passkey_ceremony` event and the error-report `env` object. Every
  * value either front sends, and every value the API stores, is one of these, except the `env`
- * object's `aaguid`. Imports nothing, so the API can read this file by path and fail when its
- * projection drifts from it.
+ * object's `aaguid`. The fronts and the API both read it from here.
  */
 
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
@@ -78,7 +77,9 @@ export const PASSKEY_PROVIDERS = [
   "icloud_keychain",
   "google_password_manager",
   "chrome_profile",
+  "chromium_profile",
   "windows_hello",
+  "microsoft_password_manager",
   "1password",
   "bitwarden",
   "nordpass",

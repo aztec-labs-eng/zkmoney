@@ -73,7 +73,7 @@ import {
   type PasskeyProvider,
   type PasskeyReason,
   type PasskeyRoute,
-} from "./passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/passkeyTelemetry"
 import {
   currentUserAgentInfo,
   currentUserAgentInfoSync,

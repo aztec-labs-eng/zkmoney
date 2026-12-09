@@ -12,6 +12,11 @@
  * counts, not people, matching the privacy design.
  */
 
+import {
+  PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_TELEMETRY_PLATFORMS,
+} from "@obsidion/core/passkeyTelemetry"
+
 export interface InsightSpec {
   name: string
   /** Names this insight was seeded under before; a reseed renames such an insight in place. */
@@ -317,51 +322,10 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "geo_region",
 ])
 
-/** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
-export const KNOWN_VALUES: ReadonlySet<string> = new Set([
-  "web",
-  "web-signup",
-  "campaign-web",
-  "create",
-  "sign_in",
-  "approve_tx",
-  "succeeded",
-  "cancelled",
-  "refused",
-  "failed",
-  "abandoned",
-  "phone_unreachable",
-  "icloud_keychain",
-  "google_password_manager",
-  "chrome_profile",
-  "windows_hello",
-  "1password",
-  "bitwarden",
-  "nordpass",
-  "dashlane",
-  "proton_pass",
-  "samsung_pass",
-  "yubikey",
-  "ledger",
-  "trezor",
-  "not_reported",
-  "other",
-  "unknown",
-  "yes",
-  "no",
-  "prompt_closed",
-  "laptop",
-  "1",
-  "2+",
-  "same_device",
-  "phone_qr",
-  "security_key",
-  "under_1s",
-  "1_10s",
-  "10_60s",
-  "over_60s",
-  "backup",
-  "ios",
+/** Every `passkey_ceremony` prop value and platform, which seeded HogQL may quote. */
+export const KNOWN_VALUES: ReadonlySet<string> = new Set<string>([
+  ...PASSKEY_TELEMETRY_PLATFORMS,
+  ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -2559,7 +2523,9 @@ select properties.reason as reason,
   countIf(properties.provider = 'icloud_keychain') as icloud_keychain,
   countIf(properties.provider = 'google_password_manager') as google_password_manager,
   countIf(properties.provider = 'chrome_profile') as chrome_profile,
+  countIf(properties.provider = 'chromium_profile') as chromium_profile,
   countIf(properties.provider = 'windows_hello') as windows_hello,
+  countIf(properties.provider = 'microsoft_password_manager') as microsoft_password_manager,
   countIf(properties.provider = '1password') as \`1password\`,
   countIf(properties.provider = 'bitwarden') as bitwarden,
   countIf(properties.provider = 'nordpass') as nordpass,

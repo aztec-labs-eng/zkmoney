@@ -35,7 +35,7 @@ import {
   type PasskeyProvider,
   type PasskeyReason,
   type PasskeyRoute,
-} from "./passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/passkeyTelemetry"
 
 export const PASSKEY_DIAGNOSTICS_VERSION = 1
 

@@ -31,7 +31,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
   type PasskeyPlatformAuthenticator,
-} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/passkeyTelemetry"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
