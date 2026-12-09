@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
-import { exampleL1WalletName, exampleTag, isPaste } from "../../../src/logic/search/search.ts"
+import {
+  exampleL1WalletName,
+  exampleTag,
+  isPaste,
+  settingsOffered,
+} from "../../../src/logic/search/search.ts"
 
 const contact = (tag: string): EngineContact => ({ tag, name: tag, address: `0x${tag}` })
 const book = [contact("ana"), contact("ben"), contact("cleo")]
@@ -70,4 +75,10 @@ test("text typed or deleted key by key is not pasted, wherever the key lands", (
 
 test("emptying the field is no paste", () => {
   assert.equal(isPaste(PAYLINK, ""), false)
+})
+
+test("offers every setting found, and Log out only where the menu offers it", () => {
+  const found = ["darkMode", "logOut"] as const
+  assert.deepEqual(settingsOffered(found, { logOut: true }), ["darkMode", "logOut"])
+  assert.deepEqual(settingsOffered(found, { logOut: false }), ["darkMode"])
 })

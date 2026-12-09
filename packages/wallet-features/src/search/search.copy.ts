@@ -4,6 +4,16 @@ export default {
   placeholder: "Search",
   cancel: "Cancel",
   noResults: "No results",
+  /**
+   * The settings the search changes or opens in place, under Settings' title, by their titles and
+   * the words people type for them.
+   */
+  settings: {
+    hideBalance: { title: "Hide balance", keywords: ["show balance", "privacy"] },
+    darkMode: { title: "Dark mode", keywords: ["theme", "night", "light mode", "appearance"] },
+    notifications: { title: "Notifications", keywords: ["alerts", "bell"] },
+    logOut: { title: "Log out", keywords: ["sign out", "logout", "signout"] },
+  },
   sections: { people: "People", activity: "Activity", actions: "Pages" },
   /** `{amount}` is a figure, as "$10.00"; `{tag}` is a tag without its @. */
   send: "Send {amount} to @{tag}",

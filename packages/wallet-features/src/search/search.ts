@@ -19,6 +19,8 @@ export interface SearchActivity {
 
 export type SearchAction = keyof typeof copy.actions
 
+export type SearchSetting = keyof typeof copy.settings
+
 /**
  * What a query typed into the search spells out: a send or request, as "send 10 to @ada", "send to
  * @ada" or "request 10", with the dollars typed and the tag without its @ once typed; a paylink, as
@@ -40,6 +42,8 @@ export interface SearchResults<P, A> {
   actions: SearchAction[]
   /** The query asks for the account's own tag, which the search copies in place. */
   copyTag?: true
+  /** The settings a typed query names. The empty search offers pages only. */
+  settings: SearchSetting[]
 }
 
 const PEOPLE_SHOWN = 5
@@ -64,7 +68,7 @@ export const linkLike = (text: string) =>
   /^[a-z][a-z\d+.-]*:\/\/|^\S*zk\.money\S*$|^0x(?:[\da-f]{40}|[\da-f]{64})$/i.test(text.trim())
 
 /**
- * What a typed query finds: a send or request it spells out, people, activity and pages. People
+ * What a typed query finds: a send or request it spells out, people, activity, pages and settings. People
  * keep the order given, so a caller passes the most recent first.
  */
 export function searchResults<P extends SearchPerson, A extends SearchActivity>(
@@ -73,8 +77,8 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   now: number,
 ): SearchResults<P, A> {
   const q = fold(query).trim().replace(/\s+/g, " ")
-  if (!q) return { people: [], activity: [], actions: [...START] }
-  if (linkLike(q)) return { people: [], activity: [], actions: [] }
+  if (!q) return { people: [], activity: [], actions: [...START], settings: [] }
+  if (linkLike(q)) return { people: [], activity: [], actions: [], settings: [] }
   // A deposit or paylink typed may also name one in the activity, so its matches stay listed.
   const deposit = depositOf(q)
   // A token typed after "deposit" may name none, so Add money stays offered under its rows.
@@ -84,18 +88,29 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
       people: [],
       activity: matchActivity(activity, q, now),
       actions: ["addMoney"],
+      settings: [],
     }
   }
   const intent = intentOf(q)
   if (intent?.kind === "paylink") {
-    return { intent, people: [], activity: matchActivity(activity, q, now), actions: [] }
+    return {
+      intent,
+      people: [],
+      activity: matchActivity(activity, q, now),
+      actions: [],
+      settings: [],
+    }
   }
-  if (intent) return { intent, people: peopleNamed(intent, people), activity: [], actions: [] }
+  if (intent) {
+    return { intent, people: peopleNamed(intent, people), activity: [], actions: [], settings: [] }
+  }
   const actions = Object.keys(copy.actions) as SearchAction[]
+  const settings = Object.keys(copy.settings) as SearchSetting[]
   return {
     people: matchPeople(people, q),
     activity: matchActivity(activity, q, now),
     actions: actions.filter((action) => answers(copy.actions[action], q)),
+    settings: settings.filter((setting) => answers(copy.settings[setting], q)),
     ...(answers(copy.copyTag, q) && { copyTag: true as const }),
   }
 }
@@ -180,10 +195,8 @@ function matchPeople<P extends SearchPerson>(people: readonly P[], q: string): P
     .slice(0, PEOPLE_SHOWN)
 }
 
-function answers(
-  { title, keywords }: { title: string; keywords: readonly string[] },
-  q: string,
-): boolean {
+/** Whether a word of a page's or setting's title or keywords starts with the query. */
+function answers({ title, keywords }: { title: string; keywords: readonly string[] }, q: string) {
   return [title, ...keywords].some((phrase) =>
     [phrase, ...phrase.split(" ")].some((word) => word.toLowerCase().startsWith(q)),
   )

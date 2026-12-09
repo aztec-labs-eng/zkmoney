@@ -25,13 +25,14 @@ describe("searchResults", () => {
       people: [],
       activity: [],
       actions: ["send", "receive", "scan", "contacts", "activity", "settings"],
+      settings: [],
     })
   })
 
   it("leaves links and addresses to the scan reader", () => {
     for (const text of ["https://x.test/pay/ada", "ada.zk.money", `0x${"ab".repeat(20)}`]) {
       expect(linkLike(text)).toBe(true)
-      expect(find(text)).toEqual({ people: [], activity: [], actions: [] })
+      expect(find(text)).toEqual({ people: [], activity: [], actions: [], settings: [] })
     }
     expect(linkLike("ada")).toBe(false)
     // A tag may start with 0x.
@@ -97,6 +98,7 @@ describe("searchResults", () => {
       people: [],
       activity: [],
       actions: ["yourCode"],
+      settings: [],
       copyTag: true,
     })
     expect(find("my")).toMatchObject({ actions: ["addMoney", "yourCode"], copyTag: true })
@@ -111,6 +113,7 @@ describe("searchResults", () => {
       people: [],
       activity: [],
       actions: ["addMoney"],
+      settings: [],
     })
     expect(find("deposit 20 usdt").intent).toEqual({ kind: "deposit", token: "usdt" })
     expect(find("deposit 20").intent).toBeUndefined()
@@ -131,12 +134,40 @@ describe("searchResults", () => {
       people: [],
       activity: [],
       actions: [],
+      settings: [],
     })
     expect(find("paylink for 1,250.5").intent).toEqual({ kind: "paylink", amount: "1250.5" })
     // A paylink goes to whoever holds it, so a tag, a zero or no amount reads as a search.
     expect(find("paylink 20 to ada").intent).toBeUndefined()
     expect(find("paylink 0").intent).toBeUndefined()
-    expect(find("paylink")).toEqual({ people: [], activity: [], actions: ["paylinks"] })
+    expect(find("paylink")).toEqual({
+      people: [],
+      activity: [],
+      actions: ["paylinks"],
+      settings: [],
+    })
+  })
+
+  it("finds settings by their title or the words people type for them", () => {
+    for (const [query, setting] of [
+      ["hide", "hideBalance"],
+      ["privacy", "hideBalance"],
+      ["Dark mode", "darkMode"],
+      ["night", "darkMode"],
+      ["notif", "notifications"],
+      ["log out", "logOut"],
+      ["logout", "logOut"],
+      ["sign out", "logOut"],
+    ])
+      expect(find(query).settings, query).toEqual([setting])
+    // A setting's words still find the Settings page, which offers System as well as each switch.
+    expect(find("theme")).toMatchObject({ actions: ["settings"], settings: ["darkMode"] })
+    expect(find("hide balance")).toMatchObject({ actions: ["settings"], settings: ["hideBalance"] })
+  })
+
+  it("offers no settings for an empty query, a link or a typed send or request", () => {
+    for (const query of ["", "https://x.test/logout", "send 10 to @ada", "request 10"])
+      expect(find(query).settings).toEqual([])
   })
 
   it("reads a typed send, in either order, and the people its tag matches", () => {
@@ -145,6 +176,7 @@ describe("searchResults", () => {
       people: [people[0]],
       activity: [],
       actions: [],
+      settings: [],
     })
     expect(find("pay @bob $5.50").intent).toEqual({ kind: "send", tag: "bob", amount: "5.50" })
     // Grouping commas go; the pay sheet reads a comma as the decimal point.
@@ -173,6 +205,7 @@ describe("searchResults", () => {
       people: [people[0]],
       activity: [],
       actions: [],
+      settings: [],
     })
     expect(find("send ada").intent).toEqual({ kind: "send", tag: "ada" })
     expect(find("pay @bob.zk.money").intent).toEqual({ kind: "send", tag: "bob" })
@@ -182,12 +215,13 @@ describe("searchResults", () => {
       expect(found.people).toEqual(people)
     }
     // A lone verb still finds its page, and a request that names someone leaves its amount too.
-    expect(find("send")).toEqual({ people: [], activity: [], actions: ["send"] })
+    expect(find("send")).toEqual({ people: [], activity: [], actions: ["send"], settings: [] })
     expect(find("request from ada")).toEqual({
       intent: { kind: "request", tag: "ada" },
       people: [people[0]],
       activity: [],
       actions: [],
+      settings: [],
     })
     // A request that names nobody suggests nobody: without a tag, it makes a link.
     expect(find("request from").intent).toEqual({ kind: "request" })
@@ -255,6 +289,7 @@ describe("searchResults", () => {
       people: [],
       activity: [],
       actions: [],
+      settings: [],
     })
     expect(find("request 10 from ada").intent).toEqual({
       kind: "request",
