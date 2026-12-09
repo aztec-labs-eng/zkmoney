@@ -224,6 +224,47 @@ describe("submitSponsoredWithdrawal", () => {
     ).toMatchObject({ phase: "failed" })
   })
 
+  describe("on a deployment with a relay exit adapter", () => {
+    const ADAPTER = `0x${"ea".repeat(20)}`
+    const relayTuple = () =>
+      ({ ...PORTAL_ONLY, relay: { exitAdapter: ADAPTER } } as unknown as Record<string, string>)
+    const burnOptions = (d: ReturnType<typeof deps>) =>
+      vi.mocked(d.tokenService.exitToL1PrivateSponsored).mock.calls[0]![3] as {
+        withdrawal: { relayed?: boolean }
+      }
+
+    it("relays a burn to its recipient when the session requests releases, with no relayer tip", async () => {
+      mockTuple.mockReturnValue(relayTuple())
+      const d = { ...deps(), relayExits: true }
+
+      const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+
+      expect(record.relayExit).toEqual({ adapter: ADAPTER })
+      expect(record.relayerTip).toBe("0")
+      expect(burnOptions(d).withdrawal.relayed).toBe(true)
+    })
+
+    it("broadcasts the burn's request when the session requests no releases", async () => {
+      mockTuple.mockReturnValue(relayTuple())
+      const d = deps()
+
+      const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+
+      expect(record.relayExit).toBeUndefined()
+      expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+      expect(burnOptions(d).withdrawal.relayed).toBeUndefined()
+    })
+  })
+
+  it("broadcasts the burn's request on a deployment with no relay exit adapter", async () => {
+    const d = { ...deps(), relayExits: true }
+
+    const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+
+    expect(record.relayExit).toBeUndefined()
+    expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+  })
+
   it("keeps a burn that reached the node when the call then fails", async () => {
     const d = deps()
     ;(d.wallet as unknown as { node: object }).node = {

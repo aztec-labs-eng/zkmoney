@@ -4,6 +4,7 @@
  * imports no feature.
  */
 import { WalletError } from "@obsidion/core/errors"
+import { relayArtifacts } from "@obsidion/front-core"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
@@ -27,6 +28,9 @@ export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
   },
   demo,
   markWalletOpened,
+  // The withdraw screen relays a burn on a deployment with a relay exit adapter (`sendPlan`), and
+  // the session's Task requests its release. Without such a deployment the Task finds no record.
+  relayArtifacts,
 })
 
 /**

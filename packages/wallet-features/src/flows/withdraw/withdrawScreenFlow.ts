@@ -183,8 +183,10 @@ export function sendPlan(session: WithdrawScreenSession) {
         },
         onStage,
       )
+    // The burn to its recipient is the one a relay releases, where the session's deployment names a
+    // relay exit adapter. The session's `relayExit` Task requests the release.
     return submitSponsoredWithdrawal(
-      deps,
+      { ...deps, relayExits: true },
       plan.recipient,
       plan.burnAtomic,
       onStage,
