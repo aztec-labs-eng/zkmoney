@@ -60,6 +60,38 @@ function sipaTableOf(
 }
 
 /**
+ * Who a relayed sweep of a SIPA pays its tip to: the fee beneficiary of the table the SIPA commits to. The relay
+ * vault pays the relayer, so the tip joins the beneficiary's fee. A legacy SIPA commits to no table and pays the
+ * beneficiary of `tuple`'s. Never the zero address and never the operation executor, which no relayer drains.
+ */
+export async function sipaSweepTipRecipient(
+  page: { chain: Pick<ChainFacts, "sipaDeploymentTable"> },
+  tuple: OxideEnvTuple,
+  sipaArgs: SipaSweepDeployArgs,
+  sipaFactory?: string,
+): Promise<Address> {
+  const forwardingTable =
+    "recoveryAddress" in sipaArgs
+      ? tuple.forwardingTable
+      : sipaTableOf(tuple, sipaArgs, sipaFactory)
+  if (!forwardingTable) {
+    throw new WalletError("config.invalid", "the SIPA's set publishes no forwarding table")
+  }
+  const { beneficiary } = await page.chain.sipaDeploymentTable(forwardingTable).read()
+  if (
+    !beneficiary ||
+    /^0x0*$/i.test(beneficiary) ||
+    beneficiary.toLowerCase() === tuple.operationExecutor?.toLowerCase()
+  ) {
+    throw new WalletError(
+      "config.invalid",
+      `forwarding table ${forwardingTable} names no fee beneficiary for a relayed sweep`,
+    )
+  }
+  return beneficiary as Address
+}
+
+/**
  * The routes of `routes` whose sweep of `sipa` would settle now: the address holds the route's token above its row's
  * fee and, less the fee, within the row portal's cap. A relay runs every sweep it is sent at once, so a broadcast on
  * a relay deployment names these alone. A legacy SIPA commits to no table, so its one route is kept.
