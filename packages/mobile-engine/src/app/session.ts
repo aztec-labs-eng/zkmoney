@@ -131,6 +131,7 @@ import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shor
 import {
   rescanWithdrawals,
   withdrawalRescan,
+  type RescanDeps,
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -157,6 +158,7 @@ import type { EngineBalance } from "../protocol"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
+import { withdrawalRecheck } from "./withdrawalRecheck"
 
 /** Front-core's page, with what a Session reads of it beside. */
 export type MobilePage = ReturnType<typeof mobilePage>
@@ -610,7 +612,7 @@ const mobileFront =
       now: page.now,
     })
     // A sign-out deletes the page's records, so each Session rebuilds the account's withdrawals.
-    const rescan = rescanWithdrawals({
+    const rescanDeps: RescanDeps = {
       store: core.withdrawals,
       deployment: () => page.chain.oxideTuple.read(),
       l1Symbol: async (address) => (await tokenMetadata(page, address)).symbol,
@@ -621,7 +623,8 @@ const mobileFront =
       chainName: () => undefined,
       now: page.now,
       onSighted: () => sighted.set(true),
-    })
+    }
+    const rescan = rescanWithdrawals(rescanDeps)
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)
     // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
     // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's
@@ -668,6 +671,15 @@ const mobileFront =
         scan.task,
         withdrawalRescan({ wallet: core.wallet, account, token }, rescan, (account) =>
           shareRescanTokens(page, account),
+        ),
+        withdrawalRecheck(
+          { wallet: core.wallet, account, token },
+          {
+            first: rescan,
+            fresh: () => rescanWithdrawals(rescanDeps),
+            shares: (account) => shareRescanTokens(page, account),
+            now: page.now,
+          },
         ),
         ...savings.tasks,
         deposits.check,
