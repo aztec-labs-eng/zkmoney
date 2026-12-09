@@ -31,22 +31,29 @@ export type DateOrder = "day-first" | "month-first"
 export interface SearchOptions {
   /** The phone's order for numeric dates. Day first when absent, as the app writes its own dates. */
   dateOrder?: DateOrder
+  /** Whether the tab bar shows Savings. */
+  savings?: boolean
 }
 
 export type SearchAction = keyof typeof copy.actions
 
 export type SearchSetting = keyof typeof copy.settings
 
+/** Where a typed move between the wallet and Savings goes. */
+export type MovePlace = (typeof copy.moveWords.places)[number]
+
 /**
  * What a query typed into the search spells out: a send or request, as "send 10 to @ada", "send to
  * @ada" or "request 10", with the dollars typed and the tag without its @ once typed; a paylink, as
- * "paylink 20"; or a token to deposit, as "deposit usdc", in the words typed. A send or request that
- * names someone may leave its amount to its sheet.
+ * "paylink 20"; a token to deposit, as "deposit usdc", in the words typed; or a move between the
+ * wallet and Savings, as "add 50 to savings". A send or request that names someone may leave its
+ * amount to its sheet.
  */
 export type Intent =
   | { kind: "send" | "request"; amount?: string; tag?: string }
   | { kind: "paylink"; amount: string }
   | { kind: "deposit"; token: string }
+  | { kind: "move"; to: MovePlace; amount: string }
 
 /** A typed send or request, which offers its payees. */
 export type PayIntent = Extract<Intent, { kind: "send" | "request" }>
@@ -65,6 +72,8 @@ export interface SearchResults<P, A> {
 const PEOPLE_SHOWN = 5
 const PEOPLE_SUGGESTED = 5
 const ACTIVITY_SHOWN = 20
+/** The pages that open Savings, which the search offers only while Savings shows. */
+const SAVINGS_ACTIONS: readonly SearchAction[] = ["savings", "addToSavings", "moveToWallet"]
 /** The pages the empty search offers. The others show once typed. */
 const START: readonly SearchAction[] = [
   "send",
@@ -91,12 +100,12 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   query: string,
   { people, activity }: { people: readonly P[]; activity: readonly A[] },
   now: number,
-  { dateOrder = "day-first" }: SearchOptions = {},
+  { dateOrder = "day-first", savings = false }: SearchOptions = {},
 ): SearchResults<P, A> {
   const q = fold(query).trim().replace(/\s+/g, " ")
   if (!q) return { people: [], activity: [], actions: [...START], settings: [] }
   if (linkLike(q)) return { people: [], activity: [], actions: [], settings: [] }
-  // A deposit or paylink typed may also name one in the activity, so its matches stay listed.
+  // A deposit, paylink or move typed may also name one in the activity, so its matches stay listed.
   const deposit = depositOf(q)
   // A token typed after "deposit" may name none, so Add money stays offered under its rows.
   if (deposit) {
@@ -108,8 +117,8 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
       settings: [],
     }
   }
-  const intent = intentOf(q)
-  if (intent?.kind === "paylink") {
+  const intent = (savings ? moveOf(q) : undefined) ?? intentOf(q)
+  if (intent?.kind === "paylink" || intent?.kind === "move") {
     return {
       intent,
       people: [],
@@ -126,7 +135,10 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   return {
     people: matchPeople(people, q),
     activity: matchActivity(activity, q, now, dateOrder),
-    actions: actions.filter((action) => answers(copy.actions[action], q)),
+    actions: actions.filter(
+      (action) =>
+        (savings || !SAVINGS_ACTIONS.includes(action)) && answers(copy.actions[action], q),
+    ),
     settings: settings.filter((setting) => answers(copy.settings[setting], q)),
     ...(answers(copy.copyTag, q) && { copyTag: true as const }),
   }
@@ -146,6 +158,23 @@ function depositOf(q: string): Intent | undefined {
   if (verb !== copy.depositVerb) return undefined
   const token = rest.filter((word) => !AMOUNT.test(word)).join(" ")
   return token ? { kind: "deposit", token } : undefined
+}
+
+/**
+ * "add 50 to savings": a figure the verb moves where the word after the join names, or where the
+ * verb names while that word is still to come. A place half typed, as "to sav", names it already.
+ */
+function moveOf(q: string): Intent | undefined {
+  const [verb = "", typed = "", join, place, ...more] = q.split(" ")
+  const verbs: Readonly<Record<string, MovePlace>> = copy.moveWords.verbs
+  if (!Object.hasOwn(verbs, verb) || more.length > 0) return undefined
+  const amount = amountOf(typed)
+  if (!amount) return undefined
+  if (join !== undefined && !copy.moveWords.join.startsWith(join)) return undefined
+  if (place !== undefined && join !== copy.moveWords.join) return undefined
+  const to =
+    place === undefined ? verbs[verb] : copy.moveWords.places.find((p) => p.startsWith(place))
+  return to && { kind: "move", to, amount }
 }
 
 type Slot = "amount" | "tag"

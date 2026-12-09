@@ -480,4 +480,58 @@ describe("searchResults", () => {
     expect(find("request 10 for ada").intent).toEqual({ kind: "request", tag: "ada", amount: "10" })
     expect(find("request 10 20").intent).toBeUndefined()
   })
+
+  describe("with Savings", () => {
+    const saving = (query: string, rows: readonly Row[] = activity) =>
+      searchResults(query, { people, activity: rows }, NOW, { savings: true })
+
+    it("offers Savings and its moves only while Savings shows, and Accounts always", () => {
+      expect(saving("sav").actions).toEqual(["savings", "addToSavings"])
+      expect(saving("move").actions).toEqual(["addToSavings", "moveToWallet"])
+      expect(find("sav").actions).toEqual([])
+      expect(find("move").actions).toEqual([])
+      expect(find("accounts").actions).toEqual(["accounts"])
+      expect(saving("total").actions).toEqual(["accounts"])
+      expect(saving("add").actions).toEqual(["contacts", "addMoney", "addToSavings"])
+      expect(saving("  ").actions).toEqual(find("  ").actions)
+    })
+
+    it.each([
+      ["add 50 to savings", "savings", "50"],
+      ["Move $20 to Wallet", "wallet", "20"],
+      ["add 50", "savings", "50"],
+      ["move 20", "wallet", "20"],
+      ["move 20 t", "wallet", "20"],
+      ["move 20 to sav", "savings", "20"],
+      ["add 50 to wallet", "wallet", "50"],
+    ])("reads %j as a move to %s of %s", (query, to, amount) => {
+      expect(saving(query)).toEqual({
+        intent: { kind: "move", to, amount },
+        people: [],
+        activity: [],
+        actions: [],
+        settings: [],
+      })
+    })
+
+    it("reads a move only with a figure, a place it names and Savings shown", () => {
+      for (const query of [
+        "add 0 to savings",
+        "add 50 to ada",
+        "add 50 savings",
+        "add 50 to savings now",
+        "add contact",
+      ])
+        expect(saving(query).intent).toBeUndefined()
+      expect(saving("add to savings").actions).toEqual(["addToSavings"])
+      expect(find("add 50 to savings").intent).toBeUndefined()
+    })
+
+    it("keeps the activity a typed move also matches", () => {
+      const moved = { id: "m", ts: at(10, 25), title: "Moved", amount: "-$20.00" }
+      const found = saving("move 20", [...activity, moved])
+      expect(found.intent).toEqual({ kind: "move", to: "wallet", amount: "20" })
+      expect(found.activity.map(({ id }) => id)).toEqual(["m"])
+    })
+  })
 })
