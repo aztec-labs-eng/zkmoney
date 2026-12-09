@@ -17,6 +17,7 @@ import {
   relayFunctionOf,
   RelayNotSponsoredError,
   type RelayOperationKind,
+  type RelayQuoteOptions,
   type RelayTipCaps,
 } from "./relayQuote.js"
 
@@ -49,6 +50,8 @@ export interface SponsoredRelay {
 export interface SponsoredRelayRequest {
   operation: RelayL1Operation
   kind: RelayOperationKind
+  /** What replaces the defaults of the request's quote: a lifetime, or a latency tip. */
+  quoteOptions?: Pick<RelayQuoteOptions, "ttlSeconds" | "latency">
 }
 
 /** A request as sent: a relayer runs `operation` under `quote`, and the vault knows it by `id`. */
@@ -110,7 +113,12 @@ export async function sponsoredRelayInteractions(
     Promise.all(functions.map(limitOf)),
   ])
   const sent = requests.map((request, i) => {
-    const quote = quoteRelay(request.kind, pricing, { maxGasLimit: maxGasLimits[i]!, tipCaps })
+    const quote = quoteRelay(
+      request.kind,
+      pricing,
+      { maxGasLimit: maxGasLimits[i]!, tipCaps },
+      request.quoteOptions,
+    )
     const id = relayRequestId(relay.sponsor.address, request.operation, quote)
     return { ...request, quote, id }
   })
