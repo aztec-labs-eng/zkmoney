@@ -155,8 +155,8 @@ export async function bootWallet(
     },
   )
   const proverLog = createLogger("pxe:prover")
-  // Test only: Android runs every first sync unpaged, to time it against the 64-log pages iOS needs.
-  const maxTaggedLogsPerSync = /Android/i.test(navigator.userAgent) ? undefined : 64
+  // Test only: the baseline keeps the 64-log pages on every platform, as the mobile branch does.
+  const maxTaggedLogsPerSync: number | undefined = 64
   console.log(`[boot] tagged logs per sync_state run: ${maxTaggedLogsPerSync ?? "no cap"}`)
   try {
     engine.openWallet((contractService) =>
