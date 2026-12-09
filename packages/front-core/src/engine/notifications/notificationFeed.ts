@@ -29,6 +29,7 @@ import {
 import { isBridgeInPending } from "../deposits/bridgeIns"
 import type { Loaded } from "../store/recordSource"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
+import type { PaymentRequest } from "../messaging/requests"
 import {
   bridgeEntries,
   recoveredWithdrawalIds,
@@ -45,6 +46,7 @@ import {
   type Stampable,
 } from "./notifications"
 import { isMoveFromPrevious, isReceiveAtPrevious } from "../feed/feedRules"
+import { isFromNonContact } from "../feed/activityFeed"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 
@@ -64,6 +66,7 @@ export type NotificationTarget =
   | { type: "registration.pending"; tag: string }
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
+  | { type: "split.share"; requestId: string }
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
   | { type: "previous.move" }
@@ -99,6 +102,8 @@ export type NotificationAbout =
     }
   /** Funds at the account's earlier address: moving, left to move, or moved. */
   | { kind: "previousMove"; state: PreviousMove["state"] }
+  /** A share of someone's split bill this account was tagged in: owed, then paid. */
+  | { kind: "splitShare"; request: PaymentRequest }
   /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
   | {
       kind: "event"
@@ -131,6 +136,13 @@ export interface NotificationSources extends BridgeSources {
   previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
   bridgeIns: Loaded<BridgeInRecord>
+  /** The account's requests: the bell lists the split shares it was tagged in. */
+  requests: readonly PaymentRequest[]
+  /**
+   * Lowercased tags of the contacts the user added: the bell lists only the shares they sent, and a
+   * share from anyone else waits in the inbox for requests from people outside the contacts.
+   */
+  contactTags: ReadonlySet<string>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
   /**
@@ -374,6 +386,32 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   })
 }
 
+/**
+ * One entry per share of a contact's split this account was tagged in, under one id while it is
+ * owed and once it is paid. A share first listed paid after the window, as a restored device reads
+ * one, never rings.
+ */
+function splitShareEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.requests.flatMap((request): DerivedNotification[] => {
+    if (request.direction !== "incoming" || !request.splitShare) return []
+    if (isFromNonContact(request, sources.contactTags)) return []
+    if (request.status !== "pending" && request.status !== "fulfilled") return []
+    const paid = request.status === "fulfilled"
+    return [
+      {
+        id: `split-share:${lower(request.id)}`,
+        about: { kind: "splitShare", request },
+        timestampMs: request.createdAt,
+        severity: paid ? "success" : "info",
+        icon: paid ? "checkmark.circle.fill" : "arrow.up.right",
+        pending: false,
+        target: { type: "split.share", requestId: request.id },
+        ...(paid && { settledAt: request.createdAt }),
+      },
+    ]
+  })
+}
+
 /** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
 const quietReceive = (tx: Transaction, previousAccount?: string) =>
   isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
@@ -496,6 +534,7 @@ export function deriveNotifications(
     ...previousMoveEntries(sources),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
+    ...splitShareEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
       .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))

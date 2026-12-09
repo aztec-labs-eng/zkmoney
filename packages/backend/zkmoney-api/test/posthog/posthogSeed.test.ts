@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
-  PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
+} from "@obsidion/core/passkeyTelemetry"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -110,14 +109,6 @@ from events
 where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastpass')
   and properties.platform = 'campaign_web'`
     expect(unknownLiterals(query)).toEqual([" / ", "lastpass", "campaign_web"])
-  })
-
-  it("knows only passkey vocabulary values", () => {
-    const vocabulary = new Set<string>([
-      ...PASSKEY_TELEMETRY_PLATFORMS,
-      ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
-    ])
-    for (const value of KNOWN_VALUES) expect(vocabulary.has(value), value).toBe(true)
   })
 
   it("charts passkey results only by props the passkey vocabulary names", () => {

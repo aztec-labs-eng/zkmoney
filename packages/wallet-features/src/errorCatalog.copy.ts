@@ -432,6 +432,8 @@ const advice = {
     // Bitwarden's excluded domains match the exact host, so the line names the page's own.
     bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
+    microsoftPasswordManager:
+      "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
     // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
     signInOnIos:
       "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",

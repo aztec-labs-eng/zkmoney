@@ -13,7 +13,7 @@ export const HOME_PREVIEW: PreviewCopy = {
     "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
 }
 
-// A shared link lands in a chat as /link#… or /request#…. The fragment never reaches a crawler, so
+// A shared link lands in a chat as /link#…, /request#… or /split#…. The fragment never reaches a crawler, so
 // the card cannot name the amount.
 const LINK_PREVIEW: PreviewCopy = {
   title: "zk.money pay link",
@@ -30,13 +30,14 @@ const PAY_PREVIEW: PreviewCopy = {
 export const PAY_PAGE_PATH = /^\/pay\/[A-Za-z0-9_-]+$/
 
 /**
- * Copies of index.html that differ only in their card. The CDN serves them at /link, /request and
- * /pay/<tag> (iac/modules/app-tier/modules/web-wallet), and `vite preview` resolves /link to
- * link.html itself.
+ * Copies of index.html that differ only in their card. The CDN serves them at /link, /request,
+ * /split and /pay/<tag> (iac/modules/app-tier/modules/web-wallet), and `vite preview` resolves /link
+ * to link.html itself.
  */
 export const ROUTE_PAGES: Record<string, PreviewCopy> = {
   "link.html": LINK_PREVIEW,
   "request.html": LINK_PREVIEW,
+  "split.html": LINK_PREVIEW,
   "pay.html": PAY_PREVIEW,
 }
 
@@ -51,7 +52,7 @@ function withCopy(html: string, copy: PreviewCopy): string {
 function copyFor(url: string | undefined): PreviewCopy {
   const path = (url ?? "/").split(/[?#]/)[0]
   if (PAY_PAGE_PATH.test(path)) return PAY_PREVIEW
-  return path === "/link" || path === "/request" ? LINK_PREVIEW : HOME_PREVIEW
+  return path === "/link" || path === "/request" || path === "/split" ? LINK_PREVIEW : HOME_PREVIEW
 }
 
 /**

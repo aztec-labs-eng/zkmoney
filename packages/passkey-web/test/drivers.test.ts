@@ -56,6 +56,7 @@ import { IPADS } from "./support/iosDevices.js"
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
 /** Also outside the set, but the table knows it, so a refusal says which manager answered. */
 const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
+const MICROSOFT_PASSWORD_MANAGER = "d3452668-01fd-4c12-926c-83a4204853aa"
 
 const CHALLENGE = new Uint8Array(32).fill(9)
 
@@ -450,6 +451,31 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       code: "passkey.providerUnsupported",
       data: { kind: "security-key", tail: "local", managers: "apple,gpm" },
     })
+  })
+
+  it("tells Edge on a Windows Hello row to choose Windows Hello when Microsoft Password Manager answered", async () => {
+    const answer = { route: "local", manager: "gpm", aaguid: MICROSOFT_PASSWORD_MANAGER } as const
+    const helloRow = { managers: ["windows_hello", "1password"] } as const
+    const refused = (
+      userAgent: UserAgentInfo,
+      localCreation: { managers: readonly LocalManager[] },
+    ) => create("laptop", answer, { userAgent, localCreation }).run
+    await expect(refused(windows(edge), helloRow)).rejects.toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: {
+        provider: providerNameFor(MICROSOFT_PASSWORD_MANAGER),
+        advice: "microsoftPasswordManager",
+      },
+    })
+    const elsewhere = [
+      refused(windows(), helloRow),
+      refused(windows(edge), { managers: ["1password"] }),
+    ]
+    for (const run of elsewhere) {
+      const err = await run.catch((e: unknown) => e)
+      expect((err as WalletError).code).toBe("passkey.providerUnsupported")
+      expect((err as WalletError).data?.advice).toBeUndefined()
+    }
   })
 
   it("keeps the backup and key-material gates, with the local-route copy", async () => {

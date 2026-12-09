@@ -6,6 +6,7 @@ import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
+import type { PaymentRequest } from "../../../src/engine/messaging/requests"
 import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
@@ -111,6 +112,8 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: { settled: true },
   processing: new Map(),
   registrations: [],
+  requests: [],
+  contactTags: new Set(),
   operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
@@ -401,6 +404,51 @@ describe("row entries", () => {
       "paylink:claimed:0xp1",
       "paylink:claim-reversed:0xp1",
     ])
+  })
+})
+
+describe("split share entries", () => {
+  const share = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
+    id: "0xAB",
+    contactTag: "honk",
+    amount: 31,
+    asset: "DAI",
+    direction: "incoming",
+    status: "pending",
+    createdAt: NOW - HOUR,
+    kind: "contact",
+    splitShare: true,
+    ...over,
+  })
+  const others = [
+    share({ id: "0xC1", splitShare: undefined }),
+    share({ id: "0xC2", direction: "outgoing" }),
+    share({ id: "0xC3", status: "declined" }),
+  ]
+  const contactTags = new Set(["honk"])
+  const listed = (request: PaymentRequest) =>
+    deriveNotifications(sources({ requests: [request, ...others], contactTags }), new Map(), NOW)
+
+  it("lists a share it was tagged in while owed and once paid under one id, and no other request", () => {
+    const owed = listed(share())
+    const paid = listed(share({ status: "fulfilled" }))
+    expect(owed).toHaveLength(1)
+    expect(paid.map((e) => e.id)).toEqual(owed.map((e) => e.id))
+    expect(owed[0]!.target).toEqual({ type: "split.share", requestId: "0xAB" })
+    expect(paid[0]!.about).toEqual({ kind: "splitShare", request: share({ status: "fulfilled" }) })
+  })
+
+  it("lists a contact's share, whatever its tag's case, and none from anyone else", () => {
+    expect(listed(share({ contactTag: "Honk" }))).toHaveLength(1)
+    expect(listed(share({ contactTag: "stranger" }))).toEqual([])
+  })
+
+  it("never waits on a share first listed paid after the window, and waits on an owed one", () => {
+    const createdAt = NOW - NOTIFICATION_WINDOW_MS - HOUR
+    const stamped = (request: PaymentRequest) =>
+      notificationsStamped(sources({ requests: [request], contactTags }), new Map(), new Map(), NOW)
+    expect(stamped(share({ status: "fulfilled", createdAt }))).toBe(true)
+    expect(stamped(share({ createdAt }))).toBe(false)
   })
 })
 

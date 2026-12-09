@@ -372,7 +372,7 @@ describe("sponsored send paid by another account's note", () => {
   it(
     "publishes a request's short link on the payer's note",
     async () => {
-      // The announce as the wallet's announceCode sends it: one sponsored call that no passkey signs.
+      // The announce as the wallet's announceLink sends it: one sponsored call that no passkey signs.
       const key = randomLinkKey()
       const packet = "a request from a wallet with a backup passkey"
       const innerCalls = (

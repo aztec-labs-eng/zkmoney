@@ -34,6 +34,9 @@ import { shortL1Addr } from "../l1Address"
 import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
+import { shareRequestAmount } from "../../splits/sharePay"
+import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
+import landingCopy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 
 /** The chains a bridge-in may come from, which name its origin. */
 export interface BridgeChains {
@@ -424,6 +427,17 @@ export function notificationText(
           from: receiveFrom(about.tx),
         }),
       }
+    case "splitShare": {
+      const { request } = about
+      const amount = shareRequestAmount(request)
+      return {
+        title: request.note || landingCopy.yourShare,
+        description:
+          request.status === "fulfilled"
+            ? fmt(shareCopy.paid, { amount })
+            : fmt(copy.splitShare.asked, { tag: request.contactTag, amount }),
+      }
+    }
     case "paylinkClaimed": {
       const { link } = about
       const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""

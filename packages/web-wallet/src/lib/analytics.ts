@@ -229,7 +229,13 @@ export const ATTRIBUTED_EVENTS: ReadonlySet<OnboardingEvent> = new Set<Onboardin
   "login_failed",
 ])
 
-export type LandingPage = "signup" | "login" | "paylink" | "request_link" | "pay_page"
+export type LandingPage =
+  | "signup"
+  | "login"
+  | "paylink"
+  | "request_link"
+  | "split_link"
+  | "pay_page"
 
 /**
  * The page's analytics: its sends, the consent they read, and what it counted once. The wallet's

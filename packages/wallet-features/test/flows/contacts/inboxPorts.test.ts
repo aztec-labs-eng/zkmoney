@@ -5,7 +5,9 @@
  */
 
 import { describe, expect, it } from "vitest"
+import { AztecPaymentRequestCodec, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
+  RequestBroadcaster,
   RequestReceiver,
   createContacts,
   createRequests,
@@ -232,6 +234,60 @@ describe("createRequestStoreWrites", () => {
     expect((await receiver.process({ content: declined })).status).toBe("accepted")
     const [row] = requests.view.get()
     expect(row.status).toBe("declined")
+  })
+
+  it("records a split payer's claim, dated no later than now, and the address they were shown", async () => {
+    const now = 1_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const requestId = `0x${"0c".repeat(32)}`
+    await requests.add({
+      id: requestId,
+      contactTag: "",
+      amount: 1,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "pending",
+      createdAt: 0,
+      kind: "link",
+      split: { index: 0, share: 2 },
+    })
+    const common = { requestId, networkId: "aztec-dev" }
+    const sipaAddress = `0x${"ab".repeat(20)}`
+    await receiver.process({
+      content: { kind: "request-paid-another-way", ...common, method: 4 },
+      sentAt: now + 60_000,
+    })
+    await receiver.process({ content: { kind: "request-deposit-address", ...common, sipaAddress } })
+    expect(await requests.get(requestId)).toMatchObject({
+      claimedPaid: { method: 4, at: now },
+      sipaAddress,
+    })
+  })
+
+  it("lands a split share's request as a share, and a plain request as a plain one", async () => {
+    const sent: AztecPaymentRequestContent[] = []
+    const broadcaster = new RequestBroadcaster({
+      canMessage: async ([peer]) => ({ [peer]: true }),
+      sendRequest: async (_peer, content) => String(sent.push(content)),
+    })
+    const codec = new AztecPaymentRequestCodec()
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
+    const announce = {
+      recipientXmtpAddress: "0xpeer",
+      requesterTag: "alice",
+      amountAtomic: "31000000",
+      token: { address: TOKEN, symbol: "DAI", decimals: 6 },
+      networkId: "aztec-dev",
+      note: "Dinner at Taberna",
+    }
+    await broadcaster.announce({ ...announce, requestId: `0x${"0d".repeat(32)}`, splitShare: true })
+    await broadcaster.announce({ ...announce, requestId: `0x${"0e".repeat(32)}` })
+    for (const content of sent)
+      await receiver.process({ content: codec.decode(codec.encode(content)) })
+    expect((await requests.get(`0x${"0d".repeat(32)}`))?.splitShare).toBe(true)
+    expect(await requests.get(`0x${"0e".repeat(32)}`)).not.toHaveProperty("splitShare")
   })
 })
 

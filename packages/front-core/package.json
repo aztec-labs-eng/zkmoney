@@ -78,6 +78,7 @@
     "@sentry/browser": "11.11.0",
     "@zkmoney-card/wallet": "workspace:*",
     "cbor-x": "^1.6.4",
+    "ibantools": "4.5.4",
     "ox": "^0.6.9",
     "ts-essentials": "^10.0.2",
     "uuid": "^11.1.0",

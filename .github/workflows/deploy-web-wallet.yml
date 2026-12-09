@@ -1,13 +1,13 @@
-# A merge to main publishes the staging wallet through Deploy zkMoney with only the web wallet
+# A merge to main publishes the dev wallet through Deploy zkMoney with only the web wallet
 # layer. A dispatch of Deploy zkMoney republishes it.
 
-name: Deploy Staging Wallet
+name: Deploy Dev Wallet
 
 on:
   push:
     branches: [main]
     # Only the sources that reach the bundle or the svc proxy Lambda. A backend, iac or docs merge
-    # must not queue behind the staging deploy for a byte-identical bundle.
+    # must not queue behind the dev deploy for a byte-identical bundle.
     paths:
       - "packages/web-wallet/**"
       - "packages/metrics-policy/**"
@@ -40,7 +40,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/deploy-new-version.yml
     with:
-      target: staging
+      target: dev
       infra: false
       contracts: false
       backend: false
