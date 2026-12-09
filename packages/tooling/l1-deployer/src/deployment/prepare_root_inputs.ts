@@ -5,7 +5,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { type BridgesFile, oxideDeployment, peripheryBridgesFile } from '../bridge/bridges_file.js';
-import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
@@ -31,12 +30,13 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { accountsInputs } from '../names/accounts.js';
+import { accountsInputs, accountsInputsFor } from '../names/accounts.js';
 import { ethpvars, liveCall, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
 import {
   playgroundBridgeSeed,
+  playgroundPlanInputs,
   playgroundSeeds,
   playgroundSelection,
   requirePlaygroundSourceAuthority,
@@ -279,12 +279,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const root = await rootCommonInputs(parsed, file);
   const { common } = root;
   const playground = playgroundPeriphery(environment);
+  const planInputs = playground && playgroundPlanInputs(environment);
   const seeds =
-    playground &&
+    playground && planInputs &&
     (await playgroundSeeds(
       playground,
       root.deployment,
-      await claimFpcPasswordHash(process.env.CLAIM_FPC_PASSWORD ?? ''),
+      planInputs.commitment,
     ));
   // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
   const { jar } = feesJar(environment, feesId, common, seeds?.fees);
@@ -313,7 +314,11 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         previousChannel.record.executor.codeHash === operationExecutorCodeHash,
       `L2 and executor code are fixed for channel ${channelId}`,
     );
-  const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
+  const accounts = accountsId
+    ? planInputs
+      ? await accountsInputsFor(store, environment, accountsId, planInputs.nameOwner, planInputs.domainOwner, cleanCommit())
+      : await accountsInputs(bucket, environment, accountsId)
+    : null;
   requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
   const measuredFees = bindings.fees == null ? undefined : record(bindings.fees, 'fees addresses');
   const fees = await feesInputs(

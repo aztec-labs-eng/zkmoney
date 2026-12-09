@@ -14,7 +14,7 @@
 # never roll the shared svc-proxy Lambda and are refused on prod. --prod-backed targets staging's
 # prod-preview host (facts web-wallet/prod-preview/*) with a bundle built against prod's backend.
 #
-# Usage: publish_wallet_bundle.sh <target> [wallet-pr-<n> [--prod-backed]]
+# Usage: publish_wallet_bundle.sh <target> [--assets-only | wallet-pr-<n> [--prod-backed]]
 
 set -euo pipefail
 
@@ -24,6 +24,11 @@ cd "${REPO_ROOT}"
 
 TARGET="${1:?target required (dev|staging|prod)}"
 PREVIEW="${2:-}"
+ASSETS_ONLY=false
+if [ "${PREVIEW}" = --assets-only ]; then
+  PREVIEW=""
+  ASSETS_ONLY=true
+fi
 PROD_BACKED=false
 case "${3:-}" in
   "") ;;
@@ -82,7 +87,12 @@ node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_
 REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 
 PROXY_FN=""
-if [ "${PROD_BACKED}" = true ]; then
+if [ "${ASSETS_ONLY}" = true ]; then
+  facts="$("${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" "${TARGET}" web-wallet/bucket web-wallet/distribution-id)"
+  { read -r BUCKET; read -r DIST_ID; } <<< "${facts}"
+  [ -n "${BUCKET}" ] && [ "${BUCKET}" != NONE ] && [ -n "${DIST_ID}" ] && [ "${DIST_ID}" != NONE ] ||
+    { echo "wallet bucket and distribution facts are required" >&2; exit 1; }
+elif [ "${PROD_BACKED}" = true ]; then
   read -r BUCKET DIST_ID < <(
     "${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" "${TARGET}" \
       web-wallet/prod-preview/bucket web-wallet/prod-preview/distribution-id | paste -sd' ' -
@@ -120,7 +130,7 @@ KEY_PREFIX=""
 RUNTIME_CACHE_CONTROL="no-cache"
 [ -z "${PREVIEW}" ] || RUNTIME_CACHE_CONTROL="no-store,max-age=0"
 
-if [ -z "${PREVIEW}" ]; then
+if [ -z "${PREVIEW}" ] && [ "${ASSETS_ONLY}" = false ]; then
   echo "== roll svc-proxy code (${PROXY_FN})"
   ZIP="$(mktemp -t svc-proxy-XXXXXX).zip"
   trap 'rm -f "${ZIP}"' EXIT
@@ -162,7 +172,7 @@ for page in "${ROUTE_PAGES[@]}" index.html; do
     --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 done
 # A release ends any notice swap (toggle_maintenance_page.sh); its parked pages are now stale.
-if [ -z "${PREVIEW}" ]; then
+if [ -z "${PREVIEW}" ] && [ "${ASSETS_ONLY}" = false ]; then
   for page in "${ROUTE_PAGES[@]}" index.html; do aws s3 rm "s3://${BUCKET}/${page%.html}.live.html" >/dev/null; done
 fi
 

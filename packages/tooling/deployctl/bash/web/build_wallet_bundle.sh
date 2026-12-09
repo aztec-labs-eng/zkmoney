@@ -15,7 +15,7 @@ if [ -n "${BAKE_PROFILE_DIR:-}" ]; then
   export VITE_BAKED_CONFIG_PROFILE_FILE
 fi
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
-  load_playground_env "${TARGET}"
+  load_playground_web_endpoints
   export VITE_ACCOUNT_SERVICE_TEST_MODE=true
   export VITE_PASSKEY_ENVIRONMENT=playground VITE_METRICS_ENVIRONMENT=staging
   export VITE_CONFIG_EDITOR=true
@@ -23,7 +23,9 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_PASSKEY_RP_ID="$(jq -r .passkeyRpId "${TARGET_FILE}")"
   export VITE_WALLET_URL="$(jq -r .walletOrigin "${TARGET_FILE}")"
   export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V6_NODE_URL for playground}"
-  export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
+  if [ -z "${PLAYGROUND_ACTIVE_PROFILE:-}" ]; then
+    export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
+  fi
   export VITE_ZKMONEY_API_URL=""
 fi
 DIST="packages/web-wallet/dist"

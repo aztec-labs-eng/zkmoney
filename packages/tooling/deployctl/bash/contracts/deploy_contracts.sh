@@ -22,6 +22,11 @@ need pnpm
 load_target "${target}"
 check_aws_account
 [ "${dry_run}" = true ] || require_clean_worktree
+if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" = false ]; then
+  source "${DEPLOYCTL}/bash/lib/playground_release.sh"
+  require_legacy_go_live "${TARGET}"
+  require_new_legacy_contracts
+fi
 args=("${TARGET}")
 [ -z "${slot}" ] || args+=(--slot "${slot}")
 [ "${dry_run}" = false ] || args+=(--dry-run)

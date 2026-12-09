@@ -23,6 +23,7 @@ test("the build wrapper uses the playground node default or override instead of 
   try {
     for (const path of [
       "packages/tooling/deployctl/bash/web/build_wallet_bundle.sh",
+      "packages/tooling/deployctl/bash/web/assert_bundle_baked.sh",
       "packages/tooling/deployctl/bash/lib",
       "packages/tooling/deployctl/src",
       "targets/playground.json",
@@ -42,11 +43,17 @@ test("the build wrapper uses the playground node default or override instead of 
 const args = process.argv.slice(2)
 const input = JSON.parse((await import('node:fs')).readFileSync(args[args.indexOf('--cli-input-json') + 1].slice(7), 'utf8'))
 const values = { 'common/AZTEC_NODE_URL': process.env.SAVED_NODE, 'common/L1_RPC_URL': 'https://backend.example.com/backend-only-key' }
-console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]) => ({Name: input.Path + key, Value}))}))
+const key = input.Name?.replace(/^\\/obsidion\\/plyg\\/deployments\\/abcdefgh\\//, '')
+if (process.env.PLAYGROUND_ACTIVE_PROFILE) process.exit(3)
+if (args[0] !== 'ssm' || args[1] !== 'get-parameter') process.exit(2)
+if (Object.hasOwn(values, key)) console.log(JSON.stringify({Parameter: {Value: values[key]}}))
+else if (['deploy/AZTEC_NODE_API_KEY', 'web-wallet/V5_ARCHIVE_NODE_URL', 'web-wallet/V5_ARCHIVE_NODE_API_KEY'].includes(key)) {
+  console.error('An error occurred (ParameterNotFound)')
+  process.exit(254)
+} else process.exit(2)
 `)
     chmodSync(join(root, "bin/aws"), 0o755)
     const env = {
-      ...process.env,
       PATH: `${root}/bin:${process.env.PATH}`,
       PLYG_AWS_ACCOUNT_ID: "123456789012",
       PLYG_STATE_BUCKET: "plyg-state",
@@ -59,11 +66,11 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
       VITE_ZKMONEY_API_URL: "/svc/usage",
       VITE_PASSKEY_RP_ID: "dev.zk.money",
     }
-    const build = (nodeUrl: string) => {
+    const build = (nodeUrl: string, overrides: Record<string, string> = {}) => {
       const built = spawnSync(
         "bash",
         ["packages/tooling/deployctl/bash/web/build_wallet_bundle.sh", "playground/abcdefgh"],
-        { cwd: root, env: { ...env, NODE_URL: nodeUrl, SAVED_NODE: nodeUrl || env.PLYG_V6_NODE_URL }, encoding: "utf8" },
+        { cwd: root, env: { ...env, NODE_URL: nodeUrl, SAVED_NODE: nodeUrl || env.PLYG_V6_NODE_URL, ...overrides }, encoding: "utf8" },
       )
       assert.equal(built.status, 0, built.stderr)
       return JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
@@ -80,6 +87,29 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     const overridden = build("https://other-rollup.example.com")
     assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
     assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)
+
+    const active = {
+      nodeUrl: "https://active-node.example.com",
+      l1RpcUrl: "https://active-l1.example.com",
+    }
+    const profile = join(root, "active.json")
+    write("active.json", JSON.stringify({ current: "0.1.0", versions: { "0.1.0": active } }))
+    const stale = {
+      PLAYGROUND_ACTIVE_PROFILE: profile,
+      VITE_L1_RPC_URL: "https://wrong-l1.example.com",
+      VITE_NODE_API_KEY: "old-node-key", VITE_V5_ARCHIVE_NODE_API_KEY: "old-archive-key",
+    }
+    const walletOnly = build("https://wrong-node.example.com", stale)
+    assert.equal(walletOnly.VITE_NODE_URL, active.nodeUrl)
+    assert.equal(walletOnly.VITE_L1_RPC_URL, active.l1RpcUrl)
+    assert.equal(walletOnly.VITE_V5_ARCHIVE_NODE_URL, "")
+    assert.equal(walletOnly.VITE_NODE_API_KEY, "")
+    assert.equal(walletOnly.VITE_V5_ARCHIVE_NODE_API_KEY, "")
+    write("dist/assets/example.js", JSON.stringify(active))
+    const checked = spawnSync("bash", ["packages/tooling/deployctl/bash/web/assert_bundle_baked.sh", "dist"], {
+      cwd: root, env: { ...env, ...stale, REQUESTED_TARGET: "playground/abcdefgh" }, encoding: "utf8",
+    })
+    assert.equal(checked.status, 0, checked.stderr)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -52,6 +52,11 @@ done
   die "--no-previous-generation requires --bootstrap-generation"
 export BOOTSTRAP_GENERATION="${bootstrap_generation}" NO_PREVIOUS_GENERATION="${no_previous_generation}"
 
+if [[ "${target}" == playground/* ]]; then
+  source "${DEPLOYCTL}/bash/lib/playground_release.sh"
+  require_legacy_go_live "${target}"
+fi
+
 do_infra=true do_contracts=true do_backend=true do_web="${web}" dry_flag=()
 [ "${skip_infra}" = false ] || do_infra=false
 [ "${skip_contracts}" = false ] || do_contracts=false
@@ -71,6 +76,8 @@ source_generation="$(jq -r .generation "${TARGET_FILE}")"
 [ -z "${MANIFEST_AZTEC_VERSION:-}" ] || [ "${MANIFEST_AZTEC_VERSION}" = "${source_generation}" ] ||
   die "MANIFEST_AZTEC_VERSION ${MANIFEST_AZTEC_VERSION} differs from the source generation ${source_generation}"
 check_aws_account
+[ -z "${TARGET_DEPLOYMENT}" ] || [ "${dry_run}" = true ] || require_legacy_playground
+[ -z "${TARGET_DEPLOYMENT}" ] || [ "${dry_run}" = true ] || [ "${do_contracts}" = false ] || require_new_legacy_contracts
 [ "${dry_run}" = false ] || echo "deployctl: dry run — terraform plans, contracts dry-runs, no backend"
 [ "${dry_run}" = true ] || require_clean_worktree
 commit="$(git rev-parse HEAD)"

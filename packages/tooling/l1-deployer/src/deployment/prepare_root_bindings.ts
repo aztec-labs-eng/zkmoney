@@ -26,7 +26,7 @@ import {
 import { l1Rpc } from '../lib/l2.js';
 import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { ethpvars, writeJson } from '../names/common.js';
-import { playgroundSelection } from './playground_recipe.js';
+import { playgroundPlanInputs, playgroundSelection } from './playground_recipe.js';
 import {
   moduleContractAddresses,
   prepareRootInputs,
@@ -297,6 +297,7 @@ export async function preparePlaygroundRoot(args: string[]): Promise<void> {
   const [directory, bucket, ...extra] = args;
   requireValue(directory && bucket && extra.length === 0, 'usage: prepare_playground_root OUTPUT_DIR RELEASES_BUCKET');
   const environment = stringField(process.env.TARGET_ENVIRONMENT, 'TARGET_ENVIRONMENT');
+  playgroundPlanInputs(environment);
   const target = playgroundPeriphery(environment);
   requireValue(target, 'expected a resolved playground target');
   const out = requireIgnoredOutput(directory, 'root output directory');

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { type OxideBridge, type OxideDeployment } from '../bridge/bridges_file.js';
 import { parseClaimFpc } from '../bridge/claim_fpc_seed.js';
@@ -26,6 +27,23 @@ function recipe() {
 }
 
 const hashSeed = <T>(seed: T) => ({ seed, sha256: sha256(Buffer.from(JSON.stringify(seed))) });
+
+export function playgroundPlanInputs(scope: string) {
+  const inputs = record(parseJson(process.env.PLAYGROUND_PLAN_INPUTS ?? '{}', 'PLAYGROUND_PLAN_INPUTS'), 'playground plan inputs');
+  const scoped = record(Object.hasOwn(inputs, scope) ? inputs[scope] : undefined, `public plan inputs for ${scope}`);
+  requireValue(
+    Object.keys(scoped).every(key => ['claimFpcPasswordHash', 'nameOwner', 'domainOwner'].includes(key)),
+    'playground plan inputs accept only the public ClaimFPC password commitment and owner addresses',
+  );
+  const commitment = stringField(scoped.claimFpcPasswordHash, 'ClaimFPC password commitment', /^0x[0-9a-f]{64}$/);
+  requireValue(BigInt(commitment) > 0n && BigInt(commitment) < Fr.MODULUS, 'ClaimFPC password commitment must be a nonzero field');
+  const owner = (key: 'nameOwner' | 'domainOwner') => {
+    const value = stringField(scoped[key], key, address).toLowerCase();
+    requireValue(!/^0x0{40}$/.test(value), `${key} must be nonzero`);
+    return value;
+  };
+  return { commitment, nameOwner: owner('nameOwner'), domainOwner: owner('domainOwner') };
+}
 
 export function playgroundFeeFactory() {
   const factory = record(record(recipe().fees, 'playground fees').converter, 'playground fee converter');

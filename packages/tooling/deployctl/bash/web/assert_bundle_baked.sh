@@ -12,9 +12,9 @@ set -euo pipefail
 
 ASSETS="${1:?dist directory required}/assets"
 if [[ "${REQUESTED_TARGET:-}" == playground/* ]]; then
-  source "$(dirname "${BASH_SOURCE[0]}")/../lib/target_common.sh"
+  source "$(dirname "${BASH_SOURCE[0]}")/../lib/web_common.sh"
   load_target_env "${REQUESTED_TARGET}"
-  load_playground_env "${REQUESTED_TARGET}"
+  load_playground_web_endpoints
   WEB_WALLET_NODE_URL="${NODE_URL:?NODE_URL required}"
 fi
 [ -d "${ASSETS}" ] || { echo "::error::${ASSETS} does not exist — the bundle did not build"; exit 1; }
@@ -25,7 +25,7 @@ check() {
 
 check "${WEB_WALLET_NODE_URL:?WEB_WALLET_NODE_URL not set}" "node URL"
 check "${WEB_WALLET_L1_RPC_URL:?WEB_WALLET_L1_RPC_URL not set}" "L1 RPC URL"
-if [[ "${REQUESTED_TARGET:-}" == playground/* ]]; then
+if [[ "${REQUESTED_TARGET:-}" == playground/* && -z "${PLAYGROUND_ACTIVE_PROFILE:-}" ]]; then
   check "${V5_ARCHIVE_NODE_URL:?V5_ARCHIVE_NODE_URL required}" "v5 archive node URL"
 fi
 [ "${WEB_WALLET_PREDICATE_DISABLED:-}" = true ] ||

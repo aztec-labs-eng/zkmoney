@@ -5,6 +5,7 @@
 #   deploy             every selected layer, one commit, one identity
 #   plan               compose the config profile a deploy would publish, sending nothing
 #   resolve            print the resolved target
+#   playground         prepare a bridge dry plan or release only the wallet from an active profile
 #   infra prepare      terraform plan; --pr upserts the plan comment
 #   infra deploy       terraform apply; a playground deployment also seeds secrets and its database
 #   backend prepare    build and push the service images
@@ -25,6 +26,7 @@ case "${1:-} ${2:-}" in
   "deploy "*) shift; exec "${DEPLOYCTL}/bash/lib/deploy_all.sh" "$@" ;;
   "plan "*) shift; exec "${DEPLOYCTL}/bash/lib/plan_config_profile.sh" "$@" ;;
   "resolve --target") exec node "${DEPLOYCTL}/src/target/write_resolved_target.ts" "${3:?--target needs a value}" ;;
+  "playground "*) shift; exec bash "${DEPLOYCTL}/bash/lib/playground_lifecycle.sh" "$@" ;;
   "infra prepare" | "infra deploy" | "backend prepare" | "backend deploy" | \
     "contracts prepare" | "contracts deploy" | "web prepare" | "web deploy")
     script="${DEPLOYCTL}/bash/$1/$2_$1.sh"

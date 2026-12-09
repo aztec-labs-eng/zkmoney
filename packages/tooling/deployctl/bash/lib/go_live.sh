@@ -24,7 +24,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "${target}" ] || die "--target is required"
+if [[ "${target}" == playground/* ]]; then
+  source "${DEPLOYCTL}/bash/lib/playground_release.sh"
+  require_legacy_go_live "${target}"
+fi
 load_target "${target}"
+[ -z "${TARGET_DEPLOYMENT}" ] || require_legacy_playground
 commit="$(git rev-parse HEAD)"
 config_profile="${DEPLOYCTL}/bash/config_profile"
 services_flag=()

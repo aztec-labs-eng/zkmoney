@@ -59,6 +59,10 @@ on:
         required: false
         type: boolean
         default: false
+      playground_wallet_only:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       target:
@@ -130,13 +134,18 @@ jobs:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      wallet-role: ${{ steps.validate.outputs.wallet-role }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: ${{ !inputs.playground_wallet_only }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
 
       - name: Validate target and production source
+        id: validate
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -150,7 +159,12 @@ jobs:
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
           PLYG_PORTAL: ${{ inputs.oxide_portal }}
           PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
+          PLYG_WALLET_ONLY: ${{ inputs.playground_wallet_only || false }}
         run: |
+          if [ "$PLYG_WALLET_ONLY" = true ]; then
+            [[ "$REF" == refs/heads/main && "$TARGET" == playground/* && "${DEPLOY_INFRA}${DEPLOY_CONTRACTS}${DEPLOY_BACKEND}${DEPLOY_WEB}" == falsefalsefalsetrue ]] ||
+              { echo "Playground wallet-only requires main and only the web layer" >&2; exit 1; }
+          fi
           if [ "$BOOTSTRAP_INFRA" = true ] && { [ "${TARGET%%/*}" != dev ] && [ "${TARGET%%/*}" != playground ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
             echo "::error::bootstrap_infra requires dev or playground infra without backend"
             exit 1
@@ -159,9 +173,14 @@ jobs:
             playground/*)
               [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
               [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid deployment name" >&2; exit 1; }
-              : "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
               source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target/resolve_target.ts"; console.log(generationForSource(process.cwd()))')"
-              [ "$PLYG_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
+              if [ "$PLYG_WALLET_ONLY" = true ]; then
+                [ "$source_generation" = v6 ] || { echo "Wallet-only requires v6 source" >&2; exit 1; }
+                [ -z "${PLYG_MANIFEST}${PLYG_PORTAL}" ] || { echo "Wallet-only reads the active Oxide binding" >&2; exit 1; }
+              else
+                : "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
+                [ "$PLYG_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
+              fi
               ;;
             dev)
               [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
@@ -191,7 +210,12 @@ jobs:
               exit 1
               ;;
           esac
-          node packages/tooling/deployctl/src/target/write_resolved_target.ts "$TARGET"
+          resolved="$(node packages/tooling/deployctl/src/target/write_resolved_target.ts "$TARGET")"
+          printf '%s\n' "$resolved"
+          if [ "$PLYG_WALLET_ONLY" = true ]; then
+            account="$(jq -er '.awsAccountId | select(test("^[0-9]{12}$"))' <<< "$resolved")"
+            echo "wallet-role=arn:aws:iam::${account}:role/github-actions-plyg-wallet-${TARGET#playground/}" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     name: Deploy (${{ inputs.target }})
@@ -203,17 +227,17 @@ jobs:
       && fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
       || fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-32cpu-ondemand"]') }}
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
-      'playground' || inputs.target }}
+      ${{ inputs.playground_wallet_only && 'playground-wallet' || inputs.target == 'prod' &&
+      'production' || startsWith(inputs.target, 'playground/') && 'playground' || inputs.target }}
     env:
-      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
-      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      PLYG_V6_NODE_URL: ${{ vars.PLYG_V6_NODE_URL }}
-      PLYG_V5_ARCHIVE_NODE_URL: ${{ vars.PLYG_V5_ARCHIVE_NODE_URL }}
-      NODE_URL: ${{ inputs.node_url }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
-      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
-      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      PLYG_AWS_ACCOUNT_ID: ${{ !inputs.playground_wallet_only && vars.PLYG_AWS_ACCOUNT_ID || '' }}
+      PLYG_STATE_BUCKET: ${{ !inputs.playground_wallet_only && vars.PLYG_STATE_BUCKET || '' }}
+      PLYG_V6_NODE_URL: ${{ !inputs.playground_wallet_only && vars.PLYG_V6_NODE_URL || '' }}
+      PLYG_V5_ARCHIVE_NODE_URL: ${{ !inputs.playground_wallet_only && vars.PLYG_V5_ARCHIVE_NODE_URL || '' }}
+      NODE_URL: ${{ !inputs.playground_wallet_only && inputs.node_url || '' }}
+      V5_ARCHIVE_NODE_URL: ${{ !inputs.playground_wallet_only && inputs.v5_archive_node_url || '' }}
+      OXIDE_MANIFEST_URL: ${{ !inputs.playground_wallet_only && (inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL) || '' }}
+      OXIDE_PORTAL: ${{ !inputs.playground_wallet_only && (inputs.oxide_portal || vars.OXIDE_PORTAL) || '' }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
     # Within the one AWS session the job takes (role-duration-seconds below; prod's role caps it at
     # an hour), so a slow run times out rather than losing its credentials mid-release.
@@ -235,6 +259,9 @@ jobs:
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: ${{ !inputs.playground_wallet_only }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -243,7 +270,17 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+          PLYG_WALLET_ONLY: ${{ inputs.playground_wallet_only || false }}
+        run: |
+          args=()
+          [ "$PLYG_WALLET_ONLY" != true ] || args+=(ci3)
+          .github/scripts/init-oxide-submodule.sh "${args[@]}"
+
+      - name: Fetch pinned v5 source bundle
+        if: inputs.playground_wallet_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/generation-v5/scripts/fetch.mjs
 
       # On main this job writes the store of the self-hosted runners. A deploy from another ref reads
       # main's store.
@@ -292,6 +329,15 @@ jobs:
             obsidion-build-v2-
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: inputs.playground_wallet_only && github.ref == 'refs/heads/main'
+        with:
+          role-to-assume: ${{ needs.guard.outputs.wallet-role }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+          unset-current-credentials: true
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: '!inputs.playground_wallet_only'
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
@@ -306,22 +352,23 @@ jobs:
         env:
           OBSIDION_BUILD_CACHE: ${{ runner.temp }}/obsidion-build-cache
           NOIR_STORE: ${{ github.workspace }}/.noir-store
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-          GH_TOKEN: ${{ github.token }}
+          OXIDE_PAT: ${{ !inputs.playground_wallet_only && secrets.OXIDE_SUBMODULE_PAT || '' }}
+          GH_TOKEN: ${{ !inputs.playground_wallet_only && github.token || '' }}
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
+          PLYG_WALLET_ONLY: ${{ inputs.playground_wallet_only || false }}
           SERVICES: ${{ inputs.services }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           NO_PREVIOUS_GENERATION: ${{ inputs.no_previous_generation }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
           # The target names the profile; the endpoint vars below are optional per-field overrides.
-          VITE_NODE_URL: ${{ inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
-          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
-          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
-          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_NODE_URL: ${{ !inputs.playground_wallet_only && (inputs.node_url || secrets.WEB_WALLET_NODE_URL) || '' }}
+          VITE_NODE_API_KEY: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_NODE_API_KEY || '' }}
+          VITE_V5_ARCHIVE_NODE_URL: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL || '' }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY || '' }}
+          VITE_L1_RPC_URL: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_L1_RPC_URL || '' }}
           VITE_PASSKEY_ENVIRONMENT:
             ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
             && 'playground' || inputs.target }}
@@ -343,11 +390,14 @@ jobs:
           # Optional; "true" mints short links on the network's zk.money apex.
           VITE_ZK_MONEY_LINK_HOST: ${{ vars.WEB_WALLET_ZK_MONEY_LINK_HOST }}
           # What assert_bundle_baked.sh looks for in the built bundle.
-          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
-          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_NODE_URL: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_NODE_URL || '' }}
+          WEB_WALLET_L1_RPC_URL: ${{ !inputs.playground_wallet_only && secrets.WEB_WALLET_L1_RPC_URL || '' }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
         run: |
+          if [ "$PLYG_WALLET_ONLY" = true ]; then
+            exec packages/tooling/deployctl/bin/deployctl playground wallet-only --target "${REQUESTED_TARGET}"
+          fi
           args=(deploy --target "${REQUESTED_TARGET}")
           [ "$DEPLOY_INFRA" = true ] || args+=(--skip-infra)
           [ "$DEPLOY_CONTRACTS" = true ] || args+=(--skip-contracts)

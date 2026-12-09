@@ -6,13 +6,30 @@ on:
         description: "Stable deployment name, 1-8 lowercase slug characters (for example migr-a)"
         required: true
         type: string
+      operation:
+        description: "Legacy deploy, bridge preparation, or wallet-only release"
+        type: choice
+        options: [legacy, prepare, wallet-only, activate, relayer-only, teardown, recreate, migrate]
+        default: legacy
+      bridge_manifest_url:
+        description: "Approved Oxide bridge manifest URL (prepare only)"
+        type: string
+      bridge_deployment_id:
+        description: "Deployment ID in the bridge manifest (optional)"
+        type: string
+      bridge_portal:
+        description: "DAI Portal in the bridge manifest (optional)"
+        type: string
+      relayer:
+        description: "Requested relayer for a new playground (prepare only)"
+        type: choice
+        options: [shared, dedicated]
+        default: shared
       oxide_manifest_url:
-        description: "Oxide manifest URL"
-        required: true
+        description: "Existing Oxide app manifest URL (legacy only)"
         type: string
       oxide_portal:
-        description: "Portal selected from the Oxide manifest"
-        required: true
+        description: "Portal selected from the existing Oxide app manifest (legacy only)"
         type: string
       manifest_aztec_version:
         description: "Generation matching the selected source branch"
@@ -43,9 +60,49 @@ on:
         default: true
 permissions:
   contents: read
-  id-token: write
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      source-artifact: ${{ steps.source.outputs.artifact-id }}
+      source-sha256: ${{ steps.resolve.outputs.sha256 }}
+      prepare-role: ${{ steps.resolve.outputs.prepare-role }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Route deployment
+        id: resolve
+        env:
+          OPERATION: ${{ inputs.operation }}
+          DEPLOYMENT: ${{ inputs.deployment }}
+          BRIDGE_URL: ${{ inputs.bridge_manifest_url }}
+          BRIDGE_DEPLOYMENT: ${{ inputs.bridge_deployment_id }}
+          BRIDGE_PORTAL: ${{ inputs.bridge_portal }}
+          RELAYER: ${{ inputs.relayer }}
+          LEGACY_URL: ${{ inputs.oxide_manifest_url }}
+          LEGACY_PORTAL: ${{ inputs.oxide_portal }}
+          NODE_OVERRIDE: ${{ inputs.node_url }}
+          ARCHIVE_OVERRIDE: ${{ inputs.v5_archive_node_url }}
+        run:
+          packages/tooling/deployctl/bin/deployctl playground dispatch
+          "$RUNNER_TEMP/playground-source"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: source
+        if: inputs.operation == 'prepare'
+        with:
+          name: playground-source-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/playground-source/
+          if-no-files-found: error
   deploy:
+    needs: guard
+    if: inputs.operation == 'legacy' || inputs.operation == 'wallet-only'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/deploy-new-version.yml
     secrets: inherit
     with:
@@ -55,7 +112,70 @@ jobs:
       manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
       node_url: ${{ inputs.node_url }}
       v5_archive_node_url: ${{ inputs.v5_archive_node_url }}
-      infra: ${{ inputs.infra }}
-      contracts: ${{ inputs.contracts }}
-      backend: ${{ inputs.backend }}
-      web_wallet: ${{ inputs.web_wallet }}
+      infra: ${{ inputs.operation == 'legacy' && inputs.infra }}
+      contracts: ${{ inputs.operation == 'legacy' && inputs.contracts }}
+      backend: ${{ inputs.operation == 'legacy' && inputs.backend }}
+      web_wallet: ${{ inputs.operation == 'wallet-only' || inputs.web_wallet }}
+      playground_wallet_only: ${{ inputs.operation == 'wallet-only' }}
+  prepare:
+    name: Prepare bridge and dry plan (no activation)
+    if: inputs.operation == 'prepare' && github.ref == 'refs/heads/main'
+    needs: guard
+    concurrency:
+      group: deploy-plyg
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: playground-prepare
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.guard.outputs.source-artifact }}
+          path: ${{ runner.temp }}/playground-source
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          run_install: false
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: "6.0.0"
+          foundry: required
+      - name: Build the pinned deployment tools
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: pnpm bootstrap build:l1-deployer
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ needs.guard.outputs.prepare-role }}
+          aws-region: eu-west-2
+          role-duration-seconds: 3600
+          unset-current-credentials: true
+      - name: Check relay compatibility and plan without signing keys
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+          SOURCE_SHA256: ${{ needs.guard.outputs.source-sha256 }}
+          PLAYGROUND_DEPLOY_AZTEC_NODE: ${{ secrets.PLAYGROUND_DEPLOY_AZTEC_NODE }}
+          PLAYGROUND_PLAN_INPUTS: ${{ vars.PLAYGROUND_PLAN_INPUTS }}
+          ETHERPLAN_DEPLOYERS: ${{ vars.ETHERPLAN_DEPLOYERS }}
+          ETHERPLAN_MAX_SPEND_WEI: ${{ vars.ETHERPLAN_MAX_SPEND_WEI }}
+        run: |
+          packages/tooling/deployctl/bin/deployctl playground prepare \
+            "$RUNNER_TEMP/playground-source" "$RUNNER_TEMP/playground-plan-receipt.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playground-dry-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/playground-plan-receipt.json
+          if-no-files-found: error
+      - name: Show stage status
+        run:
+          echo "Dry plan only. No assignment, infrastructure, contracts, or wallet changed." >>
+          "$GITHUB_STEP_SUMMARY"

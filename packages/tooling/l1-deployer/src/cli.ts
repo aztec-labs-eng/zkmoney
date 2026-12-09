@@ -137,6 +137,7 @@ if (
     ((command === 'run_deployment_root' || command === 'run_etherplan') && args[0] === 'plan'))
 ) {
   for (const key of [
+    'CLAIM_FPC_PASSWORD',
     'NAMED_SIGNER_PRIVATE_KEYS',
     'DEPLOYER_PRIVATE_KEYS',
     'DEPLOYER_PRIVATE_KEY',
