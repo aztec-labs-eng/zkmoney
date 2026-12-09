@@ -104,6 +104,24 @@ export function SharePaylinkModal({
           </div>
         </div>
 
+        <div className="ww-review-card">
+          <ConfirmationSheetDetailRow
+            label={paylinkCopy.status}
+            value={
+              <StatusBadge label={status.label} badgeStyle={status.badgeStyle} clock={false} />
+            }
+          />
+          {request.note && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
+          )}
+          {status.active && expiry && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
+          )}
+          {payer && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
+          )}
+        </div>
+
         {status.active &&
           (url && onCancel ? (
             <div className="ww-share-modal__buttons">
@@ -144,22 +162,6 @@ export function SharePaylinkModal({
               )}
             </>
           ))}
-
-        <div className="ww-review-card">
-          <ConfirmationSheetDetailRow
-            label={paylinkCopy.status}
-            value={<StatusBadge label={status.label} badgeStyle={status.badgeStyle} />}
-          />
-          {request.note && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
-          )}
-          {status.active && expiry && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
-          )}
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
-          )}
-        </div>
       </div>
     </Modal>
   )

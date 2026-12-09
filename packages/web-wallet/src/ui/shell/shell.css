@@ -5820,20 +5820,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-txd__actions > :only-child {
   grid-column: 1 / -1;
 }
-.ww-txd__all {
-  align-self: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: rgba(var(--ink-rgb), 0.12);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-/* Whole pixels, so the sheet keeps a whole height (ZKM-2220). Compound selector: the reset's
-   `font: inherit` would otherwise restore the inherited fractional line height. */
-.zkm-btn-reset.ww-txd__all {
-  line-height: 20px;
-}
 /* The deposit address sheet's coin ring spins on this. */
 @keyframes ww-bell-ring-spin {
   to {

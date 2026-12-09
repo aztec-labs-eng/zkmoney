@@ -233,6 +233,7 @@ export function TxDetailModal({
           isLink ? null : openContact ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
               {subtitle}
+              <Icon name="chevron-right" size={12} color="currentColor" />
             </button>
           ) : (
             subtitle
@@ -362,16 +363,7 @@ export function TxDetailModal({
             />
           )}
         </>
-      ) : (
-        // ponytail: cancellation is out of scope; a pending row shows no footer action.
-        !pending &&
-        openContact &&
-        pathname !== contactPath && (
-          <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
-            {copy.seeAll}
-          </button>
-        )
-      )}
+      ) : null}
     </Modal>
   )
 }

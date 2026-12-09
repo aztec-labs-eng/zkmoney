@@ -30,5 +30,4 @@ export default {
   copyPaylink: "Copy paylink",
   reclaim: "Reclaim money",
   cancelLink: "Cancel link",
-  seeAll: "See all activity",
 } as const

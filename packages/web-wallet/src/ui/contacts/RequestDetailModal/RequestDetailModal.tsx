@@ -186,6 +186,7 @@ export function RequestDetailModal({
           openChat ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
               {fmt(copy.handle, { handle })}
+              <Icon name="chevron-right" size={12} color="currentColor" />
             </button>
           ) : (
             copy.viaPaylink
@@ -252,11 +253,6 @@ export function RequestDetailModal({
           onClick={flow.confirm}
         >
           {copy.cancel.action}
-        </button>
-      )}
-      {openChat && pathname !== chatPath && (
-        <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openChat}>
-          {copy.seeAll}
         </button>
       )}
     </Modal>,

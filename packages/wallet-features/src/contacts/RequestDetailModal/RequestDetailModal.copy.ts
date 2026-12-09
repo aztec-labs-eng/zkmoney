@@ -15,7 +15,6 @@ export default {
   handle: "{handle}.zk.money",
   openChat: "Open chat with {handle}",
   viaPaylink: "Via paylink",
-  seeAll: "See all activity",
   rows: {
     amount: "Amount",
     note: "Note",
