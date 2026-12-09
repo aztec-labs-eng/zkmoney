@@ -134,9 +134,11 @@ export async function simulateSwapForTuple(
   args: SwapArgs,
   tuple: OxideEnvTuple,
   page: RouteQuoteReads,
+  /** Reads a swapped payout off L1; a test passes a fake in its place. */
+  payout: typeof quoteStablecoinPayout = quoteStablecoinPayout,
 ): Promise<SwapQuote> {
   const { output } = args
-  if (output !== "ETH") return quoteStablecoinRoute({ ...args, output }, tuple, page)
+  if (output !== "ETH") return quoteStablecoinRoute({ ...args, output }, tuple, page, payout)
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple, "plain")
@@ -176,6 +178,7 @@ async function quoteStablecoinRoute(
   args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
   tuple: OxideEnvTuple,
   page: RouteQuoteReads,
+  payout: typeof quoteStablecoinPayout,
 ): Promise<SwapQuote> {
   const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
   const fee = routeFee(args.proverTip ?? 0n, executor, undefined, args.relayed)
@@ -186,7 +189,7 @@ async function quoteStablecoinRoute(
       : undefined
   if (exact === undefined) return { fee }
   const daiForGas = args.daiForGas ?? 0n
-  const { amountOut, gasOut } = await quoteStablecoinPayout(l1PublicClient(page.config), {
+  const { amountOut, gasOut } = await payout(l1PublicClient(page.config), {
     executor: executor.address,
     token: requireTupleField(tuple, "token") as Address,
     output: args.output,

@@ -3,12 +3,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-const quoteStablecoinPayout = vi.hoisted(() => vi.fn())
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  quoteStablecoinPayout,
-}))
-
 import {
   directQuote,
   routeFee,
@@ -147,11 +141,14 @@ describe("simulateSwapForTuple", () => {
       }),
     },
   }
+  /** The L1 read of a swapped payout. */
+  const quoteStablecoinPayout = vi.fn()
   const usdc = (relayed: boolean) =>
     simulateSwapForTuple(
       { output: "USDC", amountAtomic: 100n * 10n ** 18n, proverTip: 7n, relayed },
       tuple as never,
       stablecoinPage as never,
+      quoteStablecoinPayout as never,
     )
 
   it("quotes a swapped payout with the release's relayer tip and the burn's prover tip", async () => {

@@ -166,8 +166,12 @@ const SCREEN_EXITS = { relayExits: true } as const
 export const screenRelaysExits = (tuple: Pick<OxideEnvTuple, "relay"> | null | undefined) =>
   !!tuple && relaysExits(tuple, SCREEN_EXITS) !== undefined
 
-/** The gateway a plan's route takes. */
-export function sendPlan(session: WithdrawScreenSession) {
+/** The gateways a plan's routes take. */
+const GATEWAYS = { submitBridgeOut, submitFreshAddressWithdrawal, submitSponsoredWithdrawal }
+
+/** The gateway a plan's route takes. A test passes fakes in place of `gateways`. */
+export function sendPlan(session: WithdrawScreenSession, gateways: typeof GATEWAYS = GATEWAYS) {
+  const { submitBridgeOut, submitFreshAddressWithdrawal, submitSponsoredWithdrawal } = gateways
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,

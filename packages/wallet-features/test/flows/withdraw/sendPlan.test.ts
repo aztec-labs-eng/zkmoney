@@ -4,27 +4,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const gateways = vi.hoisted(() => ({
+import { screenRelaysExits, sendPlan as send } from "../../../src/flows/withdraw/withdrawScreenFlow"
+
+const gateways = {
   submitSponsoredWithdrawal: vi.fn(async (..._args: unknown[]) => ({})),
   submitBridgeOut: vi.fn(async (..._args: unknown[]) => ({})),
   submitFreshAddressWithdrawal: vi.fn(async (..._args: unknown[]) => ({})),
-}))
-vi.mock("../../../src/flows/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  submitSponsoredWithdrawal: gateways.submitSponsoredWithdrawal,
-}))
-vi.mock("../../../src/flows/withdraw/bridgeOut", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  submitBridgeOut: gateways.submitBridgeOut,
-}))
-vi.mock("../../../src/flows/withdraw/freshAddressGateway", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  submitFreshAddressWithdrawal: gateways.submitFreshAddressWithdrawal,
-}))
-
-const { sendPlan, screenRelaysExits } = await import(
-  "../../../src/flows/withdraw/withdrawScreenFlow"
-)
+}
+const sendPlan = (session: never) => send(session, gateways as never)
 
 const session = {} as never
 const screener = {} as never
