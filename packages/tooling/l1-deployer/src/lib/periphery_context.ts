@@ -4,7 +4,7 @@ import path from 'node:path';
 import { address, bytes32, hex64, parseJson, record, repoRoot, requireValue, stringField } from './commands.js';
 import type { ChainIdentity } from './environment.js';
 
-const playgroundScope = /^plyg-([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/;
+export const playgroundScope = /^plyg-([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/;
 
 function jsonFile(file: string): Record<string, unknown> {
   return record(parseJson(readFileSync(file), file), file);

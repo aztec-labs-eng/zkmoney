@@ -1,17 +1,17 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { address, bytes32, requireValue, root } from '../lib/commands.js';
+import { address, requireValue, root } from '../lib/commands.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { deployEnvironment } from '../lib/environment.js';
-import { aztecNodeUrlParameter, registryL2 } from '../lib/l2.js';
+import { deployEnvironment, type DeployEnvironment } from '../lib/environment.js';
+import { aztecNodeUrlParameter, readRegistryL2, registryL2 } from '../lib/l2.js';
 import { s3Store } from '../lib/unit_record.js';
 import { aws, configAt, context, field, save, secretValue, state } from './common.js';
 import { readRelayerCurrent, requireRelayerAnchor } from './relayer_record.js';
-import { addressList, noFpcFunder, pinnedRelease, readReleases, selectReleases, type Release } from './selection.js';
+import { addressList, pinnedRelease, readReleases, selectReleases, validateRelayerEntry, type Release } from './selection.js';
 
 export async function prepareRelayer(args: string[]): Promise<void> {
   const [configFile, out, majorArg, portalArg, ...extra] = args;
@@ -72,30 +72,7 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   for (const { entry, reason } of skipped) console.error(`Not serving deployment ${entry.label}:${entry.portal} (${reason})`);
   const parameter = aws(config, ['ssm', 'get-parameter', '--name', config.aztec_node_url_parameter]);
   const nodeUrl = field((parameter.Parameter as any)?.Value, 'Aztec node URL');
-  const info = await deploymentAztecNode(nodeUrl).getNodeInfo();
-  requireValue(info.l1ChainId === target.chain.chainId && String(info.rollupVersion) === pinned.rollupVersion,
-    `Aztec node reports chain ${info.l1ChainId} rollup version ${info.rollupVersion}, expected chain ${target.chain.chainId} rollup version ${pinned.rollupVersion}`);
-  const rpc = secretValue('l1-rpc-url');
-  requireValue(rpc, 'RELAYER_L1_RPC_URL or RELAYER_L1_RPC_URL_FILE is required');
-  const cast = (args: string[]): string => {
-    const result = spawnSync('cast', args, { cwd: root, env: { ...process.env, ETH_RPC_URL: rpc }, encoding: 'utf8' });
-    requireValue(!result.error && result.status === 0, `cast ${args[0]} failed: ${String(result.stderr)}`);
-    return result.stdout.trim();
-  };
-  requireValue(cast(['chain-id']) === String(target.chain.chainId), 'L1 RPC chain differs from environment');
-  const l2 = registryL2(target.chain.registryAddress, pinned.rollupVersion, rpc);
-  requireValue(info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === l2.rollup.toLowerCase(),
-    'Aztec node Rollup differs from Registry');
-  const code = (at: string) => requireValue(!['', '0x', '0x0'].includes(cast(['code', at])), `missing L1 code at ${at}`);
-  const call = (at: string, signature: string) => cast(['call', at, signature]).toLowerCase();
-  for (const entry of selected) {
-    requireValue(entry.chainId === String(target.chain.chainId), `deployment ${entry.label} is on another L1`);
-    await checkEntry(entry, l2.rollup, code, call, nodeUrl);
-  }
-  const tokens = config.policy.payoutTokens ?? selected.map(entry => entry.token);
-  for (const token of new Set(tokens)) {
-    code(token);
-  }
+  await checkRollupInputs(target, pinned.rollupVersion, deploymentAztecNode(nodeUrl), selected, config.policy.payoutTokens);
   state(ctx, 'check');
   save(path.join(out, 'relayer-preflight.json'), {
     environment: config.environment, relayerId: config.relayer_id, manifestUrl: config.manifest_url,
@@ -105,18 +82,57 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   console.log(`Checked relayer ${config.relayer_id}: ${selected.length} deployment workers`);
 }
 
+export async function checkRollupInputs(
+  target: DeployEnvironment, rollupVersion: string, node: ReturnType<typeof deploymentAztecNode>,
+  selected: Release[], payoutTokens?: string[],
+  rpc = secretValue('l1-rpc-url'),
+): Promise<void> {
+  const playground = target.name.startsWith('plyg-');
+  const info = await node.getNodeInfo();
+  requireValue(info.l1ChainId === target.chain.chainId && String(info.rollupVersion) === rollupVersion,
+    `Aztec node reports chain ${info.l1ChainId} rollup version ${info.rollupVersion}, expected chain ${target.chain.chainId} rollup version ${rollupVersion}`);
+  if (playground) {
+    requireValue(info.l1ContractAddresses.registryAddress.toString().toLowerCase() === target.chain.registryAddress.toLowerCase(),
+      'Aztec node Registry differs from the approved Sepolia Registry');
+  }
+  requireValue(rpc, 'RELAYER_L1_RPC_URL or RELAYER_L1_RPC_URL_FILE is required');
+  const cast = (args: string[]): string => {
+    const protectedFailure = `playground L1 RPC ${args[0]} failed`;
+    let result: SpawnSyncReturns<string>;
+    try {
+      result = spawnSync('cast', args, {
+        cwd: root, env: { ...process.env, ETH_RPC_URL: rpc }, encoding: 'utf8',
+        ...(playground ? { stdio: ['ignore', 'pipe', 'ignore'] as const, timeout: 30_000, maxBuffer: 1024 * 1024 } : {}),
+      });
+    } catch (error) {
+      if (!playground) throw error;
+      throw new Error(protectedFailure);
+    }
+    requireValue(!result.error && result.status === 0,
+      playground ? protectedFailure : `cast ${args[0]} failed: ${String(result.stderr)}`);
+    return result.stdout.trim();
+  };
+  requireValue(cast(['chain-id']) === String(target.chain.chainId), 'L1 RPC chain differs from environment');
+  const l2 = playground ? readRegistryL2(target.chain.registryAddress, rollupVersion, cast) :
+    registryL2(target.chain.registryAddress, rollupVersion, rpc);
+  requireValue(info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === l2.rollup.toLowerCase(),
+    'Aztec node Rollup differs from Registry');
+  const code = (at: string) => requireValue(!['', '0x', '0x0'].includes(cast(['code', at])), `missing L1 code at ${at}`);
+  const call = (at: string, signature: string) => cast(['call', at, signature]).toLowerCase();
+  for (const entry of selected) {
+    requireValue(entry.chainId === String(target.chain.chainId), `deployment ${entry.label} is on another L1`);
+    await checkEntry(entry, l2.rollup, code, call, node);
+  }
+  const tokens = payoutTokens ?? selected.map(entry => entry.token);
+  for (const token of new Set(tokens)) {
+    code(token);
+  }
+}
+
 async function checkEntry(entry: Release, rollup: string, code: (address: string) => void,
-  call: (address: string, signature: string) => string, nodeUrl: string): Promise<void> {
+  call: (address: string, signature: string) => string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const portal = entry.portal;
-  const executor = field(entry.operationExecutor, 'operation executor', address);
-  const withdrawal = field(entry.plainWithdrawalExecutor, 'withdrawal executor', address);
-  const funder = noFpcFunder(entry.fpcFunder) ? undefined : field(entry.fpcFunder, 'FPC funder', address);
-  const broadcaster = field(entry.l2Broadcaster, 'L2 Broadcaster', bytes32);
-  const underlying = field(entry.underlying, 'Portal underlying', address);
-  const enclaveUrl = new URL(field(entry.enclaveUrl, 'enclave URL'));
-  requireValue(enclaveUrl.protocol === 'https:' && !enclaveUrl.username && !enclaveUrl.password,
-    'enclave route must use credential-free HTTPS');
-  field(entry.l2Token, 'L2 token', bytes32);
+  const { executor, withdrawal, funder, broadcaster, underlying, prover } = validateRelayerEntry(entry);
   for (const contract of [portal, executor, withdrawal]) code(contract);
   if (funder !== undefined) code(funder);
   requireValue(call(portal, 'ROLLUP()(address)') === rollup.toLowerCase(), `Portal ${portal} is on another L2`);
@@ -126,14 +142,12 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
     `Portal ${portal} underlying differs from its release`);
   // The relayer pays from the prover subsidy. The withdrawal executor pays its own withdrawal subsidy, so the relayer
   // does not use that subsidy.
-  const prover = field(entry.proverSubsidy, 'prover subsidy', address);
   if (!/^0x0{40}$/.test(prover)) {
     code(prover);
     requireValue(call(prover, 'PORTAL()(address)') === portal, 'prover subsidy serves another deployment');
     requireValue(call(prover, 'TOKEN()(address)') === underlying.toLowerCase(),
       'prover subsidy token differs from its deployment asset');
   }
-  const node = deploymentAztecNode(nodeUrl);
   requireValue(await node.getContract(AztecAddress.fromStringUnsafe(broadcaster), 'checkpointed'),
     `Broadcaster ${broadcaster} is not checkpointed`);
   // The app owns operation pricing; this preflight ensures the advertised payout asset is priceable.

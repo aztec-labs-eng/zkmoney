@@ -5,6 +5,7 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "customConditions": ["source"],
     "noUncheckedIndexedAccess": true,
     "esModuleInterop": true,
     "outDir": "dist",

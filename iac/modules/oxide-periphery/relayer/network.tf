@@ -14,11 +14,14 @@ resource "aws_security_group" "relayer" {
       cidr_blocks = ["0.0.0.0/0"]
     }
   }
-  egress {
-    from_port       = 4318
-    to_port         = 4318
-    protocol        = "tcp"
-    security_groups = [var.otel_collector.security_group_id]
+  dynamic "egress" {
+    for_each = var.otel_collector == null ? [] : [var.otel_collector.security_group_id]
+    content {
+      from_port       = 4318
+      to_port         = 4318
+      protocol        = "tcp"
+      security_groups = [egress.value]
+    }
   }
   tags = { Name = "${local.name}-host" }
 }

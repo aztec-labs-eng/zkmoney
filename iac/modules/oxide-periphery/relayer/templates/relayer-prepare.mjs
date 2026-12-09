@@ -81,12 +81,13 @@ export function prepare({
   if (!isMount(stateDir)) throw new Error('Relayer state volume is not mounted');
 
   const secrets = bootstrap.secret_arns;
+  const node = bootstrap.aztec_node_url_parameter === null ? parsePlaygroundRelayerNode(secret(run, secrets['aztec-node'], region), release.modes) : null;
   const lines = [
     envLine('AWS_REGION', region),
     envLine('LOG_JSON', '1'),
     envLine('READ_L1_RPC_URL', secret(run, secrets['l1-rpc-url'], region)),
-    envLine('AZTEC_NODE_URL', variable(run, bootstrap.aztec_node_url_parameter, region)),
-    envLine('OXIDE_RELAYER_MODES', 'l1-operations,fpc-funding'),
+    envLine('AZTEC_NODE_URL', node?.url ?? variable(run, bootstrap.aztec_node_url_parameter, region)),
+    envLine('OXIDE_RELAYER_MODES', release.modes ?? 'l1-operations,fpc-funding'),
     envLine('OXIDE_RELAYER_STATE_PATH', '/data/oxide-relayer-{portal}.sqlite3'),
     envLine('OXIDE_DEPLOYMENT_ENV_MANIFEST_URL', manifestUrl),
     envLine('OXIDE_PORTAL', release.portal.toLowerCase()),
@@ -97,7 +98,7 @@ export function prepare({
   if (excludePortals) lines.push(envLine('OXIDE_RELAYER_EXCLUDE_PORTALS', excludePortals));
   if (release.allow_unprofitable) lines.push(envLine('OXIDE_RELAYER_ALLOW_UNPROFITABLE', 'true'));
   if (release.otel_metrics_endpoint) lines.push(envLine('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', release.otel_metrics_endpoint));
-  lines.push(envLine('AZTEC_NODE_API_KEY', secret(run, secrets['aztec-node-api-key'], region)));
+  lines.push(envLine('AZTEC_NODE_API_KEY', node?.apiKey ?? secret(run, secrets['aztec-node-api-key'], region)));
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
   atomicWrite(`${runtimeDir}/runtime.env`, lines.join(''));
   atomicWrite(`${runtimeDir}/image-uri`, `${release.image_uri}\n`);

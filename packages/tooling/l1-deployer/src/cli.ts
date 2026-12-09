@@ -28,6 +28,7 @@ import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
 import { verifyEtherscan } from './operations/verify_etherscan.js';
 import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
+import { checkPlaygroundRelayerInputs, checkPlaygroundReservation, reconcilePlaygroundRelayer } from './relayer/playground_reconcile.js';
 import { publishVerifiedRelayer } from './relayer/publish_relayer.js';
 import { publishRelayerImage } from './relayer/publish_relayer_image.js';
 import { checkRelayer, checkRelayerSecrets, startRelayer } from './relayer/relayer_runtime.js';
@@ -92,6 +93,9 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   fund_l2_account: fundL2Account,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
+  relayer_playground_reconcile: reconcilePlaygroundRelayer,
+  relayer_playground_check_inputs: checkPlaygroundRelayerInputs,
+  relayer_playground_check_reservation: checkPlaygroundReservation,
   relayer_check_inputs: checkRelayerInputs,
   relayer_check_secrets: checkRelayerSecrets,
   relayer_publish_image: publishRelayerImage,

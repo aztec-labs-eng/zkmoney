@@ -9,8 +9,11 @@ resource "aws_kms_alias" "secrets" {
 }
 
 locals {
-  env_secrets  = jsondecode(file("${path.module}/env.json")).secrets
-  secret_names = toset([for secret in values(local.env_secrets) : secret.secretName if can(secret.secretName)])
+  env_secrets = jsondecode(file("${path.module}/env.json")).secrets
+  secret_names = toset(concat(
+    [for secret in values(local.env_secrets) : secret.secretName if can(secret.secretName)],
+    var.use_shared_runtime_secrets ? [] : ["l1-rpc-url", "aztec-node"]
+  ))
   shared_secret_slots = {
     for key, secret in local.env_secrets :
     secret.slot => secret.ref
@@ -27,6 +30,6 @@ resource "aws_secretsmanager_secret" "relayer" {
 locals {
   secret_arns = merge(
     { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn },
-    { for slot, ref in local.shared_secret_slots : slot => var.shared_secret_arns[ref] }
+    var.use_shared_runtime_secrets ? { for slot, ref in local.shared_secret_slots : slot => var.shared_secret_arns[ref] } : {}
   )
 }

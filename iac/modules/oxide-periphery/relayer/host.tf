@@ -5,6 +5,11 @@ locals {
     us-east-1 = "ami-04b938437b69a2c9c" # al2023-ami-2023.12.20261026.1-kernel-6.18-x86_64
   }
   relayer_host_ami_id = lookup(local.relayer_host_ami_ids, var.aws_region, "")
+  prepare             = file("${path.module}/templates/relayer-prepare.mjs")
+  permanent_prepare = replace(
+    replace(local.prepare, "/  const node = [^\\n]+\\n|node\\?\\.(url|apiKey) \\?\\? /", ""),
+    "release.modes ?? 'l1-operations,fpc-funding'", "'l1-operations,fpc-funding'"
+  )
 }
 
 data "aws_subnet" "service" {
@@ -14,15 +19,15 @@ data "aws_subnet" "service" {
 resource "aws_ssm_parameter" "release" {
   name = "${var.ssm_prefix}/relayer/${var.relayer_id}/release"
   type = "String"
-  value = jsonencode({
+  value = jsonencode(merge({
     image_uri             = local.image_uri
     manifest_url          = var.manifest_url
     portal                = lower(var.portal)
     payout_tokens         = var.policy.payoutTokens
     exclude_portals       = var.policy.excludePortals
     allow_unprofitable    = var.allow_unprofitable
-    otel_metrics_endpoint = var.otel_collector.metrics_endpoint_url
-  })
+    otel_metrics_endpoint = var.otel_collector == null ? null : var.otel_collector.metrics_endpoint_url
+  }, var.playground_modes == null ? {} : { modes = var.playground_modes }))
   description = "Nonsecret relayer release settings; never put credentials in this parameter"
 }
 
@@ -48,7 +53,7 @@ resource "aws_instance" "relayer" {
     region      = var.aws_region
     log_group   = aws_cloudwatch_log_group.relayer.name
     bootstrap   = jsonencode({ region = var.aws_region, environment = var.environment, release_parameter = aws_ssm_parameter.release.name, aztec_node_url_parameter = var.aztec_node_url_parameter, secret_arns = local.secret_arns })
-    prepare     = file("${path.module}/templates/relayer-prepare.mjs")
+    prepare     = var.playground_modes == null ? local.permanent_prepare : "${local.prepare}\n${file("${path.module}/templates/playground-node.mjs")}"
     probe       = file("${path.module}/templates/relayer-probe.mjs")
     environment = var.environment
   })

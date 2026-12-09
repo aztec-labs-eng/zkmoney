@@ -1,4 +1,4 @@
-import { address, record, requireValue, stringField } from '../lib/commands.js';
+import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
 import { rollupVersionPattern } from '../lib/environment.js';
 
 const field = stringField;
@@ -69,6 +69,26 @@ function servedValue(release: Release, key: (typeof servedFields)[number]): unkn
 
 function sameValue(a: unknown, b: unknown): boolean {
   return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+export function sameServedRelease(a: Release, b: Release): boolean {
+  return servedFields.every(key => key === 'enclaveUrl'
+    ? a[key] === b[key]
+    : sameValue(servedValue(a, key), servedValue(b, key)));
+}
+
+export function validateRelayerEntry(entry: Release) {
+  const executor = field(entry.operationExecutor, 'operation executor', address);
+  const withdrawal = field(entry.plainWithdrawalExecutor, 'withdrawal executor', address);
+  const funder = noFpcFunder(entry.fpcFunder) ? undefined : field(entry.fpcFunder, 'FPC funder', address);
+  const broadcaster = field(entry.l2Broadcaster, 'L2 Broadcaster', bytes32);
+  const underlying = field(entry.underlying, 'Portal underlying', address);
+  const enclaveUrl = new URL(field(entry.enclaveUrl, 'enclave URL'));
+  requireValue(enclaveUrl.protocol === 'https:' && !enclaveUrl.username && !enclaveUrl.password,
+    'enclave route must use credential-free HTTPS');
+  field(entry.l2Token, 'L2 token', bytes32);
+  const prover = field(entry.proverSubsidy, 'prover subsidy', address);
+  return { executor, withdrawal, funder, broadcaster, underlying, prover };
 }
 
 export async function readReleases(url: string): Promise<Release[]> {

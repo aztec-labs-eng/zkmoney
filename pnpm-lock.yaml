@@ -1621,6 +1621,9 @@ importers:
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config
+      '@obsidion/oxide-relayer':
+        specifier: workspace:*
+        version: link:../../backend/oxide-relayer
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20

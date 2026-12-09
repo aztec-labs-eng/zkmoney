@@ -11,7 +11,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "TARGET_ENVIRONMENT=v6-staging tsx --test 'src/test/test_*.ts'",
+    "test": "TARGET_ENVIRONMENT=v6-staging tsx --conditions=source --test 'src/test/test_*.ts'",
     "deploy": "node dist/cli.js"
   },
   "dependencies": {
@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-relayer": "workspace:*",
     "@types/node": "^22.19.6",
     "tsx": "^4.7.0",
     "typescript": "5.7.3"

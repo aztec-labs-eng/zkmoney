@@ -16,9 +16,13 @@ export function l1Rpc(environment = process.env.TARGET_ENVIRONMENT): string {
 
 // The rollup the Aztec Registry knows for a version, and its Inbox and Outbox, read from L1.
 export function registryL2(registry: string, rollupVersion: string, rpc = l1Rpc()): RegistryL2 {
+  return readRegistryL2(registry, rollupVersion, args => run('cast', [...args, '--rpc-url', rpc]).stdout.trim());
+}
+
+export function readRegistryL2(registry: string, rollupVersion: string, cast: (args: string[]) => string): RegistryL2 {
   stringField(rollupVersion, 'rollup version', rollupVersionPattern);
   const call = (at: string, signature: string, args: string[] = []) =>
-    stringField(run('cast', ['call', at, signature, ...args, '--rpc-url', rpc]).stdout.trim(), signature, address);
+    stringField(cast(['call', at, signature, ...args]), signature, address);
   const rollup = call(registry, 'getRollup(uint256)(address)', [rollupVersion]);
   requireValue(!/^0x0{40}$/.test(rollup), `the Aztec Registry knows no rollup version ${rollupVersion}`);
   return {

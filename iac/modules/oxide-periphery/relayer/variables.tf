@@ -34,10 +34,11 @@ variable "image_digest" {
   }
 }
 variable "aztec_node_url_parameter" {
-  type = string
+  type    = string
+  default = null
   validation {
-    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..")
-    error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
+    condition     = var.aztec_node_url_parameter == null ? var.playground_modes != null : can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..") && var.playground_modes == null
+    error_message = "Permanent relayers require an absolute SSM node parameter. Playground relayers use the slot's protected node secret instead."
   }
 }
 variable "major_version" {
@@ -80,6 +81,14 @@ variable "policy" {
       [for address in coalesce(var.policy.excludePortals, []) : can(regex("^0x[0-9a-fA-F]{40}$", address))]
     ))
     error_message = "Policy entries must be Ethereum addresses."
+  }
+}
+variable "playground_modes" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.playground_modes == null || contains(["l1-operations", "l1-operations,fpc-funding"], coalesce(var.playground_modes, "default"))
+    error_message = "Playground relayers run l1-operations, with optional fpc-funding."
   }
 }
 variable "instance_type" {
@@ -160,6 +169,10 @@ variable "shared_secret_arns" {
   type        = map(string)
 }
 variable "shared_secrets_kms_key_arn" { type = string }
+variable "use_shared_runtime_secrets" {
+  type    = bool
+  default = true
+}
 variable "otel_collector" {
   description = "The environment's OTel collector: the OTLP/HTTP metrics URL and the security group producers send to."
   type        = object({ metrics_endpoint_url = string, security_group_id = string })

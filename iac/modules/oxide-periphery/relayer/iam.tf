@@ -23,12 +23,11 @@ resource "aws_iam_role_policy" "relayer" {
   name = "${local.name}-runtime"
   role = aws_iam_role.relayer.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [
-      aws_ssm_parameter.release.arn,
+    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = concat([aws_ssm_parameter.release.arn], var.aztec_node_url_parameter == null ? [] : [
       "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}"
-    ] },
+    ]) },
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(local.secret_arns) },
-    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.secrets.arn, var.shared_secrets_kms_key_arn] },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = concat([aws_kms_key.secrets.arn], var.use_shared_runtime_secrets ? [var.shared_secrets_kms_key_arn] : []) },
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
     { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = var.repository.arn },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = "${trimsuffix(aws_cloudwatch_log_group.relayer.arn, ":*")}:*" },

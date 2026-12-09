@@ -17,6 +17,9 @@ mock_provider "aws" {
   mock_resource "aws_db_instance" {
     defaults = { master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:rds!x" }] }
   }
+  mock_resource "aws_ecr_repository" {
+    defaults = { repository_url = "123456789012.dkr.ecr.eu-west-2.amazonaws.com/obsidion-plyg" }
+  }
   mock_resource "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:eu-west-2:123456789012:key/00000000-0000-0000-0000-000000000000" }
   }
@@ -57,6 +60,7 @@ run "shared_foundation" {
       output.foundation.manifest_origin == "https://cdn.plyg.zk.money" &&
       output.foundation.manifest_bucket == "obsidion-plyg-manifest-123456789012" &&
       output.foundation.catalog_bucket == output.foundation.manifest_bucket &&
+      length(output.playground_relayers) == 0 &&
       output.foundation.etherplan.bucket == "obsidion-plyg-etherplan-123456789012" &&
       aws_s3_bucket_public_access_block.etherplan.block_public_policy &&
       aws_s3_bucket_versioning.etherplan.versioning_configuration[0].status == "Enabled" &&
@@ -64,5 +68,37 @@ run "shared_foundation" {
       aws_kms_key.etherplan.enable_key_rotation
     )
     error_message = "Only the manifest and catalog should share a versioned backing store; Etherplan must stay separate and private."
+  }
+}
+
+run "separate_relayer_slots" {
+  command = plan
+
+  variables {
+    aws_account_id = "123456789012"
+    playground_relayers = {
+      shared-42 = {
+        rollup_version = "42"
+        portal         = "0x1111111111111111111111111111111111111111"
+        manifest_url   = "https://cdn.plyg.zk.money/manifest/v6/playgrounds/rollups/42/releases.json"
+        image_digest   = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+      dedicated-alpha = {
+        rollup_version = "42"
+        portal         = "0x1111111111111111111111111111111111111111"
+        manifest_url   = "https://cdn.plyg.zk.money/manifest/v6/plyg-alpha/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"
+        image_digest   = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      output.playground_relayers["shared-42"].release_parameter_name == "/obsidion/plyg/relayer/shared-42/release" &&
+      output.playground_relayers["dedicated-alpha"].release_parameter_name == "/obsidion/plyg/relayer/dedicated-alpha/release" &&
+      output.playground_relayers["shared-42"].image_uri != output.playground_relayers["dedicated-alpha"].image_uri &&
+      toset(keys(output.playground_relayers["shared-42"].secret_arns)) == toset(["l1-private-key", "l1-rpc-url", "aztec-node"])
+    )
+    error_message = "Shared and dedicated hosts must have separate releases and use their own runtime secrets."
   }
 }

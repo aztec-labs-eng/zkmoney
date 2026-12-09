@@ -26,9 +26,15 @@ test('host prepare writes manifest, pin and optional policy without receipt file
     manifest_url: 'https://oxide.dev.zk.money/v1/dev/releases.json',
     portal: hex('1', 40), payout_tokens: [hex('2', 40)], exclude_portals: [hex('3', 40)],
     otel_metrics_endpoint: 'http://collector.oxide-otel-dev.internal:4318/v1/metrics' as string | null,
+    modes: undefined as string | undefined,
   };
   const run = (_name: string, args: string[]) => {
-    if (args[0] === 'ssm') return Buffer.from(JSON.stringify({ Parameter: { Value: args.includes('/release') ? JSON.stringify(release) : 'https://node.example' } }));
+    if (args[0] === 'ssm') {
+      if (release.modes) assert.ok(args.includes('/release'), 'playground must not load a separate URL');
+      return Buffer.from(JSON.stringify({ Parameter: { Value: args.includes('/release') ? JSON.stringify(release) : 'https://node.example' } }));
+    }
+    if (release.modes) assert.ok(!args.includes('/api'), 'playground must not load a separate node key');
+    if (args.includes('/pair')) return Buffer.from(JSON.stringify({ SecretString: JSON.stringify({ url: 'https://playground.example', apiKey: 'fixture-key' }) }));
     return Buffer.from(JSON.stringify({ SecretString: args.includes('/rpc') ? 'https://rpc.example' : 'secret' }));
   };
   const options = { bootstrapPath, runtimeDir, stateDir: work, run, isMount: () => true };
@@ -61,6 +67,19 @@ test('host prepare writes manifest, pin and optional policy without receipt file
   prepare(options);
   const defaultEnv = readFileSync(path.join(runtimeDir, 'runtime.env'), 'utf8');
   assert.doesNotMatch(defaultEnv, /OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS|OXIDE_RELAYER_EXCLUDE_PORTALS|OTEL_EXPORTER_OTLP_METRICS_ENDPOINT/);
+  const playgroundScript = path.join(work, 'prepare.mjs');
+  writeFileSync(playgroundScript, `${readFileSync(modulePath, 'utf8')}\n${readFileSync(path.join(path.dirname(modulePath), 'playground-node.mjs'), 'utf8')}`);
+  const playground = await import(playgroundScript) as { prepare: typeof prepare };
+  writeFileSync(bootstrapPath, JSON.stringify({
+    region: 'eu-west-2', release_parameter: '/release', aztec_node_url_parameter: null,
+    secret_arns: { 'l1-rpc-url': '/rpc', 'aztec-node': '/pair', 'l1-private-key': '/key' },
+  }));
+  release.modes = 'l1-operations';
+  playground.prepare(options);
+  assert.equal(readFileSync(path.join(runtimeDir, 'runtime.env'), 'utf8'),
+    defaultEnv.replace('OXIDE_RELAYER_MODES=l1-operations,fpc-funding', 'OXIDE_RELAYER_MODES=l1-operations')
+      .replace('AZTEC_NODE_URL=https://node.example', 'AZTEC_NODE_URL=https://playground.example/')
+      .replace('AZTEC_NODE_API_KEY=secret', 'AZTEC_NODE_API_KEY=fixture-key'));
   release.manifest_url = 'http://unsafe.example/releases.json';
   assert.throws(() => prepare(options), /credential-free HTTPS/);
 });

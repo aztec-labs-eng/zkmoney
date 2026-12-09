@@ -10,7 +10,7 @@ output "repository_url" { value = var.repository.url }
 output "repository_arn" { value = var.repository.arn }
 output "log_group_name" { value = aws_cloudwatch_log_group.relayer.name }
 output "log_group_arn" { value = aws_cloudwatch_log_group.relayer.arn }
-output "otel_metrics_endpoint_url" { value = var.otel_collector.metrics_endpoint_url }
+output "otel_metrics_endpoint_url" { value = var.otel_collector == null ? null : var.otel_collector.metrics_endpoint_url }
 output "secret_arns" { value = local.secret_arns }
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
 output "shared_secrets_kms_key_arn" { value = var.shared_secrets_kms_key_arn }
