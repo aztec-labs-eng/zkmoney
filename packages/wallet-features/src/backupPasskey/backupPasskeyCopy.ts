@@ -166,8 +166,8 @@ export const panelCopy = {
   approvalStays: "The approval you gave stays usable until your account next changes.",
   unverifiable: "Could not check, try again",
   fundingOnItsWay: "Your funding is on its way.",
-  // Proposed: a switch held while a Savings move has yet to land.
-  savingsMoving: "Your Savings move is still landing. Your backup passkey is added once it lands.",
+  savingsMoving:
+    "You have a pending Savings move. Your backup passkey will be added once it lands.",
   notCancellable:
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
