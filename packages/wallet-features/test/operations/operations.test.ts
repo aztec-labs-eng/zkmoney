@@ -480,6 +480,7 @@ describe("tabLineOf", () => {
     expect(tabLineOf(record("local"), true)).toBe("keep")
     expect(tabLineOf(record("sent"), true)).toBe("safe")
     expect(tabLineOf(record("sent"), false)).toBe("safe")
+    expect(tabLineOf({ ...record("sent"), flow: "migration" }, false)).toBeUndefined()
   })
 
   it("says nothing for a record no flow in this page runs, one that ended, or none", () => {

@@ -32,9 +32,9 @@ import {
   type After,
   dataKey,
   hardHalt,
+  hasMigrationSubmission,
   loadRecords,
   parseMetadataMigrationRecord,
-  retryableStop,
   runMetadataMigration,
   savingsValue,
   type MetadataMigrationRecord,
@@ -270,6 +270,7 @@ export function MigrationDetectionMount({
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
+  const [submittedWithoutRoute, setSubmittedWithoutRoute] = useState(false)
   // What the registration check answered, for the inventory and session it was asked under, and the
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
@@ -287,6 +288,7 @@ export function MigrationDetectionMount({
   // Followers of each arriving upgrade's source: its funds already move, so it is not offered.
   const [following, setFollowing] = useState<ReadonlyMap<string, number>>(new Map())
   const migrationRun = useRef<AbortController | undefined>(undefined)
+  const ownedSources = useRef(new Set<string>())
   // Scans that follow a run; quotes wait for the last one.
   const rescans = useRef(0)
   // The user's start has approved and proven everything: the dialog hands the run to the bell.
@@ -526,6 +528,7 @@ export function MigrationDetectionMount({
   const followRun = useRef<(source: OxideEnvTuple, promptless: boolean, shown?: boolean) => void>(
     () => {},
   )
+  const checkedSubmissions = useRef(new Set<string>())
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     // A follower needs both services, so the saved runs are read only once it can start.
@@ -536,10 +539,7 @@ export function MigrationDetectionMount({
     const followed = new Set<string>()
     const isCurrent = (source: OxideEnvTuple) =>
       source.portal.toLowerCase() === current.portal.toLowerCase()
-    // An arriving run finishes from chain evidence with no click, no prompt and no send. A
-    // `promptless` one also sends what needs no prompt, one step at a time in the background, and,
-    // unless it is not `shown`, is the run the dialog shows. Either asks for the dialog only if it
-    // stops for the user.
+    let stoppedForUser = false
     const follow = async (source: OxideEnvTuple, promptless: boolean, shown = promptless) => {
       const portal = source.portal.toLowerCase()
       if (followed.has(portal)) return
@@ -575,7 +575,7 @@ export function MigrationDetectionMount({
         )
         const unsubscribe = shown
           ? migration.controller.subscribe(() => {
-              if (observing.signal.aborted) return
+              if (observing.signal.aborted || stoppedForUser) return
               setResumeSource(source)
               setMetadataRecord(migration.controller.getSnapshot())
             })
@@ -601,11 +601,13 @@ export function MigrationDetectionMount({
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
-            if (shown) setResumeSource(null)
+            if (shown && !stoppedForUser) setResumeSource(null)
             await session.refreshTransfers?.()
             await refresh()
             return
           }
+          stoppedForUser = true
+          if (record.halt === "submission") checkedSubmissions.current.add(record.id)
           setResumeSource(source)
           setMetadataRecord(record)
         } finally {
@@ -621,7 +623,7 @@ export function MigrationDetectionMount({
         console.warn("[migration] upgrade follow failed:", error)
         if (cancelled) return
         // Not known to be paused: the failed check's retry reads the run again.
-        if (shown ?? promptless) {
+        if ((shown ?? promptless) && !stoppedForUser) {
           setResumeSource(null)
           setMetadataRecord(null)
         }
@@ -633,11 +635,9 @@ export function MigrationDetectionMount({
       // Every saved run is read before one is chosen. The registration run comes first: an old
       // version's run waits for it, so it is the run resumed when it waits on the user, unless
       // another run still has approvals to ask. Continue leads with it either way.
-      const saved: { source: OxideEnvTuple; record: MetadataMigrationRecord }[] = []
+      const records: { source: OxideEnvTuple; record: MetadataMigrationRecord }[] = []
+      let waitingForRoute = false
       for (const source of [current, ...historic]) {
-        // Its run waits with the source: the source shows as waiting, and nothing offers to continue
-        // the run until the migration route is back.
-        if (awaitsFeature(source)) continue
         // eslint-disable-next-line local/legacy-store -- ZKM-1625
         const raw = await webStorage.getItem(
           webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
@@ -645,29 +645,45 @@ export function MigrationDetectionMount({
         if (cancelled) return
         if (!raw) continue
         const record = parseMetadataMigrationRecord(raw)
-        if (record.phase !== "done") saved.push({ source, record })
+        if (record.phase === "done") continue
+        if (awaitsFeature(source)) {
+          waitingForRoute ||= hasMigrationSubmission(record)
+        } else records.push({ source, record })
       }
-      const onItsOwn = ({ source, record }: (typeof saved)[number]) =>
-        record.phase === "waiting" ||
-        record.phase === "arriving" ||
-        (isCurrent(source) && unattended(record))
+      setSubmittedWithoutRoute(waitingForRoute)
+      const saved = records.filter(
+        ({ source }) => !ownedSources.current.has(source.portal.toLowerCase()),
+      )
+      const onItsOwn = ({ record }: (typeof saved)[number]) =>
+        unattended(record) &&
+        !(record.halt === "submission" && checkedSubmissions.current.has(record.id))
       const waitsOnUser = saved.filter((run) => !onItsOwn(run))
       const resume =
         waitsOnUser.find(
           ({ record: { approvals } }) => approvals && approvals.approved < approvals.total,
         ) ?? waitsOnUser[0]
-      for (const run of saved.filter(onItsOwn)) {
-        // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.
-        if (run.record.phase === "waiting") followRun.current(run.source, true, false)
-        else if (run.record.phase === "arriving") followRun.current(run.source, false)
-        // The registration run the dialog shows, unless another run waits on the user.
-        else followRun.current(run.source, true, !resume)
-      }
+      const automatic = saved.filter(onItsOwn)
+      for (const run of automatic)
+        followRun.current(
+          run.source,
+          isCurrent(run.source) || run.record.phase !== "arriving",
+          !migrationRun.current && !resume && isCurrent(run.source),
+        )
       if (resume) {
         setResumeSource(resume.source)
         setMetadataRecord(resume.record)
         setUpgradeCount(upgradeApprovals(saved))
-      } else setRecordChecked(true)
+      } else {
+        setRecordChecked(true)
+        if ((automatic.length || waitingForRoute) && !migrationRun.current) {
+          setFlowRun(true)
+          setHandedOff(true)
+          setUpdatesAccount(automatic.some(({ source }) => isCurrent(source)))
+          setStartedUpdateOnly(
+            !waitingForRoute && automatic.every(({ source }) => isCurrent(source)),
+          )
+        }
+      }
     })().catch((error) => {
       console.warn("[migration] metadata probe failed:", error)
       if (!cancelled) setCheckFailed(true)
@@ -1337,7 +1353,8 @@ export function MigrationDetectionMount({
       ? metadataRecord.phase
       : undefined
   // A run the boot follows to the end, with no dialog.
-  const followingRun = [...following.values()].some((n) => n > 0)
+  const followingRun = submittedWithoutRoute || [...following.values()].some((n) => n > 0)
+  const registerForFollower = followingRun && registrationNeeded === true && !updateFollowed
   // The account's registration is current but not active yet, and nothing here is running it.
   const finishing = askRegisteredHere && registeredHere === false
   // Every check answered, and none found anything to do.
@@ -1356,7 +1373,7 @@ export function MigrationDetectionMount({
     // that stopped after the registration run was handed to the background does.
     waiting
     ? "stopped"
-    : followingRun
+    : followingRun && !registerForFollower
     ? "running"
     : // An unread run, registration or holdings is never offered over; an unread residual can wait.
     checkFailed || registrationFailed || holdingsMissing
@@ -1385,17 +1402,23 @@ export function MigrationDetectionMount({
       : undefined
   // The metadata flow is what registers the account on this version.
   const registration = metadataFlow && (!!source || finishing)
+  const lock = useUpgradeLock(
+    session,
+    obsidionAccount?.getAddress().toString(),
+    session.page.demo.active(),
+  )
+  const complete = state === "none" && lock.checked && lock.state !== "held"
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = metadataFlow && runActive && losesTransaction
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () =>
       setUpgradeStatus({
-        state,
+        state: state === "offered" && registerForFollower ? "stopped" : state,
         phase: runPhase,
         registration,
       }),
-    [state, runPhase, registration],
+    [state, runPhase, registration, registerForFollower],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
@@ -1413,7 +1436,8 @@ export function MigrationDetectionMount({
   // A run the user started here ends: a stop asks for the user, an upgraded account shows 5 Done, and
   // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
-    metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
+    !followingRun &&
+    (metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval")
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!flowRun || runActive) return
@@ -1428,20 +1452,19 @@ export function MigrationDetectionMount({
     } else if (runStopped || state === "stopped" || state === "failed") {
       setFlowRun(false)
       setRequested(true)
-    } else if (metadataRecord?.phase === "done" || state === "none") {
+    } else if (complete) {
       setFlowRun(false)
       setCelebrate(true)
     } else if (state === "offered") {
       setFlowRun(false)
       setSignOpen(true)
     }
-  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
+  }, [flowRun, runActive, state, runStopped, complete])
   // Any finished upgrade, a followed run's too.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (state === "none" || metadataRecord?.phase === "done")
-      notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
-  }, [state, metadataRecord?.phase])
+    if (complete) notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
+  }, [complete])
   // 3 shows while the run proves, and while a send still needs this tab.
   const preparingShown =
     flowRun &&
@@ -1464,11 +1487,6 @@ export function MigrationDetectionMount({
     return () => clearTimeout(timer)
   }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
-  const lock = useUpgradeLock(
-    session,
-    obsidionAccount?.getAddress().toString(),
-    session.page.demo.active(),
-  )
   const recordState = useRecordState(session)
   const cleared = !upgradeVerdict({
     upgrade: state,
@@ -1543,7 +1561,7 @@ export function MigrationDetectionMount({
     record: metadataRecord,
     stop: needsYou,
     source: runSource ?? funnelSource,
-    done: celebrate || state === "none",
+    done: complete,
   })
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.
@@ -1606,13 +1624,14 @@ export function MigrationDetectionMount({
    * This version's unfinished run, which old versions' runs wait on, unless a background follower
    * sends it. A queue saves it before any old version's run, so none saved means the tag needed none.
    */
-  const registrationLead = async (signal: AbortSignal) => {
+  const registrationLead = async (signal: AbortSignal, owned: Set<string>) => {
     if (!obsidionAccount || (following.get(current!.portal.toLowerCase()) ?? 0) > 0)
       return undefined
     const raw = await webStorage.getItem(
       webMetadataMigrationKey(current!, current!, obsidionAccount),
     )
     if (!raw || parseMetadataMigrationRecord(raw).phase === "done") return undefined
+    owned.add(current!.portal.toLowerCase())
     return queueJob(current!, signal)
   }
   /** The queue's jobs. An old version's source that can't be opened waits for the next check. */
@@ -1657,6 +1676,8 @@ export function MigrationDetectionMount({
     }
     const run = new AbortController()
     migrationRun.current = run
+    const owned = new Set(upgradeSources.map((tuple) => tuple.portal.toLowerCase()))
+    ownedSources.current = owned
     reportMigrationStart(session.page.platform, obsidionAccount.getAddress().toString(), {
       source: funnelSource,
       batches: summary?.approvals,
@@ -1681,7 +1702,7 @@ export function MigrationDetectionMount({
     try {
       const address = obsidionAccount.getAddress().toString()
       await acquireUpgradeLock(session.page, address, heldMain, heldSavings)
-      const lead = registers ? undefined : await registrationLead(run.signal)
+      const lead = registers ? undefined : await registrationLead(run.signal, owned)
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {
         const jobs = await queueJobs(lead, run.signal)
@@ -1740,7 +1761,10 @@ export function MigrationDetectionMount({
                   count()
                 })
               },
-              onArriving: (job) => followRun.current(job.tuple, false),
+              onArriving: (job) => {
+                owned.delete(job.tuple.portal.toLowerCase())
+                followRun.current(job.tuple, false)
+              },
               // Numbered over the whole queue: each run counts only its own approvals.
               beforeApproval: () => {
                 const { approved, total } = upgradeApprovals(
@@ -1764,8 +1788,11 @@ export function MigrationDetectionMount({
           if (sent) {
             setResumeSource(null)
             setMetadataRecord(null)
+            if (jobs.some((job) => job.controller.getSnapshot()?.phase === "done"))
+              await session.refreshTransfers?.()
           }
         } finally {
+          owned.clear()
           await refresh()
         }
         return
@@ -1872,6 +1899,7 @@ export function MigrationDetectionMount({
         }
       } finally {
         unsubscribe()
+        owned.clear()
         // The run is over: the dialog shows how it stopped while the scan after it runs.
         if (migrationRun.current === run) migrationRun.current = undefined
         setRunActive(false)
@@ -1902,6 +1930,7 @@ export function MigrationDetectionMount({
         session.page.platform.errors.report(error, "migration:upgrade")
       }
     } finally {
+      owned.clear()
       if (migrationRun.current === run) migrationRun.current = undefined
       // Unless a press during the scan after this run started another.
       if (!migrationRun.current) {
@@ -2007,7 +2036,11 @@ export function MigrationDetectionMount({
       />
     )
   }
-  if (metadataFlow && state === "running" && !runActive && !actionAsked && !residualsAsked) {
+  if (
+    !runActive &&
+    ((metadataFlow && state === "running") ||
+      (held && ((!recordChecked && state === "checking") || state === "finishing")))
+  ) {
     return (
       <UpgradeMoving
         balance={balance}
@@ -2021,13 +2054,9 @@ export function MigrationDetectionMount({
   const sign = (
     <UpgradeSign
       balance={balance}
-      approvals={
-        state === "stopped" && flowApprovals
-          ? flowApprovals
-          : { approved: 0, total: summary?.approvals ?? 1 }
-      }
+      approvals={state === "stopped" ? undefined : summary?.approvals ?? 1}
       disabled={busy || figurePending || sourceFollowed || !networkReady}
-      updateOnly={queuesUpdateOnly}
+      updateOnly={queuesUpdateOnly || registerForFollower}
       onSign={() => {
         setRequested(false)
         void onMigrate()
@@ -2095,6 +2124,10 @@ export function MigrationDetectionMount({
         paylinks={paylinks}
         waiting={!networkReady}
         onUpgrade={() => {
+          if (halted) {
+            setErrorClosed(false)
+            return
+          }
           if (account)
             reportMigrationPrompted(session.page.platform, account, "upgrade", {
               source: funnelSource,
@@ -2127,7 +2160,8 @@ export function MigrationDetectionMount({
   }
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
-  const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
+  const choose =
+    metadataFlow && state === "offered" && (funded || requested || signOpen || registerForFollower)
   // It stands in for Home on its own, or opens on the user's request.
   const promptTrigger = requested || signOpen ? "click" : "auto"
   if ((choose || expected) && !withdrawing && !actionAsked) {
@@ -2157,7 +2191,7 @@ export function MigrationDetectionMount({
           setSignOpen(true)
         }}
         onWithdraw={
-          updateOnly && withdrawable.length === 0
+          registerForFollower || (updateOnly && withdrawable.length === 0)
             ? undefined
             : () => {
                 if (account)
@@ -2292,7 +2326,7 @@ export function MigrationDetectionMount({
             )}
             {/* The upgrade charges no fee: the sheet counts only the approvals, the record update's
                 and one for each batch of the account's own funds. */}
-            {offer && metadataFlow && summary && (
+            {offer && state !== "stopped" && metadataFlow && summary && (
               <div className="ww-pay__summary">
                 <ConfirmationSheetDetailRow
                   label={copy.approvals}
@@ -2334,7 +2368,7 @@ export function MigrationDetectionMount({
                     : figurePending
                     ? copy.checkingBalances
                     : resumeSource && metadataRecord
-                    ? continueLabel(metadataRecord, approvals)
+                    ? continueLabel(metadataRecord)
                     : copy.upgradeNow
                 }
                 isDisabled={busy || runActive || sourceFollowed || figurePending || !networkReady}
@@ -2365,15 +2399,15 @@ export function MigrationDetectionMount({
   )
 }
 
-/**
- * What is left of the registration run, whose source is this version, needs no user once its
- * record update is signed and its bootstrap sent, unless it stopped for the user.
- */
+/** A submitted run checks what landed before it asks the user to do anything else. */
 function unattended(record: MetadataMigrationRecord): boolean {
   return (
-    !!record.bootstrapTx &&
-    record.phase !== "needsApproval" &&
-    (record.phase !== "needsAttention" || retryableStop(record))
+    record.phase === "waiting" ||
+    record.phase === "arriving" ||
+    (record.phase !== "needsApproval" &&
+      record.halt !== "recipient" &&
+      record.halt !== "reverted" &&
+      hasMigrationSubmission(record))
   )
 }
 

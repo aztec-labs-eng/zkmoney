@@ -93,12 +93,14 @@ const NEEDS: Record<
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
   const needs = NEEDS[action]
+  const upgrade = s.demo ? undefined : upgradeVerdict(s)
+  if (upgrade && (s.locked || !s.lockChecked || s.upgrade === "running" || s.upgrade === "stopped"))
+    return upgrade
   if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending && !(action === "receive" && s.registrationsUnread))
     return "home"
-  const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"
   if (needs.switched && !s.demo && s.rerootPending !== false)

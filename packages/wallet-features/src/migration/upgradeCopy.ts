@@ -4,6 +4,7 @@ import type {
   SavingsAccount,
 } from "@obsidion/front-core/headless"
 import type { WalletAction } from "../actionGate"
+import { finishCopy } from "../cutover/cutoverCopy"
 import type { UpgradeStatus } from "./upgradeState"
 import { codeCopy } from "../errorCatalog"
 import { usdBalance } from "../format"
@@ -44,6 +45,8 @@ export const upgradeRunTitle: Record<SavingsAccount, string> = {
 
 /** Why a hard halt stopped a run, and that only a report helps now. */
 const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
+  submission:
+    "We couldn't confirm whether your transaction went through. Report this issue so we can check it.",
   account:
     "Your wallet setup changed after this upgrade started sending transactions, so it stopped. Report this issue so the team can look into it.",
   reverted:
@@ -68,16 +71,10 @@ export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean):
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
-/** The dialog's button for a saved run: what continuing does next, counting the upgrade's `approvals`. */
-export function continueLabel(
-  record: MetadataMigrationRecord,
-  approvals = record.approvals,
-): string {
+/** A stopped run replans before it asks for any remaining approvals. */
+export function continueLabel(record: MetadataMigrationRecord): string {
   if (record.phase === "needsAttention" && record.stale && published(record)) return "Try again"
-  if (approvals && approvals.approved < approvals.total)
-    return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
-  if (record.phase === "needsApproval") return "Approve and continue"
-  return "Continue upgrade"
+  return finishCopy.resume
 }
 
 /** A run that waits, recovers or arrives is carried on without the user. */
@@ -106,6 +103,8 @@ export function reopenScreen(
 
 /** S3's "What happened". */
 export function upgradeStopReason(record: MetadataMigrationRecord): string {
+  if (record.halt === "submission")
+    return "We couldn't confirm whether your transaction went through"
   if (record.halt === "account") return "Your wallet setup changed"
   if (record.halt === "reverted") return "A transaction failed"
   if (record.halt === "recipient") return "A prepared address changed"
@@ -139,13 +138,6 @@ export const offerCopy = {
 /** A migration operation's one line, from a decimal amount. */
 export function migrationSummary(amount: string): string {
   return `${usdBalance(amount)} to the new version`
-}
-
-export const keepOpenCopy = {
-  title: "Keep zk.money open",
-  phone:
-    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
-  desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
 }
 
 /** The sheet when an action waits on the upgrade (Figma 12709:37036). */
