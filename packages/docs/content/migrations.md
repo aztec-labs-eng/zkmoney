@@ -40,7 +40,7 @@ The wallet asks for one approval to update the account and one for each batch of
 
 Money:
 
-- Each token moves to its counterpart on the new rollup. Main Account money stays in the Main Account, and Savings stays in Savings.
+- Each token moves to its counterpart on the new rollup.
 - Money in open v5 paylinks goes back to the balance of the user who made them.
 - A deposit whose Ethereum block is not final yet waits, and the wallet offers to move it later.
 - Amounts too small for a batch stay on v5.
