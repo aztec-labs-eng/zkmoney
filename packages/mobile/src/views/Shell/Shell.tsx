@@ -1,4 +1,4 @@
-import type { ActivityItem, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { MovePlace, SearchAction } from "@obsidion/wallet-features/search/search"
@@ -31,7 +31,6 @@ import {
   Pill,
   PinnedHead,
   RoundButton,
-  Sheet,
   size,
   space,
   TabBar,
@@ -43,11 +42,9 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
 import { unreadCount } from "../../logic/notifications/notifications"
 import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
@@ -71,11 +68,6 @@ const bare = (page: Page) =>
   page === "settings"
 
 const NONE: readonly never[] = []
-
-const logOutFailureCopy = {
-  ...failureCopy,
-  byCode: { ...failureCopy.byCode, ...copy.logOutByCode },
-}
 
 const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
@@ -131,15 +123,11 @@ interface Props {
   /** iOS took the open page away at the end of a swipe. */
   onSwipedBack(): void
   signingOut: boolean
-  /** Why the page could not be asked to sign out. */
-  signOutFailure?: EngineFailure
   onSignOut(): void
   /** The payment a log out would stop, which Log out names and waits for. */
   logOutStops?: LogOutStops
   /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  /** Present for a guest, who has no account: the account button logs in. */
-  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /**
@@ -147,8 +135,6 @@ interface Props {
    * stays while the pages opened over it are open.
    */
   children(page: Page): ReactNode
-  /** A sheet over the page. */
-  sheet?: ReactNode
   /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
 }
@@ -182,14 +168,11 @@ export function Shell({
   swipeBack,
   onSwipedBack,
   signingOut,
-  signOutFailure,
   onSignOut,
   logOutStops,
   remembered,
-  onLogIn,
   onLeaveDemo,
   children,
-  sheet,
   onEnd,
 }: Props) {
   const styles = useStyles()
@@ -236,11 +219,6 @@ export function Shell({
       ],
     )
   }
-  // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
-  useEffect(() => {
-    if (signOutFailure)
-      Alert.alert(copy.logOutFailed, failureWords(signOutFailure, logOutFailureCopy))
-  }, [signOutFailure])
   const menuActions: MenuAction[] = [
     { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },
     onLeaveDemo
@@ -257,15 +235,6 @@ export function Shell({
       {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
-        ) : onLogIn ? (
-          <RoundButton
-            big
-            tone="brand"
-            icon="person"
-            iconSize={size.menuIcon}
-            label={copy.logIn}
-            onPress={onLogIn}
-          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
@@ -378,7 +347,6 @@ export function Shell({
           )
         }
       </TabBar>
-      <Sheet.Presence>{sheet}</Sheet.Presence>
       {signingOut && account && (
         // Nothing else may start while the page wipes the account.
         <View
