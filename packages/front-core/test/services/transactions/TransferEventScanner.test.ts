@@ -224,36 +224,28 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
   })
 
-  it("holds the cursor when the recipient-tag registry read fails, like a receive", async () => {
-    const h = harness({
-      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
-      resolve: async () => {
-        throw new Error("registry down")
-      },
-    })
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    expect(await h.cursor()).toBe(0)
-  })
-
-  it("retries a hanging registry read on every pass and never files the send without it", async () => {
-    let hang = true
-    const h = harness({
-      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
-      sourceTimeoutMs: 20,
-      resolve: (tag) =>
-        hang
-          ? new Promise(() => {})
-          : Promise.resolve(tag === "alice" ? { l2Address: ALICE } : null),
-    })
-    for (let i = 0; i < 5; i++) expect(await h.pass()).toBe(false)
-    expect(h.adds).toHaveLength(0)
-    expect(await h.cursor()).toBe(0)
-    hang = false
-    expect(await h.pass()).toBe(true)
-    expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
-    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
-  })
+  it.each([
+    ["fails", () => Promise.reject(new Error("registry down"))],
+    ["hangs", () => new Promise<never>(() => {})],
+  ])(
+    "holds a send's cursor on every pass while the recipient-tag registry read %s",
+    async (_, down) => {
+      let up = false
+      const h = harness({
+        events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
+        sourceTimeoutMs: 20,
+        resolve: (tag) =>
+          up ? Promise.resolve(tag === "alice" ? { l2Address: ALICE } : null) : down(),
+      })
+      for (let i = 0; i < 5; i++) expect(await h.pass()).toBe(false)
+      expect(h.adds).toHaveLength(0)
+      expect(await h.cursor()).toBe(0)
+      up = true
+      expect(await h.pass()).toBe(true)
+      expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
+      expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    },
+  )
 
   it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
     const resolve = vi.fn(async () => null)
