@@ -1,6 +1,7 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeInRebuild,
   createChainReads,
@@ -47,6 +48,7 @@ import {
   rotationView,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
+  selectContactDirectory,
   selectEntry,
   simulateSwapForTuple,
   sipaBroadcasts,
@@ -127,6 +129,7 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { linkVoucherUses } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSource"
 import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
@@ -302,6 +305,10 @@ export function mobilePage(
         load: async (signal) =>
           withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
       })(),
+      /** The deployment a paylink in `token` was made on, which a link's note must name. */
+      paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
+        load: (token) => paylinkTuple({ config, chain: page.chain }, token),
+      }),
       /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
       async teeSignerOfToken(token: string) {
         const [bridge, { portal }] = await Promise.all([
@@ -502,6 +509,8 @@ const mobileFront =
       core.operations,
       core.savedPreviousAccount.address,
       NO_PREVIOUS_MOVE,
+      requests,
+      derived([contacts.view], selectContactDirectory),
     )
     const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
     const { scan, paylinks } = accountScan({
@@ -712,7 +721,7 @@ const mobileFront =
         scan.task,
         withdrawalRescan({ wallet: core.wallet, account, token }, rescan, (account) =>
           shareRescanTokens(page, account),
-        ),
+        ).task,
         withdrawalRecheck(
           { wallet: core.wallet, account, token },
           {

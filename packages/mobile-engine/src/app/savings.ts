@@ -75,6 +75,7 @@ export function savingsWork(
     moves: session.moves,
     withdrawals: session.withdrawals,
     now: page.now,
+    activeSince: () => page.activeSince.get(),
     ports,
   }
   const moves = openMoves(movesDeps)
@@ -99,7 +100,7 @@ export function savingsWork(
     moveQuote,
     // The app offers no switch between vaults, so no swap is priced.
     movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote: null }),
-    tasks: [lookup, settle, replay],
+    tasks: [lookup, settle, replay.task],
     close() {
       ports.close()
       moves.close()

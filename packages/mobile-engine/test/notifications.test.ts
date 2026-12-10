@@ -98,6 +98,8 @@ describe("openNotifications", () => {
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set(), loaded: true },
     moves: [],
+    requests: [],
+    contactTags: new Set(),
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [], records: [] },
