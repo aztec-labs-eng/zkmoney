@@ -222,7 +222,6 @@ export default {
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
   "registration.ticketBelowThreshold": "this payment is below the amount that waives the tag price",
   "registration.ticketCannotCover": "this payment cannot cover the account deposit",
-  // Proposed copy, pending review.
   "registration.ticketLinkSpent":
     "This Paylink was already claimed or refunded, so it can't pay for your tag. Nothing was charged.",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
