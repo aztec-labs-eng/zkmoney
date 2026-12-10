@@ -642,10 +642,15 @@ type Data = Readonly<Record<string, string>>
 const orList = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
 
-/** Slots whose data is not shown as it is: manager ids, and a provider that may be unnamed. */
+/**
+ * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
+ * of searched addresses.
+ */
 const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
   managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
   provider: (name) => name ?? unnamedProvider,
+  searched: (count) =>
+    count && /^\d+$/.test(count) ? Number(count).toLocaleString("en-US") : count,
 }
 
 const pick = (piece: string | Choice, data: Data): string => {

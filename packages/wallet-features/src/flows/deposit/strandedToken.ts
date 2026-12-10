@@ -62,8 +62,9 @@ export type StrandedSession = FrozenDepositSession &
 
 /**
  * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the
- * account's chain on a retired tuple. Its resolver search starts at daily nonce `resolverFrom`, and
- * one that stops short fails with `recovery.searchIncomplete`, whose `data.next` is where it resumes.
+ * account's chain on a retired tuple. Its resolver search starts at daily nonce `resolverFrom`,
+ * and one that stops short fails with `recovery.searchIncomplete`, whose `data.searched` is where
+ * it resumes.
  */
 export async function readStrandedToken(
   session: StrandedSession,
@@ -119,7 +120,7 @@ export async function readStrandedToken(
     // An address at a nonce the search has not reached may still be this account's.
     if (checked && resume !== undefined)
       throw new WalletError("recovery.searchIncomplete", undefined, {
-        data: { next: String(resume), count: resume.toLocaleString("en-US") },
+        data: { searched: String(resume) },
       })
     throw new WalletError(
       !checked

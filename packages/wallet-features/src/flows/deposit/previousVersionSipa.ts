@@ -85,15 +85,19 @@ async function fromSourceGeneration(
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const spans: ResolverSearchSpan<SipaDepositFields>[] = []
-  // A failed registration search still lets the history and the resolver search find the address.
-  let registrationFailure: unknown
+  // A search that fails on one deployment still lets the others find the address.
+  let failure: unknown
+  const keep = (e: unknown) => {
+    failure ??= e
+    return null
+  }
   for (const tuple of sources) {
     // Only a source the refund also reads, so a found address can be refunded.
     if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
-    const chain = await sourceChain(active, current, tuple)
-    if (chain.kind !== "generation") continue
+    const chain = await sourceChain(active, current, tuple).catch(keep)
+    if (chain?.kind !== "generation") continue
     const search = {
       page: { config, chain: pageChain },
       session: chain.session,
@@ -104,10 +108,7 @@ async function fromSourceGeneration(
     }
     // A call for a later band follows a first one that searched these already.
     if (resolverFrom === 0) {
-      const registration = await registrationDeposit({ ...search, handle }).catch((e: unknown) => {
-        registrationFailure ??= e
-        return null
-      })
+      const registration = await registrationDeposit({ ...search, handle }).catch(keep)
       if (registration) return { record: registration }
       const db = await readSourceHistory({
         ...search,
@@ -115,16 +116,16 @@ async function fromSourceGeneration(
         masterSecret,
         handle,
         deployments: sources.filter((t) => t.rollupVersion === tuple.rollupVersion),
-      })
-      const record = retiredSipaDeposit(db, sipa)
+      }).catch(keep)
+      const record = db && retiredSipaDeposit(db, sipa)
       if (record) return { record }
     }
-    const span = await resolverSpan(search)
+    const span = await resolverSpan(search).catch(keep)
     if (span) spans.push(span)
   }
   const found = await searchResolverNonces(spans, resolverFrom)
   if (found && "record" in found) return found
-  if (registrationFailure) throw registrationFailure
+  if (failure) throw failure
   return found
 }
 

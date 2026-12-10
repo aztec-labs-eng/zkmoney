@@ -416,8 +416,8 @@ export async function findOwnSlot(
 
 /**
  * Candidates one pass of a resolver address search derives, over every deployment, day and resolver
- * key: about a minute of derivation on a laptop. It covers the first 128 nonces of each of the 141
- * days the v5 mainnet resolvers served.
+ * key: about a minute of derivation on a laptop. A deployment's days run to the chain head, so a
+ * pass covers fewer nonces of each day as they grow.
  */
 export const RESOLVER_SEARCH_PASS = 18_432
 
@@ -430,10 +430,10 @@ export interface ResolverSearchSpan<R> {
 }
 
 /**
- * One pass of a search for an address among every nonce a resolver may hand out in a day, which no
- * watcher's window reaches: the band of daily nonces from `from` that holds the pass to
- * `RESOLVER_SEARCH_PASS` candidates. The record, else where the next pass starts, else null once
- * the search has passed `MAX_NONCE`.
+ * One pass of a search for an address among every nonce a resolver may hand out in a day, up to
+ * `MAX_NONCE`. It searches the daily nonces from `from` that fit `RESOLVER_SEARCH_PASS`
+ * candidates, and at least one. It returns the record, else where the next pass starts, else null
+ * once no nonce is left or no deployment has a resolver key.
  */
 export async function searchResolverNonces<R>(
   spans: readonly ResolverSearchSpan<R>[],

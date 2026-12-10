@@ -17,7 +17,7 @@ export interface StrandedRecoveryState {
   failure?: unknown
   /** What the check found: the deposit's exit takes over the modal. */
   found?: StrandedToken | StrandedFrozenDeposit
-  /** Where the next check of the same address resumes a previous version search that stopped short. */
+  /** Where a previous version search for the same address resumes on the next check. */
   resume?: { asked: StrandedCheck; from: number }
 }
 
@@ -97,10 +97,13 @@ export function openStrandedRecoveryFlow({
         const found = await read(session, asked.sipa, asked.token, network, opener, from)
         if (!screen?.aborted) dispatch({ type: "found", found })
       } catch (failure) {
-        const resume =
+        // Any other failure keeps the place, so the next Continue runs the same pass again.
+        const searched =
           failure instanceof WalletError && failure.code === "recovery.searchIncomplete"
-            ? { asked, from: Number(failure.data?.next) }
-            : undefined
+            ? Number(failure.data?.searched)
+            : from
+        const resume =
+          Number.isSafeInteger(searched) && searched > 0 ? { asked, from: searched } : undefined
         if (!screen?.aborted) dispatch({ type: "failed", failure, resume })
       }
     },

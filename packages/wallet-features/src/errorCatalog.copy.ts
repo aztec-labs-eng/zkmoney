@@ -160,7 +160,7 @@ export default {
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   // Proposed copy, pending review.
   "recovery.searchIncomplete":
-    "No deposit found at that address yet. This wallet checked the first {count} v5 deposit addresses from each day. Continue to check more.",
+    "This wallet hasn't found that address in the first {searched} v5 deposit addresses of each day. Choose Continue to check more.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
   "recovery.passkeyNotInstalled": "This passkey is not installed on the recovery account",

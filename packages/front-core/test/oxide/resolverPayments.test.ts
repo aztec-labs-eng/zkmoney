@@ -323,8 +323,8 @@ describe("readResolverDeployments", () => {
 
 describe("searchResolverNonces", () => {
   /**
-   * The v5 mainnet resolver deployments' spans, 76 and 65 days of one key, the second holding the
-   * address at daily nonce `nonce`, and a deployment with no resolver key, which nothing may search.
+   * Two resolver deployments, of 76 and 65 days of one key, the second holding the address at daily
+   * nonce `nonce`, and a deployment with no resolver key, which nothing may search.
    */
   function world(nonce: number | undefined) {
     const asked: { slots: number; from: number; to: number }[] = []
@@ -340,9 +340,14 @@ describe("searchResolverNonces", () => {
     return { asked, spans: [span(76, false), span(0, false), span(65, true)] }
   }
 
-  it.each([128, 240, MAX_NONCE - 1, undefined])(
-    "passes on from where it stopped until nonce %s is searched, within its budget each pass",
-    async (nonce) => {
+  it.each([
+    ["nonce 128", 128],
+    ["nonce 240", 240],
+    ["the last nonce", MAX_NONCE - 1],
+    ["no nonce", undefined],
+  ])(
+    "passes on from where it stopped until it finds %s, within its budget each pass",
+    async (_, nonce) => {
       const { asked, spans } = world(nonce)
       let from = 0
       for (;;) {
@@ -364,7 +369,7 @@ describe("searchResolverNonces", () => {
     },
   )
 
-  it("finds a mainnet address at daily nonce 127 in its first pass", async () => {
+  it("finds an address at daily nonce 127 of 141 days in its first pass", async () => {
     expect(await searchResolverNonces(world(127).spans, 0)).toEqual({ record: "record" })
   })
 })
