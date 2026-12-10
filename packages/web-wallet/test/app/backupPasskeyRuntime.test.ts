@@ -1152,11 +1152,14 @@ describe("the re-root", () => {
         getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
       }),
     } as unknown as ObsidionWallet
-    const deps = await buildBackupFlowDeps({
-      reads: FLOW_READS,
-      owner: RECORD_OWNER,
-      session: sessionWith(undefined, wallet),
+    // The session runs no Task, so the replay never reads; this account holds no Savings move.
+    const session = Object.assign(sessionWith(undefined, wallet), {
+      savingsReplayed: memoryStore(true).readonly,
     })
+    await vi.waitFor(() => {
+      expect(session.moves.view.get().loaded && session.withdrawals.list.get().hydrated).toBe(true)
+    })
+    const deps = await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session })
 
     await deps.reroot(signedRecord(), async () => {})
 

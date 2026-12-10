@@ -593,6 +593,10 @@ export type ErrorCode =
   | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
+  /** A Savings move has yet to land: the switch to the two-key account waits for it. */
+  | "backupPasskey.savingsMoving"
+  /** The device has yet to read the account's Savings moves: the switch waits for the read. */
+  | "backupPasskey.savingsUnread"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
