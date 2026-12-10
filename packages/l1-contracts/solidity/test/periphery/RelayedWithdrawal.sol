@@ -156,7 +156,7 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
       path: _path,
       checkpointNumber: p.checkpointNumber,
       withdrawalId: p.withdrawalId,
-      teeSignature: _signTee(teePk, _finalDigest(p))
+      teeSignature: _signTee(teePk, _signedMessage(p))
     });
   }
 

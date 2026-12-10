@@ -2,8 +2,8 @@
 pragma solidity >=0.8.27;
 
 // zk.money's copies of the Oxide constants that only zk.money reads, in the format of Oxide's generated mirror, with
-// the values of noir-projects/oxide_lib/src/constants.nr (scripts/check-constants.mjs). K1_N_HI and K1_N_LO are here
-// too: Oxide's Noir keeps them, but its Solidity mirror no longer carries them.
+// the values of noir-projects/oxide_lib/src/constants.nr (scripts/check-constants.mjs). The secp256k1 limbs K1_* are
+// zk.money's own: Oxide no longer declares them.
 library ZkMoneyConstants {
   uint128 internal constant MAX_PRIORITY_FEE_WEI = 100000000;
   bytes32 internal constant DOM_SEP__STEALTH_K = bytes32(0x008b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3);

@@ -70,8 +70,8 @@ export const WITHDRAWAL_RECOVERY_CHUNKS = 2
  * a vault move's route takes up to five, and a swap from a USDC vault into a USDS vault seven.
  */
 export const MAX_WITHDRAWAL_RECOVERY_CHUNKS = 7
-/** TEEMetadata: 4 pubkey limbs, the anchor block hash and the signer's registration leaf index. */
-export const TEE_METADATA_FIELDS = 6
+/** TEEMetadata: the LMS identifier and root, the anchor block hash and the signer's registration leaf index. */
+export const TEE_METADATA_FIELDS = 4
 
 /**
  * How many notes and deposits the oxide token spends per call, from the vendored contract

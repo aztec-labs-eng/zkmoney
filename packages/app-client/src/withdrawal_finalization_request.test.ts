@@ -14,7 +14,6 @@ const finalizationData: WithdrawalFinalizationData = {
   amount: 1000n,
   proverTip: 100n,
   randomness: Fr.random(),
-  withdrawalSignature: { sLo: Fr.ONE, sHi: Fr.ONE, rLo: Fr.ONE, rHi: Fr.ONE },
   userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 3n }),
 };
 const broadcaster = {} as L1OperationBroadcaster;

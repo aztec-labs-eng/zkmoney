@@ -33,6 +33,8 @@ interface VmCoolV5MigrationAccount {
 }
 
 abstract contract V5MigrationRelay is MigrationRelay {
+  address internal constant V5_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
+
   uint256 internal constant V5_ROLLUP_VERSION = ROLLUP_VERSION + 2;
   bytes32 internal constant V5_L2_PORTAL = bytes32(uint256(0x5D0C7A1));
   uint256 internal constant V5_INBOX_LAG = 2;
@@ -121,7 +123,12 @@ abstract contract V5MigrationRelay is MigrationRelay {
     );
     vm.prank(OWNER);
     v5Portal.initialize(V5_L2_PORTAL);
-    _activateV5Tee(TEST_TEE_SIGNER);
+    _activateV5Tee(V5_TEE_SIGNER);
+  }
+
+  function _signV5Tee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_pk, _digest);
+    return abi.encodePacked(r, s, v);
   }
 
   function _activateV5Tee(address _tee) internal {
@@ -208,7 +215,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
           amount: _amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(TEST_TEE_PK, digest)
+          teeSignature: _signV5Tee(TEST_TEE_PK, digest)
         }))
     );
   }
@@ -240,7 +247,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
           amount: _amount,
           siloedNullifier: nullifier,
           proof: proof,
-          teeSignature: _signTee(TEST_TEE_PK, digest)
+          teeSignature: _signV5Tee(TEST_TEE_PK, digest)
         }))
     );
   }
@@ -280,7 +287,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
           messageLeafIndex: messageLeafIndex,
           inboxSiblingPath: _v5InboxSiblingPath(V5_REFUNDED_DEPOSIT),
           proof: proof,
-          teeSignature: _signTee(TEST_TEE_PK, digest)
+          teeSignature: _signV5Tee(TEST_TEE_PK, digest)
         }))
     );
   }
@@ -353,7 +360,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
           path: path,
           checkpointNumber: DEFAULT_CHECKPOINT_NUMBER,
           withdrawalId: V5_WITHDRAWAL_ID,
-          teeSignature: _signTee(TEST_TEE_PK, digest)
+          teeSignature: _signV5Tee(TEST_TEE_PK, digest)
         }))
     );
   }

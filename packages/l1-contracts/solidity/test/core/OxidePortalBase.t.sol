@@ -15,6 +15,7 @@ import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {AddPasskeySIPAFactory} from "@periphery/AddPasskeySIPAFactory.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {LmsTestSigner} from "@test/fixtures/LmsTestSigner.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Resolver} from "@periphery/Resolver.sol";
@@ -110,18 +111,9 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_TIP;
 
   uint256 internal constant TEST_TEE_PK = 0xA11;
-  address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
-  bytes32 internal constant TEST_TEE_PUBLIC_KEY_X =
-    bytes32(0xf079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5);
-  bytes32 internal constant TEST_TEE_PUBLIC_KEY_Y =
-    bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
-  bytes internal constant TEST_TEE_PUBLIC_KEY =
-    hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
-  bytes32 internal constant TEST_ENC_PUB_KEY_X =
+  bytes32 internal constant TEST_ENC_KEY_HASH =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
-  bytes32 internal constant TEST_ENC_PUB_KEY_Y =
-    bytes32(0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124);
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
@@ -134,7 +126,6 @@ abstract contract OxidePortalBase is Test {
   );
   event TipReleased(address indexed to, uint256 amount);
 
-  address internal teeSigner;
   uint256 internal teePk;
   uint256 internal plainWithdrawalFee;
   uint256 internal stablecoinWithdrawalFee;
@@ -296,7 +287,6 @@ abstract contract OxidePortalBase is Test {
   }
 
   modifier givenTeeIsRegistered(string memory) {
-    teeSigner = TEST_TEE_SIGNER;
     teePk = TEST_TEE_PK;
     _registerSigner();
     _;
@@ -322,23 +312,17 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _registerSigner() internal {
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
+    bytes memory lmsKey = LmsTestSigner.publicKey(TEST_TEE_PK);
+    bytes32 userData = _registrationUserData(lmsKey, TEST_ENC_KEY_HASH);
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    teeRegistry.registerTee(
-      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
-    );
+    teeRegistry.registerTee(attestationTbs, hex"1234", lmsKey, TEST_ENC_KEY_HASH);
   }
 
-  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
-    internal
-    pure
-    returns (bytes32)
-  {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
+  function _registrationUserData(bytes memory _lmsKey, bytes32 _encKeyHash) internal pure returns (bytes32) {
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v2"), _lmsKey, _encKeyHash));
   }
 
   function _setCheckpoint(uint256 _epochNumber) internal {
@@ -385,57 +369,54 @@ abstract contract OxidePortalBase is Test {
     return Hash.sha256ToField(message);
   }
 
-  function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
-    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalId, _messageHash(p));
+  function _signedMessage(WithdrawParams memory p) internal view returns (bytes memory) {
+    return _teeWithdrawalSignedMessage(p.archiveRoot, p.withdrawalId, _messageHash(p));
   }
 
-  function _frozenNotesRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
+  function _frozenNotesRefundSignedMessage(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
-    return _teeFrozenNotesRefundFinalDigest(publicInputs);
+    return _teeFrozenNotesRefundSignedMessage(publicInputs);
   }
 
-  function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalId, bytes32 _withdrawalHash)
+  function _teeWithdrawalSignedMessage(bytes32 _archiveRoot, bytes32 _withdrawalId, bytes32 _withdrawalHash)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
-    return sha256(
-      abi.encodePacked(
-        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
-        address(portal.TEE_REGISTRY()),
-        _archiveRoot,
-        _withdrawalId,
-        _withdrawalHash
-      )
+    return abi.encodePacked(
+      OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+      address(portal.TEE_REGISTRY()),
+      _archiveRoot,
+      _withdrawalId,
+      _withdrawalHash
     );
   }
 
-  function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(
-      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs)
-    );
+  function _teeFrozenNotesRefundSignedMessage(bytes32[] memory _publicInputs) internal view returns (bytes memory) {
+    return
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs);
   }
 
-  function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
+  function _frozenDepositsRefundSignedMessage(WithdrawParams memory p, bytes32 _siloedNullifier)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
-    return _frozenDepositsRefundFinalDigest(p, _oneNullifier(_siloedNullifier));
+    return _frozenDepositsRefundSignedMessage(p, _oneNullifier(_siloedNullifier));
   }
 
-  function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
+  function _frozenDepositsRefundSignedMessage(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
     bytes32[] memory publicInputs =
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
-    return _teeFrozenDepositsRefundFinalDigest(publicInputs);
+    return _teeFrozenDepositsRefundSignedMessage(publicInputs);
   }
 
   function _oneNullifier(bytes32 _nullifier) internal pure returns (bytes32[] memory nullifiers) {
@@ -443,8 +424,8 @@ abstract contract OxidePortalBase is Test {
     nullifiers[0] = _nullifier;
   }
 
-  function _teeFrozenDepositsRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, _publicInputs));
+  function _teeFrozenDepositsRefundSignedMessage(bytes32[] memory _publicInputs) internal pure returns (bytes memory) {
+    return abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, _publicInputs);
   }
 
   function _content(WithdrawParams memory p) internal pure returns (IOxidePortal.WithdrawContent memory) {
@@ -674,25 +655,28 @@ abstract contract OxidePortalBase is Test {
     return publicInputs;
   }
 
-  function _unprocessedDepositRefundFinalDigest(
+  function _unprocessedDepositRefundSignedMessage(
     WithdrawParams memory p,
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
     bytes32 _siloedNullifier
-  ) internal view returns (bytes32) {
+  ) internal view returns (bytes memory) {
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
       p.executor, p.userPayloadHash, p.amount, _unprocessedMsgHash, _messageLeafIndex, _siloedNullifier
     );
-    return _teeUnprocessedDepositRefundFinalDigest(publicInputs);
+    return _teeUnprocessedDepositRefundSignedMessage(publicInputs);
   }
 
-  function _teeUnprocessedDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
+  function _teeUnprocessedDepositRefundSignedMessage(bytes32[] memory _publicInputs)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs);
   }
 
-  function _signTee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_pk, _digest);
-    return abi.encodePacked(r, s, v);
+  function _signTee(uint256 _pk, bytes memory _message) internal pure returns (bytes memory) {
+    return LmsTestSigner.sign(_pk, _message);
   }
 
   function _dummyPath() internal pure returns (bytes32[] memory path) {

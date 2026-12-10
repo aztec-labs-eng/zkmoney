@@ -30,7 +30,6 @@ contract StablecoinWithdrawalSubsidyFarmSafetyTest is RelayedExit, SubsidyFarmSa
 
   function setUp() public override {
     super.setUp();
-    teeSigner = TEST_TEE_SIGNER;
     teePk = TEST_TEE_PK;
     _registerSigner();
   }

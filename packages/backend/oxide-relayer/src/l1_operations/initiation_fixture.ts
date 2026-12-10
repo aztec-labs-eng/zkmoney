@@ -15,7 +15,7 @@ import {
   l1OperationEventSelector,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
-import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   encodeFinalizationData,
@@ -29,7 +29,6 @@ export function plainWithdrawalFinalizationData(executor: EthAddress): Withdrawa
     amount: 1000n,
     proverTip: 10n,
     randomness: Fr.random(),
-    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
     userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
   };
 }

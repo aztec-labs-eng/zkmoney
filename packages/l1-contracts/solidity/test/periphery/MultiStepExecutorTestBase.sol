@@ -121,7 +121,7 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
         )
       )
     });
-    bytes32 digest = _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, withdrawalId, Hash.sha256ToField(message));
+    bytes memory digest = _teeWithdrawalSignedMessage(DEFAULT_ARCHIVE_ROOT, withdrawalId, Hash.sha256ToField(message));
     args = IOxidePortal.WithdrawArgs({
       content: content,
       userPayload: _userPayload,

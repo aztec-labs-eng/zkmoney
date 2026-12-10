@@ -13,11 +13,9 @@ import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import type { Hex } from "viem"
 import {
-  buildNoteSignatureCapsules,
   buildPublishDaCapsules,
   buildRecoveryChunkCapsules,
   buildSeedCapsule,
-  buildStrictModeCapsule,
 } from "@oxide/oxide-client/capsules.js"
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
@@ -273,7 +271,7 @@ export function simulationFinalizationData(
 /** What {@link signTeeBatch} hands the production pass. Nullifier-material-bearing: keep it local. */
 export interface SignedTeeBatch {
   collected: CollectedAccountingEffects
-  /** Capsules every op call carries: seed, strict mode and the note signatures. */
+  /** Capsules every op call carries: the seed. */
   capsules: Capsule[]
   /** The signed finalization data of each declared withdrawal. */
   finalizationData: WithdrawalFinalizationData[]
@@ -289,7 +287,7 @@ export interface SignedTeeBatch {
 
 /**
  * Hydrate the token effects of the wallet's simulation, have the TEE sign them, and build what the
- * production pass adds: the signature capsules, the signed finalization data and `publish_da`.
+ * production pass adds: the signed finalization data and `publish_da`, whose capsules carry the signature.
  */
 export async function signTeeBatch(args: {
   node: AztecNode
@@ -338,11 +336,7 @@ export async function signTeeBatch(args: {
   const enclaveMs = args.timingBench ? benchNow() - enclaveStart : 0
 
   const anchorBlockHash = await anchorBlockHeader.hash()
-  const capsules = [
-    args.seedCapsule,
-    buildStrictModeCapsule(tokenContract.address),
-    ...(await buildNoteSignatureCapsules(tokenContract.address, collected, signOutput.signatures)),
-  ]
+  const capsules = [args.seedCapsule]
   const publishDa = tokenContract.methods.publish_da!().with({
     capsules: buildPublishDaCapsules(tokenContract.address, signOutput, anchorBlockHash),
   })

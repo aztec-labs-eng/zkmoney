@@ -16,11 +16,15 @@
  * The TEE metadata component is a single unchunked log of
  * `1 + metadataFields` (`[metadataDaTag, ...serialize()]`).
  *
+ * The tx signature component is always `TX_SIGNATURE_FIELDS` fields, chunked
+ * like the item components.
+ *
  * A leaf module: the staged-send gas delta (`teeOperation`), the ClaimFPC gas
  * model, and the sandbox-free unit tests all need it, and only the first of
  * those can afford the TEE client's import graph.
  */
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
+import { TX_SIGNATURE_FIELDS } from "@oxide/oxide-lib/da_extractors.js"
 
 export function computePublishDaLogEmittedLengths(counts: {
   teeNotes: number
@@ -44,5 +48,6 @@ export function computePublishDaLogEmittedLengths(counts: {
     ...componentLogEmittedLengths(counts.requiredNullifiers),
     ...componentLogEmittedLengths(counts.withdrawalMessageHashes),
     1 + counts.metadataFields,
+    ...componentLogEmittedLengths(TX_SIGNATURE_FIELDS),
   ]
 }

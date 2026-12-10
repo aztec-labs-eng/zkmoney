@@ -2,8 +2,7 @@
 
 use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
 use bignum::{BigNum, Secp256k1_Fq, Secp256k1_Fr};
-use oxide_lib::constants::{K1_N_HI, K1_N_LO};
-use zk_money_constants::{K1_P_HI, K1_P_LO};
+use zk_money_constants::{K1_N_HI, K1_N_LO, K1_P_HI, K1_P_LO};
 
 pub struct K1Scalar {
     pub scalar_lo: u128,

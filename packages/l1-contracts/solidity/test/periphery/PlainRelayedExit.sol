@@ -109,7 +109,7 @@ abstract contract PlainRelayedExit is RelayedWithdrawal {
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers))
         }))
     );
   }
@@ -135,7 +135,7 @@ abstract contract PlainRelayedExit is RelayedWithdrawal {
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers))
         }))
     );
   }
@@ -165,7 +165,7 @@ abstract contract PlainRelayedExit is RelayedWithdrawal {
           messageLeafIndex: messageLeafIndex,
           proof: proof,
           teeSignature: _signTee(
-            teePk, _unprocessedDepositRefundFinalDigest(p, messageHash, messageLeafIndex, siloedNullifier)
+            teePk, _unprocessedDepositRefundSignedMessage(p, messageHash, messageLeafIndex, siloedNullifier)
           )
         }))
     );

@@ -44,6 +44,7 @@ remappings = [
   "@nitro-validator/=../../../vendor/oxide/l1-contracts/.deps/nitro-validator/src/",
   "@solarity/libs/=../../../vendor/oxide/l1-contracts/.deps/solidity-lib/contracts/libs/",
   # The test fixtures Oxide keeps.
+  "@test/fixtures/LmsTestSigner.sol=../../../vendor/oxide/l1-contracts/test/fixtures/LmsTestSigner.sol",
   "@test/fixtures/MockCertManager.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockCertManager.sol",
   "@test/fixtures/MockInbox.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockInbox.sol",
   "@test/fixtures/MockNitroValidator.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockNitroValidator.sol",

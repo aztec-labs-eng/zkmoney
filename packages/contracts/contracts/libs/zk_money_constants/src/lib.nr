@@ -13,6 +13,11 @@ pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 
+// secp256k1 group order, split big-endian into two u128 limbs.
+// n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
+pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
+pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
+
 // secp256k1 base field prime, split big-endian into two u128 limbs.
 // p = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;

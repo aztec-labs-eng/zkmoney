@@ -1,12 +1,10 @@
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import { MockNitroValidatorAbi, TeeRegistryAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { fetchUnverifiedAttestation } from "@oxide/oxide-client/enclave_transport.js"
 import { getContract } from "viem"
-import { publicKeyToAddress } from "viem/accounts"
 
 export interface RegisterLiveEnclaveParams {
   enclaveUrl: string
@@ -27,14 +25,11 @@ export interface RegisterLiveEnclaveParams {
 export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Promise<void> {
   const { teeRegistry, l1Client } = params
   const { attestation, userData } = await fetchUnverifiedAttestation(params.enclaveUrl)
-  const coordinates = [userData.publicKeyX, userData.publicKeyY].map((c) =>
-    c.toBuffer().toString("hex"),
-  )
-  const tee = EthAddress.fromString(publicKeyToAddress(`0x04${coordinates.join("")}`))
+  const teeId = userData.publicKey.teeId()
 
-  if (await teeRegistry.isTeeRegistered(tee)) {
+  if (await teeRegistry.isTeeRegistered(teeId)) {
     console.log(
-      `Enclave ${tee.toString()} is already registered on TeeRegistry ${teeRegistry.address}.`,
+      `Enclave ${teeId.toString()} is already registered on TeeRegistry ${teeRegistry.address}.`,
     )
   } else {
     // L1 block time, not wall-clock time: the harness can warp Anvil ahead, and the registry checks
@@ -56,14 +51,12 @@ export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Pr
     await teeRegistry.registerTee(
       attestation,
       Buffer.alloc(0),
-      userData.publicKeyX,
-      userData.publicKeyY,
-      userData.encPubKeyX,
-      userData.encPubKeyY,
+      userData.publicKey,
+      userData.encryptionPublicKey.hash(),
       { waitForReceipt: true },
     )
   }
 
-  const { messageKey } = await teeRegistry.getRegistrationMessage(tee)
+  const { messageKey } = await teeRegistry.getRegistrationMessage(teeId)
   await waitForSandboxL1ToL2Message(params.node, messageKey, { timeoutSeconds: 5 * 60 })
 }

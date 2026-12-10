@@ -73,7 +73,6 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     _dealDai(holderRelayer, 1);
     deal(address(SUSDS), holderRelayer, 1);
     deal(address(STEAKUSDC), holderRelayer, 1);
-    teeSigner = TEST_TEE_SIGNER;
     teePk = TEST_TEE_PK;
     _registerSigner();
 

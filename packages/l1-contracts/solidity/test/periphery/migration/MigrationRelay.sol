@@ -209,7 +209,7 @@ abstract contract MigrationRelay is OxidePortalBase {
           path: path,
           checkpointNumber: p.checkpointNumber,
           withdrawalId: p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(p))
+          teeSignature: _signTee(teePk, _signedMessage(p))
         }))
     );
   }
@@ -238,7 +238,7 @@ abstract contract MigrationRelay is OxidePortalBase {
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers))
         }))
     );
   }
@@ -264,7 +264,7 @@ abstract contract MigrationRelay is OxidePortalBase {
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers))
         }))
     );
   }
@@ -293,7 +293,7 @@ abstract contract MigrationRelay is OxidePortalBase {
           messageLeafIndex: messageLeafIndex,
           proof: proof,
           teeSignature: _signTee(
-            teePk, _unprocessedDepositRefundFinalDigest(p, messageHash, messageLeafIndex, siloedNullifier)
+            teePk, _unprocessedDepositRefundSignedMessage(p, messageHash, messageLeafIndex, siloedNullifier)
           )
         }))
     );

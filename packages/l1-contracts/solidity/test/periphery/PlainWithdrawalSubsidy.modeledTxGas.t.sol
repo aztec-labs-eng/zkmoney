@@ -183,7 +183,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           path: path,
           checkpointNumber: p.checkpointNumber,
           withdrawalId: p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(p))
+          teeSignature: _signTee(teePk, _signedMessage(p))
         }))
     );
     return _chainCostOfPortalCall(callData, recipient);
@@ -213,7 +213,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers))
         }))
     );
     return _chainCostOfPortalCall(callData, recipient);
@@ -241,7 +241,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           amount: p.amount,
           nullifiers: _oneNullifier(siloedNullifier),
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundSignedMessage(p, siloedNullifier))
         }))
     );
     return _chainCostOfPortalCall(callData, recipient);
@@ -274,7 +274,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           messageLeafIndex: messageLeafIndex,
           proof: proof,
           teeSignature: _signTee(
-            teePk, _unprocessedDepositRefundFinalDigest(p, messageHash, messageLeafIndex, siloedNullifier)
+            teePk, _unprocessedDepositRefundSignedMessage(p, messageHash, messageLeafIndex, siloedNullifier)
           )
         }))
     );

@@ -13,6 +13,8 @@ import {
   assertProvenGasWithinLimits,
   priceDeclaredEffectDeltas,
 } from "../../src/obsidion/stagedExecution.js"
+import { TX_SIGNATURE_FIELDS } from "@oxide/oxide-lib/da_extractors.js"
+
 import { computePublishDaLogEmittedLengths } from "../../src/oxide/token/publishDaLogs.js"
 
 // pnpm test -- test/obsidion-wallet/stagedExecution.test.ts
@@ -24,6 +26,12 @@ import { computePublishDaLogEmittedLengths } from "../../src/oxide/token/publish
 
 /** Items that fit in one publish_da chunk log (`DA_COMPONENT_LOG_PAYLOAD_LENGTH` in da.nr). */
 const ITEMS_PER_LOG = PRIVATE_LOG_CIPHERTEXT_LEN
+
+/** The logs of the tx signature component, which every publish_da emits last. */
+const SIGNATURE_LOGS = Array.from(
+  { length: Math.ceil(TX_SIGNATURE_FIELDS / ITEMS_PER_LOG) },
+  (_, i) => 1 + Math.min(ITEMS_PER_LOG, TX_SIGNATURE_FIELDS - i * ITEMS_PER_LOG),
+)
 
 describe("priceDeclaredEffectDeltas", () => {
   it("prices no deltas as zero gas", () => {
@@ -52,16 +60,17 @@ describe("computePublishDaLogEmittedLengths", () => {
   // Mirrors oxide_token_contract/src/da.nr: every emitted log is
   // [componentDaTag, ...chunk] (the single siloed tag field), so
   // emittedLength = 1 + chunk. Empty components emit NO log; the metadata
-  // component is a single unchunked log of 1 + metadataFields.
+  // component is a single unchunked log of 1 + metadataFields, and the tx
+  // signature component always follows it.
 
-  it("emits only the metadata log when every component is empty", () => {
+  it("emits only the metadata and signature logs when every component is empty", () => {
     const lengths = computePublishDaLogEmittedLengths({
       teeNotes: 0,
       requiredNullifiers: 0,
       withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(lengths).toEqual([6])
+    expect(lengths).toEqual([6, ...SIGNATURE_LOGS])
   })
 
   it("matches the typical transfer shape (2 created notes, 1 required nullifier, no exits)", () => {
@@ -71,7 +80,7 @@ describe("computePublishDaLogEmittedLengths", () => {
       withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(lengths).toEqual([3, 2, 6])
+    expect(lengths).toEqual([3, 2, 6, ...SIGNATURE_LOGS])
   })
 
   it("chunks components at PRIVATE_LOG_CIPHERTEXT_LEN items per log", () => {
@@ -81,7 +90,7 @@ describe("computePublishDaLogEmittedLengths", () => {
       withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(exactlyOneLog).toEqual([1 + ITEMS_PER_LOG, 6])
+    expect(exactlyOneLog).toEqual([1 + ITEMS_PER_LOG, 6, ...SIGNATURE_LOGS])
 
     const oneOverflow = computePublishDaLogEmittedLengths({
       teeNotes: ITEMS_PER_LOG + 1,
@@ -89,7 +98,7 @@ describe("computePublishDaLogEmittedLengths", () => {
       withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(oneOverflow).toEqual([1 + ITEMS_PER_LOG, 2, 6])
+    expect(oneOverflow).toEqual([1 + ITEMS_PER_LOG, 2, 6, ...SIGNATURE_LOGS])
   })
 
   it("conserves items and respects the protocol log-size ceiling for arbitrary counts", () => {
@@ -107,9 +116,9 @@ describe("computePublishDaLogEmittedLengths", () => {
         withdrawalMessageHashes: 0,
         metadataFields: 5,
       })
-      // Component logs come first; drop the trailing metadata log (empty
-      // components emit nothing) to isolate the teeNotes component.
-      const componentLogs = lengths.slice(0, lengths.length - 1)
+      // Component logs come first; drop the trailing metadata and signature
+      // logs (empty components emit nothing) to isolate the teeNotes component.
+      const componentLogs = lengths.slice(0, lengths.length - 1 - SIGNATURE_LOGS.length)
       expect(componentLogs.length).toBe(Math.ceil(n / ITEMS_PER_LOG))
       expect(componentLogs.reduce((acc, len) => acc + (len - 1), 0)).toBe(n)
       for (const len of lengths) {

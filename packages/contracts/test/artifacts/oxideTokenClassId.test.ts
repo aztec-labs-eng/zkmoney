@@ -28,7 +28,7 @@ import { liveInstanceClassId } from "./liveClassId.js"
 // Accepted risk: the unconditional test below proves only that the built artifact derives this id.
 // Nothing in CI compares it against a live deployment, so an artifact that does not match the
 // deployed class reaches a release unless somebody runs the second test by hand.
-const EXPECTED_CLASS_ID = "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949"
+const EXPECTED_CLASS_ID = "0x079b2ac23362eba959d80b68785b6c5504651ec423727b670a1928c67919aa99"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

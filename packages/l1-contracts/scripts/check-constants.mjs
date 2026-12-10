@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fails when a constant in src/periphery/ZkMoneyConstants.sol no longer matches the Oxide constant it copies, in
 // vendor/oxide's noir-projects/oxide_lib/src/constants.nr. Types follow Oxide's Solidity mirror: u<N> is uint<N>, and
-// a Field from sha256_to_field is bytes32.
+// a Field from sha256_to_field is bytes32. The secp256k1 limbs are zk.money's own, so only
+// src/zk_money_constants.test.ts checks them.
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -10,6 +11,8 @@ import { fileURLToPath } from "node:url"
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const COPY = join(PKG, "solidity/src/periphery/ZkMoneyConstants.sol")
 const SOURCE = join(PKG, "../../vendor/oxide/noir-projects/oxide_lib/src/constants.nr")
+
+const OWN = new Set(["K1_N_HI", "K1_N_LO", "K1_P_HI", "K1_P_LO"])
 
 const literal = (text) => BigInt(text.replace(/_/g, ""))
 
@@ -38,7 +41,7 @@ const copies = [
   ...readFileSync(COPY, "utf8").matchAll(
     /(uint\d+|bytes32)\s+internal\s+constant\s+(\w+)\s*=\s*([^;]+);/g,
   ),
-]
+].filter(([, , name]) => !OWN.has(name))
 for (const [, type, name, expr] of copies) {
   const value = literal(
     expr

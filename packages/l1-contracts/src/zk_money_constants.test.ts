@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest"
 const NAMES = [
   "DOM_SEP__STEALTH_K",
   "MAX_NONCE",
+  "K1_N_HI",
+  "K1_N_LO",
   "K1_P_HI",
   "K1_P_LO",
   "MAX_PRIORITY_FEE_WEI",

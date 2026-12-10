@@ -76,7 +76,7 @@ abstract contract SkyHelpers is OxidePortalBase {
         )
       )
     });
-    bytes32 digest = _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, withdrawalId, Hash.sha256ToField(message));
+    bytes memory digest = _teeWithdrawalSignedMessage(DEFAULT_ARCHIVE_ROOT, withdrawalId, Hash.sha256ToField(message));
     args = IOxidePortal.WithdrawArgs({
       content: content,
       userPayload: _userPayload,
@@ -116,7 +116,7 @@ abstract contract SkyHelpers is OxidePortalBase {
       amount: _amount,
       nullifiers: nullifiers,
       proof: hex"c0ffee",
-      teeSignature: _signTee(TEST_TEE_PK, _teeFrozenNotesRefundFinalDigest(publicInputs))
+      teeSignature: _signTee(TEST_TEE_PK, _teeFrozenNotesRefundSignedMessage(publicInputs))
     });
   }
 }

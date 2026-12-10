@@ -137,7 +137,6 @@ describe('buildStablecoinWithdrawal', () => {
       amount: built.amount,
       proverTip: built.proverTip,
       randomness: Fr.random(),
-      withdrawalSignature: { sLo: Fr.ONE, sHi: Fr.ONE, rLo: Fr.ONE, rHi: Fr.ONE },
       userPayload: operation.userPayload,
     });
     expect(targets).toHaveLength(1);
