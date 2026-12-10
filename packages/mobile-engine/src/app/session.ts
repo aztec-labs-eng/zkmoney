@@ -86,7 +86,7 @@ import {
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
-import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
+import { accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -137,7 +137,7 @@ import {
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
-import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
+import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
   PendingDepositsDevice,
@@ -338,8 +338,7 @@ export function mobilePage(
     savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
-    // The app redeems no paylink ticket at sign-up.
-    preparedTicket: absent<PreparedTicket>("paylink ticket"),
+    preparedTicket: createPreparedTicket(page.platform.provers.goldenTicket),
     /** Whether the claim server issues paylink tickets, and on what terms. */
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     /** The phone's ticket keys, which a paylink's signup binds its account in. */

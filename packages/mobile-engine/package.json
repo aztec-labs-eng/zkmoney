@@ -13,6 +13,7 @@
     "test:browser:webkit": "BROWSERS=chromium,webkit node --test 'test/browser/*.browser.mjs'"
   },
   "dependencies": {
+    "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-labs/bb-prover": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",

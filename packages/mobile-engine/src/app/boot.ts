@@ -116,6 +116,7 @@ export async function bootWallet(
       linkOrigin,
       usage: page.usage,
       origin: page.origin,
+      nativeProver: prove !== undefined,
     }),
     {
       network,
