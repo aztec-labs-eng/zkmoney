@@ -1,8 +1,7 @@
 # Publishes which wallet bug reports are fixed. Each ZKM issue completed in the last three days adds
-# the bug report ids it carries to their network's file on zkmoney-public's fixed-bug-reports
-# branch (.github/scripts/publish-fixed-bug-reports.mjs), which the wallet reads. The branch stays
-# apart from zkmoney-public's main. ZKMONEY_PUBLIC_DEPLOY_KEY is the private half of a deploy key
-# with write access on zkmoney-public, and on nothing else.
+# the bug report ids it carries to their network's file on this repository's fixed-bug-reports
+# branch (.github/scripts/publish-fixed-bug-reports.mjs), which the wallet reads. The branch shares
+# no history with main and holds only those files.
 name: Publish fixed bug reports
 
 on:
@@ -22,7 +21,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     timeout-minutes: 5
     permissions:
-      contents: read
+      # Pushes the fixed-bug-reports branch.
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -33,17 +33,9 @@ jobs:
           persist-credentials: false
 
       - name: Check out the published list
-        env:
-          DEPLOY_KEY: ${{ secrets.ZKMONEY_PUBLIC_DEPLOY_KEY }}
         run: |
-          install -m 600 /dev/null "$RUNNER_TEMP/deploy-key"
-          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy-key"
-          # GitHub's published host key (api.github.com/meta), so the push never trusts on first use.
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
-          ssh="ssh -i $RUNNER_TEMP/deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
-          echo "GIT_SSH_COMMAND=$ssh" >> "$GITHUB_ENV"
-          export GIT_SSH_COMMAND="$ssh"
-          repo=git@github.com:aztec-labs-eng/zkmoney-public.git
+          # The repository is public, so reading the branch needs no token.
+          repo="https://github.com/$GITHUB_REPOSITORY.git"
           list="$RUNNER_TEMP/fixed-bug-reports"
           found=0
           git ls-remote --exit-code --heads "$repo" fixed-bug-reports > /dev/null || found=$?
@@ -62,6 +54,9 @@ jobs:
 
       - name: Publish
         working-directory: ${{ runner.temp }}/fixed-bug-reports
+        # Only this step holds the token, so the step that reads Linear never can write.
+        env:
+          TOKEN: ${{ github.token }}
         run: |
           git add staging.json mainnet.json
           if git diff --cached --quiet; then
@@ -69,4 +64,5 @@ jobs:
             exit 0
           fi
           git -c user.name='zk.money bug reports bot' -c user.email='bug-reports-bot@users.noreply.github.com' commit --quiet -m "Publish fixed bug reports"
-          git push --quiet origin HEAD:fixed-bug-reports
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push --quiet origin HEAD:fixed-bug-reports

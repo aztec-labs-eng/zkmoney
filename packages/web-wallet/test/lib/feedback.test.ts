@@ -71,8 +71,8 @@ describe("fixedBugReports", () => {
     await fixedBugReports(demo, Network.MAINNET)(signal)
     // The branch and files the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
     expect(urls).toEqual([
-      "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/staging.json",
-      "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/mainnet.json",
+      "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney/fixed-bug-reports/staging.json",
+      "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney/fixed-bug-reports/mainnet.json",
     ])
   })
 

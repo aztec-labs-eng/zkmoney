@@ -21,7 +21,7 @@ const bugReportNetwork = (network: Network) => (network === Network.MAINNET ? "m
 
 /** Where CI publishes each network's fixed ids (.github/scripts/publish-fixed-bug-reports.mjs). */
 const FIXED_BUG_REPORTS_URL =
-  "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports"
+  "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney/fixed-bug-reports"
 
 /** A random id that names `network`; only the report's email and this device hold it. */
 function mintBugReportId(network: Network): string {

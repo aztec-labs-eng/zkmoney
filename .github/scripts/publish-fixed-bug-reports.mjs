@@ -4,7 +4,7 @@
  * bug-<network>-<24 hex>, that its email brings into a ZKM issue. For each ZKM issue completed in
  * the last three days, this collects the ids in the issue, its comments, and the issues marked as its
  * duplicates, and adds each id to its own network's file in the given directory, a checkout of
- * zkmoney-public's fixed-bug-reports branch. <network>.json maps each fixed id to when its issue
+ * this repository's fixed-bug-reports branch. <network>.json maps each fixed id to when its issue
  * was completed. An id keeps the time it was first published, and one published more than KEEP_DAYS
  * ago is dropped. The wallet reads only its own network's file. Logs counts only, never issue text.
  */
