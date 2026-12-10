@@ -1,6 +1,7 @@
 /** Where the deposit screen and its sheets open, in place of their first step. */
 import type { FundNote } from "../flows/deposit/fundFromWalletTransition"
 import type { CarriedAmount } from "../flows/deposit/depositScreenTransition"
+import type { BridgeInPromptStep } from "../flows/deposit/bridgeInTransition"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { SavedL1Wallet } from "@obsidion/front-core/headless"
 import type { SentDeposit } from "./sentDepositRecord"
@@ -37,8 +38,10 @@ export interface FundStart {
 /** Where the bridge-in sheet opens. */
 export interface BridgeInStart {
   step: "amount" | "progress" | "status"
-  /** The wallet is asked to approve the bridge call. */
+  /** The send is under way. */
   sending?: boolean
+  /** The wallet prompt the send waits on. */
+  prompt?: BridgeInPromptStep
   /** The bridge-in the status step shows: its `bridgeIns` record. */
   sent?: string
 }

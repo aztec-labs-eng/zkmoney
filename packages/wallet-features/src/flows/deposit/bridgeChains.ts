@@ -342,6 +342,22 @@ function rateProbe(inDecimals: number, balance?: bigint) {
   return balance !== undefined && balance > 0n && balance < one ? balance : one
 }
 
+/** A wallet prompt a bridge-in's send asks for. */
+export type BridgePrompt = "switch" | "allow" | "send"
+
+/**
+ * The wallet prompts a bridge-in's send asks for, in order: a switch when the wallet is on another
+ * chain than the origin, one per approval the quote carries, then the bridge call.
+ */
+export function bridgePrompts(
+  walletChain: number | null | undefined,
+  originChain: number,
+  quote: Pick<BridgeInQuote, "txs">,
+): BridgePrompt[] {
+  const allows = quote.txs.slice(0, -1).map((): BridgePrompt => "allow")
+  return [...(walletChain === originChain ? [] : ["switch" as const]), ...allows, "send"]
+}
+
 /**
  * The most a quote charges the wallet. A request pays its exact amount, so the bridge may pull up
  * to its slippage; a deposit sends its quote's input exactly.

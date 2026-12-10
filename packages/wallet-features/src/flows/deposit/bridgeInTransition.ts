@@ -2,7 +2,7 @@
 import type { Address } from "viem"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type { BridgeInQuote, BridgeInQuoteRequest } from "@obsidion/front-core/headless"
-import { bridgeBelowFee } from "./bridgeChains"
+import { bridgeBelowFee, type BridgePrompt } from "./bridgeChains"
 import type { BridgeInStart } from "../../deposit/depositStart"
 
 export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"
@@ -13,6 +13,13 @@ export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"
  * reported.
  */
 export type BridgeInFailure = "unreachable" | "capacity" | "fee-changed" | "stopped"
+
+/** The wallet prompt a send waits on, and where it falls among the send's prompts. */
+export interface BridgeInPromptStep {
+  step: BridgePrompt
+  at: number
+  of: number
+}
 
 /** What was typed, and in which field: the other follows from the quote. MAX sticks until edited. */
 export interface BridgeInAmount {
@@ -51,8 +58,10 @@ export interface BridgeInState {
   /** The send's fresh quote came back worse than the review: the review shows it instead. */
   repriced: boolean
   reviewing: boolean
-  /** The wallet is asked to approve the bridge call. */
+  /** The send is under way, from its checks to the bridge call. */
   sending: boolean
+  /** The wallet prompt the send waits on now. */
+  prompt?: BridgeInPromptStep
   /** The depositor a send started from, kept once bridged, whatever the wallet switches to. */
   sentFrom?: Address
   /** The bridge-in this sheet sent: its `bridgeIns` record. */
@@ -73,6 +82,8 @@ export type BridgeInEvent =
   /** The review's quote: the review opens where it fits the balance. */
   | { type: "reviewed"; key: string; origin: string; quote: BridgeInQuote; fits: boolean }
   | { type: "sending"; from: Address }
+  /** The send asks the wallet for its next prompt. */
+  | { type: "prompt"; prompt: BridgeInPromptStep }
   /** The send's fresh quote is worse than the review: the review shows it. */
   | { type: "repriced"; key: string; quote: BridgeInQuote }
   | { type: "sent"; id: string }
@@ -106,6 +117,7 @@ export function bridgeInStart(
     repriced: false,
     reviewing: false,
     sending: start?.sending ?? false,
+    prompt: start?.prompt,
     sent: start?.sent,
   }
 }
@@ -147,17 +159,27 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
         step: e.fits ? "progress" : s.step,
       }
     case "sending":
-      return { ...s, sending: true, sentFrom: e.from, repriced: false, failure: undefined }
+      return {
+        ...s,
+        sending: true,
+        prompt: undefined,
+        sentFrom: e.from,
+        repriced: false,
+        failure: undefined,
+      }
+    case "prompt":
+      return s.sending ? { ...s, prompt: e.prompt } : s
     case "repriced":
       return { ...s, quote: { key: e.key, answer: e.quote }, repriced: true }
     case "sent":
-      return { ...s, sent: e.id, step: "status" }
+      return { ...s, sent: e.id, step: "status", prompt: undefined }
     case "stopped":
       // Never bridged: the wallet the sheet sends from is the connected one again. Changed
       // capacity is reviewed on the amount step.
       return {
         ...s,
         sending: false,
+        prompt: undefined,
         failure: e.failure,
         sentFrom: s.sent ? s.sentFrom : undefined,
         ...(e.failure === "capacity" && !s.sent && { step: "amount" }),

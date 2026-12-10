@@ -3,7 +3,7 @@
  * flow on fakes, no wallet, address or funds needed. This module fakes the connected wallet, the
  * saved wallets, the bridge quotes and origin reads, and seeds each view's records and start.
  */
-import { parseUnits, type Address, type Hex } from "viem"
+import { encodeFunctionData, erc20Abi, parseUnits, type Address, type Hex } from "viem"
 import type {
   BridgeInProvider,
   BridgeInQuote,
@@ -27,6 +27,7 @@ import {
 } from "@obsidion/front-core"
 import type { DepositFlowStep } from "@obsidion/wallet-features/deposit/depositStart"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import type { BridgeInPromptStep } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
 /** The demo's deposit address: every mocked deposit pays it. */
@@ -59,6 +60,7 @@ type AddressPhase =
 interface BridgeDef {
   step: "amount" | "progress" | "status"
   sending?: boolean
+  prompt?: BridgeInPromptStep
   status?: BridgeStatus
   /** The deposit the bridge paid is in the private funds. */
   landed?: boolean
@@ -185,6 +187,7 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   "bridging-approving": bridge({
     step: "progress",
     sending: true,
+    prompt: { step: "allow", at: 2, of: 3 },
   }),
   "bridging-failed": bridge({ step: "progress" }),
   "bridging": bridge({
@@ -247,7 +250,10 @@ export function mockBridgeRecord(
   }
 }
 
-/** Quotes at 0.1% with each token's decimals; never sees a bridge call, so nothing fills. */
+/**
+ * Quotes at 0.1% with each token's decimals, an approval ahead of the bridge call as Across asks
+ * for one. Its status never reads a fill, so nothing fills.
+ */
 export function mockBridgeIn(
   config: Pick<WebWalletConfig, "features">,
   now: () => number,
@@ -274,7 +280,18 @@ export function mockBridgeIn(
         fee,
         fillSeconds: 420,
         expiresAt: now() + 5 * 60_000,
-        txs: [],
+        txs: [
+          {
+            chainId: request.originChainId,
+            to: request.inputToken,
+            data: encodeFunctionData({
+              abi: erc20Abi,
+              functionName: "approve",
+              args: [request.inputToken, inputAmount],
+            }),
+          },
+          { chainId: request.originChainId, to: request.inputToken, data: "0x" },
+        ],
       }
     },
     status: async () => undefined,
@@ -460,7 +477,12 @@ export function depositMock(
         amount: def.amount === undefined ? undefined : { amount: def.amount, side: "from" },
         fund: def.fund,
         sent: def.sent && sent,
-        bridge: bridgeIn && { step: bridgeIn.step, sending: bridgeIn.sending, sent: bridgeSent },
+        bridge: bridgeIn && {
+          step: bridgeIn.step,
+          sending: bridgeIn.sending,
+          prompt: bridgeIn.prompt,
+          sent: bridgeSent,
+        },
         switching: def.switching,
       }
       return { deposit: start }

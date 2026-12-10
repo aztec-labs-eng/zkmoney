@@ -93,7 +93,7 @@ const DEPOSIT_MOCKS = {
   "deposit-recoverable": { group: SEND, about: "Recoverable deposit: detail sheet with Recover" },
   "bridge-in": { group: BRIDGE, about: "Amount: 500 USDC on Base" },
   "bridge-review": { group: BRIDGE, about: "Review before approving" },
-  "bridging-approving": { group: BRIDGE, about: "Approve the bridge in your wallet" },
+  "bridging-approving": { group: BRIDGE, about: "The wallet asks to allow USDC, 2 of 3" },
   "bridging-failed": {
     group: BRIDGE,
     about: "The bridge call failed: error over the review",

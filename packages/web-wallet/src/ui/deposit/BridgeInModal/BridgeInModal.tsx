@@ -34,6 +34,7 @@ import {
   bridgeInputFor,
   bridgeReceived,
   bridgeLanding,
+  bridgePrompts,
   bridgeRefusedFee,
   bridgeSize,
   bridgeUsdValue,
@@ -59,6 +60,8 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import {
   bridgeInFees,
+  bridgePromptLine,
+  bridgePromptsLine,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
@@ -193,6 +196,7 @@ export function BridgeInModal({
     ),
   )
   const s = useStore(flow.state)
+  const walletChain = useStore(page.l1Wallet.view, (view) => view.chainId)
   const { step, sending, sentFrom, repriced, reviewing } = s
   // A flow above the sheet picks the origin; else the sheet's own pickers do.
   const chainId = picked?.chainId ?? s.chain
@@ -468,6 +472,12 @@ export function BridgeInModal({
     )
   }
   const chainName = route?.chain.name ?? ""
+  // What the wallet will ask for, from the review's quote and the chain the wallet is on now.
+  const promptNames = { network: chainName, coin: originLabel }
+  const promptsLine =
+    quote && route
+      ? bridgePromptsLine(bridgePrompts(walletChain, route.chain.chainId, quote), promptNames)
+      : undefined
   const from = account
     ? fmt(copy.from, { wallet: walletName, address: shortL1Addr(account) })
     : copy.noWallet
@@ -698,10 +708,15 @@ export function BridgeInModal({
         hops: [chainName, brandCopy.name],
         arrivesInMinutes: Math.max(1, Math.ceil(quote.fillSeconds / 60) + (depositMinutes ?? 0)),
       }}
-      callout={sending ? copy.approve : undefined}
+      callout={s.prompt && bridgePromptLine(s.prompt, promptNames)}
       notices={
         <>
           {limitNotice()}
+          {!s.prompt && promptsLine && (
+            <p className="ww-deposit-sheet__note" data-testid="bridge-in-prompts">
+              {promptsLine}
+            </p>
+          )}
           {repriced && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-repriced">
               {copy.progress.repriced}

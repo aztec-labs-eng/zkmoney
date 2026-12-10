@@ -559,6 +559,48 @@ describe("a quote that pulls more after the approval, within 1% of the review", 
   })
 })
 
+describe("the wallet prompts a send names", () => {
+  /** Each prompt the sheet showed while sending, in order. */
+  const named = (w: World) => {
+    const seen: string[] = []
+    w.flow.state.subscribe(() => {
+      const p = w.flow.state.get().prompt
+      const line = p && `${p.step} ${p.at}/${p.of}`
+      if (line && seen.at(-1) !== line) seen.push(line)
+    })
+    return seen
+  }
+  /** A quote with no approval: the wallet already allows what it pulls. */
+  const bare = async (r: BridgeInQuoteRequest) => {
+    const quote = await priced(r)
+    return { ...quote, txs: quote.txs.slice(-1) }
+  }
+
+  it.each([
+    ["a switch, an approval and the send", 1, priced, ["switch 1/3", "allow 2/3", "send 3/3"]],
+    ["an approval and the send", 8453, priced, ["allow 1/2", "send 2/2"]],
+    ["a switch and the send", 1, bare, ["switch 1/2", "send 2/2"]],
+    ["the send alone", 8453, bare, ["send 1/1"]],
+  ] as const)("names %s", async (_, chainId, quote, steps) => {
+    provider = vi.fn(quote)
+    const w = world()
+    w.view.set({ ...w.view.get(), chainId })
+    const seen = named(w)
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(seen).toEqual(steps)
+    expect(w.flow.state.get()).toMatchObject({ step: "status", prompt: undefined })
+  })
+
+  it("skips an approval the send's quote no longer needs, and counts without it", async () => {
+    provider = vi.fn(bare).mockImplementationOnce(priced)
+    const w = world()
+    const seen = named(w)
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(seen).toEqual(["send 1/1"])
+    expect(calls()).toEqual(["0xb0"])
+  })
+})
+
 describe("a send that stops before the bridge call", () => {
   it("says the bridge didn't start when the quote after the approval fails", async () => {
     const w = world()
