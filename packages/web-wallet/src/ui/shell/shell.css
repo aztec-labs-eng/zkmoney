@@ -1269,10 +1269,6 @@
   height: 168px;
   margin-bottom: 12px;
 }
-.ww-modal.ww-verify > .ww-verify__badge {
-  width: 141px;
-  height: 141px;
-}
 .ww-verify__lede,
 .ww-verify__body {
   margin: 8px 0 32px;
@@ -1485,19 +1481,6 @@
 }
 .ww-modal.ww-verify .ww-invite__error {
   margin: 12px 0 0;
-}
-.zkm-btn-reset.ww-verify__link {
-  width: auto;
-  margin-top: 24px;
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.ww-modal.ww-verify--result > .ww-verify__link {
-  margin-top: 0;
 }
 .zkm-btn-reset.ww-verify__pill {
   width: auto;

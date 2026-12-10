@@ -5,17 +5,8 @@ export default {
     "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds.",
   close: "Close",
   confirmed: {
-    title: "Welcome back",
-    bodyTag: "This wallet had a zk.money account. @{tag} is free for you.",
-    body: "This wallet had a zk.money account. Your own tag is free: pick the name people pay you at.",
     claimTag: "Claim @{tag} for free",
     choose: "Choose my tag",
-    keepRandom: "Keep a random tag instead",
-  },
-  // A check that earned only a paylink: its tag waiver was spent before, or its tag is held already.
-  linked: {
-    title: "Welcome back",
-    body: "Your $10 is ready to claim.",
   },
   claimed: {
     title: "This address has already been claimed",
@@ -61,5 +52,4 @@ export default {
   or: "or",
   signing: "Confirm in your wallet…",
   sign: "Sign to verify",
-  pickInstead: "Don’t have it anymore? Pick a tag instead",
 } as const
