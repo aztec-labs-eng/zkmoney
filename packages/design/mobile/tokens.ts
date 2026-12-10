@@ -71,6 +71,10 @@ function palette(theme: Theme, background: Background) {
       chip: control,
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
+      toast: design["text-strong"],
+      /** A toast's words and check, in the page's color. */
+      toastText: page,
       divider: control,
       overlay: design["surface-scrim"],
       /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
@@ -201,7 +205,7 @@ export const size = {
   /** The disc leading an activity row, and the badge on its corner. */
   rowMark: 40,
   rowBadge: 22,
-  /** The mark leading an option, such as Send a paylink. */
+  /** The mark leading an option, such as Send's Paylink. */
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
