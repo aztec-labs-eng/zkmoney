@@ -35,7 +35,7 @@
       "strokeWidth": 2,
       "text": "Journal: one edit across two devices",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 2098067121,
       "verticalAlign": "top"
@@ -67,7 +67,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "dotted",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1190723538
     },
@@ -103,7 +103,7 @@
       "strokeWidth": 2,
       "text": "Device A",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 361309927,
       "verticalAlign": "top"
@@ -135,7 +135,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "dotted",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 725783254
     },
@@ -171,7 +171,7 @@
       "strokeWidth": 2,
       "text": "Chain",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 640370965,
       "verticalAlign": "top"
@@ -203,7 +203,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "dotted",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1585004607
     },
@@ -239,7 +239,7 @@
       "strokeWidth": 2,
       "text": "Device B",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1631079018,
       "verticalAlign": "top"
@@ -277,7 +277,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1237817617
     },
@@ -314,7 +314,7 @@
       "strokeColor": "#f08c00",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 507217291
     },
@@ -351,7 +351,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1614172119
     },
@@ -388,7 +388,7 @@
       "strokeColor": "#9c36b5",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1377067881
     },
@@ -425,7 +425,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 366009924
     },
@@ -462,7 +462,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1904850055
     },
@@ -493,7 +493,7 @@
       "strokeColor": "#868e96",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1184418158
     },
@@ -529,7 +529,7 @@
       "strokeWidth": 2,
       "text": "Rules",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 186803929,
       "verticalAlign": "top"
@@ -566,7 +566,7 @@
       "strokeWidth": 2,
       "text": "- A device reads the newest edit of an entry, staged or synced.\n- flush sends an edit only while its staged copy is the newest and no synced copy exists.\n- A reorg removes the log and its synced edits. The staged edit stays, so the next flush sends it again.",
       "textAlign": "left",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 947770173,
       "verticalAlign": "top"
@@ -613,7 +613,7 @@
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 985619003
     },
@@ -649,7 +649,7 @@
       "strokeWidth": 2,
       "text": "stages",
       "textAlign": "left",
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 372631316,
       "verticalAlign": "top"
@@ -696,7 +696,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1752799551
     },
@@ -732,7 +732,7 @@
       "strokeWidth": 2,
       "text": "flush, the only tx",
       "textAlign": "left",
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1895097494,
       "verticalAlign": "top"
@@ -779,7 +779,7 @@
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 2144869917
     },
@@ -815,7 +815,7 @@
       "strokeWidth": 2,
       "text": "sync",
       "textAlign": "left",
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 844009346,
       "verticalAlign": "top"
@@ -862,7 +862,7 @@
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1831721100
     },
@@ -898,7 +898,7 @@
       "strokeWidth": 2,
       "text": "sync",
       "textAlign": "left",
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 130500855,
       "verticalAlign": "top"
@@ -945,7 +945,7 @@
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1855921634
     },
@@ -981,7 +981,7 @@
       "strokeWidth": 2,
       "text": "read",
       "textAlign": "left",
-      "updated": 1796863112621,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1087356811,
       "verticalAlign": "top"
@@ -1018,7 +1018,7 @@
       "strokeWidth": 1,
       "text": "set / delete\nutility call, free",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 2115701150,
       "verticalAlign": "middle"
@@ -1055,7 +1055,7 @@
       "strokeWidth": 1,
       "text": "staged edit\nkept after the flush",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1599531494,
       "verticalAlign": "middle"
@@ -1083,16 +1083,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "synced edit\nremoved with its block",
+      "originalText": "synced edit\nremoved on a reorg",
       "roughness": 1,
       "roundness": null,
       "seed": 1774544200,
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 1,
-      "text": "synced edit\nremoved with its block",
+      "text": "synced edit\nremoved on a reorg",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 516488530,
       "verticalAlign": "middle"
@@ -1129,7 +1129,7 @@
       "strokeWidth": 1,
       "text": "private log\nto the account itself",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1828517936,
       "verticalAlign": "middle"
@@ -1157,16 +1157,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "synced edit\nremoved with its block",
+      "originalText": "synced edit\nremoved on a reorg",
       "roughness": 1,
       "roundness": null,
       "seed": 2082683813,
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 1,
-      "text": "synced edit\nremoved with its block",
+      "text": "synced edit\nremoved on a reorg",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1780743575,
       "verticalAlign": "middle"
@@ -1203,7 +1203,7 @@
       "strokeWidth": 1,
       "text": "get / get_page\nutility call, free",
       "textAlign": "center",
-      "updated": 1796863112620,
+      "updated": 1796863472889,
       "version": 1,
       "versionNonce": 1725509632,
       "verticalAlign": "middle"
