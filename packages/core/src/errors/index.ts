@@ -489,6 +489,8 @@ export type ErrorCode =
   | "registration.nameConfirmed"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
+  /** The link was claimed or refunded, so its ticket can't waive the tag price. */
+  | "registration.ticketLinkSpent"
   | "registration.restartWrongWallet"
   | "registration.earnedSameAddress"
   /** A link's claim can't fund the registration: the link holds less than it burns. */

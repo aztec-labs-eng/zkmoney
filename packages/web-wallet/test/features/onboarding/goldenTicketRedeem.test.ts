@@ -11,7 +11,6 @@ import {
   deriveBootstrapKey,
   WalletError,
 } from "@obsidion/front-core"
-import { GoldenTicketLinkSpentError } from "@obsidion/sdk"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const h = vi.hoisted(() => ({
@@ -206,7 +205,7 @@ describe("redeemGoldenTicketForLink", () => {
     it("spends no ticket on a prepared note the link spent since, and reads it again on the retry", async () => {
       const wallet = walletAt({ block: 5 })
       prewarmGoldenTicket(prepared, { wallet, contractService: {} as never }, "frag")
-      const spent = new GoldenTicketLinkSpentError(6)
+      const spent = new WalletError("registration.ticketLinkSpent", "escrow spent in block 6")
       h.settled.mockRejectedValueOnce(spent)
       await expect(redeem(wallet)).rejects.toBe(spent)
       expect(h.settled).toHaveBeenCalledWith(
@@ -230,9 +229,9 @@ describe("redeemGoldenTicketForLink", () => {
         return { proof: new Uint8Array([1, 2]), publicInputs: [] }
       })
       h.unspent.mockImplementation(async () => {
-        if (proved) throw new GoldenTicketLinkSpentError(6)
+        if (proved) throw new WalletError("registration.ticketLinkSpent", "escrow spent in block 6")
       })
-      await expect(redeem()).rejects.toBeInstanceOf(GoldenTicketLinkSpentError)
+      await expect(redeem()).rejects.toMatchObject({ code: "registration.ticketLinkSpent" })
       expect(h.redeem).not.toHaveBeenCalled()
     })
 

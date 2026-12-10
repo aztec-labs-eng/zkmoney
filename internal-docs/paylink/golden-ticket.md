@@ -149,8 +149,8 @@ paylink escrow redeploy, since a new utility changes the class id and therefore 
 and the circuit's class-id inputs. The escrow never nullifies its note, so the PXE still lists it
 after a claim or refund. The witness read, the prepared note's re-check
 (`assertGoldenTicketNoteSettled`) and a last read after the proof (`assertGoldenTicketLinkUnspent`)
-each look up the escrow's spend marker in the nullifier tree, and throw `GoldenTicketLinkSpentError`
-(not retryable) once it is there.
+each look up the escrow's spend marker in the nullifier tree, and throw the `WalletError`
+`registration.ticketLinkSpent` (not retryable) once it is there.
 
 ### 4.4 Account-service
 

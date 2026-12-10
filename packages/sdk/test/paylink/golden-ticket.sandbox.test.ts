@@ -23,7 +23,6 @@ import {
   assertGoldenTicketLinkUnspent,
   assertGoldenTicketNoteSettled,
   buildGoldenTicketWitness,
-  GoldenTicketLinkSpentError,
   GoldenTicketWitnessError,
   goldenTicketNullifier,
   goldenTicketPublicInputVector,
@@ -320,8 +319,10 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
         await refusal(prepareGoldenTicketWitness(deps, link)),
         await refusal(assertGoldenTicketLinkUnspent(deps, link)),
       ]) {
-        expect(failure).toBeInstanceOf(GoldenTicketLinkSpentError)
-        expect(failure).toMatchObject({ spentAt })
+        expect(failure).toMatchObject({
+          code: "registration.ticketLinkSpent",
+          detail: `escrow spent in block ${spentAt}`,
+        })
       }
     },
     TIMEOUT * 3,

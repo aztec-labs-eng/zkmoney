@@ -50,7 +50,10 @@ import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/us
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import {
+  isTicketLinkSpent,
+  type SignupStage,
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
@@ -1061,6 +1064,12 @@ export function OnboardingScreen({
           onClaim={() => void flow.claimTagStep()}
           onCancel={() => flow.cancelModalOp(gateState.kind !== "idle")}
           onClose={flow.closeToInvite}
+          // The link was claimed or refunded: its page shows which, and a retry can't pass.
+          {...(onExit &&
+            s.modalError?.kind === "claim" &&
+            isTicketLinkSpent(s.modalError.error) && {
+              instead: { title: copy.viewPaylink, onClick: onExit },
+            })}
         />
       )}
       {step === "pending" && pendingHeld && (

@@ -13,6 +13,7 @@ import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
 import type { NoteDao } from "@aztec-labs/stdlib/note"
 import { type ContractName, type ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { DOM_SEP__GOLDEN_TICKET } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PaylinkParams } from "./PaylinkService.js"
 import { LINK_CLASS_REFUSAL } from "./link/paylinkInlineCodec.js"
@@ -35,21 +36,15 @@ export class GoldenTicketWitnessError extends Error {
 }
 
 /**
- * A claim or refund spent the link's escrow, so its note no longer backs a ticket. The note stays
- * under every later root, where a proof still verifies, so only the escrow's spend marker shows
- * this. Nothing was redeemed, and a retry finds the same spend.
+ * Throws `registration.ticketLinkSpent` once a claim or refund spent the escrow, so its note no
+ * longer backs a ticket. The note stays under every later root, where a proof still verifies, so
+ * only the escrow's spend marker shows this. Nothing was redeemed, and a retry finds the same
+ * spend.
  */
-export class GoldenTicketLinkSpentError extends Error {
-  constructor(readonly spentAt: number) {
-    super(`The link was claimed or refunded in block ${spentAt}. Its note can't back a ticket.`)
-    this.name = "GoldenTicketLinkSpentError"
-  }
-}
-
-/** Throws `GoldenTicketLinkSpentError` once a claim or refund spent the escrow. */
 async function assertEscrowUnspent(deps: GoldenTicketDeps, escrow: AztecAddress): Promise<void> {
   const spentAt = await escrowSpentAt(deps.wallet.node, escrow)
-  if (spentAt !== undefined) throw new GoldenTicketLinkSpentError(spentAt)
+  if (spentAt !== undefined)
+    throw new WalletError("registration.ticketLinkSpent", `escrow spent in block ${spentAt}`)
 }
 
 export interface GoldenTicketDeps {
@@ -169,7 +164,7 @@ export interface PreparedGoldenTicketWitness {
  * Rebuild the escrow in this PXE, read its settled paylink note, and fetch the note's membership
  * path under the block's note-tree root. `blockNumber` defaults to the node's latest block. Throws
  * `GoldenTicketWitnessError` while the chain disagrees with the PXE, and
- * `GoldenTicketLinkSpentError` once a claim or refund spent the escrow.
+ * `registration.ticketLinkSpent` once a claim or refund spent the escrow.
  */
 export async function prepareGoldenTicketWitness(
   deps: GoldenTicketDeps,
@@ -247,10 +242,10 @@ export async function prepareGoldenTicketWitness(
 
 /**
  * Throws unless the prepared note is still the escrow's settled note and the escrow is unspent:
- * `GoldenTicketWitnessError` when this wallet no longer sees the note, `GoldenTicketLinkSpentError`
- * once a claim or refund spent the escrow. A link claimed or cancelled since keeps its note under
- * the prepared root, where a proof still verifies, so a redeem checks this before it spends the
- * ticket.
+ * `GoldenTicketWitnessError` when this wallet no longer sees the note,
+ * `registration.ticketLinkSpent` once a claim or refund spent the escrow. A link claimed or
+ * cancelled since keeps its note under the prepared root, where a proof still verifies, so a
+ * redeem checks this before it spends the ticket.
  */
 export async function assertGoldenTicketNoteSettled(
   deps: GoldenTicketDeps,
@@ -271,9 +266,9 @@ export async function assertGoldenTicketNoteSettled(
 }
 
 /**
- * Throws `GoldenTicketLinkSpentError` once a claim or refund spent the link's escrow. A redeem runs
- * it after the proof, the last read before its POST, so a spend that lands while the proof runs
- * stops the POST too.
+ * Throws `registration.ticketLinkSpent` once a claim or refund spent the link's escrow. A redeem
+ * runs it after the proof, the last read before its POST, so a spend that lands while the proof
+ * runs stops the POST too.
  */
 export async function assertGoldenTicketLinkUnspent(
   deps: GoldenTicketDeps,
