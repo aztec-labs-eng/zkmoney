@@ -76,7 +76,6 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "connect.unreadable": "Couldn't read this code",
-  // Proposed copy, pending review.
   "connect.unchecked": "We couldn't check this code right now.",
   "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
@@ -110,7 +109,6 @@ export default {
     "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
-  // Proposed copy, pending review.
   "deposit.holdNotDurable":
     "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
@@ -395,7 +393,6 @@ export const titles = {
   "backupPasskey.linkWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
   "passkey.tabWedged": "Passkey request still open",
-  // Proposed copy, pending review.
   "connect.unchecked": "Contact not added",
 } as const
 
