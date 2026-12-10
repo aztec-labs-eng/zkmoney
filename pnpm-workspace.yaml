@@ -10,6 +10,7 @@ packages:
   - packages/sdk
   - packages/front-core
   - packages/wallet-features
+  - packages/kohaku-plugin
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5
   - packages/backend

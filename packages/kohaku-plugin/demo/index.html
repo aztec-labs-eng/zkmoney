@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>zk.money in a Kohaku wallet</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>zk.money in a Kohaku wallet</h1>
+      <p>Aztec testnet and Sepolia. The plugin runs in this page through a Kohaku host.</p>
+    </header>
+    <main>
+      <section class="double">
+        <h2>Account</h2>
+        <dl>
+          <dt>Aztec address</dt>
+          <dd id="account">Not open</dd>
+          <dt>Keys</dt>
+          <dd id="keys">Kohaku keystore, m/31339'/1'/0'</dd>
+          <dt>Network fee</dt>
+          <dd>Paid by Aztec's SponsoredFPC</dd>
+          <dt>Test wallet on Sepolia</dt>
+          <dd id="wallet">…</dd>
+        </dl>
+        <button id="open">Open account</button>
+      </section>
+      <section>
+        <h2>Balance</h2>
+        <p class="figure" id="balance">–</p>
+        <button id="refresh" disabled>Refresh</button>
+      </section>
+      <section>
+        <h2>Deposit</h2>
+        <p>
+          The plugin announces a deposit address of this account. The test wallet sends TST to it on
+          Sepolia, and Oxide's relayer moves it into the account.
+        </p>
+        <label>Amount (TST) <input id="deposit-amount" value="2" inputmode="decimal" /></label>
+        <button id="deposit" disabled>Deposit</button>
+      </section>
+      <section>
+        <h2>Send</h2>
+        <p>
+          A private transfer to an Aztec address or a zk.money name. The plugin proves it on this
+          device and the TEE co-signs it.
+        </p>
+        <label>Amount (TST) <input id="send-amount" value="0.5" inputmode="decimal" /></label>
+        <label
+          >To <input id="send-to" class="wide-input" placeholder="Aztec address or zk.money name"
+        /></label>
+        <button id="send" disabled>Send</button>
+      </section>
+      <section>
+        <h2>Withdraw</h2>
+        <p>
+          The plugin proves a withdrawal on this device, the TEE co-signs it, and the broadcaster
+          sends it to the Aztec node. Oxide's relayer releases it on Sepolia once its epoch is
+          proven.
+        </p>
+        <label>Amount (TST) <input id="withdraw-amount" value="1" inputmode="decimal" /></label>
+        <button id="withdraw" disabled>Withdraw</button>
+      </section>
+      <section class="wide">
+        <h2>Activity</h2>
+        <ol id="activity"></ol>
+      </section>
+      <section class="wide">
+        <h2>Host</h2>
+        <p>
+          Every request the plugin makes should go through the host. Requests that go around it are
+          counted below.
+        </p>
+        <div class="columns">
+          <div>
+            <h3>Through host.network.fetch</h3>
+            <ul id="through"></ul>
+          </div>
+          <div>
+            <h3>Through host.provider (L1)</h3>
+            <ul id="provider"></ul>
+          </div>
+          <div>
+            <h3>Around the host</h3>
+            <ul id="around"></ul>
+          </div>
+          <div>
+            <h3>host.storage</h3>
+            <ul id="storage"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -88,6 +88,9 @@ export interface LoadTeeSignerOptions {
   timeouts?: Partial<Timeouts>
   /** Attempts (obtain a pin, then send) per operation before giving up. Defaults to 3. */
   maxAttempts?: number
+  /** Sends every request to the fleet. Defaults to the global `fetch`. A host that sends its
+   *  traffic through its own proxy, such as a Kohaku wallet or an OHTTP client, gives its own. */
+  fetch?: typeof fetch
 }
 
 /**
@@ -109,7 +112,7 @@ export interface LoadTeeSignerOptions {
  * @param portalAddress L1 `OxidePortal` contract address (typically sourced
  *                      from `ContractService.getL1Addresses().portal`).
  * @param viemClient    Read-capable viem client targeting the L1 chain.
- * @param opts          Optional timeout / retry overrides.
+ * @param opts          Optional timeout / retry overrides, and the `fetch` for the fleet.
  */
 export async function loadTeeSigner(
   url: string,
@@ -121,6 +124,7 @@ export async function loadTeeSigner(
   return FleetSigner.connect(url, portal, {
     ...(opts?.timeouts ? { timeouts: opts.timeouts } : {}),
     ...(opts?.maxAttempts !== undefined ? { maxAttempts: opts.maxAttempts } : {}),
+    ...(opts?.fetch ? { fetch: opts.fetch } : {}),
   })
 }
 

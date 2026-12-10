@@ -234,6 +234,8 @@ export async function quoteAcrossBridgeOnWithdraw(
     escrowFunding: bigint
     sender: Address
     acrossApiUrl?: string
+    /** Sends the Across API requests. Defaults to the global `fetch`. */
+    acrossFetch?: typeof fetch
   },
 ): Promise<BridgeOutQuote> {
   const funding = {
@@ -242,7 +244,7 @@ export async function quoteAcrossBridgeOnWithdraw(
     proverTip: args.proverTip,
     plainWithdrawalExecutor: { address: EthAddress.ZERO, fee: args.withdrawalFee },
   }
-  const across = { baseUrl: args.acrossApiUrl }
+  const across = { baseUrl: args.acrossApiUrl, fetch: args.acrossFetch }
   // A tip only shrinks the deposit, so the tip-free fee is a ceiling the simulated run can afford.
   const ceiling = await fetchAcrossFees({ ...funding, relayerTip: 0n, route: args.route }, across)
   const simulated = routeEscrowArgs(args.route, {

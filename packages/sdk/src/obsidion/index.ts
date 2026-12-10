@@ -3,6 +3,7 @@ export { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountContractManager.js"
 export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 export { deriveAccountSecretKey } from "./alpha/account/accountSecretKey.js"
+export { accountSpendMetadataResolvers } from "./alpha/account/spendMetadata.js"
 export {
   MAX_ACCOUNT_PASSKEYS,
   alphaPasskeySet,
