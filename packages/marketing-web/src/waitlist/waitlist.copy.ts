@@ -50,6 +50,10 @@ export default {
       title: "Higher limits",
       body: "Room for larger payments as per-payment limits go up.",
     },
+    notifications: {
+      title: "Push notifications",
+      body: "Get notified about every payment, even with the app closed.",
+    },
   },
   closing: {
     title: "Be first in line.",
