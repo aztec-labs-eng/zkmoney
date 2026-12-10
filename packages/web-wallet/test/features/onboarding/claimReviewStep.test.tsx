@@ -57,7 +57,7 @@ vi.mock("../../../src/ui/operations/OperationHandOff/OperationHandOff", async ()
   }
 })
 
-const { ClaimReviewStep } = await import("../../../src/ui/onboarding/steps/ClaimReviewStep")
+const { ClaimReviewStep } = await import("../../../src/ui/onboarding/steps/ClaimReviewStep/ClaimReviewStep")
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

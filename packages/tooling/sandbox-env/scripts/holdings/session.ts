@@ -88,7 +88,7 @@ export async function startSession(parts: SessionParts) {
   const startedAt = now()
   const deps = { db, moves, withdrawals, now, activeSince: () => startedAt }
   const settle = settleMoves({ ...deps, refreshBalance, ports })
-  const replay = replayMoves({ ...deps, ports, milestones, settle })
+  const { task: replay } = replayMoves({ ...deps, ports, milestones, settle })
   const query = queries(clock)
   const token = query<[Address], TokenFacts>("token", { load: (address) => parts.token(address) })
   const runtime = startRuntime([...parts.tasks, settle, replay], {

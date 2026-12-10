@@ -560,6 +560,8 @@ export const errorCatalog = {
     words: copy["backupPasskey.linkWaits"],
   },
   "backupPasskey.upgradeUnfinished": failure,
+  "backupPasskey.savingsMoving": failure,
+  "backupPasskey.savingsUnread": failure,
   "backupPasskey.firstPasskeyRequired": {
     ...failure,
     words: copy["backupPasskey.firstPasskeyRequired"],

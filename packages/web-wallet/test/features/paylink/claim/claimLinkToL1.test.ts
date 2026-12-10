@@ -22,6 +22,7 @@ import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import {
+  dai,
   pendingRecord,
   seedRegistration,
   seedRegistrationRail,
@@ -863,6 +864,38 @@ describe("a claim of a link whose note names its own token", () => {
       expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
     },
   )
+})
+
+describe("a funding claim's registration burn", () => {
+  afterEach(() => {
+    noteRead.note = undefined
+  })
+
+  it("keeps the gross it burns and the return the sweep sends back", async () => {
+    // 0.50 fee over a 0.15 minimum: the address gets 0.65 and sends 0.15 back.
+    const registration = pendingRecord({
+      terms: ticketBoundTerms({ minDeposit: String(dai(0.15)) }),
+    })
+    await seedRegistration(registration)
+    noteRead.note = activeNote(escrowAmount)
+    const d = deps({ getTxReceipt: async () => ({ status: TxStatus.PENDING }) })
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+    })
+    sends.claimSponsoredPaylink.mockRejectedValueOnce(new WalletError("passkey.relatedOrigin"))
+
+    await claimSponsoredLink(d, "frag", undefined, { fundRegistration: true }).catch(() => {})
+
+    const [burn] = withdrawals()
+      .list.get()
+      .records.filter((r) => r.intent === "registration")
+    expect(burn?.returned).toBe(String(dai(0.15)))
+    expect(BigInt(burn!.rawAmount!)).toBeGreaterThan(dai(0.65))
+  })
 })
 
 describe("a claim its link's window refuses", () => {

@@ -651,7 +651,7 @@ describe("openMessaging", () => {
 
     const status = requestBroadcaster({ xmtpClient: messaging.client })!.signalDeclined({
       recipientXmtpAddress: ALICE_XMTP,
-      requestId: "0x1",
+      requestId: `0x${"01".repeat(32)}`,
       networkId: "aztec-dev",
     })
     await vi.advanceTimersByTimeAsync(0)
