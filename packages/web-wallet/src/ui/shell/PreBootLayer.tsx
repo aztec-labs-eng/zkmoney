@@ -89,7 +89,7 @@ function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
   if (!useLandingRate(landingRate).ready) return null
   return (
     <ShellRoot>
-      <InvitationChrome bare landing page={page}>
+      <InvitationChrome bare landing storeBadges={false} page={page}>
         <CreateWalletLanding
           busy={busy}
           landingRate={landingRate}

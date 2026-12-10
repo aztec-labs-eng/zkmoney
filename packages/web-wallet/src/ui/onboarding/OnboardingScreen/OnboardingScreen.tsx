@@ -1331,7 +1331,7 @@ export function OnboardingScreen({
   }
   const landing = freshStart && !draftTag
   return (
-    <InvitationChrome bare={landing} landing={landing} page={rendered.page}>
+    <InvitationChrome bare={landing} landing={landing} storeBadges={!landing} page={rendered.page}>
       {invitation}
       {modals}
       {hold}

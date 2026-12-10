@@ -2083,6 +2083,13 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 24px 16px;
 }
 
+/* The app's store badges, under the centered content and over the canvas like the top bar. */
+.ww-invite__apps {
+  position: relative;
+  z-index: 1;
+  padding: 0 16px 32px;
+}
+
 .ww-invite__content {
   display: flex;
   flex-direction: column;

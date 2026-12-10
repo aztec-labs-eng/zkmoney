@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react"
+import { useStore } from "@obsidion/front-core/react"
+import { AppStoreLinks } from "../parts/AppStoreLinks/AppStoreLinks"
 import { BrandLockup } from "../parts/BrandLockup"
 import { EndpointsModal, customEndpointsLabel } from "../parts/EndpointsModal"
 import { useEndpointsHeld } from "../../session/endpointsHold"
+import { enteredIdentity } from "../../session/account"
 import { useOpenSession } from "../../session/session"
 import type { Session } from "@obsidion/front-core"
 import { usePxeBoot, type BootPage } from "../shell/PxeBoot/PxeBoot"
@@ -13,14 +16,15 @@ type ChromePage = BootPage & Pick<Session["page"], "endpointHolds">
 
 /**
  * Full-bleed invitation frame (ULT-667): the designed gradient canvas, top bar with
- * the wordmark and, off phones, the early-access pill, centered content. The modal steps of
- * the signup flow render over it.
+ * the wordmark and, off phones, the early-access pill, centered content, and the app's store
+ * badges under it while no account is signed in. The modal steps of the signup flow render over it.
  */
 export function InvitationChrome({
   actions,
   bare = false,
   landing = false,
   pill = true,
+  storeBadges = true,
   page,
   children,
 }: {
@@ -32,10 +36,13 @@ export function InvitationChrome({
   landing?: boolean
   /** The early-access pill; off for pages that are not an invitation (the 404). */
   pill?: boolean
+  /** The app's store badges under the content; off for content that carries its own (the landing). */
+  storeBadges?: boolean
   page: ChromePage
   children: ReactNode
 }) {
   const phone = usePhoneLayout()
+  const session = useOpenSession()
   return (
     <div className="ww-invite">
       {landing ? (
@@ -57,7 +64,20 @@ export function InvitationChrome({
         </span>
       </header>
       <div className="ww-invite__center">{children}</div>
+      {storeBadges && session && <SignedOutAppLinks session={session} />}
     </div>
+  )
+}
+
+/** The store badges, once the page knows no account is signed in on this browser. */
+function SignedOutAppLinks({ session }: { session: Session }) {
+  const identity = useStore(session.identity)
+  const { passkeyMap } = useStore(session.device)
+  if (enteredIdentity(identity, passkeyMap, session.page.config.rpId) !== null) return null
+  return (
+    <footer className="ww-invite__apps">
+      <AppStoreLinks />
+    </footer>
   )
 }
 

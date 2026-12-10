@@ -3,8 +3,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  /* Keeps the pinned legal links clear of the form. */
-  padding-block: 40px;
+  /* Keeps the pinned foot clear of the form. */
+  padding-block: 40px 160px;
 }
 @media (min-width: 960px) {
   /* Two halves: the cards centered in the left, the form in the right. */
@@ -13,6 +13,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     justify-items: center;
     box-sizing: border-box;
+    /* The foot sits under the form's half, beside the cards, so only the cards need room. */
+    padding-block: 40px;
   }
   /* Outranks the shared content column in any load order. */
   :global(.ww-invite__content).form {
@@ -35,11 +37,17 @@
   font-size: 16px;
   line-height: 1.5;
 }
-/* Pinned to the page bottom, centered under the form. */
-.legal {
+/* Pinned to the page bottom, centered under the form: the app's store badges over the legal links. */
+.foot {
   position: absolute;
   bottom: 24px;
   align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-24);
+}
+.legal {
   display: flex;
   gap: 26px;
 }
