@@ -284,7 +284,13 @@ export class MetadataMigrationService {
         ...extra,
       } satisfies Plan)
     if (this.fundsOnly || this.separateAsset()) {
-      if (sourceState !== "frozen") throw new Error("Asset recovery requires a frozen source")
+      if (sourceState === "empty") {
+        if (!o.source.fundsOnly || !o.source.observeSubmitted)
+          throw new Error("Asset recovery requires a frozen source")
+        const journal = await o.source.observeSubmitted(false)
+        if (journal === "complete") return plan({ recoveryOnly: true })
+        if (journal !== "replan") throw new Error("The source journal still has an unsettled batch")
+      }
       await this.prepareLater(saved, signal, onApproval)
       return plan({ recoveryOnly: true })
     }
@@ -361,7 +367,10 @@ export class MetadataMigrationService {
     if (plan.recoveryOnly) {
       // A funds-only plan may carry empty metadata fields.
       if (
-        plan.sourceState !== "frozen" ||
+        !(
+          plan.sourceState === "frozen" ||
+          (plan.sourceState === "empty" && this.options.source.fundsOnly)
+        ) ||
         plan.recordUpdate ||
         plan.sourceBatch ||
         (plan.intentData ?? "0x") !== "0x"
