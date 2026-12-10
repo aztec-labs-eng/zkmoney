@@ -1,22 +1,13 @@
 import type { EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
 import { View } from "react-native"
-import {
-  Disc,
-  GroupLabel,
-  ListRow,
-  Menu,
-  space,
-  Text,
-  TextButton,
-  themedStyles,
-} from "@obsidion/mobile-ds"
+import { Disc, GroupLabel, ListRow, Menu, space, Text, themedStyles } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
 import { copy as savingsCopy } from "../SavingsScreen/SavingsScreen.copy"
 import { copy } from "./VaultPicker.copy"
 
 /**
- * The vault a move goes through, and under Change the system's menu of every vault it can go
- * through, as the web's move sheet offers them, with the picked one marked. Each shows its name
+ * The vault a move goes through, and under its round button the system's menu of every vault it can
+ * go through, as the web's move sheet offers them, with the picked one marked. Each shows its name
  * and its yearly rate, so the person sees what they pick. The menu floats over the sheet, so
  * nothing in it moves.
  */
@@ -49,7 +40,7 @@ export function VaultPicker({
             })}
           >
             <View style={styles.reach}>
-              <TextButton label={copy.change} icon="chevron-down" />
+              <Disc icon="chevron-down" size={CHANGE} tone="control" />
             </View>
           </Menu>
         </View>
@@ -107,6 +98,8 @@ function VaultWords({
 
 /** The vault's mark, as Savings draws it. */
 const DISC = 40
+/** The menu button's face, which its reach takes to 48 points. */
+const CHANGE = 28
 
 const useStyles = themedStyles(() => ({
   picker: { gap: space[8] },
@@ -114,8 +107,8 @@ const useStyles = themedStyles(() => ({
   words: { flex: 1, flexDirection: "row" },
   choice: { width: "100%", marginRight: "-100%", justifyContent: "center", gap: space[2] },
   unseen: { opacity: 0 },
-  // A menu answers taps on its face alone, so Change's face takes in the reach a TextButton has,
-  // and gives the room back to the row.
-  change: { margin: -space[8] },
-  reach: { padding: space[8] },
+  // A menu answers taps on its face alone, so the button's face takes in its reach, and gives the
+  // room back to the row.
+  change: { margin: -space[10] },
+  reach: { padding: space[10] },
 }))

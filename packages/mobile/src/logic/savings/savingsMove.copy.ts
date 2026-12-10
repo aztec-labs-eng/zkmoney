@@ -63,7 +63,7 @@ export const copy = {
   /** Why a move can't go, one at a time: the amount step shows the first, as the web's sheet does. */
   problem: {
     noTerms: "Money can't move into this vault: its terms aren't available.",
-    overVault: "That's more than this vault holds. Use Change to move from another vault.",
+    overVault: "That's more than this vault holds. Enter a lower amount or pick another vault.",
     overspent: {
       in: "That's more than your Wallet holds.",
       out: "That's more than Savings holds.",

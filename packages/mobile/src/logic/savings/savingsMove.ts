@@ -24,6 +24,14 @@ export interface MoveForm {
 }
 
 /**
+ * The form once the vault changes. Moving out, MAX was the last vault's, so its figure stays as
+ * typed; moving in, MAX is the Wallet's whatever the vault, so it stays on, unlike the web's sheet,
+ * which clears it both ways.
+ */
+export const formOnVault = (direction: MoveDirection, form: MoveForm): MoveForm =>
+  direction === "in" ? form : { ...form, max: false }
+
+/**
  * The page's quote request for the form as it stands, through the vault the person picked. Until
  * they pick one, the page picks it, as the web's does.
  */
@@ -313,6 +321,23 @@ export const quoteSource = (
     balance?.complete,
     lines?.map(({ id, balance, rate, open }) => [id, balance?.atomic, rate, open]),
   ])
+
+/**
+ * What the page's reply to `ask` is kept under, as JSON the quote hook parses back to ask again. A
+ * change of amount, MAX or vault is a new ask.
+ */
+export const askKey = (ask: SavingsMoveAsk) => JSON.stringify(ask)
+
+/** The quote hook's `fresh` and `pricing` for the ask `key` at `source`, from the page's reply. */
+export const priceState = (
+  reply: { key: string; source: string } | undefined,
+  key: string,
+  source: string,
+  held: boolean,
+) => {
+  const fresh = reply?.key === key && reply.source === source
+  return { fresh, pricing: !held && !fresh }
+}
 
 /**
  * Why the move failed: the page's reply, else Wallet's payment, which fails after a reply that

@@ -35,6 +35,7 @@ import {
   doneRows,
   doneWords,
   feeNote,
+  formOnVault,
   heldFigure,
   maxOffered,
   maxText,
@@ -144,8 +145,8 @@ export function SavingsMoveSheet({
   useEffect(() => {
     if (mine || step !== "amount" || offered === holding) return
     setHolding(offered)
-    setForm((was) => ({ ...was, max: false }))
-  }, [mine, step, offered, holding])
+    setForm((was) => formOnVault(direction, was))
+  }, [mine, step, offered, holding, direction])
   const shown = shownQuote(holding, quote, quoted.last)
   const priced = reviewed ?? shown
   // MAX names the figure it moves, which the field shows and the move carries.
@@ -273,7 +274,7 @@ export function SavingsMoveSheet({
   const vault = vaults.find(({ id }) => id === (holding ?? shown?.vault?.id))
   const pick = (id: string) => {
     setHolding(id)
-    setForm((was) => ({ ...was, max: false }))
+    setForm((was) => formOnVault(direction, was))
   }
   const [problem] = quote?.problems ?? []
   const head = amountHead(direction, shown, lines)
