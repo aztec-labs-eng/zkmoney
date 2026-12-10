@@ -52,5 +52,4 @@ export default {
   or: "or",
   signing: "Confirm in your wallet…",
   sign: "Sign to verify",
-  pickInstead: "Don’t have it anymore? Pick a tag instead",
 } as const

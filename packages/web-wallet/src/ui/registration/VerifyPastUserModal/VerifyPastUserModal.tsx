@@ -89,7 +89,6 @@ export function VerifyPastUserModal(props: {
   tag?: string
   claim: ChosenNameClaim
   onChoose: () => void
-  onPickInstead?: () => void
   /** The account has its tag already: a pass earns only the paylink. */
   registered?: boolean
 }) {
@@ -371,18 +370,6 @@ export function VerifyPastUserModal(props: {
             {copy.signNote}
           </p>
         </div>
-      )}
-      {props.onPickInstead && lookup.kind !== "found" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-verify__link"
-          onClick={() => {
-            close()
-            props.onPickInstead?.()
-          }}
-        >
-          {copy.pickInstead}
-        </button>
       )}
     </Modal>
   )

@@ -1482,16 +1482,6 @@
 .ww-modal.ww-verify .ww-invite__error {
   margin: 12px 0 0;
 }
-.zkm-btn-reset.ww-verify__link {
-  width: auto;
-  margin-top: 24px;
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
 .zkm-btn-reset.ww-verify__pill {
   width: auto;
   padding: 8px 24px;
