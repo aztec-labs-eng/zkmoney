@@ -34,7 +34,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
 | No Content-Security-Policy | A strict CSP blocks wasm proving | Proving fails |
 | Hashed `/assets/*` cached forever; HTML and the unhashed `sqlite3.wasm` and `sqlite3-opfs-async-proxy.js` no-cache | Releases take effect at once | Stale runtime across releases |
-| Basic auth, when enabled, exempts link previews and metrics | Chat apps can render links; metrics flow | Links render as bare URLs; metrics get 401 |
+| Basic auth, when enabled, exempts link previews, metrics and address screening | Chat apps can render links; metrics flow; the mobile and desktop apps can screen | Links render as bare URLs; metrics and the apps' screening get 401 |
 
 `/svc/account` and `/svc/enclave` are dev-server proxies only. Deployed builds call account-service and the Oxide enclave by absolute URL.
 
@@ -160,7 +160,7 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
-The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other paths, screening included, carries no CORS header.
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. The page sends no credential, so the basic-auth gate lets its `POST` to `/svc/usage/events`, `/svc/usage/error-reports` and `/svc/predicate/v2/attestation` through; the gate's 401 on every other path carries no CORS header.
 
 | Change | How | Takes effect |
 | --- | --- | --- |

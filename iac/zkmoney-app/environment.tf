@@ -106,7 +106,7 @@ module "app_tier" {
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
     dev     = false
-    staging = false
+    staging = true
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.

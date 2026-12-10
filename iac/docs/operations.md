@@ -204,7 +204,7 @@ KeyValueStore, so changing it needs no deploy.
 | `wallet.<zone>` and staging `wallet-pr-<n>` previews | `obsidion-<env>-web-wallet-auth`                 | `basic-auth`         |
 | `*.preview.zk.money` (staging account)               | `obsidion-staging-web-wallet-prod-previews-auth` | `preview-basic-auth` |
 
-With the key present, the site asks for credentials. With it absent, the site is public.
+With the key present, the site asks for credentials. With it absent, the site is public, except on a tier that requires the key (below).
 
 ```sh
 KVS_ARN=$(aws cloudfront describe-key-value-store --name obsidion-$ENV-web-wallet-auth \
@@ -223,13 +223,9 @@ aws cloudfront-keyvaluestore delete-key --region us-east-1 --kvs-arn "$KVS_ARN" 
   --key basic-auth
 ```
 
-- Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`,
-  `/request`, `/split`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files
-  (`/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
-  `/startup/<width>x<height>.png`), are always public.
+- Even when closed, `POST` of `/svc/usage/events`, `/svc/usage/error-reports` and `/svc/predicate/v2/attestation` on the wallet alias, and `GET` of `/link`, `/request`, `/split`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files (`/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/startup/<width>x<height>.png`), are always public. The marketing pages and the mobile and desktop apps post to those three paths without a credential.
 - If the function cannot read the store, it returns 503 (fails closed).
-- `web_wallet_basic_auth_required` in `iac/zkmoney-app/environment.tf` is `false` on every tier, so
-  a missing key means open. Set it to `true` for a tier to make a missing key return 503 instead.
+- `web_wallet_basic_auth_required` in `iac/zkmoney-app/environment.tf` is `true` on staging and `false` on dev and prod. On staging a missing key returns 503, so deleting the key never opens it: open staging by setting its entry to `false` and applying that first. On dev and prod a missing key means open. To require the key on a tier, put the key first, then set the tier's entry to `true` and apply.
 
 ## Change a secret
 
