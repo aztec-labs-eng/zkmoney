@@ -3,8 +3,8 @@ variable "environment" {
   type        = string
 
   validation {
-    condition     = contains(["dev", "devnext", "staging", "prod"], var.environment)
-    error_message = "environment must be dev, devnext, staging, or prod."
+    condition     = contains(["dev", "devnext", "postquantum", "staging", "prod"], var.environment)
+    error_message = "environment must be dev, devnext, postquantum, staging, or prod."
   }
 }
 
