@@ -59,7 +59,7 @@
                   maxlength="254"
                   required
                   placeholder="{{waitlist.form.placeholder}}"
-                  aria-describedby="wl-note wl-error"
+                  aria-describedby="wl-error"
                 />
                 <button
                   class="btn btn--primary btn--lg wl-form__button"
@@ -77,7 +77,6 @@
               </div>
             </fieldset>
             <p class="wl-form__error" id="wl-error" role="alert" data-join-error></p>
-            <p class="wl-form__note" id="wl-note" data-join-note>{{waitlist.form.note}}</p>
             <noscript><p class="wl-form__error">{{waitlist.form.noScript}}</p></noscript>
           </form>
 
@@ -135,10 +134,6 @@
             <li class="card">
               <h3>{{waitlist.points.faster.title}}</h3>
               <p>{{waitlist.points.faster.body}}</p>
-            </li>
-            <li class="card">
-              <h3>{{waitlist.points.devices.title}}</h3>
-              <p>{{waitlist.points.devices.body}}</p>
             </li>
             <li class="card">
               <h3>{{waitlist.points.easier.title}}</h3>

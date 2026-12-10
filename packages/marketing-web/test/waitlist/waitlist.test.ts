@@ -82,14 +82,13 @@ describe("the join form", () => {
     const email = form.querySelector<HTMLInputElement>('input[name="email"]')!
     const button = form.querySelector<HTMLButtonElement>("[data-join-button]")!
     const error = form.querySelector<HTMLElement>("[data-join-error]")!
-    const note = form.querySelector<HTMLElement>("[data-join-note]")!
     const trap = form.querySelector<HTMLInputElement>('input[name="website"]')!
     const send = async (value: string) => {
       email.value = value
       form.dispatchEvent(new document.defaultView!.Event("submit", { cancelable: true }))
       await new Promise((r) => setTimeout(r, 0))
     }
-    return { form, joined, closing, email, button, error, note, trap, spy, send }
+    return { form, joined, closing, email, button, error, trap, spy, send }
   }
 
   it("stays disabled until its script runs", () => {
@@ -129,13 +128,12 @@ describe("the join form", () => {
   ])(
     "keeps the form after a %s join and lets the person try again",
     async (result, message, invalid) => {
-      const { form, joined, closing, email, button, error, note, send } = mount(async () => result)
+      const { form, joined, closing, email, button, error, send } = mount(async () => result)
       await send("ada@example.com")
       expect(form.hidden).toBe(false)
       expect(closing.hidden).toBe(false)
       expect(joined.hidden).toBe(true)
       expect(error.textContent).toBe(message)
-      expect(note.hidden).toBe(true)
       expect(email.getAttribute("aria-invalid")).toBe(invalid)
       expect(button.disabled).toBe(false)
       expect(button.textContent).toBe(copy.form.join)
@@ -143,11 +141,10 @@ describe("the join form", () => {
   )
 
   it("clears the error once the person edits the email", async () => {
-    const { email, error, note, send } = mount(async () => "invalid")
+    const { email, error, send } = mount(async () => "invalid")
     await send("ada@example.com")
     email.dispatchEvent(new email.ownerDocument.defaultView!.Event("input"))
     expect(error.textContent).toBe("")
-    expect(note.hidden).toBe(false)
     expect(email.getAttribute("aria-invalid")).toBe("false")
   })
 

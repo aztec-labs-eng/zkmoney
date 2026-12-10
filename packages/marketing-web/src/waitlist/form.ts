@@ -19,12 +19,10 @@ export function mountJoinForm({ form, joined, closing, submit }: JoinFormOptions
   const trap = form.querySelector<HTMLInputElement>('input[name="website"]')!
   const button = form.querySelector<HTMLButtonElement>("[data-join-button]")!
   const error = form.querySelector<HTMLElement>("[data-join-error]")!
-  const note = form.querySelector<HTMLElement>("[data-join-note]")!
 
-  // The error takes the note's place. Only a refused address marks the field invalid.
+  // Only a refused address marks the field invalid.
   const showError = (text: string, invalid = false) => {
     error.textContent = text
-    note.hidden = text !== ""
     email.setAttribute("aria-invalid", String(invalid))
   }
 

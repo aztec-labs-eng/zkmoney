@@ -15,7 +15,6 @@ export default {
     placeholder: "you@example.com",
     join: "Join waitlist",
     joining: "Joining…",
-    note: "We only use your email to send your invite.",
     noScript: "Turn on JavaScript to join the waitlist.",
     trap: "Leave this empty",
     invalid: "Enter a full email address, like you@example.com.",
@@ -33,10 +32,6 @@ export default {
     faster: {
       title: "Faster private payments",
       body: "Your phone makes each payment private faster, so you spend less time waiting.",
-    },
-    devices: {
-      title: "Runs on everyday phones",
-      body: "zk.money works on older and lower-cost phones too, not only the latest ones.",
     },
     easier: {
       title: "Easier to use",

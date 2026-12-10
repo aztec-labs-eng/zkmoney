@@ -145,11 +145,6 @@
 .wl-form__error:empty {
   display: none;
 }
-.wl-form__note {
-  margin-top: 12px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
 
 .wl-joined {
   width: 100%;
@@ -227,11 +222,17 @@
 }
 .wl-points__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.wl-points__grid .card {
+  grid-column: span 3;
+}
+.wl-points__grid .card:nth-child(n + 3) {
+  grid-column: span 2;
 }
 .wl-soon {
   align-self: flex-start;
@@ -323,5 +324,9 @@
   }
   .wl-points__grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .wl-points__grid .card,
+  .wl-points__grid .card:nth-child(n + 3) {
+    grid-column: auto;
   }
 }
