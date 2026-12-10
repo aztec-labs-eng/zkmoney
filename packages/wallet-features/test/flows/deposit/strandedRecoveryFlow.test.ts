@@ -63,6 +63,37 @@ describe("the stranded token check", () => {
     expect(read).not.toHaveBeenCalled()
   })
 
+  it("picks up a previous version search where it stopped, for the same address only", async () => {
+    // A search that holds the address at daily nonce 300 and covers 130 nonces a pass.
+    const read = vi.fn(
+      async (_s: unknown, sipa: Address, _t: unknown, _n: unknown, _o: unknown, from = 0) => {
+        const next = from + 130
+        if (sipa === SIPA && from <= 300 && 300 < next) return FOUND
+        throw new WalletError("recovery.searchIncomplete", undefined, {
+          data: { next: String(next), count: String(next) },
+        })
+      },
+    )
+    const flow = openStrandedRecoveryFlow({
+      session: {} as StrandedSession,
+      networkId: memoryStore<string | undefined>("sepolia").readonly,
+      previousVersion: () => async () => undefined as never,
+      read,
+    })
+    flow.start(new AbortController().signal)
+    const asked = { ...ASKED, previousVersion: true }
+    const stopped = () => (flow.state.get().failure as WalletError).data?.next
+
+    await flow.check(asked)
+    await flow.check({ ...asked, sipa: `0x${"6b".repeat(20)}` as Address })
+    expect(stopped()).toBe("130")
+    await flow.check(asked)
+    await flow.check(asked)
+    expect(stopped()).toBe("260")
+    await flow.check(asked)
+    expect(flow.state.get().found).toBe(FOUND)
+  })
+
   it("drops a result that lands after the modal closed", async () => {
     const { flow, reads, modal } = world()
     const checked = flow.check(ASKED)

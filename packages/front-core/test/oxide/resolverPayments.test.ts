@@ -30,15 +30,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 
 import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
+import { MAX_NONCE } from "@obsidion/core/constants"
 import {
   createResolverWindow,
   readResolverDeployments,
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
   RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
+  RESOLVER_SEARCH_PASS,
   RESOLVER_SLOTS,
+  searchResolverNonces,
   type ResolverDeployment,
   type ResolverDeploymentSource,
+  type ResolverSearchSpan,
 } from "../../src/oxide/resolverPayments"
 
 const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
@@ -314,5 +318,53 @@ describe("readResolverDeployments", () => {
     expect(await read(sources)).toEqual([])
     mocks.readAccountResolution.mockResolvedValueOnce(resolution(DAI_TABLE, RESOLVER_PUBLIC))
     expect(await read(sources)).toEqual([])
+  })
+})
+
+describe("searchResolverNonces", () => {
+  /**
+   * The v5 mainnet resolver deployments' spans, 76 and 65 days of one key, the second holding the
+   * address at daily nonce `nonce`, and a deployment with no resolver key, which nothing may search.
+   */
+  function world(nonce: number | undefined) {
+    const asked: { slots: number; from: number; to: number }[] = []
+    const span = (slots: number, holds: boolean): ResolverSearchSpan<"record"> => ({
+      slots,
+      async search(nonces) {
+        if (!slots) throw new Error("searched a deployment with no resolver key")
+        asked.push({ slots, ...nonces })
+        const inBand = nonce !== undefined && nonces.from <= nonce && nonce < nonces.to
+        return holds && inBand ? "record" : null
+      },
+    })
+    return { asked, spans: [span(76, false), span(0, false), span(65, true)] }
+  }
+
+  it.each([128, 240, MAX_NONCE - 1, undefined])(
+    "passes on from where it stopped until nonce %s is searched, within its budget each pass",
+    async (nonce) => {
+      const { asked, spans } = world(nonce)
+      let from = 0
+      for (;;) {
+        const before = asked.length
+        const pass = await searchResolverNonces(spans, from)
+        const bands = asked.slice(before)
+        expect(bands.every((band) => band.from === from)).toBe(true)
+        expect(bands.reduce((sum, b) => sum + b.slots * (b.to - b.from), 0)).toBeLessThanOrEqual(
+          RESOLVER_SEARCH_PASS,
+        )
+        if (!pass || "record" in pass) {
+          expect(pass).toEqual(nonce === undefined ? null : { record: "record" })
+          break
+        }
+        expect(pass.next).toBe(bands.at(-1)!.to)
+        from = pass.next
+      }
+      if (nonce === undefined) expect(asked.at(-1)!.to).toBe(MAX_NONCE)
+    },
+  )
+
+  it("finds a mainnet address at daily nonce 127 in its first pass", async () => {
+    expect(await searchResolverNonces(world(127).spans, 0)).toEqual({ record: "record" })
   })
 })

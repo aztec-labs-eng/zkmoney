@@ -17,6 +17,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import { MAX_NONCE } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildDepositIntent,
@@ -411,6 +412,41 @@ export async function findOwnSlot(
     days,
   )
   return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+}
+
+/**
+ * Candidates one pass of a resolver address search derives, over every deployment, day and resolver
+ * key: about a minute of derivation on a laptop. It covers the first 128 nonces of each of the 141
+ * days the v5 mainnet resolvers served.
+ */
+export const RESOLVER_SEARCH_PASS = 18_432
+
+/** One deployment's share of a resolver address search. */
+export interface ResolverSearchSpan<R> {
+  /** Chain days times resolver keys: the candidates each daily nonce adds. */
+  slots: number
+  /** The record of the address among nonces `from` to `to - 1` of each day and key, else null. */
+  search(nonces: { from: number; to: number }): Promise<R | null>
+}
+
+/**
+ * One pass of a search for an address among every nonce a resolver may hand out in a day, which no
+ * watcher's window reaches: the band of daily nonces from `from` that holds the pass to
+ * `RESOLVER_SEARCH_PASS` candidates. The record, else where the next pass starts, else null once
+ * the search has passed `MAX_NONCE`.
+ */
+export async function searchResolverNonces<R>(
+  spans: readonly ResolverSearchSpan<R>[],
+  from: number,
+): Promise<{ record: R } | { next: number } | null> {
+  const slots = spans.reduce((sum, span) => sum + span.slots, 0)
+  if (!slots) return null
+  const to = Math.min(MAX_NONCE, from + Math.max(1, Math.floor(RESOLVER_SEARCH_PASS / slots)))
+  for (const span of spans) {
+    const record = span.slots ? await span.search({ from, to }) : null
+    if (record) return { record }
+  }
+  return to < MAX_NONCE ? { next: to } : null
 }
 
 /**

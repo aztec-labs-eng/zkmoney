@@ -19,7 +19,6 @@ import {
   legacyRegistrationSalt,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
-  RESOLVER_MAX_NONCES_PER_DAY,
   setActiveNetworkId,
   SIPADepositStore,
   type RegistrationSipaSeed,
@@ -104,9 +103,6 @@ const seedRegistration = (
     return Object.fromEntries(items)
   })
 
-/** A day can use more nonces than v5 watched: each resolve spends one, paid or not. */
-const RESOLVER_SEARCH_NONCES_PER_DAY = 4 * RESOLVER_MAX_NONCES_PER_DAY
-
 /** Finds `sipa` among the account's resolver addresses: a late payment has no `SIPA` event. */
 export async function resolverDeposit(
   o: {
@@ -122,6 +118,7 @@ export async function resolverDeposit(
     resolvers,
     fromDay,
     toDay,
+    nonces,
   }: Parameters<SourceGenerationSession["resolverDeposit"]>[0],
 ) {
   const { client } = o
@@ -152,7 +149,7 @@ export async function resolverDeposit(
         accountFactory,
         tokens: [token] as const,
       }
-      for (let nonce = 0; nonce < RESOLVER_SEARCH_NONCES_PER_DAY; nonce++) {
+      for (let nonce = nonces.from; nonce < nonces.to; nonce++) {
         const c = await deriveResolverCandidate(deployment, keys, day, nonce)
         if (c.sipaAddress.toLowerCase() !== target) continue
         return takeTurn(async () => {

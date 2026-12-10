@@ -416,6 +416,12 @@ export const errorCatalog = {
   "recovery.notErc20": { ...failure, words: copy["recovery.notErc20"] },
   "recovery.tokenUnread": { ...failure, words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { ...failure, words: copy["recovery.noDepositAnyVersion"] },
+  "recovery.searchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.searchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],
