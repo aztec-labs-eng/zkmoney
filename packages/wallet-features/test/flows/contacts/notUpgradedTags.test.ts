@@ -11,7 +11,10 @@ import {
 import { notUpgradedTags } from "../../../src/flows/contacts/notUpgradedTags"
 
 /** A session whose Registry answers each tag with `answers[tag]`, rejecting on an Error. */
-function session(answers: Record<string, unknown>, updateL2Address = vi.fn(async () => {})) {
+function session(
+  answers: Record<string, unknown>,
+  updateL2Address = vi.fn(async (): Promise<string[]> => []),
+) {
   const tagResolution = (tag: string) => ({
     read: async () => {
       const answer = answers[tag]
@@ -110,6 +113,19 @@ describe("notUpgradedTags", () => {
 
     it("takes a scanned code's tag off its address's receives, and retires nothing", async () => {
       const { healed, from } = await account({ ...alice, provenance: "qr-scan", verified: false })
+      expect(healed).toMatchObject({ address: NOW, verified: true })
+      expect(healed.retiredAddresses).toBeUndefined()
+      expect(from).toBe(OLD)
+    })
+
+    it("takes the tag off the receives of an address an older build retired for a scanned code", async () => {
+      const { healed, from } = await account({
+        ...alice,
+        address: NOW,
+        retiredAddresses: [OLD],
+        provenance: "qr-scan",
+        verified: false,
+      })
       expect(healed).toMatchObject({ address: NOW, verified: true })
       expect(healed.retiredAddresses).toBeUndefined()
       expect(from).toBe(OLD)

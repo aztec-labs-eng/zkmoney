@@ -233,7 +233,7 @@ function withoutClaimedTags(rows: Transaction[], book: unknown[]): Transaction[]
     .filter(isValidContact)
     .flatMap((e) =>
       e.tag && (e.addressKind ?? "aztec-l2") === "aztec-l2" && !tagVouched(e)
-        ? [{ tag: e.tag, address: e.address }]
+        ? [e.address, ...(e.retiredAddresses ?? [])].map((address) => ({ tag: e.tag!, address }))
         : [],
     )
   return rows.map((row) => claimed.reduce((r, e) => untagged(r, e.tag, e.address) ?? r, row))

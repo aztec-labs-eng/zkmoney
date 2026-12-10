@@ -173,21 +173,17 @@ describe("a failed Registry read", () => {
   const tick = () => new Promise((resolve) => setImmediate(resolve))
   const why = "L1 RPC failed (503)"
 
-  it("keeps the landing and previews the same code again on Try again", async () => {
-    const w = retrying([
-      { kind: "error", code: "connect.unchecked", detail: why },
-      { kind: "confirm", preview: PREVIEW },
-    ])
-    w.flow.start(new AbortController().signal)
+  it("leaves through the error sheet, whose Try again opens the same code afresh", async () => {
+    const w = retrying([{ kind: "error", code: "connect.unchecked", detail: why }])
+    const shown = new AbortController()
+    w.flow.start(shown.signal)
     await tick()
-    expect(w.flow.state.get().sheet).toEqual({ kind: "unchecked" })
+    expect(w.flow.state.get().sheet).toEqual({ kind: "error", code: "connect.unchecked" })
     expect(w.reported).toMatchObject([{ code: "connect.unchecked", detail: why }])
+    shown.abort()
     w.reported[0].retry!.run()
-    expect(w.flow.state.get().sheet).toEqual({ kind: "loading" })
-    await tick()
-    expect(w.flow.state.get().sheet).toEqual({ kind: "confirm", preview: PREVIEW })
-    expect(w.previewed).toEqual([STASH, STASH])
-    expect(w.went).toEqual([])
+    expect(w.went).toEqual([[`/connect${STASH.hash}`, undefined]])
+    expect(w.previewed).toEqual([STASH])
   })
 
   it("offers no second try for a refused packet", async () => {

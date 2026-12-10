@@ -102,18 +102,15 @@ export function openConnectReceiveFlow(
     try {
       const result = await deps.preview(stash)
       if (shown?.aborted) return
+      if (result.kind === "error") {
+        // A failed Registry read can pass on a second try, which opens the same code afresh.
+        const again =
+          result.code === "connect.unchecked"
+            ? () => latest().navigate(`/connect${stash.hash}`)
+            : undefined
+        refused(result.code, "contacts:connect-preview", result.detail, again)
+      }
       dispatch({ type: "previewed", result })
-      if (result.kind !== "error") return
-      // The sheet the refusal left says whether a second try can pass.
-      const again =
-        s().sheet.kind === "unchecked"
-          ? () => {
-              if (shown?.aborted) return
-              dispatch({ type: "retrying" })
-              void preview(stash)
-            }
-          : undefined
-      refused(result.code, "contacts:connect-preview", result.detail, again)
     } catch (error) {
       if (shown?.aborted) return
       const unreadable = new WalletError("connect.unreadable", toFailure(error).detail, {

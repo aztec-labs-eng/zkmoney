@@ -632,6 +632,39 @@ describe("importHistoricActivity from a source generation", () => {
     expect(rows.find((r) => r.txHash === "0xA2")).not.toHaveProperty("toTag")
     expect(rows.find((r) => r.txHash === "0xA3")).toMatchObject({ from: "bob" })
   })
+
+  it("names by address the transfers of an address an older build retired for a scanned code", async () => {
+    const { transactions, deps } = setup()
+    const forger = "0x" + "ba".repeat(32)
+    const owner = "0x" + "a0".repeat(32)
+    const book = [
+      {
+        name: "alice",
+        tag: "alice",
+        address: owner,
+        retiredAddresses: [forger],
+        provenance: "qr-scan",
+        verified: false,
+      },
+    ]
+    const db = database("7", {
+      scanned: [OLD],
+      rows: [
+        row({
+          action: "receive",
+          senderL2Address: forger,
+          to: ACCOUNT,
+          txHash: "0xA1",
+          from: "alice",
+        }),
+      ],
+      extra: { [CONTACT_STORAGE_KEY]: JSON.stringify(book) },
+    })
+
+    await importHistoricActivity(deps([db]))
+
+    expect((await transactions.all())[0]).toMatchObject({ from: forger })
+  })
 })
 
 describe("retiredSipaDeposit", () => {

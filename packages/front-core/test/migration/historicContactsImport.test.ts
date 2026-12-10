@@ -168,7 +168,7 @@ describe("Contacts.updateL2Address", () => {
 
   it("points the tag's contact at its new address", async () => {
     await contacts.addEntry(alice)
-    expect(await contacts.updateL2Address("ALICE", V6_ALICE)).toBeUndefined()
+    expect(await contacts.updateL2Address("ALICE", V6_ALICE)).toEqual([])
     expect(await entries(contacts)).toEqual([
       { ...alice, address: V6_ALICE, retiredAddresses: [V5_ALICE] },
     ])
@@ -177,15 +177,23 @@ describe("Contacts.updateL2Address", () => {
   it("drops, rather than retires, an address only a scanned code claimed", async () => {
     const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
     await contacts.addEntry(scanned)
-    expect(await contacts.updateL2Address("alice", V6_ALICE)).toBe(V5_ALICE)
+    expect(await contacts.updateL2Address("alice", V6_ALICE)).toEqual([V5_ALICE])
     expect(await entries(contacts)).toEqual([{ ...scanned, address: V6_ALICE, verified: true }])
   })
 
   it("verifies a scanned contact the Registry finds at the address it holds", async () => {
     const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
     await contacts.addEntry(scanned)
-    expect(await contacts.updateL2Address("alice", V5_ALICE)).toBeUndefined()
+    expect(await contacts.updateL2Address("alice", V5_ALICE)).toEqual([])
     expect(await entries(contacts)).toEqual([{ ...scanned, verified: true }])
+  })
+
+  it("drops the addresses an older build retired for a scanned contact the Registry confirms", async () => {
+    const claimed = "0x" + "c1".repeat(32)
+    const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
+    await contacts.addEntry({ ...scanned, address: V6_ALICE, retiredAddresses: [claimed] })
+    expect(await contacts.updateL2Address("alice", V6_ALICE)).toEqual([claimed])
+    expect(await entries(contacts)).toEqual([{ ...scanned, address: V6_ALICE, verified: true }])
   })
 
   it("leaves it when another contact holds the address", async () => {

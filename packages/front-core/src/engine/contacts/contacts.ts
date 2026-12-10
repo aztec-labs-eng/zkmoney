@@ -561,39 +561,43 @@ export function tagVouched(contact: Contact): boolean {
 /**
  * Points the L2 contact with `tag` at `l2Address`, the Registry's, unless another contact holds
  * that address, and marks it verified. The old address joins `retiredAddresses` only when the
- * Registry vouched for it: history at an address a code merely claimed is not the tag owner's.
- * Returns the address dropped that way.
+ * Registry vouched for the contact. An unvouched one gives up every other address it holds, retired
+ * ones included: history at an address a code merely claimed is not the tag owner's. Returns the
+ * addresses dropped that way.
  */
 export function updateL2Address(
   book: readonly StoredContact[],
   tag: string,
   l2Address: string,
-): Changed<string | undefined> {
+): Changed<string[]> {
   const needle = tag.toLowerCase()
   const index = book.findIndex(
     (e) => addressKindOf(e) === "aztec-l2" && e.tag?.toLowerCase() === needle,
   )
-  if (index === -1) return [[...book], undefined]
+  if (index === -1) return [[...book], []]
   const held = book[index]
-  const vouched = tagVouched(held)
   const address = normalizeAddress(l2Address)
+  const moves = normalizeAddress(held.address) !== address
+  if (
+    moves &&
+    book.some((e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address)
+  )
+    return [[...book], []]
   const next = [...book]
-  if (normalizeAddress(held.address) === address) {
-    if (!vouched) next[index] = { ...held, verified: true }
-    return [next, undefined]
+  if (!tagVouched(held)) {
+    const { retiredAddresses = [], ...kept } = held
+    next[index] = { ...kept, address: moves ? l2Address : held.address, verified: true }
+    const dropped = [held.address, ...retiredAddresses]
+    return [next, dropped.filter((a) => normalizeAddress(a) !== address)]
   }
-  if (book.some((e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address))
-    return [[...book], undefined]
-  if (!vouched) {
-    next[index] = { ...held, address: l2Address, verified: true }
-    return [next, held.address]
+  if (moves) {
+    next[index] = {
+      ...held,
+      address: l2Address,
+      retiredAddresses: [...(held.retiredAddresses ?? []), held.address],
+    }
   }
-  next[index] = {
-    ...held,
-    address: l2Address,
-    retiredAddresses: [...(held.retiredAddresses ?? []), held.address],
-  }
-  return [next, undefined]
+  return [next, []]
 }
 
 /**
@@ -865,7 +869,7 @@ export interface Contacts {
   addEntries(entries: readonly Contact[]): Promise<void>
   importContacts(entries: readonly unknown[]): Promise<number>
   /** {@link updateL2Address}; with `w`, inside that write, once `ready` settled. */
-  updateL2Address(tag: string, l2Address: string, w?: Write): Promise<string | undefined>
+  updateL2Address(tag: string, l2Address: string, w?: Write): Promise<string[]>
   upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact>
   nameUnlabeledL1Contact(
     identity: { address: string; provider: string },

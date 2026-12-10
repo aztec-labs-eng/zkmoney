@@ -35,7 +35,7 @@ export async function notUpgradedTags(
 }
 
 /**
- * Points the tag's contact at `l2Address`. An address the Registry never vouched for gives up the
+ * Points the tag's contact at `l2Address`. Each address the Registry never vouched for gives up the
  * tag on its transfers in the same write, so no row keeps a label the book dropped.
  */
 async function repoint(session: HealSession, tag: string, l2Address: string): Promise<void> {
@@ -44,6 +44,6 @@ async function repoint(session: HealSession, tag: string, l2Address: string): Pr
   await Promise.all([contacts.ready, transfers.ready])
   await db.write(async (w) => {
     const dropped = await contacts.updateL2Address(tag, l2Address, w)
-    if (dropped) await transfers.untag(tag, dropped, w)
+    for (const address of dropped) await transfers.untag(tag, address, w)
   })
 }
