@@ -65,10 +65,11 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | Campaign NAT trusted for forwarded viewer IPs | no | yes | yes |
 | Domain-owner key | raw SSM key | KMS | KMS |
 | Wallet PR previews, prod-backed preview host | no | yes | no |
+| Wallet basic-auth key required (`web_wallet_basic_auth_required`) | no | yes | no |
 | Tag redirect `*.zk.money` | no | no | yes |
 | Alarm notifications | off | off | Slack, via `iac/accounts/prod` topics |
 
-Same on every tier: all services enabled, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
+Same on every tier: all services enabled, account-service test mode off.
 
 ## Operator variables
 

@@ -76,8 +76,9 @@ locals {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root, accepts public metrics POSTs and serves the link-preview paths, the AASA and the asset
-# links without a credential). function/viewer-request.test.mjs exercises the rendered function.
+# root, accepts public metrics and screening POSTs and serves the link-preview paths, the AASA and
+# the asset links without a credential). function/viewer-request.test.mjs exercises the rendered
+# function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
