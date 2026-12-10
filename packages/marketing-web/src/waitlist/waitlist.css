@@ -199,12 +199,6 @@
 .wl-shot--side .phone {
   width: 270px;
 }
-.wl-shot figcaption {
-  color: var(--text-secondary);
-  font-size: 15px;
-  font-weight: 600;
-  text-align: center;
-}
 .phone img {
   display: block;
   width: 100%;

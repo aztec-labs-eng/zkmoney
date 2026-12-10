@@ -9,7 +9,7 @@ export default {
   badge: "Early access",
   titleStart: "The zk.money app",
   titleEnd: "is almost here.",
-  lede: "Send, receive and save, all from your phone, private by default. Join the waitlist to get early access.",
+  lede: "Private payments, right from your phone. Join the waitlist to get early access.",
   form: {
     label: "Email",
     placeholder: "you@example.com",
@@ -44,18 +44,11 @@ export default {
     privacyPolicy: "Privacy policy",
     terms: "Terms",
   },
+  /** Alt text for the three phone screens. */
   phones: {
-    notifications: {
-      caption: "Know when money moves",
-      alt: "The Notifications screen: Moving to Savings, Withdrawal complete and Paylink claimed.",
-    },
-    accounts: {
-      caption: "Every account at a glance",
-      alt: "The Accounts screen: a total value of $17,226.95 across Wallet and Savings.",
-    },
-    receive: {
-      caption: "Receive with a QR code or a paylink",
-      alt: "The Receive screen: a QR code to scan and a button to copy the paylink.",
-    },
+    notifications:
+      "The Notifications screen: Moving to Savings, Withdrawal complete and Paylink claimed.",
+    accounts: "The Accounts screen: a total value of $17,226.95 across Wallet and Savings.",
+    receive: "The Receive screen: a QR code to scan and a button to copy the paylink.",
   },
 } as const
