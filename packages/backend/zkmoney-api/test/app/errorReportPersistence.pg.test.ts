@@ -211,7 +211,7 @@ describe("error reports without a PostHog export", () => {
 
 describe("migration replay", () => {
   it("keeps delivery state written by earlier builds", async () => {
-    // Times are on the hour, as 023 leaves every classified row (errorReportHour.pg.test.ts).
+    // Times are on the hour, as 023a leaves every classified row (errorReportHour.pg.test.ts).
     await pool.query(
       `INSERT INTO error_reports
          (title, message, report_environment, created_at, posthog_payload, posthog_historical,

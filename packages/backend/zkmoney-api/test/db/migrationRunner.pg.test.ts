@@ -70,8 +70,8 @@ describe("migration runner", () => {
               ('legacy', 'x', NULL, DEFAULT, DEFAULT)`,
     )
     // Later migrations add columns; the upgrade must leave the values that already exist unchanged.
-    // The classified row's times are on the hour, as 023 leaves them; the unclassified row keeps
-    // its exact ones (errorReportHour.pg.test.ts covers the rest of 023).
+    // The classified row's times are on the hour, as 023a leaves them; the unclassified row keeps
+    // its exact ones (errorReportHour.pg.test.ts covers the rest of 023a).
     const columns = await query(
       "runner_upgrade",
       "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'error_reports'::regclass AND attnum > 0 AND NOT attisdropped",

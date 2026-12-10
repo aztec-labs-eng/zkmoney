@@ -112,7 +112,7 @@ Preview:
 classify --environment staging --from 2026-08-01T00:00:00.000Z --to 2026-09-01T00:00:00.000Z --max-id 12345
 ```
 
-`--from` is inclusive and `--to` is exclusive. Both must be UTC timestamps with milliseconds. Unclassified rows keep their exact `created_at` so that a range selects them precisely. Once a row is classified, the next deploy's migration run cuts its times to the hour and drops its user agent (`023_error_report_hour.sql`). `--max-id` is a positive integer no larger than the bigint maximum. The preview prints `eligible`, `firstId` and `lastId`.
+`--from` is inclusive and `--to` is exclusive. Both must be UTC timestamps with milliseconds. Unclassified rows keep their exact `created_at` so that a range selects them precisely. Once a row is classified, the next deploy's migration run cuts its times to the hour and drops its user agent (`023a_error_report_hour_rows.sql`). `--max-id` is a positive integer no larger than the bigint maximum. The preview prints `eligible`, `firstId` and `lastId`.
 
 Execution also needs `--execute --evidence <path>`. Passing `--evidence` without `--execute` checks the file against the scope during the preview and changes nothing. The evidence file is JSON with the same `environment`, `from`, `to` and `maxId` (as a string), plus:
 
