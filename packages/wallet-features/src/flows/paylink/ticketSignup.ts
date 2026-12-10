@@ -1,8 +1,9 @@
 /**
- * A ticket signup's steps outside its screen: the account binding around its passkey's creation,
- * and what a claim's outcome does to the link. The web's signup flow and the app's engine page run
- * them over their own session.
+ * A ticket signup's steps outside its screen: the marker its link's choice stashes, the account
+ * binding around its passkey's creation, and what a claim's outcome does to the link. The web's
+ * signup flow and the app's engine page run them over their own session.
  */
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import {
   beginTicketSignupAccount,
@@ -13,17 +14,73 @@ import {
   peekTicketSignup,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
+  type GoldenTicketOffer,
   type TabStash,
   type TicketDevice,
   type TicketSignupAccount,
   type TicketSignupAttempt,
   type TicketSignupCreating,
+  type TicketSignupStash,
   WalletError,
 } from "@obsidion/front-core/headless"
 import type { LinkDeposit } from "../../paylink/linkDeposit"
+import type { PaymentLink } from "../../paylink/types"
 import { wireTermsFundTicket } from "../../registration/registrationAsk"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { linkIdentity } from "./linkIdentity"
+import { NAME_SCHEDULE } from "./ticketContinuation"
+
+/** A past user's schedule, base units: the earned grant's, which the link pays as any name's. */
+const PAST_USER_SCHEDULE = {
+  fee: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee.toString(),
+  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min.toString(),
+}
+
+/**
+ * The marker a signup from the link `fragment` stashes: how the link pays for the name, and what
+ * the reads of the link found, which Home claims off rather than waiting on its own read. A past
+ * user's grant goes first, then the name's own price, then the ticket on `offer`.
+ */
+export function ticketSignupMarker(i: {
+  fragment: string
+  link: Pick<
+    PaymentLink,
+    "memo" | "senderTag" | "claimableFrom" | "claimableUntil" | "tokenAddress" | "txHash"
+  >
+  /** The note's amount in base units, as the link's reads found it. */
+  amount: string | undefined
+  offer: GoldenTicketOffer | null
+  /** The link pays the name's own price. */
+  paid: boolean
+  /** The past-user check handed the link out. */
+  pastUser: boolean
+  /** That check's grant still makes the name free. */
+  waived: boolean
+}): TicketSignupStash {
+  const { fragment, link, amount, offer, paid, pastUser, waived } = i
+  return {
+    fragment,
+    ...(waived
+      ? {
+          paid: true as const,
+          pastUser: true as const,
+          feeWaived: true as const,
+          schedule: PAST_USER_SCHEDULE,
+        }
+      : pastUser
+      ? { paid: true as const, pastUser: true as const, schedule: NAME_SCHEDULE }
+      : paid || !offer
+      ? { paid: true as const, schedule: NAME_SCHEDULE }
+      : { threshold: offer.threshold, schedule: offer.schedule }),
+    ...(link.memo ? { memo: link.memo } : {}),
+    ...(link.senderTag ? { senderTag: link.senderTag } : {}),
+    amount,
+    ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
+    ...(link.claimableUntil != null ? { claimableUntil: link.claimableUntil } : {}),
+    ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
+    ...(link.txHash ? { txHash: link.txHash } : {}),
+  }
+}
 
 /** This link's attempt on the device: a creation in flight, or the account it bound. */
 export function ticketSignupAttempt(
