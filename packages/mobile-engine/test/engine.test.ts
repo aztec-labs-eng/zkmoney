@@ -1353,10 +1353,17 @@ describe("engine sign-up", () => {
     expect(asked).toEqual(["ada", "ada", "ada", "ada"])
   })
 
-  it("refuses a picked tag on a sign-up no golden ticket pays for", async () => {
+  it("claims a tag picked without a golden ticket with no grant, as a chosen name", async () => {
+    const names: string[] = []
+    const grants: (string | undefined)[] = []
     let draws = 0
+    const held = account({
+      tag: "mine",
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
     const wallet = booted({
       drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(held)),
     })
     const page = (open = running(
       () => Promise.resolve(wallet),
@@ -1364,14 +1371,14 @@ describe("engine sign-up", () => {
       undefined,
       undefined,
       undefined,
-      sheet([]),
+      sheet(names),
     ))
     await page.settled()
-    expect(await page.request("signUp", JSON.stringify({ tag: "mine" }))).toMatchObject({
-      ok: false,
-      failure: { code: "invariant" },
+    expect(await page.request("signUp", JSON.stringify({ tag: "@Mine" }))).toMatchObject({
+      ok: true,
+      value: { tag: "mine" },
     })
-    expect(draws).toBe(0)
+    expect({ draws, names, grants }).toEqual({ draws: 0, names: ["mine"], grants: [undefined] })
   })
 
   it("asks for the passkey again under the same tag when the person tries again", async () => {

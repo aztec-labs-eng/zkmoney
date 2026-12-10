@@ -794,6 +794,8 @@ export function createEngine(deps: EngineDeps): Engine {
     picked?: string
     /** The shown paylink's sign-up offer was read: the first try's read decides the route. */
     routed?: true
+    /** How the shown paylink offered to pay for the @tag, as that read found it. */
+    offered?: TicketSignupStash
     creation?: PasskeyCreation
     held?: OpenedAccount
     /** A paylink's sign-up: its marker, and the binding of the link to the account. */
@@ -840,16 +842,22 @@ export function createEngine(deps: EngineDeps): Engine {
       throw new WalletError("invariant", "an account has signed in on this page")
     if (link && !joined.routed) {
       const marker = links.ticket(link)
-      if (marker) joined.ticket = { marker }
+      if (marker) joined.offered = marker
       joined.routed = true
     }
     if (picked !== undefined && !joined.creation) {
       const tag = normalizeTag(picked)
       if (tag === null) throw new WalletError("name.invalid", picked)
-      if (!joined.ticket || joined.ticket.marker.paid)
-        throw new WalletError("invariant", "only a golden ticket's sign-up picks its @tag")
       if (tag === joined.drawn?.tag) delete joined.picked
       else joined.picked = tag
+    }
+    if (!joined.creation) {
+      // A golden ticket pays for any free @tag, but the link's own price buys only the drawn one.
+      // A tag the person picked without a ticket is theirs to pay for, so the link pays nothing
+      // toward the account and is claimed to it after.
+      const { offered } = joined
+      if (!offered || (offered.paid && joined.picked)) delete joined.ticket
+      else joined.ticket ??= { marker: offered }
     }
     const ticket = joined.ticket
     const route = ticket ? "ticket" : "random"

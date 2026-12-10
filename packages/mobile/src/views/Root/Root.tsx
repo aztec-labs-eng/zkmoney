@@ -449,7 +449,9 @@ export function Root({
       setSignUp((current) => current && afterSignUp(current, reply.failure))
       return
     }
-    if (from.link && from.linkOffer && from.linkOffer !== "none" && reply.value.tag)
+    // The paylink pays by its ticket, or the drawn tag's price when the person kept that tag.
+    const paid = from.linkOffer === "ticket" || (from.linkOffer === "paid" && !tag)
+    if (from.link && paid && reply.value.tag)
       setReview({ id: from.link, tag: reply.value.tag, ...(from.split && { split: from.split }) })
     setSignUp(undefined)
     setSignOut(SIGNED_IN)

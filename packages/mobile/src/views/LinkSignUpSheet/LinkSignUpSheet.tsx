@@ -85,14 +85,15 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
  */
 export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
-  const picksTag = signUp.linkOffer === "ticket"
+  const ticket = signUp.linkOffer === "ticket"
   const pick = useTagPick(engine, true)
-  const started = tagLocked(signUp)
-  const locked = started || !picksTag
+  const locked = tagLocked(signUp)
   const verdict = tagVerdict(pick)
   const tag = foldTag(pick.typed)
   // The passkey is named for the @tag, so it waits for the tag the field shows.
   const ready = (locked && pick.drawn !== undefined) || tagPickable(verdict)
+  /** Without a ticket, a tag other than the drawn one is the person's to pay for. */
+  const chosen = !ticket && verdict === "available"
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
   const words = failed && (failed.kind === "saved" ? wayIn.signUpSaved : wayIn.signUpFailed)
@@ -104,7 +105,7 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
         title={copy.paylink.title}
         subtitle={signUp.linkOffer === "none" ? copy.paylink.claimAfter : copy.paylink.line}
       />
-      {signUp.linkOffer && signUp.linkOffer !== "none" && <SignUpSteps step={started ? 2 : 1} />}
+      {signUp.linkOffer && signUp.linkOffer !== "none" && <SignUpSteps step={locked ? 2 : 1} />}
       {signUp.link && <PaylinkLines engine={engine} id={signUp.link} />}
       <View style={styles.tag}>
         <Field
@@ -124,20 +125,20 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
               : undefined
           }
         />
-        {!picksTag && verdict !== "drawing" ? (
+        {(verdict === "drawing" ||
+          verdict === "drawn" ||
+          verdict === "empty" ||
+          verdict === "checking" ||
+          verdict === "available") && (
           <Text variant="caption" tone="secondary">
-            {copy.paylink.tag.fixed}
+            {!ticket && verdict === "drawn"
+              ? signUp.linkOffer === "paid"
+                ? copy.paylink.tag.drawnPaid
+                : copy.paylink.tag.drawnOwn
+              : chosen
+              ? fill(copy.paylink.tag.chosen, { tag })
+              : tagNote(verdict, tag)}
           </Text>
-        ) : (
-          (verdict === "drawing" ||
-            verdict === "drawn" ||
-            verdict === "empty" ||
-            verdict === "checking" ||
-            verdict === "available") && (
-            <Text variant="caption" tone="secondary">
-              {tagNote(verdict, tag)}
-            </Text>
-          )
         )}
       </View>
       <View style={styles.actions}>
@@ -145,7 +146,7 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
           title={signUp.busy ? busy : trouble ? copy.tryAgain : copy.continue}
           busy={signUp.busy}
           isDisabled={!canAsk || !ready}
-          onPress={() => onContinue(picksTag && tag ? tag : undefined)}
+          onPress={() => onContinue(tag && tag !== pick.drawn ? tag : undefined)}
         />
         {trouble?.kind === "closed" && (
           <Text variant="caption" tone="secondary" align="center">

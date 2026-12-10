@@ -28,8 +28,8 @@ export const copy = {
   signUp: {
     /** The paylink's golden ticket pays for any free @tag. */
     ticket: "Your paylink comes with a free @tag. Pick any name you like.",
-    /** No ticket applies, and the paylink pays for a random @tag. */
-    paid: "This paylink pays for your account and a random @tag. No deposit needed.",
+    /** No ticket applies: the paylink pays for the drawn @tag, or the person pays for their own. */
+    paid: "This paylink pays for your account with a @tag picked for you, or you can choose your own.",
     /** The paylink pays nothing toward the account: it is claimed once the account exists. */
     claimAfter: "Create a zk.money account, then claim this paylink to it.",
     /** `{amount}` is what the new account holds once the claim lands. */

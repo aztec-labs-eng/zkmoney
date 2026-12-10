@@ -429,6 +429,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           if (outcome.kind === "pending") await settleTicketClaim(session, outcome)
           return
         }
+        // A drawn tag comes with its grant at the earned price. A tag the person picked has none, and
+        // is priced as a chosen name, which the account's first deposit pays.
         await claimTag(
           askRules,
           session,
@@ -437,14 +439,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           ctx.page.config,
           wallet,
           onStage,
-          true,
+          !!grantToken,
           undefined,
           undefined,
           null,
           undefined,
-          "random",
+          grantToken ? "random" : "paid",
         )
-        // A drawn tag is settled once claimed, so its registration's address may be broadcast.
+        // The tag is settled once claimed, so its registration's address may be broadcast.
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
