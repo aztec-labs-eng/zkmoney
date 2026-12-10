@@ -107,6 +107,7 @@ const record = {
   recipientProvenance: "saved-recipient",
   amount: "210",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "swapping",
   startTime: Date.now() - 6 * 60_000,
   phaseEnteredAt: Date.now() - 6 * 60_000,
@@ -118,6 +119,16 @@ const record = {
   swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
+
+/** The escrow's log of a recovery that moved `amount` wei of DAI. */
+const recovered = (amount: bigint) => ({
+  txHash: L1_TX,
+  blockNumber: 210n,
+  logIndex: 0,
+  target: RECIPIENT,
+  token: `0x${"da".repeat(20)}`,
+  amount,
+})
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
@@ -170,7 +181,7 @@ describe("SwapExitModal", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
-    h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
+    h.recoverSwapWithdrawal.mockResolvedValue(recovered(210n * 10n ** 18n))
     h.recoverMove.mockResolvedValue(L1_TX)
     h.runMove.mockResolvedValue(L1_TX)
     session = openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
@@ -371,6 +382,13 @@ describe("SwapExitModal", () => {
 
   describe("an unswappable swap", () => {
     beforeEach(() => render("unswappable", { ...record, phase: "recoverable" }))
+
+    it("says what the recovery moved, not the withdrawal's amount", async () => {
+      h.recoverSwapWithdrawal.mockResolvedValueOnce(recovered(1n))
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(container.textContent).toContain("<0.01 DAI sent to")
+      expect(container.textContent).not.toContain("210 DAI sent to")
+    })
 
     it("surfaces a failed recovery and returns to the form", async () => {
       h.recoverSwapWithdrawal.mockRejectedValueOnce(new Error("reverted"))

@@ -27,6 +27,7 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
   "swapping": { phase: "swapping", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
+  "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
   "failed": { phase: "failed", failure: { code: "withdrawal.failed" }, endTime: 7 },
   "dropped": { phase: "failed", l2TxHash: HASH, droppedBurn: true, reorgEpoch: 1, endTime: 7 },
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
@@ -37,6 +38,7 @@ const record = (state: string) => ({ ...base, ...states[state] } as WithdrawalRe
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
   "patch done@1": { type: "patch", fields: { phase: "done", reorgEpoch: 1 } },
+  "patch recovered": { type: "patch", fields: { phase: "recovered" } },
   "demoted": { type: "demoted" },
   "demoted dropped": { type: "demoted", droppedBurn: true },
   "revived": { type: "revived" },
@@ -54,6 +56,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "-",
     "interrupted": `failed 0 ${NOW}`,
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "submitting+hash": {
     "patch done": `done 0 ${NOW}`,
@@ -63,6 +66,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "l2_mined": {
     "patch done": `done 0 ${NOW}`,
@@ -72,6 +76,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "l2_mined 0 -",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "awaiting_proven": {
     "patch done": "done 0 5",
@@ -81,6 +86,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "awaiting_proven 0 5",
     "interrupted": "-",
+    "patch recovered": "recovered 0 5",
   },
   "finalizing_l1": {
     "patch done": `done 0 ${NOW}`,
@@ -90,6 +96,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "finalizing_l1 0 -",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "swapping": {
     "patch done": `done 0 ${NOW}`,
@@ -99,6 +106,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "done": {
     "patch done": "done 0 7",
@@ -108,6 +116,17 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "-",
+  },
+  "recovered": {
+    "patch done": "-",
+    "patch done@1": "-",
+    "demoted": "-",
+    "demoted dropped": "-",
+    "revived": "-",
+    "burnDropped": "-",
+    "interrupted": "-",
+    "patch recovered": "recovered 0 7",
   },
   "failed": {
     "patch done": "done 0 7",
@@ -117,6 +136,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "recovered 0 7",
   },
   "dropped": {
     "patch done": "-",
@@ -126,6 +146,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "l2_mined 2 -",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "-",
   },
   "demoted@1": {
     "patch done": "-",
@@ -135,6 +156,7 @@ const table: Record<string, Record<string, string>> = {
     "revived": "-",
     "burnDropped": "l2_mined 1 -",
     "interrupted": "-",
+    "patch recovered": "-",
   },
 }
 

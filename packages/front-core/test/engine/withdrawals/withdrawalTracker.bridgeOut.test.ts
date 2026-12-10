@@ -91,6 +91,7 @@ function makeEscrowReader(): SwapEscrowReader {
     deploySimulates: vi.fn(async () => true),
     executedLog: vi.fn(async () => undefined),
     recoveredLog: vi.fn(async () => undefined),
+    logsIn: vi.fn(async () => ({})),
   }
 }
 

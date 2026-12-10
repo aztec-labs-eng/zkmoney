@@ -13,6 +13,7 @@ import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
   L1SwapEscrowReader,
+  type SwapEscrowRecovery,
   type WithdrawArgs,
 } from "@obsidion/sdk"
 import {
@@ -128,13 +129,14 @@ export async function executeSwapWithdrawal(
 /**
  * Send `record`'s escrowed DAI to `opts.destination` (the recipient by default). The account's
  * installed passkey signs, and an account still on its bootstrap key is refused; with
- * `opts.linkFragment` the recipient's connected wallet signs.
+ * `opts.linkFragment` the recipient's connected wallet signs. Resolves to the escrow's recovery
+ * log: its tx, and what it moved.
  */
 export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
   rails: SwapExitRails = SWAP_EXIT_RAILS,
-): Promise<Hex> {
+): Promise<SwapEscrowRecovery> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
   const nonce = escrowLeg(record)?.nonce

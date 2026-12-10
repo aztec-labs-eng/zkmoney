@@ -82,6 +82,24 @@ const REFUNDED_BRIDGE = {
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 
+/** Where the record's release logged, and logs before and after it. */
+const RELEASED_IN = { blockNumber: "200", logIndex: 4 }
+const log = (byte: string, blockNumber: bigint) => ({
+  txHash: `0x${byte.repeat(32)}` as Hex,
+  blockNumber,
+  logIndex: 0,
+})
+/** The run and the recovery the sent tx logs, in block 210. */
+const SENT = log("ab", 210n)
+const RECOVERED = {
+  ...SENT,
+  target: TARGET as Address,
+  token: DAI as Address,
+  amount: 95n * 10n ** 18n,
+}
+/** A relayer's run after the release, ahead of the sent tx. */
+const RELAYER_RUN = log("e2", 205n)
+
 const lower = (values: readonly unknown[]) =>
   values.map((v) => (typeof v === "string" ? v.toLowerCase() : v))
 
@@ -110,6 +128,13 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
   const reader = {
     tokenBalance: vi.fn(async () => 95n * 10n ** 18n),
     isDeployed: vi.fn(async () => false),
+    executedLog: vi.fn(async (): Promise<typeof SENT | undefined> => undefined),
+    logsIn: vi.fn(
+      async (): Promise<{ executed?: typeof SENT; recovered?: typeof RECOVERED }> => ({
+        executed: SENT,
+        recovered: RECOVERED,
+      }),
+    ),
   }
   const channel = {
     sendTransaction: vi.fn(async () => HASH),
@@ -129,6 +154,7 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
       swapNonce: NONCE,
       swapRecoveryCommitment: COMMITMENT,
       swapRelayerTip: "5000000000000000000",
+      releasedIn: RELEASED_IN,
     },
     channel,
     reader,
@@ -155,7 +181,10 @@ describe("runSwapEscrowExecute", () => {
   it("submits factory.deployAndExecute for the record's args and settles the record done", async () => {
     const { deps, store, channel } = await makeDeps()
     await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
-    expect(channel.sendTransaction).toHaveBeenCalledWith(FACTORY, encodeSwapEscrowExecute(COMMITTED))
+    expect(channel.sendTransaction).toHaveBeenCalledWith(
+      FACTORY,
+      encodeSwapEscrowExecute(COMMITTED),
+    )
     expect(await store.get(L2TX)).toMatchObject({
       phase: "done",
       swapExecuteTxHash: HASH,
@@ -181,6 +210,36 @@ describe("runSwapEscrowExecute", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
+  it("refuses an escrow that holds no more than its tip before any wallet prompt", async () => {
+    const { deps, channel, reader } = await makeDeps()
+    reader.tokenBalance.mockResolvedValue(ARGS.relayerTip)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("refuses an escrow that ran after the release before any wallet prompt", async () => {
+    const { deps, channel, reader } = await makeDeps()
+    reader.executedLog.mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, {
+      blockNumber: 200n,
+      logIndex: 4,
+    })
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("writes nothing when its transaction logged no run", async () => {
+    const { deps: base } = await makeDeps()
+    const record = { ...(base as { record: object }).record, phase: "swapping" }
+    const { deps, store, reader } = await makeDeps({ record })
+    reader.logsIn.mockResolvedValue({})
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(reader.logsIn).toHaveBeenCalledWith(HASH, FACTORY, ESCROW)
+    const kept = await store.get(L2TX)
+    expect(kept?.phase).toBe("swapping")
+    expect(kept?.swapExecuteTxHash).toBeUndefined()
+  })
+
   it("refuses a record that cannot rebuild its args", async () => {
     const { deps: base } = await makeDeps()
     const record = { ...(base as { record: object }).record, swapRecoveryCommitment: undefined }
@@ -202,7 +261,7 @@ describe("runSwapEscrowExecute", () => {
 describe("runSwapEscrowRecovery", () => {
   it("signs the escrow's recovery digest as the recovery account, deploys and recovers, and flips the record to recovered", async () => {
     const { deps, store, channel, signAccount } = await makeDeps()
-    await expect(runSwapEscrowRecovery(deps)).resolves.toBe(HASH)
+    await expect(runSwapEscrowRecovery(deps)).resolves.toEqual(RECOVERED)
 
     expect(signAccount).toHaveBeenCalledWith(
       RECOVERY.account,
@@ -220,12 +279,13 @@ describe("runSwapEscrowRecovery", () => {
     })
   })
 
-  it("recovers a refunded bridge-out's input token from its deployed escrow", async () => {
+  it("recovers a refunded bridge-out's input token from its deployed escrow, after its run", async () => {
     const { deps, store, channel, reader, signAccount } = await makeDeps({
       record: REFUNDED_BRIDGE,
     })
     reader.isDeployed.mockResolvedValue(true)
-    await expect(runSwapEscrowRecovery(deps)).resolves.toBe(HASH)
+    reader.executedLog.mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowRecovery(deps)).resolves.toMatchObject({ txHash: HASH })
 
     const usdc = ACROSS_ARGS.acrossInputToken
     expect(reader.tokenBalance).toHaveBeenCalledWith(usdc, BRIDGE_ESCROW)
@@ -286,5 +346,26 @@ describe("runSwapEscrowRecovery", () => {
     channel.waitForReceipt.mockResolvedValue(false)
     await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({ code: "tx.failed" })
     expect((await store.get(L2TX))?.phase).toBe("recoverable")
+  })
+
+  it("refuses an escrow that ran after the release before any signature", async () => {
+    const { deps, channel, reader, signAccount } = await makeDeps()
+    reader.executedLog.mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({
+      code: "withdraw.escrowRan",
+    })
+    expect(signAccount).not.toHaveBeenCalled()
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("leaves the record to a run that landed first, and resolves to what it recovered", async () => {
+    const { deps, store, reader } = await makeDeps()
+    const dust = { ...RECOVERED, amount: 1n }
+    reader.executedLog.mockResolvedValueOnce(undefined).mockResolvedValue(RELAYER_RUN)
+    reader.logsIn.mockResolvedValue({ recovered: dust })
+    await expect(runSwapEscrowRecovery(deps)).resolves.toEqual(dust)
+    const record = await store.get(L2TX)
+    expect(record?.phase).toBe("recoverable")
+    expect(record?.recoveryTxHash).toBeUndefined()
   })
 })

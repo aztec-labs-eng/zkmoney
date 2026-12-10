@@ -60,6 +60,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import {
+  escrowHeldFigure,
   escrowHeldSymbol,
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
@@ -133,6 +134,7 @@ export function SwapExitModal({
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
+  const [recoveredAmount, setRecoveredAmount] = useState<string>()
   const [refused, setRefused] = useState<string>()
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
@@ -176,12 +178,15 @@ export function SwapExitModal({
     return moves.recover(record.id, to, watch)
   }
 
-  const send = (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
+  const send = async (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
     if (swap?.stablecoinPayout) return recoverStablecoinPayout(swap, { ...opts, session })
-    if (swap)
-      return next === "recover"
-        ? recoverSwapWithdrawal(swap, opts)
-        : executeSwapWithdrawal(swap, opts)
+    if (swap && next === "execute") return executeSwapWithdrawal(swap, opts)
+    if (swap) {
+      // What the recovery moved, which is not the withdrawal's amount when a run took that first.
+      const recovered = await recoverSwapWithdrawal(swap, opts)
+      setRecoveredAmount(escrow && escrowHeldFigure(swap, escrow, recovered.amount))
+      return recovered.txHash
+    }
     if (!moved) throw new WalletError("invariant", "an exit needs a withdrawal or a move")
     return exitMove(moved, next, target, { ...opts, burn: record })
   }
@@ -439,7 +444,7 @@ export function SwapExitModal({
                   : action === "execute"
                   ? fmt(exitCopy.moveSentTo, { to: moveTo })
                   : fmt(exitCopy.recovered, {
-                      amount,
+                      amount: recoveredAmount ?? amount,
                       address: target ? shortL1Addr(target) : exitCopy.chosenAddress,
                     })}
               </p>

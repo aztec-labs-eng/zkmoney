@@ -51,6 +51,9 @@ const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
 ])
 
+/** Phases a release settled for good. A dropped burn's `failed` can still come back. */
+const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
+
 /** What a reorg can still undo: a mined burn not yet released. */
 export function isDemotable(phase: WithdrawalPhase): boolean {
   return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
@@ -66,6 +69,7 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
 /**
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
  * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` from another epoch is ignored.
+ * - A `patch` never moves a `done` or `recovered` record to another phase.
  * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
  *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
  * - Entering a terminal phase stamps `endTime` once.
@@ -79,6 +83,7 @@ export function withdrawalTransition(
   switch (event.type) {
     case "patch":
       if (epoch > 0 && (event.fields.reorgEpoch ?? 0) !== epoch) return undefined
+      if (SETTLED_PHASES.has(record.phase) && event.fields.phase !== record.phase) return undefined
       return stampTerminal({ ...record, ...event.fields, localId: record.localId }, now)
     case "mined":
       // A malformed hash would read as "burn not found" in every later lookup.

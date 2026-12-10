@@ -23,6 +23,10 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const RELAYER_TIP = 5n * 10n ** 18n
+/** What the escrow holds, and what its sent run or recovery logs. */
+const HELD = 210n * 10n ** 18n
+const LOGGED = { txHash: HASH, blockNumber: 210n, logIndex: 0 }
+const RECOVERED = { ...LOGGED, target: RECIPIENT, token: TOKEN, amount: HELD }
 const CHAIN_NOW = 1_700_000_000n
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const PASSKEY_KEY = { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }
@@ -59,10 +63,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   L1SwapEscrowReader: class {
     constructor(public client: unknown, public config: unknown) {}
     async tokenBalance() {
-      return RELAYER_TIP
+      return HELD
     }
     async isDeployed() {
       return true
+    }
+    async executedLog() {
+      return undefined
+    }
+    async logsIn() {
+      return { executed: LOGGED, recovered: RECOVERED }
     }
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
@@ -163,7 +173,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
 
 beforeEach(async () => {
   h.runSwapEscrowExecute.mockReset().mockResolvedValue(HASH)
-  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(HASH)
+  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(RECOVERED)
   h.injectedWalletChannel.mockReset().mockResolvedValue({
     target: WALLET,
     kind: "injected",
@@ -218,9 +228,9 @@ describe("executeSwapWithdrawal", () => {
 describe("recoverSwapWithdrawal", () => {
   it("opens the escrow's commitment and signs with the account's installed passkey", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-    await expect(recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).resolves.toBe(
-      HASH,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS),
+    ).resolves.toMatchObject({ txHash: HASH, amount: HELD })
     expect(h.oxideAccountPasskey).toHaveBeenCalledWith(h.provider)
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
@@ -264,7 +274,7 @@ describe("recoverSwapWithdrawal", () => {
           },
           RAILS,
         ),
-      ).resolves.toBe(HASH)
+      ).resolves.toMatchObject({ txHash: HASH })
       expect(h.signMessage).toHaveBeenCalledWith({
         account: RECIPIENT,
         message: { raw: expect.stringMatching(/^0x[0-9a-f]{64}$/) },

@@ -13,8 +13,12 @@ import {
   ExecutionRevertedError,
   HttpRequestError,
   RawContractError,
+  encodeAbiParameters,
   getAbiItem,
+  getAddress,
+  pad,
   toEventSelector,
+  type Hex,
 } from "viem"
 import {
   LegacySwapEscrowEventsAbi,
@@ -284,6 +288,68 @@ describe("L1SwapEscrowReader.recoveredLog", () => {
     )
     const reader = new L1SwapEscrowReader(c, { dai: DAI })
     await expect(reader.recoveredLog(ESCROW)).rejects.toThrow(/socket hang up/)
+  })
+})
+
+describe("L1SwapEscrowReader.logsIn", () => {
+  const OTHER = `0x${"99".repeat(20)}`
+  const TX = `0x${"ab".repeat(32)}` as Hex
+  const selector = (abi: unknown, name: string) =>
+    toEventSelector(getAbiItem({ abi: abi as Abi, name }) as AbiEvent)
+  const executed = (address: string, escrow: string) => ({
+    address,
+    topics: [selector(SwapEscrowFactoryAbi, "EscrowExecuted"), pad(escrow as Hex)],
+    data: encodeAbiParameters([{ type: "address" }], [ARGS.recipient]),
+  })
+  const recovered = (address: string) => ({
+    address,
+    topics: [selector(SwapEscrowAbi, "EscrowRecovered"), pad(DAI), pad(ARGS.recipient)],
+    data: encodeAbiParameters([{ type: "uint256" }], [1n]),
+  })
+  /** A client whose receipt for `TX` holds `logs`, in that order, in block 120. */
+  const receiptOf = (logs: { address: string; topics: Hex[]; data: Hex }[]) =>
+    ({
+      ...(client(async () => ({})) as object),
+      getTransactionReceipt: vi.fn(async ({ hash }: { hash: Hex }) => ({
+        logs:
+          hash === TX
+            ? logs.map((log, logIndex) => ({
+                ...log,
+                logIndex,
+                blockNumber: 120n,
+                transactionHash: TX,
+              }))
+            : [],
+      })),
+    } as never)
+
+  it("reads the factory's run of the escrow and the escrow's recovery from the tx's own logs", async () => {
+    const reader = new L1SwapEscrowReader(
+      receiptOf([
+        executed(OTHER, ESCROW),
+        executed(FACTORY, OTHER),
+        executed(FACTORY, ESCROW),
+        recovered(OTHER),
+        recovered(ESCROW),
+      ]),
+      { dai: DAI },
+    )
+    await expect(reader.logsIn(TX, FACTORY, ESCROW)).resolves.toEqual({
+      executed: { txHash: TX, blockNumber: 120n, logIndex: 2 },
+      recovered: {
+        txHash: TX,
+        blockNumber: 120n,
+        logIndex: 4,
+        target: getAddress(ARGS.recipient),
+        token: getAddress(DAI),
+        amount: 1n,
+      },
+    })
+  })
+
+  it("is empty for a tx that logged neither", async () => {
+    const reader = new L1SwapEscrowReader(receiptOf([executed(FACTORY, ESCROW)]), { dai: DAI })
+    await expect(reader.logsIn(`0x${"cd".repeat(32)}`, FACTORY, ESCROW)).resolves.toEqual({})
   })
 })
 

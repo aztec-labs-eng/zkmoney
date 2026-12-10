@@ -11,6 +11,8 @@ import {
   ExecutionRevertedError,
   RawContractError,
   erc20Abi,
+  isAddressEqual,
+  parseEventLogs,
   type Address,
   type Hex,
   type PublicClient,
@@ -55,6 +57,12 @@ export interface SwapEscrowReader {
     escrow: Address,
     filter?: { after?: L1LogPosition; token?: Address },
   ): Promise<SwapEscrowRecovery | undefined>
+  /** The factory's run of `escrow` and the escrow's recovery that tx `txHash` logged. */
+  logsIn(
+    txHash: Hex,
+    factory: Address,
+    escrow: Address,
+  ): Promise<{ executed?: EscrowLog; recovered?: SwapEscrowRecovery }>
 }
 
 /** An escrow's log: its tx, and where it sits in chain order. */
@@ -186,6 +194,38 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
       return [...current, ...legacy]
     }, filter.after)
     return hit && recovery(hit)
+  }
+
+  async logsIn(
+    txHash: Hex,
+    factory: Address,
+    escrow: Address,
+  ): Promise<{ executed?: EscrowLog; recovered?: SwapEscrowRecovery }> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const from = (address: Address) => (log: { address: Address }) =>
+      isAddressEqual(log.address, address)
+    const executed = [
+      ...parseEventLogs({
+        abi: SwapEscrowFactoryAbi,
+        eventName: "EscrowExecuted",
+        logs,
+        args: { escrow },
+      }),
+      ...parseEventLogs({
+        abi: LegacySwapEscrowEventsAbi,
+        eventName: "SwapEscrowExecuted",
+        logs,
+        args: { escrow },
+      }),
+    ].find(from(factory))
+    const recovered = [
+      ...parseEventLogs({ abi: SwapEscrowAbi, eventName: "EscrowRecovered", logs }),
+      ...parseEventLogs({ abi: LegacySwapEscrowEventsAbi, eventName: "SwapEscrowRecovered", logs }),
+    ].find(from(escrow))
+    return {
+      ...(executed ? { executed: escrowLog(executed) } : {}),
+      ...(recovered ? { recovered: recovery(recovered) } : {}),
+    }
   }
 
   /**
