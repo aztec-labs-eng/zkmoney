@@ -79,6 +79,18 @@ it("starts custom amounts at each one's even share", async () => {
   expect([s.mine, ...s.places.map((p) => p.amount)]).toEqual(["62.00", "62.00", "62.00"])
 })
 
+it("splits custom amounts evenly again and keeps them custom", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.more()
+  flow.custom()
+  flow.setAmount(0, "100")
+  flow.even()
+  const s = flow.state.get()
+  expect(s.custom).toBe(true)
+  expect([s.mine, ...s.places.map((p) => p.amount)]).toEqual(["62.00", "62.00", "62.00"])
+})
+
 it("keeps a refused entry off the list with the reason", async () => {
   const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
   await settled()

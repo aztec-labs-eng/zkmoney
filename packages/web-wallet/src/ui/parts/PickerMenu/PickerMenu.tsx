@@ -9,6 +9,8 @@ export interface PickerChoices {
   items: readonly PickerItem[]
   selected?: string
   onPick: (id: string) => void
+  /** Unset, the menu has no search box. */
+  searchLabel?: string
 }
 
 /**
@@ -24,6 +26,7 @@ export function PickerMenu({
   items,
   selected,
   onPick,
+  searchLabel,
 }: PickerChoices & {
   anchor: RefObject<HTMLElement | null>
   trigger: RefObject<HTMLElement | null>
@@ -42,6 +45,8 @@ export function PickerMenu({
           label={label}
           items={items}
           selected={selected}
+          searchLabel={searchLabel}
+          autoFocus={!!searchLabel && matchMedia("(hover: hover)").matches}
           onPick={(id) => {
             trigger.current?.focus()
             onPick(id)

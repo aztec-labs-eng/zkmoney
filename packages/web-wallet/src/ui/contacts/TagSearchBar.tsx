@@ -31,6 +31,7 @@ import {
   openContactSearchFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { useDomEffect } from "../parts/useDomEffect"
+import { useMenuKeys } from "../parts/useMenuKeys"
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { fmt } from "../../lib/fmt"
 import { errorMessage } from "../../errors/catalog"
@@ -65,6 +66,7 @@ export function TagSearchBar({
   const [focused, setFocused] = useState(false)
   const resultId = useId()
   const root = useRef<HTMLDivElement>(null)
+  const results = useRef<HTMLDivElement>(null)
   const session = useSession()
   const search = useScreenFlow({ query }, (latest) =>
     openContactSearchFlow(contactSearchFlowDeps(session), latest),
@@ -124,6 +126,8 @@ export function TagSearchBar({
   const waiting = unanswered && !own && shouldResolveInline(contacts, query, ownTag)
   const open = focused && (filtered.length > 0 || panel.kind !== "none" || unanswered)
 
+  const keys = useMenuKeys(results, { value: query, onClear: () => setQuery("") })
+
   const inputProps = {
     "type": "search",
     "aria-label": copy.search,
@@ -142,11 +146,13 @@ export function TagSearchBar({
     },
     "onFocus": () => setFocused(true),
     "onKeyDown": (e) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !query) {
         e.stopPropagation()
         dismiss()
         onDismiss?.()
+        return
       }
+      keys(e)
     },
   } satisfies InputHTMLAttributes<HTMLInputElement>
 
@@ -186,6 +192,7 @@ export function TagSearchBar({
       )}
       {open && (
         <div
+          ref={results}
           className="zkm-menu-surface ww-search__results"
           id={resultId}
           role="region"

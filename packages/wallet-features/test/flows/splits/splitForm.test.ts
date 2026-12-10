@@ -40,7 +40,7 @@ it("adds a payer past the open places, up to what a split holds", () => {
   expect(run(s, { type: "more" })).toBe(s)
 })
 
-it("frees a removed payer's place when even, and drops it with custom amounts", () => {
+it("frees a removed payer's place when even, and drops it with custom amounts, the last one too", () => {
   const s = run(
     base,
     { type: "more" },
@@ -55,6 +55,7 @@ it("frees a removed payer's place when even, and drops it with custom amounts", 
     { type: "remove", place: 0 },
   )
   expect(custom.places.map((p) => p.payer)).toEqual([{ name: "Sam" }])
+  expect(run(custom, { type: "remove", place: 0 }).places).toEqual([])
 })
 
 it("gives everyone the same whole cents and the requester the rest", () => {

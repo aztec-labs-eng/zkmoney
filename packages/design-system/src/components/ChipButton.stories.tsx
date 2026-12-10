@@ -17,3 +17,6 @@ export const Default: Story = {}
 export const InRow: Story = { args: { onClick: undefined } }
 
 export const Disabled: Story = { args: { disabled: true } }
+
+/** Indigo, as the Fill in under a split's amount. */
+export const Accent: Story = { args: { label: "Fill in $25.00", tone: "accent" } }

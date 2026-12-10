@@ -38,6 +38,7 @@ import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
+import { useMenuKeys } from "../../parts/useMenuKeys"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
@@ -84,6 +85,7 @@ export function RecipientSearch({
   onLink?: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
   const session = useSession()
   const { contacts } = useContactDirectory()
   const raw = query.trim()
@@ -127,6 +129,8 @@ export function RecipientSearch({
     input.current?.focus()
   }
 
+  const keys = useMenuKeys(results, { value: query, onClear: clear })
+
   const row = (key: string, onClick: () => void, content: React.ReactNode, label?: string) => (
     <button
       key={key}
@@ -154,12 +158,7 @@ export function RecipientSearch({
         spellCheck={false}
         value={query}
         onChange={(e) => onQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && query) {
-            e.stopPropagation()
-            clear()
-          }
-        }}
+        onKeyDown={keys}
         trailing={
           query ? (
             <SearchFieldButton label={copy.clear} icon="close-line" iconOnly onClick={clear} />
@@ -170,6 +169,7 @@ export function RecipientSearch({
       />
       {raw && (
         <div
+          ref={results}
           className={`zkm-menu-surface ww-search__results ${styles.results}`}
           role="region"
           aria-label={copy.results}

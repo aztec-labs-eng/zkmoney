@@ -30,7 +30,7 @@ import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEdit
 import { useSession } from "../../../session/session"
 import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
-import { payWayLogo } from "../payAppLogos"
+import { payWayLogo } from "../../parts/payAppLogos"
 import styles from "./PayWaysEditor.module.css"
 
 interface Editing {

@@ -127,6 +127,8 @@
   --accent-yellow: #f5d547; /* payment warnings */
   --accent-orange: #ee9b4e; /* in progress: pending badges */
   --accent-indigo: #5762ea; /* count badges in the side navigation; white text holds on both themes */
+  --accent-indigo-soft: #2e3160; /* an accent chip's fill, as Fill in */
+  --accent-indigo-text: #b7bdff; /* an accent chip's label */
 
   /* ---- Borders ---- */
   --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
@@ -335,6 +337,8 @@
   --accent-bluegrey: #3c6a8a;
   --accent-yellow: #8a6a00;
   --accent-orange: #a3560f;
+  --accent-indigo-soft: #e1e3fc;
+  --accent-indigo-text: #3a44c4;
 
   --border-solid: #e1dfea;
   --border-field: rgba(76, 94, 160, 0.35);

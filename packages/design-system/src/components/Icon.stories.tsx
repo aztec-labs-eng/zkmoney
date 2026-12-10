@@ -18,6 +18,7 @@ const NAMES = [
   "question-circle",
   "wallet",
   "bank",
+  "crypto-wallet",
   "link",
   "link-unlink",
   "plus",

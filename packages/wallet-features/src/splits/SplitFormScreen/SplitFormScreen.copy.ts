@@ -26,6 +26,8 @@ export default {
   amountFor: "Amount for {name}",
   addPlaceholder: "Add a name or @tag",
   yourContacts: "Your contacts",
+  /** Under the contacts that match what was typed, when none is that exact tag. */
+  fullTag: "Type the full @tag to find someone new.",
   add: "Add",
   footnote:
     "zk.money users get the request in their wallet. Everyone else picks their name from the link.",

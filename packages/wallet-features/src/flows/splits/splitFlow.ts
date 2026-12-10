@@ -49,6 +49,7 @@ export interface SplitFlow {
   remove(place: number): void
   /** Custom amounts, each starting at its even share. */
   custom(): void
+  /** Sets every custom amount back to its even share. */
   even(): void
   setAmount(place: number, value: string): void
   setMine(value: string): void
@@ -82,6 +83,12 @@ export function openSplitFlow(
 ): SplitFlow {
   const state = memoryStore(splitScreenStart(deps.from?.total, deps.from?.note))
   const dispatch = (event: SplitScreenEvent) => state.set(splitScreenTransition(state.get(), event))
+  const evenAmounts = () => {
+    const s = state.get()
+    const view = splitFormView({ ...s, custom: false })
+    const decimals = s.decimals ?? 0
+    dispatch({ type: "custom", each: text(view.each, decimals), mine: text(view.mine, decimals) })
+  }
   return {
     state: state.readonly,
     setTotal: (value) => dispatch({ type: "total", value }),
@@ -107,13 +114,8 @@ export function openSplitFlow(
       return true
     },
     remove: (place) => dispatch({ type: "remove", place }),
-    custom() {
-      const s = state.get()
-      const view = splitFormView(s)
-      const decimals = s.decimals ?? 0
-      dispatch({ type: "custom", each: text(view.each, decimals), mine: text(view.mine, decimals) })
-    },
-    even: () => dispatch({ type: "even" }),
+    custom: evenAmounts,
+    even: evenAmounts,
     setAmount: (place, value) => dispatch({ type: "amount", place, value }),
     setMine: (value) => dispatch({ type: "mine", value }),
     fill(place) {

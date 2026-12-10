@@ -28,3 +28,7 @@
 .menu [role="option"]:hover {
   background: rgba(var(--ink-rgb), 0.05);
 }
+/* With a search box, the box sits flush on the rows. */
+.menu > * {
+  gap: 0;
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   Checkbox,
@@ -14,7 +14,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
-import type { SplitPayer } from "@obsidion/front-core"
+import { normalizeTag, type SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
@@ -43,9 +43,10 @@ import { useContactDirectory } from "../../../session/contacts"
 import type { SplitFormLocationState, SplitLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
 import { useBack, useCountryName } from "../../parts/hooks"
+import { useMenuKeys } from "../../parts/useMenuKeys"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
-import { payWayLogo } from "../../payDetails/payAppLogos"
+import { payWayLogo } from "../../parts/payAppLogos"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import styles from "./SplitFormScreen.module.css"
 
@@ -88,6 +89,16 @@ export function SplitFormScreen() {
   const s = useStore(flow.state)
   const view = splitFormView(s)
   const [typed, setTyped] = useState("")
+  const suggestionList = useRef<HTMLDivElement>(null)
+  const add = async (entry: string) => {
+    const was = typed
+    if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
+  }
+  const addKeys = useMenuKeys(suggestionList, {
+    value: typed,
+    onEnter: () => void add(typed),
+    onClear: () => setTyped(""),
+  })
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: s.decimals ?? 0 })
   const failure =
     s.failure &&
@@ -124,7 +135,7 @@ export function SplitFormScreen() {
               description={copy.private}
             />
             <SettingsRow
-              leading={<IconCircle name="wallet" size={32} glyphSize={16} square />}
+              leading={<IconCircle name="crypto-wallet" size={32} glyphSize={16} square />}
               label={copy.anyWallet}
               labelSize={15}
               description={copy.anyWalletNote}
@@ -218,7 +229,7 @@ export function SplitFormScreen() {
   const person = (i: number) => {
     const { payer, amount } = s.places[i]!
     const { title, line, tag } = who(payer)
-    const removable = s.custom ? s.places.length > 1 : !("open" in payer)
+    const removable = s.custom || !("open" in payer)
     return (
       <div key={i} className={styles.person}>
         {payeeRow(
@@ -243,23 +254,18 @@ export function SplitFormScreen() {
           </>,
         )}
         {s.custom && view.fill === i && view.left !== undefined && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-activity__chip"
-            data-active
-            onClick={() => flow.fill(i)}
-          >
-            {fmt(copy.fillIn, { amount: usd(view.left) })}
-          </button>
+          <span className={styles.fill}>
+            <ChipButton
+              label={fmt(copy.fillIn, { amount: usd(view.left) })}
+              tone="accent"
+              onClick={() => flow.fill(i)}
+            />
+          </span>
         )}
       </div>
     )
   }
 
-  const add = async (entry: string) => {
-    const was = typed
-    if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
-  }
   const query = typed.trim()
   const full = listFull(s)
   const addButton = (entry: string) => (
@@ -291,12 +297,12 @@ export function SplitFormScreen() {
           disabled={full}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void add(typed)}
+          onKeyDown={addKeys}
         />
         {query && !full && addButton(typed)}
       </div>
       {suggestions.length > 0 && (
-        <div className={styles.suggestions}>
+        <div className={styles.suggestions} ref={suggestionList}>
           <span className="ww-contacts__label">{copy.yourContacts}</span>
           {suggestions.map((tag) => {
             const title = taggedPayerName(tag, contacts)
@@ -317,6 +323,9 @@ export function SplitFormScreen() {
               </button>
             )
           })}
+          {!suggestions.includes(normalizeTag(query) ?? "") && (
+            <span className={styles.hint}>{copy.fullTag}</span>
+          )}
         </div>
       )}
       {full ? (

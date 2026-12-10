@@ -4,7 +4,7 @@ import { Icon, type IconName, LogoTile } from "@obsidion/web-ds"
 import { payMethodRow } from "@obsidion/wallet-features/flows/requests/payMethods"
 import copy from "@obsidion/wallet-features/requests/payMethods.copy"
 import { useCountryName } from "../../parts/hooks"
-import { payWayLogo } from "../../payDetails/payAppLogos"
+import { payWayLogo } from "../../parts/payAppLogos"
 
 interface Way {
   icon: IconName

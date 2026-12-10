@@ -149,3 +149,13 @@
   line-height: 16px;
   color: var(--text-secondary);
 }
+/* Fill in sits under the amount, clear of the remove button beside it. */
+.fill {
+  padding-right: 28px;
+}
+.hint {
+  padding: 4px 8px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}

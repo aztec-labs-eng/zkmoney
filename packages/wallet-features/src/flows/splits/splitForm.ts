@@ -62,7 +62,6 @@ export type SplitScreenEvent =
   | { type: "remove"; place: number }
   /** Custom amounts, each one starting at what the even split gave it. */
   | { type: "custom"; each: string; mine: string }
-  | { type: "even" }
   | { type: "amount"; place: number; value: string }
   | { type: "mine"; value: string }
   | { type: "token"; decimals: number }
@@ -123,7 +122,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
     case "refused":
       return { ...s, refusal: e.refusal, checking: undefined }
     case "remove": {
-      if (!places[e.place] || (s.custom && places.length === 1)) return s
+      if (!places[e.place]) return s
       const rest = places.filter((_, i) => i !== e.place)
       return { ...s, places: s.custom ? rest : [...rest, OPEN] }
     }
@@ -133,13 +132,6 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
         custom: true,
         mine: e.mine,
         places: places.map((place) => ({ ...place, amount: e.each })),
-      }
-    case "even":
-      return {
-        ...s,
-        custom: false,
-        mine: "",
-        places: places.map((place) => ({ ...place, amount: "" })),
       }
     case "amount":
       return {
@@ -184,7 +176,7 @@ export interface SplitFormView {
   back?: bigint
   /** Custom amounts: the bill less every amount typed; negative once they add up to more. */
   left?: bigint
-  /** Custom amounts: the first empty place, which can take what is left. */
+  /** Custom amounts: the last empty place, the one added most recently, which can take what is left. */
   fill?: number
   /** Every amount reads, is more than zero and they add up to the bill. */
   ready: boolean
@@ -220,7 +212,7 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
   const amounts = places.map((place) => amountOf(place.amount, decimals))
   const mine = s.mine.trim() ? amountOf(s.mine, decimals) : 0n
   const left = amounts.reduce<bigint>((sum, a) => sum - (a ?? 0n), total - (mine ?? 0n))
-  const empty = places.findIndex((place) => !place.amount.trim())
+  const empty = places.reduce((last, place, i) => (place.amount.trim() ? last : i), -1)
   return {
     total,
     amounts,
@@ -228,7 +220,11 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
     back: mine === undefined ? undefined : total - mine,
     left,
     fill: left > 0n && empty >= 0 ? empty : undefined,
-    ready: mine !== undefined && left === 0n && amounts.every((a) => a !== undefined && a > 0n),
+    ready:
+      mine !== undefined &&
+      left === 0n &&
+      places.length > 0 &&
+      amounts.every((a) => a !== undefined && a > 0n),
   }
 }
 

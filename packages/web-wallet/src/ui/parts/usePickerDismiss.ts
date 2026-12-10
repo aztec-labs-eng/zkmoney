@@ -17,6 +17,8 @@ export function usePickerDismiss(
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
+      // Escape clears a search box that holds text before it closes the picker.
+      if (event.target instanceof HTMLInputElement && event.target.value) return
       event.preventDefault()
       event.stopPropagation()
       setOpen(false)

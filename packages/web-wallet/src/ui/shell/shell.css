@@ -403,6 +403,10 @@
 .ww-shell .ww-search__row:not(.ww-search__row--static):hover {
   background: rgba(var(--ink-rgb), 0.05);
 }
+/* The option an input's Up and Down keys highlight in its menu (useMenuKeys). */
+.ww-shell [data-menu-active] {
+  background-color: rgba(var(--ink-rgb), 0.05);
+}
 .ww-shell .ww-search__status {
   font-size: 16px;
   font-weight: 500;

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import { ClearButton, ComingSoonPill, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
+import { useMenuKeys } from "../useMenuKeys"
 import copy from "./PickerList.copy"
 import styles from "./PickerList.module.css"
 
@@ -30,6 +31,7 @@ export function PickerList({
   section,
   label,
   inPane = false,
+  autoFocus = false,
 }: {
   items: readonly PickerItem[]
   selected?: string
@@ -42,9 +44,13 @@ export function PickerList({
   label?: string
   /** Sits in a flow's pane. */
   inPane?: boolean
+  /** The search box takes focus as the list opens, for a menu opened from a field. */
+  autoFocus?: boolean
 }) {
   const [query, setQuery] = useState("")
   const input = useRef<HTMLInputElement>(null)
+  const rows = useRef<HTMLDivElement>(null)
+  const keys = useMenuKeys(rows, { value: query, onClear: () => setQuery("") })
   // Rows fade in when the options change; the first ones arrive with the list.
   const ids = items.map((item) => item.id).join("\n")
   const [shownIds, setShownIds] = useState(ids)
@@ -69,7 +75,9 @@ export function PickerList({
             placeholder={searchLabel}
             aria-label={searchLabel}
             ref={input}
+            autoFocus={autoFocus}
             value={query}
+            onKeyDown={keys}
             onChange={(event) => setQuery(event.target.value)}
           />
           {query && (
@@ -89,7 +97,12 @@ export function PickerList({
           {fmt(copy.noResults, { query: query.trim() })}
         </p>
       ) : (
-        <div className={styles.rows} role="listbox" aria-label={label ?? heading ?? searchLabel}>
+        <div
+          ref={rows}
+          className={styles.rows}
+          role="listbox"
+          aria-label={label ?? heading ?? searchLabel}
+        >
           {heading && <span className={styles.section}>{heading}</span>}
           {shown.map((item) => (
             <button

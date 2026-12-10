@@ -37,6 +37,7 @@ export default {
     details: "Account details",
   },
   app: "App",
+  searchApps: "Search apps",
   handle: "Username, phone or email",
   save: "Save",
   remove: "Remove",

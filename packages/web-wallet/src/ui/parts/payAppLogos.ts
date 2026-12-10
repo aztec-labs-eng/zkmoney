@@ -1,4 +1,4 @@
-import type { PayMethod } from "@obsidion/front-core"
+import type { PayApp, PayMethod } from "@obsidion/front-core"
 import bizum from "../../assets/apps/pay/bizum.svg"
 import blik from "../../assets/apps/pay/blik.svg"
 import cashapp from "../../assets/apps/pay/cashapp.svg"
@@ -14,8 +14,6 @@ import venmo from "../../assets/apps/pay/venmo.svg"
 import vipps from "../../assets/apps/pay/vipps.svg"
 import wise from "../../assets/apps/pay/wise.svg"
 import zelle from "../../assets/apps/pay/zelle.svg"
-
-type PayApp = Extract<PayMethod, { kind: "app" }>["app"]
 
 /** Each pay app's logo, from the app's own website. PayNow and TWINT publish none we can use. */
 const LOGOS: Partial<Record<PayApp, string>> = {
@@ -36,7 +34,10 @@ const LOGOS: Partial<Record<PayApp, string>> = {
   zelle,
 }
 
+/** An app's logo, when it has one. */
+export const payAppLogo = (app: PayApp): string | undefined => LOGOS[app]
+
 /** The logo of a way to pay, when it is an app that has one. */
 export function payWayLogo(method: PayMethod): string | undefined {
-  return method.kind === "app" ? LOGOS[method.app] : undefined
+  return method.kind === "app" ? payAppLogo(method.app) : undefined
 }

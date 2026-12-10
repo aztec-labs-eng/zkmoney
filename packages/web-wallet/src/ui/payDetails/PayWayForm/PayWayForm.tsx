@@ -2,7 +2,6 @@ import { useMemo, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
   BANK_FORMATS,
-  PAY_APP_IDS,
   bankFormatsFor,
   type PayMethodField,
   type PayMethodProblems,
@@ -11,8 +10,8 @@ import {
   draftInCountry,
   type PayWayDraft,
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import waysCopy from "@obsidion/wallet-features/payDetails/payWays.copy"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
+import { AppField } from "../AppField/AppField"
 import { countryOptions } from "./countryOptions"
 import styles from "./PayWayForm.module.css"
 
@@ -89,16 +88,7 @@ export function PayWayForm({
   if (draft.kind === "app")
     return (
       <div className="ww-request-form">
-        {select(
-          copy.app,
-          draft.app,
-          (app) => onChange({ ...draft, app: app as typeof draft.app }),
-          PAY_APP_IDS.map((app) => (
-            <option key={app} value={app}>
-              {waysCopy.apps[app]}
-            </option>
-          )),
-        )}
+        <AppField value={draft.app} onChange={(app) => onChange({ ...draft, app })} />
         {field("handle", copy.handle, draft.handle, (handle) => onChange({ ...draft, handle }))}
       </div>
     )
