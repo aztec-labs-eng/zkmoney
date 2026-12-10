@@ -25,6 +25,8 @@ export interface LinkSheetProps {
   onSignUp?(offer: LinkSignUpOffer, split?: LinkSplit): void
   /** Step three of the sign-up this paylink paid for. */
   review?: LinkReview
+  /** Step three's claim ran on its own, so a sheet shown again never starts another. */
+  onAutoClaimed?(): void
   onClose(): void
 }
 

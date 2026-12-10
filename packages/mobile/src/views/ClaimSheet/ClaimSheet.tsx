@@ -1,5 +1,5 @@
 import type { EngineFailure, LinkAmount, LinkSplit } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
 import {
   Button,
   DetailRows,
@@ -34,6 +34,7 @@ export function ClaimSheet({
   onLogIn,
   onSignUp,
   review,
+  onAutoClaimed,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -83,11 +84,9 @@ export function ClaimSheet({
   }
 
   // After a sign-up from this paylink, the claim runs on its own once the link opens, as on the web.
-  const autoClaimed = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!reviewing || autoClaimed.current === link.id) return
-    if (step.kind !== "ready" || step.waitsForLast) return
-    autoClaimed.current = link.id
+    if (!reviewing?.autoClaim || step.kind !== "ready" || step.waitsForLast) return
+    onAutoClaimed?.()
     void claim()
   })
 

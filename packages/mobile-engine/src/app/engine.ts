@@ -599,7 +599,15 @@ export function createEngine(deps: EngineDeps): Engine {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
       const ready = takePrepared(kind, params)
-      if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
+      if (paying)
+        throw new WalletError(
+          "operation.running",
+          `a payment runs: ${deps.payment.run.get()?.kind}`,
+        )
+      if (!ready && othersRunning(held)) {
+        const flows = held.running.get().map((r) => r.flow)
+        throw new WalletError("operation.running", `running: ${flows.join(", ")}`)
+      }
       type Paid = { amount: string; tag?: unknown; address?: unknown; move?: "in" | "out" }
       const { amount, tag: typed, address, move }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }

@@ -456,6 +456,7 @@ export function Root({
       setReview({
         id: from.link,
         tag: reply.value.tag,
+        autoClaim: true,
         ...(paid && from.split && { split: from.split }),
       })
     setSignUp(undefined)
@@ -773,7 +774,10 @@ export function Root({
       onLogIn: () => void onSignIn(last?.credentialId),
       onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit) =>
         setSignUp({ ...OFFERED, link: claiming.id, linkOffer, ...(split && { split }) }),
-      ...(review && { review }),
+      ...(review && {
+        review,
+        onAutoClaimed: () => setReview((current) => current && { ...current, autoClaim: false }),
+      }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =

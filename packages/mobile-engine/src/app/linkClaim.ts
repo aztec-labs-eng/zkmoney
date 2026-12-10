@@ -566,24 +566,26 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         throw new WalletError("invariant", "the page shows no paylink by that id")
       if (!flow) throw new WalletError("invariant", "no account is signed in to claim to")
       started = undefined
-      // A link whose ticket signed this account up pays its registration with the burn.
-      const fragment = read.get()?.fragment
-      const account = deps.account.get()
-      if (fragment && account) await loaded(account.session)
-      const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
-      if (funds) await activated(account.session, fragment)
-      const claiming = flow.claim(funds, Promise.resolve()) ? started : undefined
-      if (!claiming) {
-        // Says which gate refused, for the sheet's debug line: a funded claim waits for its review.
-        const review = !account?.session.withdrawals.list.get().hydrated
-          ? "burns unread"
-          : funds
-          ? activation(account.session, fragment) ?? "none"
-          : "unfunded"
-        throw new WalletError("invariant", `the paylink can't be claimed now (${review})`)
-      }
+      // Running from the tap, through the waits for the account's records, so a sheet shown again
+      // follows this claim instead of starting another.
       update(id, { claim: { state: "running" } })
       try {
+        // A link whose ticket signed this account up pays its registration with the burn.
+        const fragment = read.get()?.fragment
+        const account = deps.account.get()
+        if (fragment && account) await loaded(account.session)
+        const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
+        if (funds) await activated(account.session, fragment)
+        const claiming = flow.claim(funds, Promise.resolve()) ? started : undefined
+        if (!claiming) {
+          // Says which gate refused, for the sheet's debug line: a funded claim waits for its review.
+          const review = !account?.session.withdrawals.list.get().hydrated
+            ? "burns unread"
+            : funds
+            ? activation(account.session, fragment) ?? "none"
+            : "unfunded"
+          throw new WalletError("invariant", `the paylink can't be claimed now (${review})`)
+        }
         const txHash = await claiming
         update(id, { claim: { state: "claimed", txHash } })
         return { txHash }

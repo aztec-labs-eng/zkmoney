@@ -1552,10 +1552,11 @@ describe("engine sign-up", () => {
 
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
-  const IN_FLIGHT = {
+  /** A payment refused while `detail` runs. */
+  const inFlight = (detail: string) => ({
     ok: false,
-    failure: { code: "operation.running", report: expect.any(String) },
-  }
+    failure: { code: "operation.running", detail, report: expect.any(String) },
+  })
   type Page = ReturnType<typeof running>
   const run = (page: Page) => page.payment.run.get()
   /** A step the test lets the fake flow pass. */
@@ -1791,12 +1792,14 @@ describe("engine payments", () => {
     const reply = page.request("send", PAYMENT)
     await vi.waitFor(() => expect(run(page)?.step).toBe("preparing"))
     const before = run(page)
-    expect(await page.request("createPaylink", '{"amount":"9"}')).toEqual(IN_FLIGHT)
+    expect(await page.request("createPaylink", '{"amount":"9"}')).toEqual(
+      inFlight("a payment runs: send"),
+    )
     expect(run(page)).toEqual(before)
     first.pass()
     await reply
-    earlier.set([{ operationId: "send-1", state: "sent" } as OperationRecord])
-    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    earlier.set([{ operationId: "send-1", flow: "send", state: "sent" } as OperationRecord])
+    expect(await page.request("send", PAYMENT)).toEqual(inFlight("running: send"))
     earlier.set([])
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })

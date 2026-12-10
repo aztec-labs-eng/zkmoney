@@ -32,6 +32,8 @@ export interface LinkReview {
   id: string
   tag: string
   split?: LinkSplit
+  /** The claim runs on its own once the link opens, until it has run once. */
+  autoClaim: boolean
 }
 
 /**
