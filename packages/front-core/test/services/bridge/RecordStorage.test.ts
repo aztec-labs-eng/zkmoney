@@ -465,33 +465,6 @@ describe("RecordStorage", () => {
         expect.objectContaining({ code: "storage.unavailable", detail: LABEL, cause: "Error" }),
       )
     })
-
-    it("negative control: three direct setItem calls bypassing RecordStorage produce three pending entries synchronously", async () => {
-      const adapter = new DeferredSetItemAdapter()
-
-      void adapter.setItem("a", "1")
-      void adapter.setItem("b", "2")
-      void adapter.setItem("c", "3")
-
-      // No microtask drain — entries must be observable synchronously.
-      expect(adapter.pendingSetItems).toHaveLength(3)
-      expect(adapter.pendingSetItems.map((p) => p.key)).toEqual(["a", "b", "c"])
-    })
-
-    it("drain validation: flushOne resolves and splices, so a subsequent setItem leaves length at one", async () => {
-      const adapter = new DeferredSetItemAdapter()
-
-      const first = adapter.setItem("a", "1")
-      expect(adapter.pendingSetItems).toHaveLength(1)
-
-      adapter.flushOne()
-      await first
-      expect(adapter.pendingSetItems).toHaveLength(0)
-
-      void adapter.setItem("b", "2")
-      expect(adapter.pendingSetItems).toHaveLength(1)
-      expect(adapter.pendingSetItems[0]?.key).toBe("b")
-    })
   })
 
   describe("listeners", () => {

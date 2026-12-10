@@ -7,12 +7,13 @@
  *
  * Postgres is authoritative, so an hour PostHog will not take blocks every later hour instead of
  * being dropped. The block is logged with its counts for alerting, and an operator moves the
- * cursor by hand to step over it (see docs/analytics/dashboards.md §7).
+ * cursor by hand to step over it (see internal-docs/analytics/dashboards.md §7).
  */
 import { createHmac, randomBytes, randomInt } from "node:crypto"
 import { setImmediate } from "node:timers/promises"
 import type { PoolClient } from "pg"
 
+import { PASSKEY_CEREMONY_EVENT } from "@obsidion/core/passkeyTelemetry"
 import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 
 import type { Pool } from "../db/pool.js"
@@ -21,7 +22,6 @@ import {
   FORWARDED_EVENTS,
   ONBOARDING_EVENT_PROPS,
   ONBOARDING_PLATFORMS,
-  PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
   projectOnboardingProps,

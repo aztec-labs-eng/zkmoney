@@ -24,7 +24,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
-# Versioning is the rollback path: restore the previous index.html, link.html, request.html and
+# Versioning is the rollback path: restore the previous index.html, link.html, request.html, split.html and
 # pay.html (they pin the previous hashed assets, which the publish never deletes) + invalidate.
 resource "aws_s3_bucket_versioning" "this" {
   bucket = aws_s3_bucket.this.id
@@ -72,7 +72,7 @@ locals {
   # The wallet's link pages (packages/web-wallet/src/App.tsx): paylinks, the pay and request pages,
   # connect links. As iOS 14+ AASA components, an app listed under applinks opens these links
   # instead of Safari; every other wallet page stays in the browser.
-  link_components = [for path in ["/link", "/p", "/pay/?*", "/request", "/r", "/connect"] : { "/" = path }]
+  link_components = [for path in ["/link", "/p", "/pay/?*", "/request", "/r", "/split", "/s", "/connect"] : { "/" = path }]
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket

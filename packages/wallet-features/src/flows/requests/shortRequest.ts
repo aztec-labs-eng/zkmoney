@@ -2,6 +2,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  loadRecords,
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
@@ -17,16 +18,22 @@ import {
   claimFpcSponsoredFee,
   type ContractClasses,
   findLinkPayloads,
-  linkAnnounceInteraction,
+  linkAnnounceInteractions,
   type LinkKey,
   LinkKind,
   MAX_LINK_PAYLOAD_BYTES,
   sponsoredAccounts,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
-import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
+import {
+  runOperation,
+  type BegunOptions,
+  type OperationHandle,
+  type OperationInput,
+  type RunSession,
+} from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type { Operations, Page, ReceiveCode } from "@obsidion/front-core/headless"
+import type { Operations, Page, ReceiveCode, Session, Write } from "@obsidion/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
@@ -41,14 +48,50 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 /** The sponsor's deps, with the prover the announce tx reports its progress to. */
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
+/** A Task's publish: it waits behind the user's transactions, and the bell never lists it. */
+export const BY_TASK: BegunOptions = { background: true }
+
 /**
- * Publish a code signed by its short link's key: one sponsored call, no passkey. The payer's FPC
- * subscription pays, folded into this tx when the account has none yet.
+ * Commits `save`, a link record's next version, and begins `input`, its publish, in one write. The
+ * publish is handed off at once: no screen waits on it, so the bell reports how a user's ends, and a
+ * tab that closes before it proves fails it rather than dropping it, so its owner publishes it
+ * again. A Task's publish is `background`: the bell never lists it, and `runBegunOperation` sends
+ * it behind the user's transactions. When `save` resolves false, another save took the version
+ * first, and nothing commits.
  */
-export async function announceCode(
+export async function beginPublish(
+  session: Pick<Session, "db" | "operations"> & { page: Pick<Page, "now"> },
+  input: OperationInput,
+  save: (w: Write) => Promise<boolean>,
+  { background = false }: BegunOptions = {},
+): Promise<void> {
+  const { db, operations, page } = session
+  const at = page.now()
+  // Opened outside the write: each store opens through a write of its own.
+  await loadRecords(operations.view)
+  try {
+    await db.write(async (w) => {
+      if (!(await save(w)))
+        throw new WalletError("unknown", `${input.operationId}: its version was saved first`)
+      await operations.begin(background ? { ...input, background } : input, at, w)
+      await operations.apply(input.operationId, { type: "handedOff", at }, w)
+    })
+  } catch (e) {
+    // Never saved: this page runs nothing under it.
+    operations.release(input.operationId)
+    throw e
+  }
+}
+
+/**
+ * Publish payloads signed by a link's key: one sponsored call each, in one tx, no passkey. The
+ * payer's FPC subscription pays, folded into this tx when the account has none yet.
+ */
+export async function announceLink(
   deps: AnnounceDeps,
+  kind: LinkKind,
   key: LinkKey,
-  bytes: Uint8Array,
+  payloads: readonly Uint8Array[],
   op: OperationHandle,
 ) {
   const { operationId } = op
@@ -57,14 +100,8 @@ export async function announceCode(
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
   const paying = sponsoredAccounts(sponsor, user)
-  const announce = await linkAnnounceInteraction(
-    wallet,
-    contractService,
-    LinkKind.Request,
-    key,
-    bytes,
-  )
-  const innerCalls = (await announce.request()).calls
+  const announces = await linkAnnounceInteractions(wallet, contractService, kind, key, payloads)
+  const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap((r) => r.calls)
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = {
     fpcAddress,
@@ -141,7 +178,7 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceCode(deps, key, bytes, op)
+        await announceLink(deps, LinkKind.Request, key, [bytes], op)
       },
     )
   } catch (e) {

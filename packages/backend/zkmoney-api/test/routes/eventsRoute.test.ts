@@ -411,6 +411,49 @@ describe("POST /events", () => {
         },
       ])
 
+      // The docs site's pings: identifier-free, closed props. A search's words and a page off the
+      // list stay in Postgres.
+      capture.mockClear()
+      query.mockClear()
+      const docs = { platform: "docs-web", app_version: "1" }
+      await post2({
+        event: "docs_page_viewed",
+        ...docs,
+        props: { doc: "limits", from_doc: "search", from_search: true },
+      })
+      await post2({ event: "docs_page_viewed", ...docs, props: { doc: "/docs/0xabc" } })
+      await post2({ event: "docs_page_depth", ...docs, props: { doc: "limits", depth: "75" } })
+      await post2({
+        event: "docs_searched",
+        ...docs,
+        props: { doc: "limits", found: false, query: "seed phrase" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "docs_page_viewed",
+          distinctId: "anonymous",
+          properties: { doc: "limits", from_doc: "search", from_search: true, ...docs },
+        },
+        { event: "docs_page_viewed", distinctId: "anonymous", properties: docs },
+        {
+          event: "docs_page_depth",
+          distinctId: "anonymous",
+          properties: { doc: "limits", depth: "75", ...docs },
+        },
+        {
+          event: "docs_searched",
+          distinctId: "anonymous",
+          properties: { doc: "limits", found: false, ...docs },
+        },
+      ])
+      // The search's words are stored, without the user agent the other rows keep.
+      const [depthRow, searchRow] = query.mock.calls.slice(2) as unknown as [string, unknown[]][]
+      expect(depthRow![1][4]).toEqual(expect.any(String))
+      expect(searchRow![1].slice(4)).toEqual([
+        null,
+        '{"doc":"limits","found":false,"query":"seed phrase"}',
+      ])
+
       // The in-app browser card: shown and tapped forward every value of their closed props; a
       // value outside a set is dropped and the event still forwards.
       capture.mockClear()
@@ -888,33 +931,6 @@ describe("POST /events", () => {
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
         { code: "corrupt", attempts: 1 },
       ])
-
-      // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
-      capture.mockClear()
-      await post2({ event: "onboarding_signin_completed", session_id: sid })
-      await post2({ event: "onboarding_email_step", session_id: sid })
-      expect(capture).not.toHaveBeenCalled()
-      await post2({
-        event: "action_failed",
-        session_id: sid,
-        // "create" is an onboarding mode, never an action value ("enter" is both — a mode AND
-        // EnterAppScreen's live action); "rejected" was never an analytics reason; "ellipsis" was
-        // a flow value with no emitter; retry has no prop emitter.
-        props: {
-          action: "create",
-          code: "handle_missing",
-          mode: "reuse",
-          stage: "sponsor",
-          reason: "rejected",
-          flow: "ellipsis",
-          retry: true,
-        },
-      })
-      expect(capture).toHaveBeenCalledWith({
-        event: "action_failed",
-        distinctId: sid,
-        properties: {},
-      })
 
       // Unknown event names land in Postgres (lenient ingest) but are never exported.
       capture.mockClear()

@@ -26,8 +26,9 @@ const { telemetry } = (await import("../../../src/app/browserHost")).browserHost
   analytics,
   testErrors().report,
 )
-const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
-  await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
+const { backupTransitions, reportAddChecked, reportDelayed, reportMoveEnded } = await import(
+  "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+)
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
 const sent = () =>
@@ -159,13 +160,6 @@ const balance = open({ id: "balance", need: 2n, have: 1n, done: false, action: "
 const route = open({ id: "route", done: false })
 const savings = open({ id: "savings", done: false, action: "savings" })
 const withdrawal = open({ id: "withdrawal", done: false, action: "activity" })
-
-describe("reportAddTapped", () => {
-  it("reports the tap alone, with nothing about the add", () => {
-    reportAddTapped(telemetry)
-    expect(sent()).toEqual([["backup_add_tapped", {}]])
-  })
-})
 
 describe("reportAddChecked", () => {
   it.each<[string, BackupAddState, Record<string, string> | undefined]>([

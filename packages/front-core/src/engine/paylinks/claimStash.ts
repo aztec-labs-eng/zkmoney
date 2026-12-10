@@ -15,6 +15,9 @@ export const CLAIM_STASH_KEY = "obsidion.pending-claim"
  */
 export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 
+/** The stashed link is the one the past-user check handed out: a registration it funds says so. */
+const PAST_USER_STASH_KEY = "obsidion.pending-claim.past-user"
+
 /** Router state that opens a link's page on its signup: "Receive to zk.money" is chosen. */
 export const RECEIVE_TO_ACCOUNT = { receive: "account" } as const
 
@@ -51,6 +54,24 @@ export function stashClaimLink(stash: TabStash, fragment: string): void {
   stash.set(CLAIM_STASH_KEY, fragment)
 }
 
+/**
+ * Stashes `fragment` unless another link already waits, which stays: true when `fragment` is the
+ * stashed link afterwards. For a link the wallet was handed, not one the visitor opened; `pastUser`
+ * marks the past-user check's link.
+ */
+export function offerClaimLink(stash: TabStash, fragment: string, pastUser = false): boolean {
+  const waiting = stash.get(CLAIM_STASH_KEY)
+  if (waiting === null) stash.set(CLAIM_STASH_KEY, fragment)
+  const offered = (waiting ?? fragment) === fragment
+  if (offered && pastUser) stash.set(PAST_USER_STASH_KEY, fragment)
+  return offered
+}
+
+/** Whether `fragment` is the stashed link the past-user check handed out. */
+export function pastUserClaimLink(stash: TabStash, fragment: string): boolean {
+  return stash.get(PAST_USER_STASH_KEY) === fragment
+}
+
 /** Non-destructive read — Home keeps prompting until the stash is explicitly cleared. */
 export function peekClaimStash(stash: TabStash): string | null {
   return stash.get(CLAIM_STASH_KEY)
@@ -61,6 +82,7 @@ export function clearClaimStash(stash: TabStash, fragment: string): void {
   if (stash.get(CLAIM_STASH_KEY) !== fragment) return
   stash.remove(CLAIM_STASH_KEY)
   stash.remove(TICKET_STASH_KEY)
+  stash.remove(PAST_USER_STASH_KEY)
 }
 
 export function stashTicketSignup(stash: TabStash, ticket: TicketSignupStash): void {

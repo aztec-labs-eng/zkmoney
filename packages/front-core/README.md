@@ -9,7 +9,7 @@ These are the engine's building blocks. Anything that combines them is a feature
 features use it, and belongs in `@obsidion/wallet-features`, which the fronts share. The engine has
 no React, DOM, copy or display formatting; outside it, `src/react/` holds the React bindings over
 the engine, such as `useStore`. The engine follows the
-[wallet architecture and coding guidelines](../../docs/conventions/wallet-architecture.md#the-engine).
+[wallet architecture and coding guidelines](../../internal-docs/conventions/wallet-architecture.md#the-engine).
 
 Concrete examples already in this package:
 

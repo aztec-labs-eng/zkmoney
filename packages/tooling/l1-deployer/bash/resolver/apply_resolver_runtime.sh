@@ -26,7 +26,7 @@ jq --arg id "$OPERATOR_ID" --arg digest "$digest" \
   '{resolver: {operator_id: $id, gateway: ({image_digest: $digest} + .)}}' "$gateway_file" > "$scratch/release.tfvars.json"
 
 periphery_init
-periphery_plan "$scratch/release.tfvars.json" "$plan" "${resolver_scopes[@]}"
+periphery_plan "$scratch/release.tfvars.json" "$plan" "${resolver_scopes[@]}" -- "${resolver_scopes[@]/#/-target=}"
 if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
   mkdir -p "$NAMES_PLAN_DIR"
   cp "$plan" "$NAMES_PLAN_DIR/runtime.tfplan"

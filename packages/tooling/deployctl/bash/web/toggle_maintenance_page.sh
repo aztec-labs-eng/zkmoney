@@ -34,7 +34,7 @@ if [ "${MODE}" = on ] && [ -n "${UNTIL}" ]; then
 fi
 
 # Keep in step with ROUTE_PAGES in publish_wallet_bundle.sh.
-PAGES=(index.html link.html request.html pay.html)
+PAGES=(index.html link.html request.html split.html pay.html)
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 BUCKET="$("${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" "${TARGET}" web-wallet/bucket)"
@@ -98,7 +98,7 @@ case "${MODE}" in
 esac
 
 aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-  --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
+  --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/split" "/split.html" "/pay/*" "/pay.html" \
   --no-cli-pager >/dev/null
 
 if [ "${MODE}" = off ]; then

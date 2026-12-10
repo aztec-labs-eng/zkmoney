@@ -2,12 +2,10 @@
 import type { PasskeyRefusalCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import {
-  PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   macUpdateAdviceFor,
   refusalFor,
-  stepsCopyFor,
 } from "../../src/refusals/refusalCopy.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
@@ -41,15 +39,6 @@ describe("refusalFor", () => {
     expect(refusalFor("passkey.noWallet", extra)).toBe(noAccount)
     expect(refusalFor("passkey.phoneRequired", extra)).toBe(REFUSAL_ROWS["passkey.phoneRequired"])
     expect(refusalFor("passkey.claimMismatch")).toBe(REFUSAL_FALLBACK)
-  })
-})
-
-describe("copy selection", () => {
-  it("picks the steps from what the browser said about reaching a phone", () => {
-    expect(stepsCopyFor("no-hybrid")).toBe(PHONE_STEPS_COPY.noPhone)
-    for (const reach of ["ok", "unknown", "below-floor"] as const) {
-      expect(stepsCopyFor(reach)).toBe(PHONE_STEPS_COPY)
-    }
   })
 })
 

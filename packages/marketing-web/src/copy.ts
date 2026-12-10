@@ -1,3 +1,5 @@
+import pastUsers from "./pastUsers/pastUsers.copy"
+
 export const copy = {
   meta: {
     title: "zk.money: private self-custodial wallet on Aztec",
@@ -227,4 +229,5 @@ export const copy = {
     label: "The zk.money film",
     close: "Close",
   },
+  pastUsers,
 } as const

@@ -1,5 +1,5 @@
 /**
- * Parity for the wallet's own `PublicImmutable` reader (docs/conventions/public-immutable-reads.md):
+ * Parity for the wallet's own `PublicImmutable` reader (internal-docs/conventions/public-immutable-reads.md):
  * a configured ClaimFPC's config read straight from public storage equals what `get_config`
  * simulates. Fails when aztec-nr's storage layout and the reader drift apart.
  *
