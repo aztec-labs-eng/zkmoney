@@ -451,7 +451,8 @@ export function Root({
     }
     // The paylink pays by its ticket, or the drawn tag's price when the person kept that tag.
     const paid = from.linkOffer === "ticket" || (from.linkOffer === "paid" && !tag)
-    if (from.link && reply.value.tag)
+    // A link that pays for the account is claimed at once; one with no voucher waits for the @tag.
+    if (from.link && reply.value.tag && from.linkOffer !== "none")
       setReview({
         id: from.link,
         tag: reply.value.tag,

@@ -161,6 +161,7 @@ function SignUpOffer({
           })}
         />
       )}
+      {step.why === "noVoucher" && <NoteLine icon="info" label={copy.signUp.noVoucher} />}
       <Debug text={`sign-up: ${step.offer}${step.why ? ` (${step.why})` : ""}`} />
       <Button
         {...(buttonStyle && { buttonStyle })}
@@ -311,15 +312,22 @@ function Body({
       })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
-    case "failed":
+    case "failed": {
+      const unregistered = step.failure.code === "registration.pending"
       return (
         <>
-          <Notice icon="alert" tone="bad" title={copy.failed.title} body={copy.failed.body}>
+          <Notice
+            icon="alert"
+            tone="bad"
+            title={unregistered ? copy.unregistered.title : copy.failed.title}
+            body={unregistered ? copy.unregistered.body : copy.failed.body}
+          >
             <DebugTrace failure={step.failure} engine={engine} />
             <ReportAction failure={step.failure} title={copy.failed.title} reports={reports} />
           </Notice>
           <Button title={copy.failed.retry} onPress={onClaim} />
         </>
       )
+    }
   }
 }

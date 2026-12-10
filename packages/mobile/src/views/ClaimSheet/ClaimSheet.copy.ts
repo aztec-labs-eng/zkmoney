@@ -34,6 +34,9 @@ export const copy = {
     claimAfter: "Create a zk.money account, then claim this paylink to it.",
     /** `{amount}` is what the new account holds once the claim lands. */
     receive: "Your balance after: {amount}.",
+    /** A paylink with no voucher can't pay for its own claim. */
+    noVoucher:
+      "This paylink can't pay for its own claim. You can claim it once your @tag is registered, after your first Add money.",
     /** Over Try again, when a read that decides what the paylink pays for failed. */
     unread: "Couldn't check this paylink.",
     button: "Create account",
@@ -62,6 +65,11 @@ export const copy = {
     title: "Claim didn't go through",
     body: "The money is still in the paylink. Try again in a moment.",
     retry: "Try again",
+  },
+  /** A new account's claim of a paylink with no voucher, before its @tag reaches the network. */
+  unregistered: {
+    title: "Not claimable yet",
+    body: "Your account can claim this paylink once your @tag is registered. Add money to register it, then try again. The money is still in the paylink.",
   },
   unreadable: {
     title: "Can't read this paylink",
