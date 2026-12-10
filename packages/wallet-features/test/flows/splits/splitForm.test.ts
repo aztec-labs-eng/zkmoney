@@ -92,6 +92,18 @@ it("tracks what is left to assign and which place can take it", () => {
   expect(splitFormView(over)).toMatchObject({ left: -10n * USD, ready: false })
 })
 
+it("offers what is left to no place while more than one is empty", () => {
+  const s = run(
+    base,
+    { type: "more" },
+    { type: "more" },
+    { type: "custom", each: "", mine: "" },
+    { type: "amount", place: 0, value: "100" },
+  )
+  expect(splitFormView(s).fill).toBeUndefined()
+  expect(splitFormView(run(s, { type: "amount", place: 1, value: "10" })).fill).toBe(2)
+})
+
 it("refuses a custom split with a place at zero", () => {
   const s = run(
     base,

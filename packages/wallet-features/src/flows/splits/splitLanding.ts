@@ -68,6 +68,11 @@ export interface SplitPicker {
   /** The open place a payer not on the list takes, when one is owed. */
   open?: number
   /**
+   * The open places a payer not on the list picks from, one per amount, when the owed ones differ in
+   * amount; unset when every one asks the same.
+   */
+  places?: readonly ShareChoice[]
+  /**
    * The open place a payer takes without being asked who they are: the list names nobody, as the
    * split names nobody or everyone it names has paid.
    */
@@ -130,7 +135,19 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
             return name === undefined ? [] : [{ name }]
           }),
         ]
-  const open = own ? undefined : owed.find(({ s }) => "open" in s.payer)?.share
+  const openOwed = own ? [] : owed.filter(({ s }) => "open" in s.payer)
+  const open = openOwed[0]?.share
+  const amounts = new Map<bigint, number>()
+  for (const { s, share } of openOwed)
+    if (!amounts.has(s.amountAtomic)) amounts.set(s.amountAtomic, share)
+  const places =
+    amounts.size > 1
+      ? [...amounts].map(([atomic, share]) => ({
+          share,
+          name: copy.openPlace,
+          amount: shareAmount(split, atomic),
+        }))
+      : undefined
   const place = open !== undefined && choices.length === 0 ? open : undefined
   const pickable =
     open === undefined ? choices.map((c) => c.share) : [...choices.map((c) => c.share), open]
@@ -147,6 +164,7 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
     choices,
     paid,
     ...(open !== undefined && { open }),
+    ...(places && { places }),
     ...(place !== undefined && { place }),
     own: !!own,
     ...(chosen !== undefined && { chosen }),

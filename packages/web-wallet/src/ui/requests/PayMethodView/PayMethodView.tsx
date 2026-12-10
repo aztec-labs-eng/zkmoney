@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react"
 import { useStore } from "@obsidion/front-core/react"
-import { FactBox, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { DetailRows, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -60,6 +60,7 @@ export function PayMethodView({
           {report && (
             <PrimaryGradientButton
               title={copy.method.sent}
+              {...(open && { buttonStyle: "dark" as const })}
               isLoading={report.sending}
               isDisabled={report.sending}
               onClick={report.send}
@@ -68,7 +69,7 @@ export function PayMethodView({
           {open && (
             <PrimaryGradientButton
               title={open.label}
-              {...(report && { buttonStyle: "dark" as const })}
+              trailingIcon="arrow-right-up-line"
               onClick={() => window.open(open.href, "_blank", "noopener,noreferrer")}
             />
           )}
@@ -87,27 +88,23 @@ function Details({ details }: { details: readonly MethodDetail[] }) {
   const copying = useScreenFlow(page, () => openCopyFlow({ clock: page, write: writeClipboard }))
   const copied = useStore(copying.state, (s) => s.copied?.key)
   return (
-    <FactBox
-      facts={details.map(({ label, shown, value }) => ({
+    <DetailRows
+      rows={details.map(({ label, shown, value }) => ({
         label,
-        value: (
-          <span className={styles.value}>
-            {shown}
-            {value !== undefined && (
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.copy}`}
-                aria-label={fmt(copy.copy, { label })}
-                onClick={() => copying.copy(label, value)}
-              >
-                <Icon
-                  name={copied === label ? "check" : "copy"}
-                  size={16}
-                  color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
-                />
-              </button>
-            )}
-          </span>
+        value: shown,
+        trailing: value !== undefined && (
+          <button
+            type="button"
+            className={`zkm-btn-reset zkm-pressable ${styles.copy}`}
+            aria-label={fmt(copy.copy, { label })}
+            onClick={() => copying.copy(label, value)}
+          >
+            <Icon
+              name={copied === label ? "check" : "copy"}
+              size={18}
+              color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
+            />
+          </button>
         ),
       }))}
     />

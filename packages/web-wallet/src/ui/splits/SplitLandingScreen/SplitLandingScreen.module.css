@@ -18,43 +18,86 @@
 .page {
   margin-top: 40px;
 }
-/* S4's row of someone who paid: dimmed, nothing to pick, Paid where the amount sits. */
-.paidRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 52px;
-  box-sizing: border-box;
-  padding: 14px 16px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-  opacity: 0.5;
-}
-.noDot {
-  visibility: hidden;
-}
-/* The requester's name, over their zk.money name. */
-.paidWho {
+/* Each view slides in as a modal's step does: forward from the right, Back from the left. */
+.step {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  align-items: center;
+  gap: inherit;
+  width: 100%;
 }
-.paidWho small {
-  font-weight: 400;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-secondary);
+.step > * {
+  width: 100%;
 }
-.paidLabel {
-  margin-left: auto;
-  font-size: 14px;
-  color: var(--accent-green);
+.step[data-dir="fwd"] {
+  animation: step-fwd 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.step[data-dir="back"] {
+  animation: step-back 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes step-fwd {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+@keyframes step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step[data-dir] {
+    animation: none;
+  }
+}
+/* The back button keeps its corner of the card, now inside the step. */
+.step > :global(.ww-invite__back) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: auto;
+}
+@media (min-width: 641px) {
+  .step > :global(.ww-invite__back) {
+    top: -24px;
+    left: -32px;
+  }
+}
+/* The bill's note, over the list of names. */
+.bill {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 31px;
+  color: var(--text-primary);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+/* The ways to pay: zk.money first, then the others under their label. */
+.ways {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ways > .section {
+  padding-bottom: 4px;
+}
+/* The side navigation's 44px brand tile, filling the 40px tile of a way to pay. */
+.brandTile {
+  flex: none;
+  transform: scale(0.9091);
+}
+/* zk.money's landing, in place of the card, for a payer to sign up or log in. */
+.landing {
+  display: contents;
 }
 /* I’m not on the list: a small link under Continue. */
 :global(.zkm-btn-reset).notListed {
@@ -62,10 +105,11 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 16px;
-  color: var(--text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--accent-indigo-text);
 }
-:global(.zkm-btn-reset).notListed:hover:not(:disabled) {
-  color: var(--text-primary);
+@media (hover: hover) {
+  :global(.zkm-btn-reset).notListed:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }

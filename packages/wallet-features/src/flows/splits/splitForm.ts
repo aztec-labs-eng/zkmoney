@@ -201,7 +201,7 @@ export interface SplitFormView {
   back?: bigint
   /** Custom amounts: the bill less every amount typed; negative once they add up to more. */
   left?: bigint
-  /** Custom amounts: the last empty place, the one added most recently, which can take what is left. */
+  /** Custom amounts: the one empty place, which can take what is left; none while several are empty. */
   fill?: number
   /** Every amount reads, is more than zero and they add up to the bill. */
   ready: boolean
@@ -237,14 +237,14 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
   const amounts = places.map((place) => amountOf(place.amount, decimals))
   const mine = s.mine.trim() ? amountOf(s.mine, decimals) : 0n
   const left = amounts.reduce<bigint>((sum, a) => sum - (a ?? 0n), total - (mine ?? 0n))
-  const empty = places.reduce((last, place, i) => (place.amount.trim() ? last : i), -1)
+  const empty = places.flatMap((place, i) => (place.amount.trim() ? [] : [i]))
   return {
     total,
     amounts,
     mine,
     back: mine === undefined ? undefined : total - mine,
     left,
-    fill: left > 0n && empty >= 0 ? empty : undefined,
+    fill: left > 0n && empty.length === 1 ? empty[0] : undefined,
     ready:
       mine !== undefined &&
       left === 0n &&

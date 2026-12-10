@@ -31,6 +31,7 @@ import {
   BackButton,
   Card,
   Icon,
+  PayOptionRow,
   PrimaryGradientButton,
   PrivatePaymentCard,
   ScreenNavBar,
@@ -533,49 +534,30 @@ function AccountlessRequest({
             </p>
             <div className="ww-paymethods">
               {!signedIn && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+                <PayOptionRow
+                  recommended
+                  badge={copy.free}
+                  icon={<Icon name="lock-shield" size={20} color="var(--text-primary)" />}
+                  title={copy.payWithZkMoney}
+                  subtitle={copy.noFee}
                   onClick={() => {
                     // Both ways on from here need the PXE.
                     startBoot()
                     setReceiving(true)
                   }}
-                >
-                  <span className="ww-paymethod__flag">
-                    <span>{copy.free}</span>
-                  </span>
-                  <span className="ww-deposit__connect-icon">
-                    <Icon name="lock-shield" size={24} color="#fff" />
-                  </span>
-                  <span className="ww-deposit__connect-text">
-                    <b>{copy.payWithZkMoney}</b>
-                    <span>{copy.noFee}</span>
-                  </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                </button>
+                />
               )}
-
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-                data-testid="request-pay-with-wallet"
+              <PayOptionRow
+                testId="request-pay-with-wallet"
+                icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
+                title={copy.payWithWallet}
+                subtitle={externalCaption()}
+                trailing={
+                  state.kind === "loading" ? <Spinner size={16} /> : result ? undefined : <span />
+                }
                 disabled={!result}
                 onClick={() => setPayOpen(true)}
-              >
-                <span className="ww-deposit__connect-icon">
-                  <Icon name="wallet" size={24} color="#fff" />
-                </span>
-                <span className="ww-deposit__connect-text">
-                  <b>{copy.payWithWallet}</b>
-                  <span>{externalCaption()}</span>
-                </span>
-                {state.kind === "loading" ? (
-                  <Spinner size={16} />
-                ) : result ? (
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                ) : null}
-              </button>
+              />
               <OtherWays methods={methods} onOpen={flow.payMethod} />
             </div>
 

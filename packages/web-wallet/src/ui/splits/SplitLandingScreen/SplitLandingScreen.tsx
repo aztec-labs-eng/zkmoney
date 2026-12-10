@@ -20,6 +20,8 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
+  PayOptionRow,
+  PickRow,
   PrimaryGradientButton,
   PrivacyFlipCard,
   PrivatePaymentCard,
@@ -34,6 +36,8 @@ import { enteredIdentity } from "../../../session/account"
 import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { CreateWalletStep } from "../../onboarding/steps/CreateWalletStep/CreateWalletStep"
+import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { PaidPill } from "../../parts/PaidPill/PaidPill"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { ExternalWalletPayModal } from "../../requests/ExternalWalletPayModal"
@@ -131,6 +135,25 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
   )
 }
 
+/** Where each view sits in the payer's way through the link, so a move slides forward or back. */
+const STEP_ORDER: Record<string, number> = {
+  pick: 0,
+  places: 1,
+  route: 2,
+  account: 3,
+  method: 3,
+  paid: 4,
+}
+
+/** The way the view `view` slid in: forward or back, as a modal's steps; none for the first. */
+function useStepDirection(view: string): "fwd" | "back" | undefined {
+  const [shown, setShown] = useState<{ view: string; dir?: "fwd" | "back" }>({ view })
+  if (shown.view === view) return shown.dir
+  const dir = (STEP_ORDER[view] ?? 0) >= (STEP_ORDER[shown.view] ?? 0) ? "fwd" : "back"
+  setShown({ view, dir })
+  return dir
+}
+
 /** A link that shows no split: unreadable, or not read yet. */
 function Notice({
   text,
@@ -218,6 +241,8 @@ function SplitLanding({
     if (entered === null && !visitor) analytics.reportLanding("split_link")
   })
   const [signup, setSignup] = useState(false)
+  // A payer not on the list picks which open place to take, when their amounts differ.
+  const [placing, setPlacing] = useState(false)
   const toSheet = (share: number): LinkShareRoute => ({
     openLinkShare: linkShare(split, hexToBytes(seed), share),
   })
@@ -247,6 +272,8 @@ function SplitLanding({
     split,
     signedIn ? { ...(payer && { payer }), sent } : undefined,
   )
+  const view = state.step === "pick" && placing ? "places" : state.step
+  const dir = useStepDirection(view)
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
   // Signup comes back here, and the new account goes on to pay its share.
@@ -285,7 +312,23 @@ function SplitLanding({
   const body = () => {
     switch (state.step) {
       case "pick":
-        return (
+        return placing ? (
+          <Places
+            split={split}
+            picked={state.picked}
+            checking={!!state.checking}
+            flow={flow}
+            back={
+              <span className="ww-invite__back">
+                <TopNavIconButton
+                  icon="arrow-left"
+                  ariaLabel={copy.back}
+                  onClick={() => setPlacing(false)}
+                />
+              </span>
+            }
+          />
+        ) : (
           <Picker
             split={split}
             payer={payer}
@@ -293,6 +336,7 @@ function SplitLanding({
             checking={!!state.checking}
             flow={flow}
             foot={accountFoot}
+            onPlaces={() => setPlacing(true)}
           />
         )
       case "route": {
@@ -303,26 +347,18 @@ function SplitLanding({
           <>
             {!opened && back}
             <Hero amount={amount} caption={caption} />
-            <Ways split={split} methods={methods} crypto={state.crypto} flow={flow} />
+            <Ways
+              split={split}
+              methods={methods}
+              crypto={state.crypto}
+              flow={flow}
+              onZkMoney={flow.payZkMoney}
+            />
           </>
         )
       }
       case "account":
-        return (
-          <>
-            {back}
-            <Hero tag={tag} {...shareHeading(split, state.share)} />
-            <p className="ww-paylink-summary__caption">{copy.zkMoneyBody}</p>
-            <div className="ww-claim-modal__actions">
-              <PrimaryGradientButton title={copy.signIn} onClick={signIn} />
-              <PrimaryGradientButton
-                title={copy.createAccount}
-                buttonStyle="dark"
-                onClick={startSignup}
-              />
-            </div>
-          </>
-        )
+        return null
       case "method": {
         const method = methods.find((m) => m.id === state.method)
         if (!method) return null
@@ -360,6 +396,18 @@ function SplitLanding({
     }
   }
 
+  if (state.step === "account")
+    return (
+      <InvitationChrome
+        landing
+        page={page}
+        actions={<TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={flow.back} />}
+      >
+        <div className={styles.landing} data-testid="split-landing" data-step={state.step}>
+          <CreateWalletStep busy={false} onCreate={startSignup} onLogIn={signIn} />
+        </div>
+      </InvitationChrome>
+    )
   const crypto = state.step === "route" ? state.crypto : undefined
   return (
     <InvitationChrome page={page}>
@@ -368,7 +416,9 @@ function SplitLanding({
         data-testid="split-landing"
         data-step={state.step}
       >
-        {body()}
+        <div key={view} className={styles.step} data-dir={dir}>
+          {body()}
+        </div>
       </div>
       {crypto?.kind === "ready" && (
         <ExternalWalletPayModal
@@ -394,6 +444,7 @@ function Picker({
   checking,
   flow,
   foot,
+  onPlaces,
 }: {
   split: Split
   payer: string | undefined
@@ -402,6 +453,8 @@ function Picker({
   checking: boolean
   flow: SplitLandingFlow
   foot: ReactNode
+  /** Opens the open places to pick one by amount, when their amounts differ. */
+  onPlaces: () => void
 }) {
   const tag = split.requester.tag
   const picker = splitPicker(split, payer, picked)
@@ -438,37 +491,19 @@ function Picker({
   const { open } = picker
   return (
     <>
-      <Hero amount={bill} caption={picker.caption} />
-      <div className="ww-choose-name__routes" role="radiogroup" aria-label={picker.caption}>
+      <BillHeading title={bill} caption={picker.caption} />
+      <div className={styles.rows} role="radiogroup" aria-label={picker.caption}>
         {picker.choices.map((choice) => (
-          <button
+          <PickRow
             key={choice.share}
-            type="button"
-            role="radio"
-            aria-checked={picker.chosen === choice.share}
-            className="zkm-btn-reset ww-choose-name__route"
-            onClick={() => flow.pick(choice.share)}
-          >
-            <span className="ww-choose-name__dot" />
-            <GradientInitialAvatar name={choice.name} size={28} />
-            <span>{choice.name}</span>
-            <b>{choice.amount}</b>
-          </button>
+            name={choice.name}
+            value={choice.amount}
+            checked={picker.chosen === choice.share}
+            onPick={() => flow.pick(choice.share)}
+          />
         ))}
         {picker.paid.map(({ name, detail }, i) => (
-          <div key={`paid-${i}`} className={styles.paidRow}>
-            <span className={`ww-choose-name__dot ${styles.noDot}`} />
-            <GradientInitialAvatar name={name} size={28} />
-            {detail ? (
-              <span className={styles.paidWho}>
-                <span>{name}</span>
-                <small>{detail}</small>
-              </span>
-            ) : (
-              <span>{name}</span>
-            )}
-            <b className={styles.paidLabel}>{copy.paidRow}</b>
-          </div>
+          <PickRow key={`paid-${i}`} name={name} detail={detail} value={copy.paidRow} />
         ))}
       </div>
       {picker.paidCount && <p className="ww-invite-modal-foot">{picker.paidCount}</p>}
@@ -483,6 +518,7 @@ function Picker({
           className={`zkm-btn-reset ${styles.notListed}`}
           disabled={checking}
           onClick={() => {
+            if (picker.places) return onPlaces()
             flow.pick(open)
             flow.next()
           }}
@@ -496,17 +532,70 @@ function Picker({
   )
 }
 
-/** S5: the crypto wallet first, then zk.money and the requester's own ways. */
+/** The bill's note over its line, as the list of names sets it. */
+function BillHeading({ title, caption }: { title: string; caption: string }) {
+  return (
+    <div className="ww-paylink-summary">
+      <h1 className={styles.bill}>{title}</h1>
+      <span className="ww-paylink-summary__note">{caption}</span>
+    </div>
+  )
+}
+
+/** For a payer not on the list: the open places by amount, when they differ, to take one. */
+function Places({
+  split,
+  picked,
+  checking,
+  flow,
+  back,
+}: {
+  split: Split
+  picked?: number
+  checking: boolean
+  flow: SplitLandingFlow
+  back: ReactNode
+}) {
+  const places = splitPicker(split).places ?? []
+  const chosen = places.find((p) => p.share === picked)?.share
+  return (
+    <>
+      {back}
+      <BillHeading title={split.note || copy.title} caption={copy.pickAmount} />
+      <div className={styles.rows} role="radiogroup" aria-label={copy.pickAmount}>
+        {places.map((place) => (
+          <PickRow
+            key={place.share}
+            name={place.name}
+            leading={<Icon name="link" size={16} color="currentColor" />}
+            value={place.amount}
+            checked={chosen === place.share}
+            onPick={() => flow.pick(place.share)}
+          />
+        ))}
+      </div>
+      <PrimaryGradientButton
+        title={copy.continue}
+        isDisabled={chosen === undefined || checking}
+        onClick={flow.next}
+      />
+    </>
+  )
+}
+
+/** S5: zk.money first, as the way to take, then a crypto wallet and the requester's own ways. */
 function Ways({
   split,
   methods,
   crypto,
   flow,
+  onZkMoney,
 }: {
   split: Split
   methods: readonly PayMethod[]
   crypto?: CryptoPay
   flow: SplitLandingFlow
+  onZkMoney: () => void
 }) {
   const preparing = crypto?.kind === "preparing"
   const line = () => {
@@ -515,58 +604,47 @@ function Ways({
     return fmt(copy.cryptoBody, { network: chainsCopy.ethereum })
   }
   return (
-    <>
-      <div className="ww-paymethods">
-        <p className={styles.section}>{copy.howToPay}</p>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-          data-testid="split-pay-crypto"
-          disabled={preparing || crypto?.kind === "problem"}
-          onClick={flow.payCrypto}
-        >
-          <span className="ww-paymethod__flag">
-            <span>{copy.recommended}</span>
-          </span>
-          <span className="ww-deposit__connect-icon">
-            <Icon name="wallet" size={24} color="#fff" />
-          </span>
-          <span className="ww-deposit__connect-text">
-            <b>{copy.cryptoWallet}</b>
-            <span>{line()}</span>
-          </span>
-          {preparing ? (
-            <Spinner size={16} />
-          ) : (
-            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-          )}
-        </button>
-        {crypto?.kind === "failed" &&
-          (crypto.final ? (
-            <p className="ww-invite-modal-error" role="alert">
-              {errorMessage(crypto.error)}
-            </p>
-          ) : (
-            <>
-              {crypto.error !== undefined && (
+    <div className={styles.ways}>
+      <p className={styles.section}>{copy.howToPay}</p>
+      <PayOptionRow
+        recommended
+        badge={copy.recommended}
+        icon={<BrandTile className={styles.brandTile} />}
+        title={copy.zkMoney}
+        subtitle={copy.zkMoneyBody}
+        onClick={onZkMoney}
+      />
+      <OtherWays
+        first={
+          <>
+            <PayOptionRow
+              icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
+              title={copy.cryptoWallet}
+              subtitle={line()}
+              trailing={preparing ? <Spinner size={16} /> : undefined}
+              disabled={preparing || crypto?.kind === "problem"}
+              onClick={flow.payCrypto}
+            />
+            {crypto?.kind === "failed" &&
+              (crypto.final ? (
                 <p className="ww-invite-modal-error" role="alert">
                   {errorMessage(crypto.error)}
                 </p>
-              )}
-              <PrimaryGradientButton title={copy.tryAgain} onClick={flow.retryCrypto} />
-            </>
-          ))}
-        <OtherWays
-          lead={{
-            icon: "lock-shield",
-            title: copy.zkMoney,
-            body: copy.zkMoneyBody,
-            onOpen: flow.payZkMoney,
-          }}
-          methods={methods}
-          onOpen={flow.payMethod}
-        />
-      </div>
-    </>
+              ) : (
+                <>
+                  {crypto.error !== undefined && (
+                    <p className="ww-invite-modal-error" role="alert">
+                      {errorMessage(crypto.error)}
+                    </p>
+                  )}
+                  <PrimaryGradientButton title={copy.tryAgain} onClick={flow.retryCrypto} />
+                </>
+              ))}
+          </>
+        }
+        methods={methods}
+        onOpen={flow.payMethod}
+      />
+    </div>
   )
 }

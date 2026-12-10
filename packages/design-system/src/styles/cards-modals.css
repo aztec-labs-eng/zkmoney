@@ -4175,6 +4175,225 @@
   cursor: default;
 }
 
+/* PickRow: one row of a list to pick one from, its radio at the end. */
+.zkm-pick-row,
+.zkm-btn-reset.zkm-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 2px transparent;
+  text-align: left;
+  color: var(--text-primary);
+  transition: box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.zkm-pick-row--checked,
+.zkm-btn-reset.zkm-pick-row--checked {
+  box-shadow: inset 0 0 0 2px var(--accent-indigo);
+}
+@media (hover: hover) {
+  .zkm-btn-reset.zkm-pick-row:hover:not(:disabled, .zkm-pick-row--checked) {
+    background-color: rgba(var(--ink-rgb), 0.08);
+  }
+}
+.zkm-pick-row--done {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.zkm-pick-row__avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sheet-pill);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.zkm-pick-row--checked .zkm-pick-row__avatar {
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo-text);
+}
+.zkm-pick-row__who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zkm-pick-row__name,
+.zkm-pick-row__value {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.zkm-pick-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-pick-row__detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.zkm-pick-row__value {
+  flex: none;
+  text-align: right;
+}
+.zkm-pick-row--done .zkm-pick-row__avatar,
+.zkm-pick-row--done .zkm-pick-row__who {
+  opacity: 0.5;
+}
+.zkm-pick-row--done .zkm-pick-row__value {
+  color: var(--accent-green);
+}
+.zkm-pick-row__radio {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+.zkm-pick-row--checked .zkm-pick-row__radio {
+  background: var(--gradient-check);
+  box-shadow: none;
+}
+.zkm-pick-row--checked .zkm-pick-row__radio::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sheet);
+}
+.zkm-pick-row:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* PayOptionRow: one way to pay, its tile, title over a line, and a chevron. */
+.zkm-btn-reset.zkm-pay-option {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  text-align: left;
+  color: var(--text-primary);
+  transition: background-color 0.15s ease;
+}
+.zkm-btn-reset.zkm-pay-option--recommended {
+  box-shadow: inset 0 0 0 1.5px var(--accent-indigo);
+}
+@media (hover: hover) {
+  .zkm-btn-reset.zkm-pay-option:hover:not(:disabled) {
+    background-color: rgba(var(--ink-rgb), 0.08);
+  }
+}
+.zkm-btn-reset.zkm-pay-option:disabled {
+  opacity: 0.6;
+}
+.zkm-pay-option__tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radius-8);
+  background: var(--surface-sheet-pill);
+}
+.zkm-pay-option__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.zkm-pay-option__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.zkm-pay-option__title-row b {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-pay-option__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent-indigo-soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--accent-indigo-text);
+}
+.zkm-pay-option__subtitle {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+
+/* DetailRows: each label over its value, lined, in a card. */
+.zkm-detail-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 20px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  text-align: left;
+}
+.zkm-detail-rows__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+.zkm-detail-rows__row + .zkm-detail-rows__row {
+  border-top: 1px solid var(--border-hairline);
+}
+.zkm-detail-rows__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zkm-detail-rows__label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.zkm-detail-rows__value {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
 /* LogoTile: an app's square tile, its logo or its initial. */
 .zkm-logo-tile {
   display: inline-flex;

@@ -175,6 +175,9 @@ export {
 } from "./components/PrivacyRating"
 export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
 export { LogoTile, type LogoTileProps } from "./components/LogoTile"
+export { PickRow, type PickRowProps } from "./components/PickRow"
+export { PayOptionRow, type PayOptionRowProps } from "./components/PayOptionRow"
+export { DetailRows, type DetailRow } from "./components/DetailRows"
 export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
 export {
   ProfileHeader,

@@ -1,0 +1,9 @@
+/* Over the other ways: a small label, set apart from the way above. */
+.heading {
+  align-self: stretch;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text-secondary);
+  text-align: left;
+}

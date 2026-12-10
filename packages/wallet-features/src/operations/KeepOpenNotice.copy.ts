@@ -2,9 +2,9 @@ export default {
   /** What runs, e.g. "Sending $24.00 to @ada". */
   doing: "{live} {summary}",
   /** Beside what runs. */
-  keep: "Keep this {place} open until it's {until}.",
+  keep: "Keep this {place} open until it's {until}",
   /** A page the phone suspends stops proving, as a closed one does. */
-  keepPhone: "Keep this {place} open and on screen until it's {until}.",
+  keepPhone: "Keep this {place} open and on screen until it's {until}",
   /** What the keep line waits for, by flow; `untilSent` for any flow not listed. */
   until: {
     "paylink-create": "created",
@@ -18,8 +18,8 @@ export default {
   plural: {
     "pay-details": {
       doing: "Saving your other ways to pay",
-      keep: "Keep this {place} open until they're saved.",
-      keepPhone: "Keep this {place} open and on screen until they're saved.",
+      keep: "Keep this {place} open until they're saved",
+      keepPhone: "Keep this {place} open and on screen until they're saved",
       safe: "Your other ways to pay.",
     },
   } as Readonly<Record<string, { doing: string; keep: string; keepPhone: string; safe: string }>>,

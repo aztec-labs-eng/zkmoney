@@ -74,6 +74,17 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(splitOf({ mineAtomic: 0n })).paid).toEqual([{ name: "Ada" }])
   })
 
+  it("offers a payer not on the list the open places by amount, once each, when the amounts differ", () => {
+    const place = (dollars: bigint) =>
+      ({ payer: { open: true }, amountAtomic: dollars * DOLLAR, state: "owed" } as const)
+    const shares = [place(20n), place(20n), place(40n)]
+    expect(splitPicker(splitOf({ shares })).places).toEqual([
+      { share: 0, name: copy.openPlace, amount: "$20.00" },
+      { share: 2, name: copy.openPlace, amount: "$40.00" },
+    ])
+    expect(splitPicker(splitOf()).places).toBeUndefined()
+  })
+
   it("rounds a share's cents up, so the payer never sends short", () => {
     const shares = [{ payer: { name: "Bo" }, amountAtomic: 24_500_001n, state: "owed" as const }]
     expect(splitPicker(splitOf({ shares })).choices).toEqual([

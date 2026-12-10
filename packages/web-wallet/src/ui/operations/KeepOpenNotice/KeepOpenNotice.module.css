@@ -34,7 +34,7 @@
   width: max-content;
   max-width: calc(100vw - 48px);
   margin: 0;
-  padding: 5px 20px 6px 6px;
+  padding: 4px 8px 8px;
   overflow: hidden;
   border: 0;
   border-radius: 0 0 var(--radius-16) var(--radius-16);
@@ -61,8 +61,18 @@
 }
 .tab strong {
   flex: none;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--text-primary);
+}
+/* A dot between the two messages on one line; stacked, they need none. */
+.tab strong::after {
+  content: "·";
+  margin-left: 6px;
+  color: var(--text-secondary);
+}
+.phone strong::after,
+.stacked strong::after {
+  content: none;
 }
 .ask {
   min-width: 0;
@@ -199,7 +209,7 @@
 .tab.inline.phone {
   box-sizing: border-box;
   width: 100%;
-  padding: 8px 16px 9px 8px;
+  padding: 4px 8px 8px;
 }
 .tab.inline.phone[data-line="safe"] {
   animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both,

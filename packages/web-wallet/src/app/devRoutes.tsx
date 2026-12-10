@@ -227,6 +227,7 @@ const PAY_MOCKS = {
   "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
   "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
   "split-mine": { group: SPLIT, about: "Signed in, with a share in your name: Home pays it" },
+  "split-places": { group: SPLIT, about: "Open places of different amounts: pick one" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
