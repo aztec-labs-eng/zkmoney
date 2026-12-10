@@ -14,8 +14,7 @@ export default {
     // Proposed copy, pending review.
     unrecognized: {
       title: "This link can't be claimed",
-      caption:
-        "It holds a token zk.money doesn't recognize, so there's no money to receive. Ask the sender to send a new link.",
+      caption: "Unsupported token. Ask the sender to send a new link.",
     },
   },
   status: {
