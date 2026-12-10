@@ -165,7 +165,15 @@ function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
     case "failed":
     case "dropped":
       return (
-        <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
+        <Notice
+          compact
+          icon="alert"
+          tone="bad"
+          title={words.title}
+          body={
+            report?.failure.code === "registration.pending" ? copy.unregisteredBody : words.body
+          }
+        >
           {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
           {report?.engine && <DebugTrace failure={report.failure} engine={report.engine} />}
           {report && (
