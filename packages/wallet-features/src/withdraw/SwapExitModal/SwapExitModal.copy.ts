@@ -3,6 +3,7 @@ export default {
   to: "To",
   runSwap: "Run the swap now",
   runMove: "Run the move now",
+  runRelease: "Release it now",
   moveRun:
     "No relayer has run this move. You can run it yourself: the funds go on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
@@ -14,6 +15,7 @@ export default {
   run: {
     move: "move",
     swap: "swap",
+    release: "release",
   },
   stages: {
     execute: {
@@ -29,6 +31,14 @@ export default {
   swapRun:
     "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
+  /** A withdrawal on the multi-step executor, whose release runs its swap or bridge. */
+  releaseRun: {
+    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
+    bridge:
+      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
+  },
+  releaseRecoverInstead:
+    "Or send the DAI to an Ethereum address instead of releasing the withdrawal.",
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's funds",
@@ -37,6 +47,7 @@ export default {
   failed: {
     move: "Move failed",
     swap: "Swap failed",
+    release: "Release failed",
     recovery: "Recovery failed",
   },
   title: {
@@ -45,6 +56,8 @@ export default {
     swapComplete: "Swap complete",
     withdrawalRecovered: "Withdrawal recovered",
     swapStuck: "Swap taking too long",
+    withdrawalStuck: "Withdrawal taking too long",
+    withdrawalReleased: "Withdrawal released",
     recover: "Recover withdrawal",
   },
   close: "Close",
@@ -71,6 +84,8 @@ export default {
   copied: "copied",
   copyLink: "copy link",
   swapped: "Swapped to {output} and sent to {recipient}.",
+  bridged:
+    "Converted to {output} and bridged to {recipient} on {chain}. It arrives once the bridge fills the deposit.",
   recovered: "{amount} sent to {address}.",
   chosenAddress: "the address you chose",
   transactionId: "Transaction ID",

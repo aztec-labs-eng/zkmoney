@@ -564,6 +564,39 @@ describe("withdrawal tracker (chain-watching)", () => {
       ).toEqual({ kind: "swap", reason: "unswappable" })
     })
 
+    it("offers a delayed withdrawal on the multi-step executor the swap exits, not the finalize", () => {
+      const now = 10_000_000_000
+      const late = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1" as const,
+        l2TxHash: L2TX_1,
+        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+      }
+      const executor = `0x${"e5".repeat(20)}` as const
+      const bridgeOut = {
+        provider: "across" as const,
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "1",
+        acrossFee: "0",
+        nonce: WID_1,
+        relayerTip: "0",
+      }
+      const executorRecords = [
+        { executorSwap: { executor, nonce: WID_1, minOut: "1", wethAdapter: executor } },
+        { bridgeOut: { ...bridgeOut, executor, refundTo: executor } },
+      ]
+      for (const fields of executorRecords) {
+        const record = { ...late, ...fields }
+        expect(withdrawalExit(record, now)).toEqual({ kind: "swap", reason: "stuck" })
+        expect(withdrawalExit({ ...record, phaseEnteredAt: now }, now)).toBeUndefined()
+        expect(withdrawalExit({ ...record, recoveryTxHash: L2TX_1 }, now)).toBeUndefined()
+        expect(withdrawalExit({ ...record, finalizeTxHash: L2TX_1 }, now)).toBeUndefined()
+      }
+      const onEscrow = { ...late, bridgeOut: { ...bridgeOut, recoveryCommitment: WID_1 } }
+      expect(withdrawalExit(onEscrow, now)).toEqual({ kind: "finalize" })
+    })
+
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {
       const now = 10_000_000_000
       const past = now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1

@@ -11,6 +11,7 @@ import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
 import {
+  canExitExecutorWithdrawal,
   canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
@@ -328,7 +329,8 @@ export type SwapExitReason = "unswappable" | "stuck"
 
 export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapExitReason | null {
   if (canRecoverSwap(record) || canRecoverStablecoinPayout(record, now)) return "unswappable"
-  return canSelfExecuteSwap(record, now) ? "stuck" : null
+  // An executor's route may still run: its sheet simulates the release to tell.
+  return canSelfExecuteSwap(record, now) || canExitExecutorWithdrawal(record, now) ? "stuck" : null
 }
 
 /** The exit a withdrawal offers: finalize a stalled release, else the swap's run or recovery. */

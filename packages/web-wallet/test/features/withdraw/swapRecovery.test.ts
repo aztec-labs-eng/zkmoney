@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { pad, toHex, type Address, type Hex } from "viem"
+import { ExecutionRevertedError, pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 
@@ -87,8 +87,14 @@ const { activeNamespace, switchSession } = await import("../../../src/session/se
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("@obsidion/front-core").Session
 afterEach(closeTestSession)
-const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
-  await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+const {
+  executeSwapWithdrawal,
+  executorReleaseRuns,
+  recoverExecutorWithdrawal,
+  recoverStablecoinPayout,
+  recoverSwapWithdrawal,
+  SWAP_EXIT_RAILS,
+} = await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
@@ -97,6 +103,11 @@ const {
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
 const { planSwapOnWithdraw } = await import("@obsidion/sdk")
+const { encodeMultiStepPayload } = await import("@obsidion/l1-contracts/multi_step/index.js")
+const { deriveRecoveryCommitment } = await import(
+  "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+)
+const { EthAddress } = await import("@aztec-labs/foundation/eth-address")
 
 /** The front-core runners the exits call, as the suite's fakes. */
 const RAILS = {
@@ -429,6 +440,93 @@ describe("recoverStablecoinPayout", () => {
       ).rejects.toMatchObject({ code: "withdraw.detailsUnstored" })
       expect(h.runStablecoinPayoutRecovery).not.toHaveBeenCalled()
       expect(h.signMessage).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe("recoverExecutorWithdrawal", () => {
+  const EXECUTOR = `0x${"e5".repeat(20)}` as Address
+  /** A withdrawal as ETH whose multi-step payload commits to the account, salted from its nonce. */
+  const release = {
+    content: {
+      executor: EXECUTOR,
+      userPayloadHash: `0x${"00".repeat(32)}`,
+      amount: 100n,
+      proverTip: 0n,
+      randomness: 7n,
+    },
+    userPayload: toHex(
+      encodeMultiStepPayload({
+        relayerTip: 0n,
+        recoveryCommitment: deriveRecoveryCommitment(
+          deriveSwapEscrowRecoverySalt(SECRET, NONCE),
+          EthAddress.fromString(ACCOUNT),
+        ).toString() as Hex,
+        remainderRecipient: RECIPIENT,
+        transfers: [],
+        steps: [],
+      }),
+    ),
+    relayerPayload: "0x",
+    epochNumber: 1n,
+    numCheckpointsInEpoch: 1n,
+    leafIndex: 0n,
+    path: [],
+    checkpointNumber: 2n,
+    withdrawalId: `0x${"1d".repeat(32)}`,
+    teeSignature: "0x",
+  }
+  const ethSwap = (): WithdrawalRecord =>
+    record({
+      phase: "finalizing_l1",
+      swapOutput: "ETH",
+      swapEscrow: undefined,
+      swapNonce: undefined,
+      swapRecoveryCommitment: undefined,
+      executorSwap: { executor: EXECUTOR, nonce: NONCE, minOut: "1", wethAdapter: EXECUTOR },
+      deployment: {
+        portal: `0x${"70".repeat(20)}`,
+        l2Token: `0x${"2b".repeat(32)}`,
+        executor: EXECUTOR,
+      },
+    })
+
+  /** A signed-in session whose burn's release builds as `release`. */
+  const executorSession = () => {
+    const s = openTestSession({
+      auth: fakeAuth() as never,
+      primed: PRIMED,
+      wallet: { node: {}, networkId: "0xnet" } as never,
+      account: { getAddress: () => ACCOUNT } as never,
+    })
+    fakeL1(s.page)
+    vi.spyOn(s.page.chain, "teeSignerOfToken").mockResolvedValue({} as never)
+    vi.spyOn(s.page.chain, "portalDomain").mockReturnValue({ read: async () => ({}) } as never)
+    h.buildBurnReleaseArgs.mockReset().mockResolvedValue(release)
+    return s
+  }
+
+  it("simulates the committed release on the burn's portal, and reads a revert as a route that can't run", async () => {
+    const s = executorSession()
+    const call = vi.fn().mockResolvedValue({ data: "0x" })
+    vi.spyOn(s.page.chain, "l1Client").mockReturnValue({ call } as never)
+    const services = { wallet: await s.wallet.ready(), account: await s.account!.ready() }
+    await expect(executorReleaseRuns(ethSwap(), s.page.chain, services)).resolves.toBe(true)
+    expect(call.mock.calls[0]![0]).toMatchObject({ to: ethSwap().deployment!.portal })
+    call.mockRejectedValue(new ExecutionRevertedError())
+    await expect(executorReleaseRuns(ethSwap(), s.page.chain, services)).resolves.toBe(false)
+  })
+
+  it("opens the payload's commitment with the account's swap salt for the record's nonce", async () => {
+    const s = executorSession()
+    await s.withdrawals.create({ ...ethSwap(), networkId: "0xnet" })
+    await expect(
+      recoverExecutorWithdrawal(ethSwap(), { session: s, from: WALLET }, RAILS),
+    ).resolves.toBe(HASH)
+    expect(h.sendTransaction).toHaveBeenCalledWith(EXECUTOR, expect.stringMatching(/^0x/))
+    expect(await s.withdrawals.get(L2_TX)).toMatchObject({
+      phase: "recovered",
+      recoveryTarget: RECIPIENT,
     })
   })
 })

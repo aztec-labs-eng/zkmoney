@@ -2,7 +2,8 @@
  * What to tell someone whose withdrawal escrow holds funds its run cannot deliver. A swap escrow
  * refuses a fill below its slippage floor and an ETH recipient that rejects ETH; which one it is
  * cannot be read off the record, so the copy names both and ends on the exit that is left. A
- * bridge-out whose bridge refunded holds the refund instead.
+ * bridge-out whose bridge refunded holds the refund instead. A swapped payout holds no escrow: the
+ * release itself waits. A route on the multi-step executor holds none either, and its release reverts.
  */
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 
@@ -24,8 +25,19 @@ export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): 
   if (payout?.output === "DAI") {
     return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for gas, sent to an Ethereum address of your choice, or wait."
   }
-  if (payout) {
-    return `The swap into ${payout.output} hasn't paid out: the swap may be under its minimum, or no relayer has released it yet. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait.`
+  if (record.executorSwap) {
+    return "The swap into ETH can't complete right now: the price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return."
+  }
+  if (record.bridgeOut?.executor) {
+    return `The bridge to ${
+      record.bridgeOut.chainName
+    } can't complete right now: the conversion to ${
+      record.swapOutput ?? "the chosen asset"
+    } is under its minimum, or the bridge refuses the deposit. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait.`
+  }
+  const output = payout?.output
+  if (output) {
+    return `The swap into ${output} hasn't paid out: the swap may be under its minimum, or no relayer has released it yet. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait.`
   }
   const held = escrowHeldSymbol(record, escrow)
   const refund = escrow.bridgeRefund ? record.bridgeOut : undefined
