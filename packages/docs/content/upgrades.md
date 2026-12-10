@@ -34,7 +34,7 @@ Closing zk.money before it shows "Safe to close the app" stops the upgrade.
 
 5. Keep zk.money open until it shows "Safe to close the app".
 
-The wallet asks for one approval to update the account and one for each batch of the balance. A batch moves at most the old portal's cap on each transaction (see [Limits](/docs/limits)), so a larger balance needs several approvals. If the upgrade stops, open zk.money again and follow the screen to resume it.
+The wallet asks for one approval to update the account and one for each batch of the balance. Batches that return money from open paylinks ask for none. A batch moves at most the old portal's cap on each transaction (see [Limits](/docs/limits)), so a larger balance can need several approvals. If the upgrade stops, open zk.money again and follow the screen to resume it.
 
 ## What the upgrade moves and costs
 
