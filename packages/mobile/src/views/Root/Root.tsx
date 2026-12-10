@@ -1099,6 +1099,7 @@ export function Root({
                           l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
+                          engine={engine}
                           open={walletOpen}
                           onRetry={pay}
                           paymentProgress={paymentProgress}

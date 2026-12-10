@@ -22,7 +22,9 @@ import {
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { copy as moveCopy } from "../../logic/savings/savingsMove.copy"
 import { useTick } from "../../hooks/useTick"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import type { Reports } from "../../logic/report/report"
+import { DebugTrace } from "../FailureMessage/FailureMessage"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaymentNotice.copy"
@@ -39,6 +41,8 @@ interface Props {
   paused: boolean
   /** The failures the person reported, for Report under a payment that failed. */
   reports: Reports
+  /** Copies a failed payment's trace on a development build. */
+  engine?: Pick<EngineClient, "request">
   /** Wallet is the page on screen, with no sheet or scanner over it. */
   open: boolean
   /** Opens the pay sheet again, for a payment that failed. */
@@ -63,6 +67,7 @@ export function PaymentNotice({
   l1Wallets,
   paused,
   reports,
+  engine,
   open,
   onRetry,
   paymentProgress,
@@ -85,7 +90,9 @@ export function PaymentNotice({
         notice={notice}
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
-        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
+        report={
+          payment?.step === "failed" ? { failure: payment.failure, reports, engine } : undefined
+        }
         onRetry={
           payment?.kind === "claimPaylink"
             ? onClaimAgain
@@ -124,7 +131,7 @@ interface TileProps {
   /** How far the running payment has likely come, from 0 to 1. */
   progress?: number
   /** The failure Report sends, for a payment that failed in the page. */
-  report?: { failure: EngineFailure; reports: Reports }
+  report?: { failure: EngineFailure; reports: Reports; engine?: Pick<EngineClient, "request"> }
   /** Try again, for the payment the notice is on. None, no Try again. */
   onRetry: (() => void) | undefined
 }
@@ -160,6 +167,7 @@ function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
       return (
         <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
           {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
+          {report?.engine && <DebugTrace failure={report.failure} engine={report.engine} />}
           {report && (
             <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
           )}
