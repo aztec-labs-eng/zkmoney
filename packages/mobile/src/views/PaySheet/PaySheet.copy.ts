@@ -30,6 +30,9 @@ export const copy = {
     /** Under the button when the fee, read again for the price, leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
   },
+  /** Proposed. Under the amount while the account's @tag registers, and the button stays off. */
+  registering: "Your @{tag} is still registering. You can send once it's registered.",
+  registeringNoTag: "Your account is still registering. You can send once it's registered.",
   link: {
     title: "Send a paylink",
     subtitle: "Anyone with the link can claim it, no address needed.",
