@@ -21,6 +21,8 @@ export const copy = {
       label: "Your @tag",
       drawing: "Picking a @tag for you…",
       drawn: "This paylink pays for any free @tag. Keep this one or type your own.",
+      /** No golden ticket applies, so the sign-up keeps the drawn @tag. */
+      fixed: "This @tag is picked for you. A paylink with a free @tag lets you choose your own.",
       empty: "Type the @tag you want.",
       checking: "Checking @{tag}…",
       available: "@{tag} is free.",

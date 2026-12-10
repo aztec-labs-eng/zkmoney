@@ -78,17 +78,21 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
 }
 
 /**
- * A sign-up from a paylink, over the welcome: the paylink, the @tag its golden ticket pays for, and
- * Continue, which saves the account's passkey. The claim sheet takes over once the account opens.
+ * A sign-up from a paylink, over the welcome: the paylink, the account's @tag, and Continue, which
+ * saves a passkey named for that tag. The tag shows before the passkey is asked for, and it can be
+ * changed when the paylink's golden ticket pays for any free tag. The claim sheet takes over once
+ * the account opens.
  */
 export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
   const picksTag = signUp.linkOffer === "ticket"
-  const pick = useTagPick(engine, picksTag)
-  const locked = tagLocked(signUp)
+  const pick = useTagPick(engine, true)
+  const started = tagLocked(signUp)
+  const locked = started || !picksTag
   const verdict = tagVerdict(pick)
   const tag = foldTag(pick.typed)
-  const ready = !picksTag || locked || tagPickable(verdict)
+  // The passkey is named for the @tag, so it waits for the tag the field shows.
+  const ready = (locked && pick.drawn !== undefined) || tagPickable(verdict)
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
   const words = failed && (failed.kind === "saved" ? wayIn.signUpSaved : wayIn.signUpFailed)
@@ -100,30 +104,32 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
         title={copy.paylink.title}
         subtitle={signUp.linkOffer === "none" ? copy.paylink.claimAfter : copy.paylink.line}
       />
-      {signUp.linkOffer && signUp.linkOffer !== "none" && (
-        <SignUpSteps step={picksTag && !locked && !signUp.busy ? 1 : 2} />
-      )}
+      {signUp.linkOffer && signUp.linkOffer !== "none" && <SignUpSteps step={started ? 2 : 1} />}
       {signUp.link && <PaylinkLines engine={engine} id={signUp.link} />}
-      {picksTag && (
-        <View style={styles.tag}>
-          <Field
-            label={copy.paylink.tag.label}
-            leading="@"
-            value={pick.typed}
-            onChangeText={pick.type}
-            autoCapitalize="none"
-            editable={!locked}
-            trailing={verdict === "checking" || verdict === "drawing" ? <RingSpinner /> : undefined}
-            error={
-              verdict === "taken" ||
-              verdict === "blocked" ||
-              verdict === "invalid" ||
-              verdict === "unknown"
-                ? tagNote(verdict, tag)
-                : undefined
-            }
-          />
-          {(verdict === "drawing" ||
+      <View style={styles.tag}>
+        <Field
+          label={copy.paylink.tag.label}
+          leading="@"
+          value={pick.typed}
+          onChangeText={pick.type}
+          autoCapitalize="none"
+          editable={!locked}
+          trailing={verdict === "checking" || verdict === "drawing" ? <RingSpinner /> : undefined}
+          error={
+            verdict === "taken" ||
+            verdict === "blocked" ||
+            verdict === "invalid" ||
+            verdict === "unknown"
+              ? tagNote(verdict, tag)
+              : undefined
+          }
+        />
+        {!picksTag && verdict !== "drawing" ? (
+          <Text variant="caption" tone="secondary">
+            {copy.paylink.tag.fixed}
+          </Text>
+        ) : (
+          (verdict === "drawing" ||
             verdict === "drawn" ||
             verdict === "empty" ||
             verdict === "checking" ||
@@ -131,9 +137,9 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
             <Text variant="caption" tone="secondary">
               {tagNote(verdict, tag)}
             </Text>
-          )}
-        </View>
-      )}
+          )
+        )}
+      </View>
       <View style={styles.actions}>
         <Button
           title={signUp.busy ? busy : trouble ? copy.tryAgain : copy.continue}
