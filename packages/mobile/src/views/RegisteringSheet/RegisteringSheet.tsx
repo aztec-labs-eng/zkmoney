@@ -25,7 +25,7 @@ export function RegisteringSheet({ tag }: { tag: string }) {
           <ProgressStep state="now" title={fill(copy.registering, named)} />
           <ProgressStep state="next" title={copy.ready} last />
         </View>
-        <NoteLine icon="info" label={fill(copy.held, named)} />
+        <NoteLine center icon="info" label={fill(copy.held, named)} />
       </View>
     </Sheet>
   )

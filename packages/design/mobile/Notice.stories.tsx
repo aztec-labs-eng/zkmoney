@@ -18,6 +18,17 @@ export const Running: Story = { args: { busy: true } }
 
 export const TitleOnly: Story = { args: { body: undefined } }
 
+export const Centered: Story = {
+  args: {
+    icon: "check",
+    tone: "brand",
+    title: "Received $9.29 from @leo",
+    body: "Registering @quiet-otter. Waiting for the network to sweep the deposit.",
+    busy: true,
+    center: true,
+  },
+}
+
 export const TitleOnlyRunning: Story = {
   args: { icon: "hourglass", title: "Syncing your wallet", body: undefined, busy: true },
 }

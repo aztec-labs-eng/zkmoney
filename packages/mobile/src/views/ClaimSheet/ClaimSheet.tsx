@@ -155,18 +155,20 @@ function SignUpOffer({
   return (
     <>
       <NoteLine
+        center
         icon="info"
         label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp[step.offer]}
       />
       {step.split && (
         <NoteLine
+          center
           icon="check"
           label={fill(copy.signUp.receive, {
             amount: exactDollars(step.split.balance.atomic, step.split.balance.decimals),
           })}
         />
       )}
-      {step.why === "noVoucher" && <NoteLine icon="info" label={copy.signUp.noVoucher} />}
+      {step.why === "noVoucher" && <NoteLine center icon="info" label={copy.signUp.noVoucher} />}
       <Debug text={`sign-up: ${step.offer}${step.why ? ` (${step.why})` : ""}`} />
       <Button
         {...(buttonStyle && { buttonStyle })}
@@ -235,7 +237,7 @@ function Body({
       const said = step.kind === "taken" ? copy.taken : copy[step.reason]
       return (
         <>
-          <Notice icon="hourglass" tone="warn" title={said.title} body={said.body} />
+          <Notice center icon="hourglass" tone="warn" title={said.title} body={said.body} />
           {close}
         </>
       )
@@ -244,33 +246,34 @@ function Body({
       return (
         <>
           <Notice
+            center
             icon="clock"
             tone="warn"
             title={copy.waiting.title}
             body={fill(copy.waiting.body, { time: elapsed(step.opensAt - now) })}
           />
-          <NoteLine icon="info" label={copy.waiting.reason} />
+          <NoteLine center icon="info" label={copy.waiting.reason} />
           <Button title={claimTitle} isDisabled onPress={onClaim} />
         </>
       )
     case "checking":
       return (
         <>
-          <NoteLine icon="clock" label={copy.windowChecking} />
+          <NoteLine center icon="clock" label={copy.windowChecking} />
           <Button title={claimTitle} isDisabled onPress={onClaim} />
         </>
       )
     case "unread":
       return (
         <>
-          <NoteLine icon="info" label={copy.windowUnread} />
+          <NoteLine center icon="info" label={copy.windowUnread} />
           <Button title={copy.readAgain} onPress={onReadAgain} />
         </>
       )
     case "ready":
       return (
         <>
-          {step.waitsForLast && <NoteLine icon="clock" label={copy.beat.landing} />}
+          {step.waitsForLast && <NoteLine center icon="clock" label={copy.beat.landing} />}
           <Button title={claimTitle} isDisabled={step.waitsForLast} onPress={onClaim} />
         </>
       )
@@ -289,7 +292,7 @@ function Body({
     case "signUpUnread":
       return (
         <>
-          <NoteLine icon="info" label={copy.signUp.unread} />
+          <NoteLine center icon="info" label={copy.signUp.unread} />
           <Button title={copy.readAgain} onPress={onReadAgain} />
         </>
       )
@@ -319,9 +322,9 @@ function Body({
         onLogIn,
       })
     case "claiming":
-      return <Notice icon="link" title={copy.beat[step.beat]} busy />
+      return <Notice center icon="link" title={copy.beat[step.beat]} busy />
     case "autoClaiming":
-      return <Notice icon="link" title={copy.claiming} busy />
+      return <Notice center icon="link" title={copy.claiming} busy />
     case "claimed": {
       const { claimed } = copy
       const title = !amount
@@ -332,6 +335,7 @@ function Body({
       return (
         <>
           <Notice
+            center
             icon="check"
             tone="brand"
             // The @tag registers on: Wallet holds every action until it has.
@@ -350,6 +354,7 @@ function Body({
       return (
         <>
           <Notice
+            center
             icon="alert"
             tone="bad"
             title={unregistered ? copy.unregistered.title : copy.failed.title}

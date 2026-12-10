@@ -58,6 +58,7 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
   return (
     <>
       <NoteLine
+        center
         icon="link"
         label={
           view.senderTag
@@ -130,7 +131,7 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
           verdict === "empty" ||
           verdict === "checking" ||
           verdict === "available") && (
-          <Text variant="caption" tone="secondary">
+          <Text variant="caption" tone="secondary" align="center">
             {!ticket && verdict === "drawn"
               ? signUp.linkOffer === "paid"
                 ? copy.paylink.tag.drawnPaid

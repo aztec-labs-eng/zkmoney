@@ -15,6 +15,10 @@ type Story = StoryObj<typeof meta>
 
 export const WaitingForABlock: Story = {}
 
+export const Centered: Story = {
+  args: { icon: "check", label: "Your balance after: $9.29.", center: true },
+}
+
 export const OnATile: Story = {
   args: { icon: "info", label: "In the real app, your passkey approves this.", tile: true },
 }
