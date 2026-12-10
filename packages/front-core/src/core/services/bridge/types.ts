@@ -86,6 +86,9 @@ export interface WithdrawalRecord {
   /** L2 burn hash, persisted at broadcast when available; receipt recovery may still be pending. */
   l2TxHash?: Hash
 
+  /** When the burn's tx can no longer be included, ms, saved with its hash. */
+  expiresAtMs?: number
+
   /** L2 block number containing the burn tx. */
   blockNumber?: number
 

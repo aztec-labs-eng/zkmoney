@@ -45,6 +45,7 @@ import {
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
   rebuildWithdrawals,
+  refusedOnSend,
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
@@ -430,7 +431,9 @@ export async function runBurn<R extends BurnResult>(
         data: { txHash: conflict },
       })
     }
-    const pending = await submission.recover(wallet.node)
+    const pending = refusedOnSend(err)
+      ? null
+      : await submission.recover(wallet.node, session.page.now())
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
       void session.wake(session.withdrawalTracker)

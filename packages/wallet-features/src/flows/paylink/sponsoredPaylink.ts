@@ -1379,7 +1379,7 @@ async function seedRegistrationBurn(
      */
     async recover(err: unknown): Promise<string | null> {
       try {
-        const pending = await submission.recover(deps.wallet.node)
+        const pending = await submission.recover(deps.wallet.node, deps.session.page.now())
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
           void deps.session.wake(deps.session.withdrawalTracker)

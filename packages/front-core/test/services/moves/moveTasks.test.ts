@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
+import { TxInFlightError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
@@ -12,9 +13,10 @@ import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
 import { startRuntime, type Runtime, type Task } from "../../../src/engine/runtime/runtime"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
+import { revivePendingWithdrawal } from "../../../src/engine/withdrawals/withdrawalTracker"
 import { table } from "../../engine/taskTable"
 import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING } from "./fixtures"
-import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
+import { endAsOlderBuild, moveWorld, runRoute, type MoveWorld } from "./moveWorld"
 
 const runtimes: Runtime[] = []
 afterEach(() => {
@@ -111,6 +113,36 @@ describe("the moves' tasks", () => {
       vi.useRealTimers()
     }
   })
+
+  it.each(["failed", "dropped"] as const)(
+    "replay again once this device sees the burn of a move an older build ended %s land",
+    async (ended) => {
+      const world = await moveWorld({ burns: "inFlight" })
+      await expect(world.service.add(SKY_HOLDING.id, 100n, "op-1")).rejects.toThrow(TxInFlightError)
+      const [move] = await world.moves.open()
+      if (!move) throw new Error("no move")
+      const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
+      world.l1.pending.add(burn?.txHash ?? "")
+      await endAsOlderBuild(world, move, ended)
+      const marked: Milestone[] = []
+
+      const { runtime, settle } = run(world, marked)
+      await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
+      expect((await world.read(move.id)).phase).toBe(ended)
+
+      world.l1.pending.clear()
+      const localId = move.withdrawalLocalId ?? ""
+      const l2TxHash = (await world.withdrawals.get(localId))?.l2TxHash ?? ""
+      // A later burn of the same notes is refused for the failed one, which a node still holds.
+      if (ended === "failed") await revivePendingWithdrawal(world.withdrawals, l2TxHash)
+      await world.withdrawals.apply(localId, { type: "mined", l2TxHash, blockNumber: 7 })
+      await vi.waitFor(async () => expect((await world.read(move.id)).phase).toBe("burned"))
+      await runRoute(world, await world.read(move.id), { assets: 97n, deposit: 90n })
+      await runtime.wake(settle)
+      expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
+      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+    },
+  )
 
   it("settle every 10 s, and every 30 s while the tab is hidden", async () => {
     let passes = 0
