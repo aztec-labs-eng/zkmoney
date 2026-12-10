@@ -126,6 +126,7 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
+  burnCharges,
   burnPayout,
   currentDeployment,
   payoutOptions,
@@ -1614,8 +1615,11 @@ async function claimLinkToL1Flow(
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, ...routed?.options })
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  const { withdrawalFee, relayerTip } = burnCharges(
+    routed,
+    await withdrawalExecutorFee(input.session.page.chain, tuple, payout),
+  )
+  const fee = withdrawalFee + relayerTip + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = routed
     ? { ...withdrawalOptions(chain.l1Client(), tuple), ...routed.options }
@@ -1641,7 +1645,7 @@ async function claimLinkToL1Flow(
       paylinkId,
       amount: formatUnits(amount - fee, token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(proverTip ? { proverTip: proverTip.toString() } : {}),
       tokenSymbol: token.symbol,
@@ -1667,7 +1671,7 @@ async function claimLinkToL1Flow(
     // The batch refuses to sign unless the burn spends the whole note.
     minedFigures: async () => ({
       amount: amount.toString(),
-      relayerTip: routed?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
     }),
   })
   // A burn left to the chain reports once the tracker marks its record mined.

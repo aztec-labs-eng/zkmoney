@@ -463,10 +463,12 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
+    // The fee jar takes its fee, and no withdrawal relayer is paid.
     expect(stored).toMatchObject({
       recipient: RECIPIENT,
       recipientAlias: "Rainbow",
       phase: "l2_mined",
+      amount: formatUnits(escrowAmount - FEE, 18),
       relayerTip: "0",
       swapOutput: "ETH",
       swapRelayerTip: RELAYER_TIP.toString(),
