@@ -530,6 +530,7 @@ export const errorCatalog = {
   },
   "paylink.balanceChanged": { ...failure, words: copy["paylink.balanceChanged"] },
   "paylink.deploymentUnavailable": { ...failure, words: copy["paylink.deploymentUnavailable"] },
+  "paylink.tokenUnread": failure,
   "paylink.refundTokenUnavailable": failure,
   "paylink.voucherSpent": failure,
   "paylink.notCreator": { ...failure, words: copy["paylink.notCreator"] },

@@ -559,6 +559,8 @@ export type ErrorCode =
   | "paylink.balanceChanged"
   /** No deployment this wallet knows holds the link's token. */
   | "paylink.deploymentUnavailable"
+  /** Whether a deployment this wallet knows holds the link's token could not be read. */
+  | "paylink.tokenUnread"
   /** No deployment this wallet knows holds the token a link's take-back refunds in. */
   | "paylink.refundTokenUnavailable"
   /** The link's voucher is spent, so it can't pay for the claimer's account. */
