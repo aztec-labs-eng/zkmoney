@@ -20,6 +20,7 @@ import {
   l1ExitChannel,
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
+import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { escrowMoveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
@@ -30,7 +31,7 @@ const h = vi.hoisted(() => ({
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
   runMove: vi.fn(),
-  release: "runs" as "checking" | "runs" | "reverts" | "unknown",
+  executorReleaseRuns: vi.fn(),
 }))
 
 vi.mock("../../../src/session/useL1Wallet", () => ({
@@ -49,10 +50,7 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
-}))
-vi.mock("../../../../wallet-features/src/flows/withdraw/useExecutorRelease", () => ({
-  useExecutorRelease: (_session: unknown, rec: WithdrawalRecord | undefined) =>
-    rec ? h.release : undefined,
+  executorReleaseRuns: h.executorReleaseRuns,
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -211,7 +209,6 @@ describe("SwapExitModal", () => {
     container.remove()
     closeTestSession()
     vi.clearAllMocks()
-    h.release = "runs"
   })
 
   describe("a stuck swap", () => {
@@ -422,22 +419,31 @@ describe("SwapExitModal", () => {
   })
 
   describe("a late withdrawal on the multi-step executor", () => {
+    // The release check reads the stored burn once the wallet and the account are built.
+    beforeEach(async () => {
+      closeTestSession()
+      session = openTestSession({ wallet: {}, account: {} })
+      await session.withdrawals.create({ ...executorRecord, networkId: "0xnet" })
+    })
+
     it.each([
-      ["unknown", true],
+      ["fails", true],
       ["runs", false],
-    ] as const)("with a %s release check, warns it is unchecked: %s", async (check, warns) => {
-      h.release = check
+    ] as const)("when the release check %s, warns it is unchecked: %s", async (check, warns) => {
+      if (check === "fails") h.executorReleaseRuns.mockRejectedValueOnce(new Error("rpc down"))
+      else h.executorReleaseRuns.mockResolvedValueOnce(true)
       await render("stuck", executorRecord)
-      expect(container.textContent?.includes("couldn't check whether this release")).toBe(warns)
+      expect(container.textContent?.includes(exitCopy.releaseUnchecked)).toBe(warns)
       expect(button(/^Release it now$/)?.disabled).toBe(false)
     })
 
     it("says the tip goes to the recipient in the desktop launcher", async () => {
+      h.executorReleaseRuns.mockResolvedValueOnce(true)
       vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
       await render("stuck", executorRecord)
       vi.unstubAllGlobals()
-      expect(container.textContent).toContain("goes to the recipient too")
-      expect(container.textContent).not.toContain("comes back to your wallet")
+      expect(container.textContent).toContain(exitCopy.desktopReleaseRun.swap)
+      expect(container.textContent).not.toContain(exitCopy.releaseRun.swap)
     })
   })
 })
