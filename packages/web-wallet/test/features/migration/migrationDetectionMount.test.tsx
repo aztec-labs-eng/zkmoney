@@ -1298,6 +1298,43 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
   })
 
+  it("waits for an empty source's route to follow its submitted refund, without another approval", async () => {
+    withTokenService()
+    session({})
+    const source = incomplete.tuple
+    const submitted = { phase: "arriving", fundsSent: true }
+    await webStorage.setItem("migration-test", JSON.stringify(submitted))
+    const inventory = { current, historic: [source], residuals: [], pendingWithdrawals: 0 }
+    h.probe.mockResolvedValue({
+      ...inventory,
+      destinations: new Map([
+        [source.portal.toLowerCase(), { tuple: current, awaitingFeature: true }],
+      ]),
+    })
+    h.railPending = false
+    h.runMetadata.mockImplementation(async (_controller, opts) => {
+      expect(opts.observeOnly).toBe(true)
+      const done = { ...submitted, phase: "done" }
+      await webStorage.setItem("migration-test", JSON.stringify(done))
+      return done
+    })
+    try {
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("running")
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      h.featureListed.mockResolvedValueOnce(true)
+      h.probe.mockResolvedValue(inventory)
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(h.featureListed).toHaveBeenCalledWith(expect.anything(), [
+        { source, destination: current },
+      ])
+      expect(document.querySelector('[data-testid="cutover-upgrade-done"]')).not.toBeNull()
+    } finally {
+      await webStorage.removeItem("migration-test")
+      h.runMetadata.mockReset()
+    }
+  })
+
   it("names a waiting source's balance and its deposits in one line", async () => {
     withTokenService()
     session({ movable: 5n * 10n ** 18n })
