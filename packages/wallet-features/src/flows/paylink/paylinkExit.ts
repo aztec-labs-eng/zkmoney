@@ -19,7 +19,7 @@ import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
 } from "@obsidion/sdk"
-import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   type AddressScreener,
@@ -50,6 +50,7 @@ import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
+  burnCharges,
   burnPayout,
   currentDeployment,
   planPayoutLeg,
@@ -111,9 +112,13 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the executor's fee and the relayer tip. */
-export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint {
-  const net = amountAtomic - withdrawalFee - WITHDRAW_RELAYER_TIP
+/** What the recipient is left with after the burn's fee and relayer tip. */
+export function cashOutNet(
+  amountAtomic: bigint,
+  withdrawalFee: bigint,
+  relayerTip: bigint,
+): bigint {
+  const net = amountAtomic - withdrawalFee - relayerTip
   return net > 0n ? net : 0n
 }
 
@@ -226,15 +231,18 @@ async function cashOutLinkFlow(
   )
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
-  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
+  const { withdrawalFee, relayerTip } = burnCharges(
+    bridgeLeg,
+    await withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
+  )
+  const fee = withdrawalFee + relayerTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const l1 = deps.session.page.chain.l1Client()
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(l1, tuple), ...bridgeLeg.options }
     : payoutOptions(l1, tuple, swap, stablecoin)
 
-  const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
+  const net = formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
@@ -255,9 +263,9 @@ async function cashOutLinkFlow(
       recipientProvenance: "saved-recipient",
       source: "paylink",
       paylinkId,
-      amount: formatUnits(cashOutNet(amount, withdrawalFee), token.decimals),
+      amount: formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
@@ -285,7 +293,7 @@ async function cashOutLinkFlow(
     // The burn's own figures, not the link packet's: the escrow note is what was spent.
     minedFigures: async (exit) => ({
       amount: exit.amount.toString(),
-      relayerTip: bridgeLeg?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
     }),
   })
   if (result) onStage?.("submitting")

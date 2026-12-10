@@ -2,11 +2,12 @@
 // on the Across escrow elsewhere.
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/front-core/headless"
 import { getAddress } from "viem"
 import { planBridgeLeg } from "../../../src/flows/withdraw/bridgeOut"
+import { burnCharges } from "../../../src/flows/withdraw/withdrawGateway"
 import {
   bridgeOutRail,
   quoteBridgeOut,
@@ -149,6 +150,16 @@ describe("planBridgeLeg on the executor", () => {
         minReceived: "97000000",
         relayerTip: quote.tip.relayerTip.toString(),
       },
+    })
+    // A link's burn on this leg pays the fee jar, not the plain executor, and no relayer tip.
+    const plainFee = 3n
+    expect(burnCharges(leg, plainFee)).toEqual({
+      withdrawalFee: WITHDRAWAL_FEES.dai,
+      relayerTip: 0n,
+    })
+    expect(burnCharges(undefined, plainFee)).toEqual({
+      withdrawalFee: plainFee,
+      relayerTip: WITHDRAW_RELAYER_TIP,
     })
   })
 })
