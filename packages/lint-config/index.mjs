@@ -28,20 +28,26 @@ const NO_SWALLOW = [
     message: "Log the error with bestEffort or bestEffortSync, instead of leaving the catch empty.",
   },
 ]
-const THROWN = "Throw a WalletError with a code from the closed set, not a built-in Error."
+const THROWN = "Throw a WalletError with a code from the closed set, not another Error class."
 const BUILTIN_ERRORS =
   "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
-// A throw, or a rejection through `Promise.reject` or a `reject` callback.
-const NO_THROW = [
-  "ThrowStatement",
-  "CallExpression[callee.name='reject']",
-  "CallExpression[callee.property.name='reject']",
-].flatMap((site) =>
-  ["NewExpression", "CallExpression"].map((made) => ({
-    selector: `${site} > ${made}[callee.name=${BUILTIN_ERRORS}]`,
-    message: THROWN,
-  })),
-)
+// Wallet code throws only WalletError, so with the debt rules the ban covers every class named
+// `…Error`, an sdk subclass among them. Lower packages throw their own typed errors. The rule runs
+// without type information, so it matches the name.
+const ERROR_CLASSES = String.raw`/^(?!WalletError$)(([A-Z]\w*)?Error|DOMException)$/`
+// A throw, or a rejection through `Promise.reject` or a `reject` callback, of an error `names`
+// matches.
+const noThrow = (names) =>
+  [
+    "ThrowStatement",
+    "CallExpression[callee.name='reject']",
+    "CallExpression[callee.property.name='reject']",
+  ].flatMap((site) =>
+    ["NewExpression", "CallExpression"].map((made) => ({
+      selector: `${site} > ${made}:matches([callee.name=${names}], [callee.property.name=${names}])`,
+      message: THROWN,
+    })),
+  )
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Pass an in-memory fake of the module's public interface, instead of mocking the module.",
@@ -626,8 +632,9 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
-    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
+    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout`, `deadline` or `AbortSignal.timeout`) or
+    // pace poll a view, a hook's file or presentational code starts, and with `everywhere`, each one
+    // any file starts.
     "timer-in-view": {
       meta: {
         type: "problem",
@@ -653,6 +660,8 @@ const local = {
             if (TIMERS.test(key(callee) ?? "")) calls.push(node)
             else if (callee.type === "MemberExpression" && POLLS.test(memberKey(callee) ?? "")) {
               if (key(callee.object) === "pace") calls.push(node)
+            } else if (callee.type === "MemberExpression" && memberKey(callee) === "timeout") {
+              if (key(callee.object) === "AbortSignal") calls.push(node)
             }
           },
           "Program:exit"() {
@@ -833,7 +842,7 @@ const local = {
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
- * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, and the tagged disables every package file
+ * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, the throw ban every Error class but WalletError, and the tagged disables every package file
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
@@ -867,6 +876,7 @@ export function migrated({
 }) {
   const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
+  const NO_THROW = noThrow(debt ? ERROR_CLASSES : BUILTIN_ERRORS)
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
