@@ -104,14 +104,11 @@
   --surface-menu: var(
     --surface-sheet
   ); /* a dropdown menu or popover over the page: the modal's fill */
-  --surface-search: rgba(var(--ink-rgb), 0.08); /* a page's large search field */
-  --surface-sheet-card: rgba(
-    var(--ink-rgb),
-    0.05
-  ); /* a card or field on a sheet, Figma 3294:25165 */
-  --surface-sheet-pill: rgba(var(--ink-rgb), 0.08); /* a pill or chip on such a card */
-  --surface-sheet-float: #27272b; /* --surface-sheet-pill over --surface-sheet, opaque: tips, popovers and toasts */
-  --surface-step: rgba(var(--ink-rgb), 0.08); /* a stepper's round minus and plus */
+  --surface-search: var(--surface-card); /* a page's large search field */
+  --surface-sheet-card: var(--surface-card); /* a card or field on a sheet, Paper p-L-0 */
+  --surface-sheet-pill: var(--surface-strong); /* a pill or chip on such a card */
+  --surface-sheet-float: var(--palette-neutral-700); /* tips, popovers and toasts over a sheet */
+  --surface-step: var(--surface-strong); /* a stepper's round minus and plus */
   --surface-step-hover: rgba(
     var(--ink-rgb),
     0.16
@@ -131,6 +128,8 @@
   --badge-ring: var(--surface-activity-row);
 
   /* ---- Shadows ---- */
+  --scrim: rgba(0, 0, 0, 0.6); /* behind a dialog, in both themes */
+  --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.4); /* a dialog over the scrim */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
   /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
   --shadow-glow-rest: 0 18px 40px -24px;
@@ -188,7 +187,8 @@
   --border-solid: var(--palette-neutral-700);
   --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
   --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
-  --border-sheet-card: rgba(var(--ink-rgb), 0.1); /* the hairline round a card on a sheet */
+  --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
+  --border-sheet-card: var(--border-solid); /* the hairline round a card or field on a sheet */
   --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
@@ -196,7 +196,7 @@
   /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
   --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
-  --border-search: rgba(var(--ink-rgb), 0.12); /* a page's large search field */
+  --border-search: var(--border-solid); /* a page's large search field */
   --border-accent: var(
     --palette-neutral-700
   ); /* the side navigation's rule under the search field */
@@ -392,7 +392,7 @@
   --privacy-weak-rgb: var(--accent-gold-rgb);
   --surface-bubble-out: color-mix(in srgb, var(--palette-blue-500) 8%, transparent);
   --surface-bubble-in: rgba(6, 112, 66, 0.08);
-  --accent-green-rgb: 23, 138, 79;
+  --accent-green-rgb: 28, 122, 71;
   --accent-pink-rgb: 184, 36, 74;
   --accent-warning: #805900;
   --accent-violet: var(--palette-indigo-600);
@@ -400,19 +400,20 @@
   --accent-bluegrey: #3c6a8a;
   --accent-yellow: #8a6a00;
   --accent-orange: #a3560f;
-  --accent-indigo-soft: #e1e3fc;
-  --accent-indigo-text: #3a44c4;
+  --accent-indigo-soft: var(--palette-indigo-100);
+  --accent-indigo-text: var(--palette-indigo-600);
 
   --border-hairline: var(--palette-neutral-100);
   --border-solid: var(--palette-neutral-100);
-  --border-field: var(--palette-neutral-150);
+  --border-modal: var(--palette-neutral-100);
+  --border-field: var(--palette-neutral-100);
   --border-accent: var(--palette-neutral-100);
 
   --text-label: var(--palette-neutral-500);
 
   --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
-  --link-from: #6656eb;
-  --link-to: #3d5fe0;
+  --link-from: var(--palette-indigo-500);
+  --link-to: var(--palette-indigo-500);
   --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
   --gradient-bg: linear-gradient(
     to top,
@@ -449,7 +450,7 @@
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
   --surface-hover: rgba(var(--ink-rgb), 0.04);
-  --surface-sheet-float: #27272b;
+  --surface-sheet-float: var(--palette-neutral-700);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
   color: var(--text-primary);

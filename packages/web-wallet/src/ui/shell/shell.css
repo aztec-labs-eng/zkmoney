@@ -1570,7 +1570,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(var(--canvas-rgb), 0.65);
+  background: var(--scrim);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   /* The card settles on a spring (stiffness 380, damping 34); every fade decelerates on one curve. */
@@ -1615,7 +1615,7 @@
   margin: auto;
 }
 .ww-consent-dialog::backdrop {
-  background: rgba(var(--canvas-rgb), 0.65);
+  background: var(--scrim);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -1627,7 +1627,7 @@
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
   padding: var(--space-24);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: var(--shadow-modal), inset 0 0 0 1px var(--border-modal);
   animation: ww-modal-in 0.5s var(--ease-spring);
 }
 /* Keep the sheet's scrollbar clear of its rounded corners. */
@@ -1889,7 +1889,7 @@ dialog.ww-modal-overlay[data-closing] {
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
   padding: var(--space-24) var(--space-24) var(--space-16);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: var(--shadow-modal), inset 0 0 0 1px var(--border-modal);
 }
 
 @media (max-width: 960px) {
