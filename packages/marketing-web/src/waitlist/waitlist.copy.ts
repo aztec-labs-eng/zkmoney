@@ -29,26 +29,11 @@ export default {
     title: "Built for your phone",
     lede: "Private payments from zk.money, rebuilt for iPhone and Android.",
     soon: "Coming soon",
-    faster: {
-      title: "Faster private payments",
-      body: "Your phone makes each payment private faster, so you spend less time waiting.",
-    },
-    easier: {
-      title: "Easier to use",
-      body: "Unlock with Face ID or your fingerprint, see every account at a glance and send to a @tag in a few taps.",
-    },
-    custody: {
-      title: "More custody options",
-      body: "More ways to hold and secure your money, so you can pick the setup that fits you.",
-    },
-    limits: {
-      title: "Higher limits",
-      body: "Room for larger payments as per-payment limits go up.",
-    },
-    notifications: {
-      title: "Push notifications",
-      body: "Get notified about every payment, even with the app closed.",
-    },
+    faster: "Faster",
+    easier: "Easier to use",
+    assets: "More assets",
+    limits: "Higher limits",
+    notifications: "Push notifications",
   },
   closing: {
     title: "Be first in line.",
