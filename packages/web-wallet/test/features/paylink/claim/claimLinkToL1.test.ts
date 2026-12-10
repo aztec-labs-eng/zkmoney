@@ -804,6 +804,7 @@ describe("a claim of a link whose note names its own token", () => {
       .records.filter((r) => r.flow === "paylink-claim")
   beforeEach(() => sends.claimSponsoredPaylink.mockClear())
   afterEach(() => {
+    vi.useRealTimers()
     noteRead.note = undefined
     vi.mocked(findHistoricTuple).mockReset()
   })
@@ -841,14 +842,27 @@ describe("a claim of a link whose note names its own token", () => {
     })
   })
 
-  it("fails a claim whose token check can't answer, as a failure a later try may get past", async () => {
-    noteRead.note = { amount: escrowAmount, tokenAddress: { toString: () => HISTORIC.l2Token } }
-    vi.mocked(findHistoricTuple).mockRejectedValue(new Error("l1 down"))
-    const err = await claimSponsoredLink(deps(), "frag-unread").catch((e: unknown) => e)
-    expect(err).toMatchObject({ code: "paylink.tokenUnread" })
-    expect(retryable(err)).toBe(true)
-    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
-  })
+  it.each([
+    ["fails", () => Promise.reject(new Error("l1 down"))],
+    ["never answers", () => new Promise<never>(() => {})],
+  ])(
+    "fails a claim whose token check %s, as a failure a later try may get past, before its budget runs out",
+    async (_case, lookup) => {
+      vi.useFakeTimers()
+      noteRead.note = { amount: escrowAmount, tokenAddress: { toString: () => HISTORIC.l2Token } }
+      vi.mocked(findHistoricTuple).mockImplementation(lookup)
+      const d = deps()
+      Object.assign((d as unknown as { session: { page: object } }).session.page, {
+        now: () => Date.now(),
+      })
+      const claim = claimSponsoredLink(d, "frag-unread").catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(16_000)
+      const err = await claim
+      expect(err).toMatchObject({ code: "paylink.tokenUnread" })
+      expect(retryable(err)).toBe(true)
+      expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe("a claim its link's window refuses", () => {

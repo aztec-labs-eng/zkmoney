@@ -158,6 +158,11 @@ import { ownBroadcast } from "../broadcasts/oweSentBroadcast"
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 /** Cap on `viewLink`'s escrow-note read and its token check; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
+/**
+ * Cap on a claim's check of its note's token: a stalled manifest or L1 read fails the claim as one a
+ * later try may get past, well within the claim's preparation budget.
+ */
+const TOKEN_CHECK_TIMEOUT_MS = 15_000
 const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
 /** Cap on the voucher and allowance reads a sheet waits on; a stalled read must not pin it. */
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
@@ -972,13 +977,11 @@ async function claimSponsoredLinkFlow(
   // try may get past.
   const read = readPaylinkNote(svc, params).then(async (note) => {
     if (!note) return note
-    await deps.session.page.chain
-      .paylinkTuple(note.tokenAddress.toString())
-      .read()
-      .catch((e: unknown) => {
-        if (e instanceof WalletError && e.code === "paylink.deploymentUnavailable") throw e
-        throw new WalletError("paylink.tokenUnread", undefined, { cause: e })
-      })
+    const tuple = deps.session.page.chain.paylinkTuple(note.tokenAddress.toString()).read()
+    await within(tuple, "token check", { ms: TOKEN_CHECK_TIMEOUT_MS }).catch((e: unknown) => {
+      if (e instanceof WalletError && e.code === "paylink.deploymentUnavailable") throw e
+      throw new WalletError("paylink.tokenUnread", undefined, { cause: e })
+    })
     return note
   })
   // The operation's row is up already; the note read fills it in. The payload names the link, so
