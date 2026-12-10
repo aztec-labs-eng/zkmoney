@@ -29,7 +29,6 @@ import {
   type RecordSet,
   type Database,
   resolveTagViaRegistry,
-  WalletError,
   type RegistryTagResolution,
   tagVouched,
 } from "@obsidion/front-core/headless"
@@ -40,6 +39,7 @@ import type { ResolvedConfig } from "../config.ts"
 import type { FileStorageAdapter } from "./fileStorage.ts"
 import type { NodeXmtpClient } from "./nodeXmtpClient.ts"
 import { log } from "../log.ts"
+import { readTag } from "../contacts.ts"
 
 export interface PipelineHooks {
   /** A verified transfer's row was saved (spendable once PXE synced). */
@@ -87,13 +87,7 @@ function tagForwardResolver(
 ): ITagForwardResolver {
   return {
     async resolveL2(tag: string): Promise<{ l2Address: string } | null> {
-      let resolution: RegistryTagResolution
-      try {
-        resolution = await resolveTag(tag)
-      } catch (cause) {
-        if (cause instanceof WalletError && cause.code === "name.invalid") return null
-        throw cause
-      }
+      const resolution = await readTag(resolveTag, tag)
       return resolution.status === "resolved" ? { l2Address: resolution.l2Address } : null
     },
   }
