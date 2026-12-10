@@ -45,21 +45,15 @@ describe("TokenService — exitToL1Private", () => {
     })
     const settled = await result.txPromise
 
-    expect(result.txHash).toBeDefined()
     // The settled result must surface the L2 blockNumber so callers can
     // hand it to whatever finalizes the exit on L1.
-    expect(typeof settled.blockNumber).toBe("number")
     expect(settled.blockNumber).toBeGreaterThan(0)
 
     // Callers depend on `amount` / `humanReadableAmount` / `l1Recipient` on
-    // the settled result. Lock the full shape here.
-    expect(typeof settled.amount).toBe("bigint")
+    // the settled result.
     expect(settled.amount).toBe(exitRawAmount)
-    expect(typeof settled.humanReadableAmount).toBe("string")
     expect(settled.humanReadableAmount.length).toBeGreaterThan(0)
-    expect(typeof settled.l1Recipient).toBe("string")
     expect(settled.l1Recipient.toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
-    expect(typeof settled.txHash).toBe("string")
     expect(settled.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
 
     const balanceAfter = await tokenService.getBalance(deployerAccount)

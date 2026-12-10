@@ -27,6 +27,7 @@ describe("ticketSplitFigures", () => {
     proverTip: 4n,
     withdrawalFee: 6n,
     beforePasskey: false,
+    waived: true,
   }
   const figures = {
     paylink: 100n,
@@ -50,8 +51,8 @@ describe("ticketSplitFigures", () => {
       { ...figures, paylink: undefined },
     ],
     [
-      "prices a paid link's split as no ticket",
-      { stash: { ...STASH, paid: true as const } },
+      "prices a link that pays the tag's price as no ticket",
+      { stash: { ...STASH, paid: true as const }, waived: false },
       {
         ...figures,
         ticket: false,

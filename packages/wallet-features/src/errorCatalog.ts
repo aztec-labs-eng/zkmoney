@@ -468,6 +468,7 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
   "registration.fundingUncovered": { ...failure, words: copy["registration.fundingUncovered"] },
@@ -559,6 +560,8 @@ export const errorCatalog = {
     words: copy["backupPasskey.linkWaits"],
   },
   "backupPasskey.upgradeUnfinished": failure,
+  "backupPasskey.savingsMoving": failure,
+  "backupPasskey.savingsUnread": failure,
   "backupPasskey.firstPasskeyRequired": {
     ...failure,
     words: copy["backupPasskey.firstPasskeyRequired"],

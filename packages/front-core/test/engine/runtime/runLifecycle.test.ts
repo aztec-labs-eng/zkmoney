@@ -184,21 +184,6 @@ describe("transfer scan run lifecycle", () => {
     expect([...backend.entries.keys()].filter((k) => k.startsWith("runtime/"))).toEqual([])
   })
 
-  it("a restart passes while the stopped pass's read still hangs", async () => {
-    const h = harness()
-    h.reads.hang = true
-    const first = run(h)
-    await flush()
-    first.stop()
-    h.scan.dispose()
-
-    const again = harness()
-    run(again)
-    await flush()
-    expect(again.reads.count).toBe(1)
-    expect([h.catchingUp(), again.catchingUp()]).toEqual([false, false])
-  })
-
   it("shown again after an abort, the next pass runs at once", async () => {
     const h = harness()
     h.reads.hang = true

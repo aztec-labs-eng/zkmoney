@@ -25,27 +25,33 @@ function client(overrides: Record<string, unknown> = {}) {
     decimals: 6,
     ...overrides,
   }
-  const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
-    const value = values[functionName]
-    if (value instanceof Error) throw value
-    return value
-  })
-  const getBlock = vi.fn(async () => ({ number: BLOCK, timestamp: 1_700_000_000n }))
+  // The chain answers at its latest block only: the token's `decimals()`, and the portal's getters.
+  const readContract = vi.fn(
+    async (read: { address: string; functionName: string; blockNumber?: bigint }) => {
+      const at = read.functionName === "decimals" ? token : portal
+      if (read.address !== at || read.blockNumber !== BLOCK) {
+        throw new Error(`unexpected read ${read.functionName} on ${read.address}`)
+      }
+      const value = values[read.functionName]
+      if (value instanceof Error) throw value
+      return value
+    },
+  )
+  const getBlock = async ({ blockTag }: { blockTag?: string }) => {
+    if (blockTag !== "latest") throw new Error(`unexpected block ${blockTag}`)
+    return { number: BLOCK, timestamp: 1_700_000_000n }
+  }
   const getChainId = vi.fn(async () => 31337)
   return {
     client: { readContract, getBlock, getChainId } as unknown as PublicClient,
     readContract,
-    getBlock,
   }
 }
 
 describe("readPortalCapacity", () => {
   it("reads every value at the one block it fetched", async () => {
-    const { client: c, readContract, getBlock } = client()
+    const snapshot = await readPortalCapacity(client().client, { portal, token })
 
-    const snapshot = await readPortalCapacity(c, { portal, token })
-
-    expect(getBlock).toHaveBeenCalledWith({ blockTag: "latest" })
     expect(snapshot).toEqual({
       chainId: 31337,
       portal,
@@ -58,24 +64,6 @@ describe("readPortalCapacity", () => {
       txAmountCapAtomic: 5_166n * 10n ** 18n,
       availableAtomic: 123n,
     })
-    const calls = readContract.mock.calls.map(([call]) => call as Record<string, unknown>)
-    expect(calls.map((call) => call.functionName).sort()).toEqual(
-      [
-        "GLOBAL_LIMIT",
-        "RATE",
-        "TX_AMOUNT_CAP",
-        "UNDERLYING",
-        "decimals",
-        "getCurrentAvailable",
-      ].sort(),
-    )
-    expect(calls.every((call) => call.blockNumber === BLOCK)).toBe(true)
-    expect(
-      calls
-        .filter((call) => call.functionName !== "decimals")
-        .every((call) => call.abi === OxidePortalAbi),
-    ).toBe(true)
-    expect(calls.find((call) => call.functionName === "decimals")?.address).toBe(token)
   })
 
   it("keeps a zero capacity as a value, not a failure", async () => {

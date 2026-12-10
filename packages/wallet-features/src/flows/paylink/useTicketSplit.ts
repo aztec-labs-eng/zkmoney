@@ -21,6 +21,8 @@ export function useTicketSplit(
     initialSpeed?: WithdrawalSpeed
     /** The signup has not made its passkey yet. */
     beforePasskey: boolean
+    /** The tag is free: `ticketTagWaived`'s. */
+    waived: boolean
     /** A dev build's preview: nothing is read, and the split has no tip or fee. */
     preview: boolean
   },
@@ -42,6 +44,7 @@ export function useTicketSplit(
     proverTip: i.preview ? 0n : speed.proverTip,
     withdrawalFee: i.preview ? 0n : withdrawalFee,
     beforePasskey: i.beforePasskey,
+    waived: i.waived,
   })
   return {
     speed,

@@ -113,24 +113,27 @@ describe("past-user check", () => {
 
   it.each([
     [
-      "keeps a listed wallet's owner-less proof, with its address's paylink",
+      "keeps a listed wallet's owner-less proof, and stashes its paylink for the link's signup",
       { link: `https://wallet.zk.money/link#${LINK}` },
       "confirmed",
       { account: OLD, ...PROOF, fragment: LINK },
+      true,
     ],
     [
       "keeps only the paylink, and recalls only it, for a proof spent before",
       { link: `https://wallet.zk.money/link#${LINK}`, spent: true },
       "linked",
       { account: OLD, ...PROOF, fragment: LINK, spent: true },
+      false,
     ],
     [
       "ends as claimed, keeping nothing, for a proof spent before with no paylink",
       { spent: true },
       "claimed",
       null,
+      false,
     ],
-  ] as const)("%s", async (_, answer, step, kept) => {
+  ] as const)("%s", async (_, answer, step, kept, stashed) => {
     accountAnswers(200, {}, answer)
     const saved = new Map<string, string>()
     const pastUser = pastUserOf(saved, {
@@ -141,6 +144,7 @@ describe("past-user check", () => {
     expect(pastUser.current(undefined)).toEqual({ step, account: OLD })
     expect(JSON.parse(saved.get("zkm.pastUserVerified.v2") ?? "null")).toEqual(kept)
     expect(pastUserOf(saved).current(undefined).step).toBe(kept ? step : "connect")
+    expect(pastUserClaimLink(stashOf(saved), LINK)).toBe(stashed)
   })
 
   it("ends as not found when the wallet is off the list", async () => {

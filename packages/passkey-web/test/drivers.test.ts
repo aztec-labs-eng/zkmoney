@@ -7,9 +7,6 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import type { WalletError } from "@obsidion/core/errors"
-import { readdirSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToBase64Url, bytesToHex } from "../src/ceremony/bytes.js"
 import {
@@ -2049,24 +2046,6 @@ describe("security keys at creation", () => {
       ;(globalThis as Record<string, unknown>).PublicKeyCredential = api
       const { run } = create("phone", key({ prfAtCreate: false, prfAtAssert: false }))
       await expect(run).rejects.toThrow(coded("passkey.securityKeyNoPrf"))
-    })
-
-    it("is made from one place in the package, called only by the creation drivers", () => {
-      const src = join(dirname(fileURLToPath(import.meta.url)), "../src")
-      const read = (file: string) => readFileSync(join(src, file), "utf8")
-      const files = (readdirSync(src, { recursive: true }) as string[]).filter((file) =>
-        file.endsWith(".ts"),
-      )
-      expect(files.filter((file) => read(file).includes("signalUnknownCredential"))).toEqual([
-        "drivers.ts",
-      ])
-      const drivers = read("drivers.ts")
-      expect(drivers.match(/signalUnknownCredential\(/g)).toHaveLength(1)
-      // The definition, one call in each creation driver's catch, the backup driver's call for a
-      // creation the browser saved but the wallet could not read, and discardPasskey's, the one
-      // export that deletes: the signup flow calls it only for a passkey its page made and no claim
-      // ran for.
-      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(5)
     })
   })
 

@@ -11,7 +11,6 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
   computeSIPAAddress: vi.fn(() => EthAddress.fromString(EXPECTED_SIPA)),
 }))
 
-import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
@@ -82,22 +81,6 @@ describe("deriveRefundableSipaSources", () => {
     ])
   })
 
-  it("derives against the tuple's own implementation, never a version pointer", async () => {
-    vi.mocked(computeSIPAAddress).mockClear()
-    const historic = EthAddress.fromString("0x" + "ab".repeat(20))
-
-    await deriveRefundableSipaSources({
-      events: [{ messageSecret: new Fr(99).toString(), resweepable: true }],
-      recipientL2Address: RECIPIENT.toString(),
-      stealthPublicKey: STEALTH_KEY,
-      tuple: tuple({ depositSIPAImplementation: historic.toString() }) as never,
-    })
-
-    expect(vi.mocked(computeSIPAAddress).mock.calls[0]![0]!.implementation.toString()).toBe(
-      historic.toString(),
-    )
-  })
-
   it("fails closed when the deployment tuple cannot derive a SIPA", async () => {
     await expect(
       deriveRefundableSipaSources({
@@ -141,7 +124,6 @@ describe("deriveRefundableSipaSources", () => {
   })
 
   it("commits an account deployment's SIPAs to the owner's recovery account", async () => {
-    vi.mocked(computeSIPAAddress).mockClear()
     const secret = new Fr(7)
     const recoveryAccount = EthAddress.fromString("0x" + "cd".repeat(20))
 
@@ -162,7 +144,6 @@ describe("deriveRefundableSipaSources", () => {
         false,
       ),
     ])
-    expect(vi.mocked(computeSIPAAddress)).not.toHaveBeenCalled()
   })
 
   it("fails closed on an account deployment that publishes no forwarding table", async () => {

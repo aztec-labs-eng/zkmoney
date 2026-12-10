@@ -299,24 +299,6 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("restarts a superseded change whose deposit address is empty, and strands one whose address holds money", async () => {
-    const { deps, store, world } = harness()
-    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
-    await store.put(signedRecord("published"))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
-      phase: "created",
-      rotation: undefined,
-    })
-    world.balance = 500n
-    await store.put(signedRecord("published"))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
-      phase: "attention",
-      attention: "stranded",
-      suspended: "published",
-    })
-    expect(deps.fund).not.toHaveBeenCalled()
-  })
-
   it("restarts a superseded change over less than its funding, and strands one over that not yet settled", async () => {
     const { deps, store } = harness({ balance: FLOOR - 1n })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")

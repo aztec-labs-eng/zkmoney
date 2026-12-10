@@ -1,6 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import { type UserAgentInfo, macosSyncedCopyReadsRight } from "../browser/userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -514,17 +513,6 @@ export const APPROVE_AGAIN_COPY = {
   continueLabel: "Continue",
   cancelLabel: "Cancel",
 } as const
-
-/** The phone variant, or the key-only one where no phone can be reached. */
-type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
-
-/**
- * The steps to show for what the browser said about reaching a phone. A front calls this rather
- * than matching on the reach itself, so the two never drift.
- */
-export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy {
-  return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
-}
 
 /** Which wording the advice takes: `use` where 1Password's script answers the page's creation. */
 export type ExtensionAdvice = "use" | "install"

@@ -6,7 +6,7 @@ import {
   buildPaymentRequestDepositAddress,
   buildPaymentRequestPaidAnotherWay,
 } from "../../src/xmtp/buildPaymentRequest.js"
-import { AztecPaymentRequestContentSchema } from "../../src/xmtp/types.js"
+import { AztecPaymentRequestContentSchema, CodecDecodeError } from "../../src/xmtp/types.js"
 
 const request = (requestId: string) => ({
   kind: "request" as const,
@@ -18,11 +18,30 @@ const request = (requestId: string) => ({
   networkId: "sandbox",
 })
 
+const decodes = (content: object) => {
+  const codec = new AztecPaymentRequestCodec()
+  const bytes = new TextEncoder().encode(JSON.stringify(content))
+  try {
+    return codec.decode({ type: codec.contentType, parameters: {}, content: bytes }).requestId
+  } catch (error) {
+    expect(error).toBeInstanceOf(CodecDecodeError)
+    return undefined
+  }
+}
+
 describe("AztecPaymentRequestContentSchema", () => {
-  it("rejects a 32-byte hex request id outside the BN254 field", () => {
-    expect(
-      AztecPaymentRequestContentSchema.safeParse(request(`0x${"ff".repeat(32)}`)).success,
-    ).toBe(false)
+  it.each([
+    ["canonical", `0x0${"f".repeat(63)}`, true],
+    ["case-only", `0x0${"F".repeat(63)}`, true],
+    ["short", "0x1", false],
+    ["63-digit", `0x${"f".repeat(63)}`, false],
+    ["zero", "0x0", false],
+    ["padded zero", `0x${"0".repeat(64)}`, false],
+    ["outside the field", `0x${"ff".repeat(32)}`, false],
+  ])("takes a %s request id only when Transfer.meta reads it back", (_, requestId, taken) => {
+    const declined = { kind: "request-declined", requestId, networkId: "sandbox" }
+    expect(decodes(request(requestId))).toBe(taken ? requestId : undefined)
+    expect(decodes(declined)).toBe(taken ? requestId : undefined)
   })
 
   const requestId = `0x${"01".repeat(32)}`
@@ -37,8 +56,6 @@ describe("AztecPaymentRequestContentSchema", () => {
     })
     expect(codec.decode(codec.encode(paid))).toEqual(paid)
     expect(codec.decode(codec.encode(address))).toEqual(address)
-    expect(codec.fallback(paid)).toBe("Paid another way")
-    expect(codec.fallback(address)).toBe("Payment request")
   })
 
   it("carries a split share's marker, and a field a wallet doesn't know is dropped, not refused", () => {

@@ -1141,8 +1141,9 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
+    // Only a verified link's title names the payee; any other donation names its address.
     const reviewTitle = s.donation
-      ? fmt(copy.review.donateTitle, { title: s.donation.title })
+      ? fmt(copy.review.donateTitle, { title: s.donation.verified ? s.donation.title : short4 })
       : copy.title
     return card(
       reviewTitle,
@@ -1209,6 +1210,9 @@ export function WithdrawFlow({
             arrivesInMinutes: v.arrivesIn,
           }}
         />
+        {s.donation && !s.donation.verified && (
+          <Warning title={copy.review.donateUnverified} testId="withdraw-donation-unverified" />
+        )}
         {blockers}
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
@@ -1273,6 +1277,14 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
+    const { donation } = s
+    // A verified link's title names the payee; any other donation names its address, marked unverified.
+    const payee = donation?.verified ? donation.title : to
+    const donationLine =
+      donation &&
+      (donation.verified
+        ? fmt(copy.done.donationSees, { title: payee })
+        : copy.done.donationUnverified)
     const record = sent.localId ? records.find((r) => r.localId === sent.localId) : undefined
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
@@ -1356,25 +1368,21 @@ export function WithdrawFlow({
               : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: s.donation
-          ? fmt(copy.status.donating, { title: s.donation.title })
+        title: donation
+          ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
-        note: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : copy.status.note,
+        note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
       {
         key: "done",
-        title: s.donation
-          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
+        title: donation
+          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : doneLine(arrived ?? exact ?? estimate),
+        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

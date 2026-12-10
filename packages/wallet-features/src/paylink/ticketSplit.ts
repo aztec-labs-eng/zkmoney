@@ -35,6 +35,8 @@ export function ticketSplitFigures(i: {
   proverTip?: bigint
   withdrawalFee?: bigint
   beforePasskey: boolean
+  /** The tag is free: `ticketTagWaived`'s. */
+  waived: boolean
 }): TicketSplitFigures | undefined {
   const { stash, schedule, withdrawalFee } = i
   const proverTip = i.proverTip ?? (i.beforePasskey ? 0n : undefined)
@@ -46,6 +48,6 @@ export function ticketSplitFigures(i: {
     sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
-    ticket: !stash.paid,
+    ticket: i.waived,
   }
 }

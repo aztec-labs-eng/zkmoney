@@ -106,9 +106,9 @@ describe("loadConfig — accepted credentials", () => {
     expect(() => loadConfig(profileFixture())).toThrow(/unknown credential/)
   })
 
-  it("refuses an unknown sub-service name — paymaster/bundler/xauth no longer exist", () => {
+  it("refuses an unknown sub-service name", () => {
     setDevLiveEnv()
-    process.env.ENABLED_SERVICES = "domain,paymaster"
+    process.env.ENABLED_SERVICES = "domain,domian"
     expect(() => loadConfig(profileFixture())).toThrow(/unknown sub-service/)
   })
 })

@@ -32,7 +32,7 @@ pub contract PaylinkEmail {
     #[storage]
     struct Storage<Context> {
         // MUST stay the first storage field so the note keeps storage slot 1
-        // (PaylinkService.PAYLINK_NOTE_STORAGE_SLOT = 1n, used by isPaylinkClaimed).
+        // (PAYLINK_NOTE_STORAGE_SLOT = 1n in the sdk's paylinkEscrow.ts, read by escrowSpentAt).
         paylink_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
     }
 

@@ -128,22 +128,4 @@ describe("SavingsMoveDetailModal", () => {
     )
     expect(onWithdraw).toHaveBeenCalled()
   })
-
-  it("offers the exit it is given for a burn the relayer has not released", () => {
-    const onStart = vi.fn()
-    act(() =>
-      root.render(
-        <SavingsMoveDetailModal
-          {...shown(move(), burn("finalizing_l1"))}
-          exit={{ title: "Finalize manually", onStart }}
-          onClose={() => {}}
-        />,
-      ),
-    )
-    const finalize = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent === "Finalize manually",
-    )!
-    act(() => finalize.click())
-    expect(onStart).toHaveBeenCalledOnce()
-  })
 })

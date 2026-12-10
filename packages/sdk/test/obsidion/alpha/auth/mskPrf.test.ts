@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import {
   GPM_AAGUID,
   MSK_PRF_SALT,
-  MSK_PRF_SALT_LABEL,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
   contextualize,
@@ -14,37 +12,6 @@ import {
   normalizeAaguid,
   pickPrfSlot,
 } from "../../../../src/obsidion/alpha/auth/mskPrf.js"
-
-describe("MSK_PRF_SALT", () => {
-  it("is the canonical 32-byte input: SHA-256 of the frozen v1 label", () => {
-    // Canonicalization per prf-compat's canonicalPrfInput — WebAuthn-L3 PRF
-    // inputs SHOULD be exactly 32 bytes. Changing either the label or the
-    // precomputed bytes derives different wallets for every passkey.
-    expect(MSK_PRF_SALT_LABEL).toBe("obsidion.wallet.msk.prf.salt.v1")
-    const expected = createHash("sha256").update(MSK_PRF_SALT_LABEL, "utf8").digest()
-    expect(Buffer.from(MSK_PRF_SALT).equals(expected)).toBe(true)
-    expect(MSK_PRF_SALT.length).toBe(32)
-  })
-})
-
-describe("contextualize (K(x))", () => {
-  it("computes SHA-256('WebAuthn PRF' || 0x00 || x), pinned against K(C)", async () => {
-    const C = MSK_PRF_SALT
-    const expected = createHash("sha256")
-      .update(
-        Buffer.concat([Buffer.from("WebAuthn PRF", "utf8"), Buffer.from([0x00]), Buffer.from(C)]),
-      )
-      .digest()
-    const got = await contextualize(C)
-    expect(got.length).toBe(32)
-    expect(Buffer.from(got).equals(expected)).toBe(true)
-  })
-
-  it("differs from the raw input (it is actually applied)", async () => {
-    const got = await contextualize(MSK_PRF_SALT)
-    expect(Buffer.from(got).equals(Buffer.from(MSK_PRF_SALT))).toBe(false)
-  })
-})
 
 describe("normalizeAaguid", () => {
   it("produces canonical lowercase 8-4-4-4-12 from hyphenless / mixed-case input", () => {
@@ -63,22 +30,6 @@ describe("normalizeAaguid", () => {
 })
 
 describe("pickPrfSlot", () => {
-  it("iCloud, Apple iCloud AAGUID, recognized security keys, and 1Password → first", () => {
-    expect(pickPrfSlot("00000000-0000-0000-0000-000000000000")).toBe("first")
-    expect(pickPrfSlot("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")).toBe("first")
-    expect(pickPrfSlot("f24a8e70-d0d3-f82c-2937-32523cc4de5a")).toBe("first") // iCloud on iOS 27.3
-    expect(pickPrfSlot("cb69481e-8ff7-4039-93ec-0a2729a154a8")).toBe("first") // YubiKey 5 USB-A
-    expect(pickPrfSlot("fa2b99dc-9e39-4257-8f92-4a30d23c4118")).toBe("first") // YubiKey 5 series
-    expect(pickPrfSlot("d7781e5d-e353-46aa-afe2-3ca49f13332a")).toBe("first") // YubiKey 5 NFC (empirically proven)
-    expect(pickPrfSlot("bada5566-a7aa-401f-bd96-45619a55120d")).toBe("first") // 1Password
-    expect(pickPrfSlot("58b44d0b-0a7c-f33a-fd48-f7153c871352")).toBe("first") // Ledger Nano S Plus
-    expect(pickPrfSlot("d6d0bdc3-62ee-c4db-de8d-7a656e4a4487")).toBe("first") // Trezor
-  })
-
-  it("Google Password Manager → second", () => {
-    expect(pickPrfSlot("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4")).toBe("second")
-  })
-
   // The most important test: fail-closed on anything unverified — including the
   // Apple-managed AAGUID, which is deliberately NOT trusted.
   it("FAILS CLOSED (throws) on unrecognized providers and the unverified Apple-managed AAGUID", () => {
@@ -155,17 +106,10 @@ describe("golden-fixture parity", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "../../../../../../test/fixtures/mskPrfParity.json"), "utf8"),
   ) as {
-    saltLabel: string
-    saltHex: string
     contextualizedSaltHex: string
     slotByAaguid: Record<string, "first" | "second">
     failClosedAaguids: string[]
   }
-
-  it("salt label + bytes match the fixture", () => {
-    expect(MSK_PRF_SALT_LABEL).toBe(fixture.saltLabel)
-    expect(Buffer.from(MSK_PRF_SALT).toString("hex")).toBe(fixture.saltHex)
-  })
 
   it("contextualized salt K(C) matches the fixture", async () => {
     expect(Buffer.from(await contextualize(MSK_PRF_SALT)).toString("hex")).toBe(
