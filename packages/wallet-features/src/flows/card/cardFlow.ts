@@ -43,6 +43,11 @@ export interface CardFlowState {
   handoff: boolean
   /** The command out. One runs at a time. */
   busy?: CardTask
+  /**
+   * The services took the application. The form waits for the next read of the application, which can take seconds,
+   * and takes no second application.
+   */
+  submitted?: boolean
   /** Why the last command failed, until the next one starts. */
   failure?: { task: CardTask; error: unknown }
   replacement?: Replacement
@@ -87,6 +92,7 @@ export function cardFlowTransition(s: CardFlowState, e: CardFlowEvent): CardFlow
       if (!answers(e.task)) return s
       const next: CardFlowState = { ...s, busy: undefined }
       if (e.task === "waitlist") return { ...next, joined: true }
+      if (e.task === "apply") return { ...next, submitted: true }
       // A replacement's vault is set: only the move of the old funds is left.
       if (e.task === "setUp" && s.replacement?.to)
         return { ...next, replacement: { ...s.replacement, vaultSet: true } }
