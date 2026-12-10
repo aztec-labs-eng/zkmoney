@@ -1,12 +1,18 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  loadTicketSignupAccount,
   matchWireNameHash,
   memoryBackend,
   memoryStore,
   openDatabase,
+  peekTicketSignup,
+  type MemoryBackend,
   type NameAvailability,
+  type TicketSignupStash,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
@@ -17,6 +23,8 @@ import {
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import { encodePaylinkInline } from "@obsidion/sdk"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -56,6 +64,9 @@ import type {
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
+import { openLinkClaims } from "../src/app/linkClaim"
+import { memoryTabStash } from "../src/platform/mobilePlatform"
+import { ticketKeys } from "../src/platform/ticketKeys"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -262,6 +273,7 @@ function running(
   unwritable = false,
   keeper?: AccountKeeper,
   creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
+  over: Partial<EngineDeps> = {},
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -308,6 +320,7 @@ function running(
     payment,
     usage,
     origin: "zkm-engine://app",
+    ...over,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -1424,6 +1437,76 @@ describe("engine sign-up", () => {
     })
     expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("binds a paylink to the new account in the page that opens it, after clearing another account's", async () => {
+    const RP = "zk.money"
+    const fragment = encodePaylinkInline({
+      secret: new Fr(1n),
+      paylinkType: "paylinkDirect",
+      classId: new Fr(2n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(3n),
+      rollupVersion: 1,
+      escrowTagSecret: Grumpkin.generator,
+    })
+    const marker: TicketSignupStash = { fragment, schedule: { fee: "1", minDeposit: "0" } }
+    /** A launch's page over `backend`, whose stop closes its database as the phone's does. */
+    const launch = async (backend: MemoryBackend, account: FoundAccount) => {
+      const database = openDatabase(backend)
+      const keys = ticketKeys(database)
+      await keys.load()
+      const page = {
+        config: { network: "sandbox", rpId: RP },
+        platform: { errors: { report: () => {} }, storage: { tabStash: memoryTabStash() } },
+        database,
+        ticketKeys: keys,
+      }
+      const wallet = booted({
+        page: page as never,
+        created: () => Promise.resolve(account),
+        stop: () => {
+          backend.failing.reads = true
+          backend.failing.commits = true
+          return Promise.resolve()
+        },
+      })
+      return { page, wallet }
+    }
+    const markers: (TicketSignupStash | undefined)[] = []
+    const held = account({
+      tag: DRAWN,
+      claimTag: (_grant, _onStage, ticket) => (markers.push(ticket), Promise.resolve()),
+    })
+    const launches = [
+      await launch(memoryBackend(), found(account(), true)),
+      await launch(memoryBackend(), found(held)),
+    ]
+    const boots = launches.map(
+      ({ wallet }) =>
+        () =>
+          Promise.resolve(wallet),
+    )
+    const page = (open = running(
+      () => boots.shift()!(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+      { linkClaims: (deps) => ({ ...openLinkClaims(deps), ticket: () => marker }) },
+    ))
+    await page.settled()
+    expect(await page.request("signUp", JSON.stringify({ link: "link-1" }))).toMatchObject({
+      ok: true,
+      value: { tag: DRAWN },
+    })
+    const fresh = launches[1]!.page
+    expect(
+      loadTicketSignupAccount({ device: fresh.ticketKeys }, RP, linkIdentity(fragment)),
+    ).toMatchObject({ credentialId: CREATION.created.credentialId, l2Address: ADDRESS })
+    expect(peekTicketSignup(fresh.platform.storage.tabStash)).toMatchObject({ fragment })
+    expect(markers).toEqual([marker])
   })
 
   it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {

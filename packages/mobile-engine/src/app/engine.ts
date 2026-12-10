@@ -81,7 +81,7 @@ import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { BridgedPayment, BridgedSession } from "./bridged"
-import { openLinkClaims, type ClaimAccount } from "./linkClaim"
+import { openLinkClaims, type ClaimAccount, type LinkClaimDeps, type LinkClaims } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
 import { createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
@@ -231,6 +231,8 @@ export interface EngineDeps {
   usage: Pick<Usage, "bindConsent" | "report" | "signupEvent">
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** Opens the shown paylink's reads and claim: `openLinkClaims` unless the caller passes its own. */
+  linkClaims?(deps: LinkClaimDeps): LinkClaims
 }
 
 /** The page's wallet, as the app sees it. */
@@ -380,7 +382,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const pageStart = deps.now()
   /** The links the app handed the page, which hold a link's fragment for the page's life. */
   const inbox = createLinkInbox()
-  const links = openLinkClaims({
+  const links = (deps.linkClaims ?? openLinkClaims)({
     shown: derived([inbox.shown], (held) => (held?.kind === "paylink" ? held : undefined)),
     page: derived([wallet], (booted) =>
       booted.status === "ready" ? booted.value.page : undefined,
@@ -798,8 +800,13 @@ export function createEngine(deps: EngineDeps): Engine {
     offered?: TicketSignupStash
     creation?: PasskeyCreation
     held?: OpenedAccount
-    /** A paylink's sign-up: its marker, and the binding of the link to the account. */
-    ticket?: { marker: TicketSignupStash; binding?: TicketAccountCreation; bound?: true }
+    /** A paylink's sign-up: its marker, and the binding of the link to the account in `page`. */
+    ticket?: {
+      marker: TicketSignupStash
+      binding?: TicketAccountCreation
+      page?: BootedWallet["page"]
+      bound?: true
+    }
   } = {}
   /** The sign-up's draw in flight, which a tag step's ask and the sign-up share. */
   let drawing: Promise<DrawnTag> | undefined
@@ -879,22 +886,30 @@ export function createEngine(deps: EngineDeps): Engine {
       if (!named) throw new WalletError("invariant", "the sign-up has no @tag")
       const { tag } = named
       const grantToken = joined.picked ? undefined : joined.drawn?.grantToken
-      const { page } = booted
-      const device = { database: page.database, device: page.ticketKeys }
       const accountFrom = deps.now()
+      /**
+       * Binds the link to the account in `at`'s page and stashes it for that page's Session. A wipe
+       * deletes the binding with its page's data, so the page that opens the account binds it again.
+       */
+      const bind = async (at: BootedWallet, link: NonNullable<typeof ticket>) => {
+        const { page } = at
+        stashTicketSignup(page.platform.storage.tabStash, link.marker)
+        // A try whose sheet closed began one already in this page.
+        const restarting = link.page === page ? link.binding?.attempt.attemptId : undefined
+        const binding = await beginTicketAccount(
+          { database: page.database, device: page.ticketKeys },
+          page.config.rpId,
+          link.marker.fragment,
+          tag,
+          restarting ? { restarting } : {},
+        )
+        link.binding = binding
+        link.page = page
+        return binding
+      }
       if (!joined.creation) {
-        if (ticket) {
-          stashTicketSignup(page.platform.storage.tabStash, ticket.marker)
-          // Saved before the passkey sheet opens. A try whose sheet closed began one already.
-          const restarting = ticket.binding?.attempt.attemptId
-          ticket.binding = await beginTicketAccount(
-            device,
-            page.config.rpId,
-            ticket.marker.fragment,
-            tag,
-            restarting ? { restarting } : {},
-          )
-        }
+        // Saved before the passkey sheet opens.
+        if (ticket) await bind(booted, ticket)
         step("creating", tag)
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
@@ -920,9 +935,13 @@ export function createEngine(deps: EngineDeps): Engine {
           duration_ms: deps.now() - accountFrom,
         })
       }
-      if (ticket?.binding && !ticket.bound) {
+      if (ticket && !ticket.bound) {
+        const binding =
+          ticket.binding && ticket.page === booted.page
+            ? ticket.binding
+            : await bind(booted, ticket)
         // The ticket is spent on this account only once the binding names it.
-        await ticket.binding.complete({
+        await binding.complete({
           credentialId: joined.creation.created.credentialId,
           l2Address: joined.held.address,
         })
