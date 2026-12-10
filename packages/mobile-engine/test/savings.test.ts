@@ -265,9 +265,28 @@ describe("selectSavingsView", () => {
   ])
 
   it("hides Savings until the account's first balance is read, and from an account with no line", () => {
-    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, false, WORDS).shown).toBe(false)
+    const { line: sky, ledger } = figures(SKY)
+    const unread = line([{ line: sky, position: null, ledger }], false)
+    expect(selectSavingsView(unread, NOTHING_ON_ITS_WAY, false, WORDS).shown).toBe(false)
     expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(true)
     expect(selectSavingsView(line([]), NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(false)
+  })
+
+  it("shows the shares an earlier session stored while the app syncs, incomplete until it has", () => {
+    const syncing = selectSavingsView(held, NOTHING_ON_ITS_WAY, false, WORDS)
+    expect(syncing).toMatchObject({
+      shown: true,
+      complete: false,
+      balance: { atomic: (120n * E18).toString(), decimals: 18 },
+    })
+    expect(syncing.lines.map(({ balance }) => balance?.atomic)).toEqual([
+      (110n * E18).toString(),
+      (10n * E18).toString(),
+    ])
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS)).toMatchObject({
+      shown: true,
+      complete: true,
+    })
   })
 
   it("counts the money on its way into Savings in its balance, and what the shares earned", () => {

@@ -33,9 +33,12 @@ export interface EngineSavingsLine {
 
 /** The account's Savings, as the web wallet's Savings view reads it. */
 export interface EngineSavings {
-  /** Savings shows: the first balance is in, and the profile lists a vault or the account holds one. */
+  /**
+   * Savings shows: a balance read is in, this session's or one an earlier session stored, and the
+   * profile lists a vault or the account holds one.
+   */
   shown: boolean
-  /** Every line's shares are read and the first price read has answered. */
+  /** This session's first balance is read, every line's shares are, and a price read answered. */
   complete: boolean
   /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never

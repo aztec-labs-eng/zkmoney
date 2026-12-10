@@ -140,10 +140,15 @@ export function savingsFeedContext(
 const dollars = (atomic: bigint | undefined): EngineDollars | undefined =>
   atomic === undefined ? undefined : { atomic: atomic.toString(), decimals: DEFAULT_DECIMALS }
 
+/** Whether the balance store holds a line's shares from an earlier read. */
+const sharesStored = ({ lines }: SavingsLine) => lines.some(({ shares }) => shares !== undefined)
+
 /**
- * The account's Savings as the web's Savings view reads it: shown once the first balance is in,
- * its figure as last read plus what is on its way in, the rates, and each vault in the profile's
- * words. `firstBalance` holds once the account's first balance is read.
+ * The account's Savings as the web's Savings view reads it: shown once a balance read is in, its
+ * figure as last read plus what is on its way in, the rates, and each vault in the profile's words.
+ * `firstBalance` holds once this session's first balance is read. Until then, shares an earlier
+ * session stored show Savings at their stored figure, incomplete, so Savings keeps its place while
+ * the app syncs on open, as the Wallet's stored balance does.
  */
 export function selectSavingsView(
   line: SavingsLine,
@@ -158,8 +163,8 @@ export function selectSavingsView(
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
-    shown: selectSavingsShown(line, firstBalance),
-    complete: line.hydrated,
+    shown: selectSavingsShown(line, firstBalance || sharesStored(line)),
+    complete: line.hydrated && firstBalance,
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
