@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.title}}</title>
+    <meta name="description" content="{{waitlist.description}}" />
+    <link rel="canonical" href="https://zk.money/waitlist/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.title}}" />
+    <meta property="og:description" content="{{waitlist.description}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/waitlist/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.title}}" />
+    <meta name="twitter:description" content="{{waitlist.description}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body>
+    <svg class="wl-icons" aria-hidden="true">
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m20 20-4-4" />
+      </symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="6" height="6" rx="1" />
+        <rect x="14" y="4" width="6" height="6" rx="1" />
+        <rect x="4" y="14" width="6" height="6" rx="1" />
+        <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 19v1M19 14h1" />
+      </symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24">
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" />
+        <path d="M10 20.5a2 2 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-in" viewBox="0 0 24 24"><path d="M17 7 7 17M7 9v8h8" /></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8" /></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24">
+        <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+        <path d="M3.5 9.5h17M15.5 14h2" />
+      </symbol>
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M4.5 10.5 12 4l7.5 6.5V20h-5v-5.5h-5V20h-5z" />
+      </symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="m4 16 5-5 4 4 7-7M15 8h5v5" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" /></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" /></symbol>
+    </svg>
+
+    <header class="wl-top">
+      <a class="nav__brand" href="/" aria-label="{{waitlist.home}}">
+        <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" href="/">
+        <span class="wl-top__long">{{waitlist.back}}</span>
+        <span class="wl-top__short">{{waitlist.backShort}}</span>
+      </a>
+    </header>
+
+    <main>
+      <section class="wl-hero">
+        <div class="wrap wl-hero__intro" id="join">
+          <p class="wl-badge">{{waitlist.badge}}</p>
+          <h1 class="wl-hero__title">
+            {{waitlist.titleStart}} <br /><span class="gradient-text">{{waitlist.titleEnd}}</span>
+          </h1>
+          <p class="wl-hero__lede">{{waitlist.lede}}</p>
+
+          <form class="wl-form" data-join novalidate>
+            <fieldset disabled data-join-fields>
+              <label class="wl-form__label" for="wl-email">{{waitlist.form.label}}</label>
+              <div class="wl-form__row">
+                <input
+                  class="wl-form__input"
+                  id="wl-email"
+                  name="email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  maxlength="254"
+                  required
+                  placeholder="{{waitlist.form.placeholder}}"
+                  aria-describedby="wl-note wl-error"
+                />
+                <button
+                  class="btn btn--primary btn--lg wl-form__button"
+                  type="submit"
+                  data-join-button
+                >
+                  {{waitlist.form.join}}
+                </button>
+              </div>
+              <div class="wl-form__trap" aria-hidden="true">
+                <label
+                  >{{waitlist.form.trap}}
+                  <input name="website" type="text" tabindex="-1" autocomplete="off"
+                /></label>
+              </div>
+            </fieldset>
+            <p class="wl-form__error" id="wl-error" role="alert" data-join-error></p>
+            <p class="wl-form__note" id="wl-note" data-join-note>{{waitlist.form.note}}</p>
+            <noscript><p class="wl-form__error">{{waitlist.form.noScript}}</p></noscript>
+          </form>
+
+          <div class="wl-joined" data-joined tabindex="-1" hidden>
+            <p class="wl-joined__title">{{waitlist.joined.title}}</p>
+            <p class="wl-joined__body">{{waitlist.joined.body}}</p>
+          </div>
+        </div>
+
+        <div class="wrap wl-phones">
+          <figure class="wl-shot wl-shot--side">
+            <div class="phone" aria-hidden="true">
+              <div class="phone__screen">
+                <div class="phone__status"><span>{{waitlist.phones.time}}</span><i></i></div>
+                <div class="app-top">
+                  <span class="app-avatar">M</span>
+                  <span class="app-search"
+                    ><svg><use href="#i-search" /></svg>{{waitlist.phones.search}}</span
+                  >
+                  <span class="app-icon"
+                    ><svg><use href="#i-qr" /></svg
+                  ></span>
+                  <span class="app-icon"
+                    ><svg><use href="#i-bell" /></svg
+                  ></span>
+                </div>
+                <p class="app-label">
+                  {{waitlist.phones.wallet}} <span>{{waitlist.phones.usd}}</span>
+                </p>
+                <p class="app-balance">
+                  {{waitlist.phones.walletWhole}}<small>{{waitlist.phones.walletCents}}</small>
+                </p>
+                <div class="app-actions">
+                  <span class="app-btn app-btn--primary"
+                    ><svg><use href="#i-in" /></svg>{{waitlist.phones.receive}}</span
+                  >
+                  <span class="app-btn"
+                    ><svg><use href="#i-out" /></svg>{{waitlist.phones.send}}</span
+                  >
+                </div>
+                <p class="app-heading">
+                  {{waitlist.phones.activity}} <span>{{waitlist.phones.viewAll}}</span>
+                </p>
+                <ul class="app-list">
+                  <li>
+                    <span class="app-av" style="--av: #8a1fd1"
+                      >{{waitlist.phones.rows.ada.initial}}</span
+                    >
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.rows.ada.who}}</b
+                      ><small>{{waitlist.phones.rows.ada.what}}</small></span
+                    >
+                    <span class="app-amt">{{waitlist.phones.rows.ada.amount}}</span>
+                  </li>
+                  <li>
+                    <span class="app-av" style="--av: #17808c"
+                      >{{waitlist.phones.rows.bo.initial}}</span
+                    >
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.rows.bo.who}}</b
+                      ><small>{{waitlist.phones.rows.bo.what}}</small></span
+                    >
+                    <span class="app-amt app-amt--in">{{waitlist.phones.rows.bo.amount}}</span>
+                  </li>
+                  <li>
+                    <span class="app-av" style="--av: #3550d6"
+                      >{{waitlist.phones.rows.river.initial}}</span
+                    >
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.rows.river.who}}</b
+                      ><small>{{waitlist.phones.rows.river.what}}</small></span
+                    >
+                    <span class="app-amt">{{waitlist.phones.rows.river.amount}}</span>
+                  </li>
+                  <li>
+                    <span class="app-av" style="--av: #c2410c"
+                      >{{waitlist.phones.rows.mika.initial}}</span
+                    >
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.rows.mika.who}}</b
+                      ><small>{{waitlist.phones.rows.mika.what}}</small></span
+                    >
+                    <span class="app-amt app-amt--in">{{waitlist.phones.rows.mika.amount}}</span>
+                  </li>
+                  <li>
+                    <span class="app-av" style="--av: #0f766e"
+                      >{{waitlist.phones.rows.leo.initial}}</span
+                    >
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.rows.leo.who}}</b
+                      ><small>{{waitlist.phones.rows.leo.what}}</small></span
+                    >
+                    <span class="app-amt">{{waitlist.phones.rows.leo.amount}}</span>
+                  </li>
+                </ul>
+                <div class="app-tabs">
+                  <span
+                    ><svg><use href="#i-home" /></svg>{{waitlist.phones.accounts}}</span
+                  >
+                  <span class="is-on"
+                    ><svg><use href="#i-wallet" /></svg>{{waitlist.phones.wallet}}</span
+                  >
+                  <span
+                    ><svg><use href="#i-chart" /></svg>{{waitlist.phones.savings}}</span
+                  >
+                </div>
+              </div>
+            </div>
+            <figcaption>{{waitlist.phones.captions.activity}}</figcaption>
+          </figure>
+
+          <figure class="wl-shot">
+            <div class="phone" aria-hidden="true">
+              <div class="phone__screen">
+                <div class="phone__status"><span>{{waitlist.phones.time}}</span><i></i></div>
+                <div class="app-top">
+                  <span class="app-avatar">M</span>
+                  <span class="app-search"
+                    ><svg><use href="#i-search" /></svg>{{waitlist.phones.search}}</span
+                  >
+                  <span class="app-icon"
+                    ><svg><use href="#i-qr" /></svg
+                  ></span>
+                  <span class="app-icon"
+                    ><svg><use href="#i-bell" /></svg
+                  ></span>
+                </div>
+                <p class="app-label">
+                  {{waitlist.phones.total}} <span>{{waitlist.phones.usd}}</span>
+                </p>
+                <p class="app-balance">
+                  {{waitlist.phones.totalWhole}}<small>{{waitlist.phones.totalCents}}</small>
+                </p>
+                <div class="app-actions">
+                  <span class="app-btn app-btn--primary"
+                    ><svg><use href="#i-in" /></svg>{{waitlist.phones.receive}}</span
+                  >
+                  <span class="app-btn"
+                    ><svg><use href="#i-out" /></svg>{{waitlist.phones.send}}</span
+                  >
+                </div>
+                <p class="app-heading">{{waitlist.phones.accounts}}</p>
+                <ul class="app-list app-list--cards">
+                  <li>
+                    <span class="app-tile"
+                      ><svg><use href="#i-wallet" /></svg
+                    ></span>
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.wallet}}</b
+                      ><small>{{waitlist.phones.spend}}</small></span
+                    >
+                    <span class="app-amt">{{waitlist.phones.walletBalance}}</span>
+                    <svg class="app-chev"><use href="#i-chevron" /></svg>
+                  </li>
+                  <li>
+                    <span class="app-tile app-tile--green"
+                      ><svg><use href="#i-chart" /></svg
+                    ></span>
+                    <span class="app-row__text"
+                      ><b>{{waitlist.phones.savings}}</b
+                      ><small class="app-amt--in">{{waitlist.phones.earning}}</small></span
+                    >
+                    <span class="app-amt">{{waitlist.phones.savingsBalance}}</span>
+                    <svg class="app-chev"><use href="#i-chevron" /></svg>
+                  </li>
+                </ul>
+                <div class="app-tabs">
+                  <span class="is-on"
+                    ><svg><use href="#i-home" /></svg>{{waitlist.phones.accounts}}</span
+                  >
+                  <span
+                    ><svg><use href="#i-wallet" /></svg>{{waitlist.phones.wallet}}</span
+                  >
+                  <span
+                    ><svg><use href="#i-chart" /></svg>{{waitlist.phones.savings}}</span
+                  >
+                </div>
+              </div>
+            </div>
+            <figcaption>{{waitlist.phones.captions.accounts}}</figcaption>
+          </figure>
+          <figure class="wl-shot wl-shot--side">
+            <div class="phone" aria-hidden="true">
+              <div class="phone__screen">
+                <div class="phone__status"><span>{{waitlist.phones.time}}</span><i></i></div>
+                <div class="app-chat-top">
+                  <span class="app-icon app-icon--round"
+                    ><svg><use href="#i-back" /></svg
+                  ></span>
+                  <span class="app-chat-who"
+                    ><b>{{waitlist.phones.chat.name}}</b
+                    ><small>{{waitlist.phones.chat.tag}}</small></span
+                  >
+                  <span class="app-av" style="--av: #8a1fd1"
+                    >{{waitlist.phones.rows.ada.initial}}</span
+                  >
+                </div>
+                <p class="app-day">{{waitlist.phones.today}}</p>
+                <div class="app-bubble app-bubble--mine">
+                  <small
+                    >{{waitlist.phones.chat.sent}} <svg><use href="#i-out" /></svg
+                  ></small>
+                  <b>{{waitlist.phones.chat.sentAmount}}</b>
+                  <span>{{waitlist.phones.chat.sentNote}}</span>
+                  <small class="app-bubble__time">{{waitlist.phones.chat.sentTime}}</small>
+                </div>
+                <div class="app-bubble">
+                  <small
+                    >{{waitlist.phones.chat.received}} <svg><use href="#i-in" /></svg
+                  ></small>
+                  <b class="app-amt--in">{{waitlist.phones.chat.receivedAmount}}</b>
+                  <span>{{waitlist.phones.chat.receivedNote}}</span>
+                  <small class="app-bubble__time">{{waitlist.phones.chat.receivedTime}}</small>
+                </div>
+                <div class="app-actions app-actions--foot">
+                  <span class="app-btn">{{waitlist.phones.request}}</span>
+                  <span class="app-btn app-btn--primary">{{waitlist.phones.send}}</span>
+                </div>
+              </div>
+            </div>
+            <figcaption>{{waitlist.phones.captions.chat}}</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="band wl-points">
+        <div class="wrap">
+          <div class="wl-points__head">
+            <span class="eyebrow">{{waitlist.points.eyebrow}}</span>
+            <h2 class="band__title">{{waitlist.points.title}}</h2>
+            <p class="band__lede">{{waitlist.points.lede}}</p>
+          </div>
+          <ul class="wl-points__grid">
+            <li class="card">
+              <h3>{{waitlist.points.faster.title}}</h3>
+              <p>{{waitlist.points.faster.body}}</p>
+            </li>
+            <li class="card">
+              <h3>{{waitlist.points.devices.title}}</h3>
+              <p>{{waitlist.points.devices.body}}</p>
+            </li>
+            <li class="card">
+              <h3>{{waitlist.points.easier.title}}</h3>
+              <p>{{waitlist.points.easier.body}}</p>
+            </li>
+            <li class="card">
+              <span class="wl-soon">{{waitlist.points.soon}}</span>
+              <h3>{{waitlist.points.custody.title}}</h3>
+              <p>{{waitlist.points.custody.body}}</p>
+            </li>
+            <li class="card">
+              <span class="wl-soon">{{waitlist.points.soon}}</span>
+              <h3>{{waitlist.points.limits.title}}</h3>
+              <p>{{waitlist.points.limits.body}}</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="band wl-closing" data-join-closing>
+        <div class="wrap wl-closing__inner">
+          <h2 class="band__title">{{waitlist.closing.title}}</h2>
+          <p class="band__lede">{{waitlist.closing.lede}}</p>
+          <a class="btn btn--primary btn--lg" href="#join">{{waitlist.form.join}}</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wl-footer">
+      <nav class="wrap wl-footer__inner" aria-label="{{waitlist.footer.label}}">
+        <a href="https://docs.zk.money/privacy-policy">{{waitlist.footer.privacyPolicy}}</a>
+        <a href="https://docs.zk.money/terms">{{waitlist.footer.terms}}</a>
+      </nav>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>
