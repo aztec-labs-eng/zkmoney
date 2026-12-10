@@ -4369,34 +4369,6 @@ dialog.ww-modal-overlay[data-closing] {
   mask-composite: exclude;
   pointer-events: none;
 }
-/* Corner flag: a ribbon across the top-right corner, its label along the band. The square clips
-   the band's ends, the card's own rounded corner clips the square, and the band crosses the right
-   edge above the chevron. */
-.ww-paymethod__flag {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 72px;
-  height: 72px;
-  overflow: hidden;
-  pointer-events: none;
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: 10px;
-  font-weight: 600;
-}
-.ww-paymethod__flag span {
-  position: absolute;
-  top: 8px;
-  right: -26px;
-  width: 96px;
-  padding: 4px 0;
-  line-height: 1;
-  text-align: center;
-  white-space: nowrap;
-  background: #0693ff;
-  transform: rotate(45deg);
-}
 
 /* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
    shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
@@ -7452,25 +7424,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-invite__content--pay .ww-deposit__connect.ww-paymethod > svg:last-child {
   margin-right: 0;
-}
-.ww-invite__content--pay .ww-paymethod__flag {
-  top: -10px;
-  right: 16px;
-  width: auto;
-  z-index: 1;
-  height: auto;
-  overflow: visible;
-}
-.ww-invite__content--pay .ww-paymethod__flag span {
-  position: static;
-  display: block;
-  width: auto;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  background: var(--accent-green);
-  color: var(--surface-dark);
-  font-size: 11px;
-  transform: none;
 }
 .ww-invite__content--pay {
   position: relative;

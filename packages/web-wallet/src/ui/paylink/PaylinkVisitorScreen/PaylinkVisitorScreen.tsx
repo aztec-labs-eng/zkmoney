@@ -63,6 +63,7 @@ import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
+import styles from "./PaylinkVisitorScreen.module.css"
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -466,7 +467,7 @@ function VisitorChoices({
           onClick={account.onClick}
         >
           {privateFlag && (
-            <span className="ww-paymethod__flag">
+            <span className={styles.flag}>
               <span>{copy.private}</span>
             </span>
           )}

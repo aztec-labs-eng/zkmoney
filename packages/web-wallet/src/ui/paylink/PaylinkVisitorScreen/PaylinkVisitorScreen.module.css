@@ -1,0 +1,26 @@
+/* Corner flag: a ribbon across the top-right corner of the recommended way, its label along the band. */
+.flag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  pointer-events: none;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+}
+.flag span {
+  position: absolute;
+  top: 8px;
+  right: -26px;
+  width: 96px;
+  padding: 4px 0;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  background: #0693ff;
+  transform: rotate(45deg);
+}
