@@ -8,6 +8,7 @@ import {
   type NotificationEntry,
   type NotificationSources,
   type OperationRecord,
+  type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
   type WithdrawalRecord,
@@ -218,6 +219,59 @@ describe("openNotifications", () => {
     const { items } = list.list.get()
     expect(items.map(({ id }) => id)).toEqual(["operation:request-link_0x0b_2", "operation:send-3"])
     expect(items.filter(({ read }) => !read)).toHaveLength(2)
+    list.close()
+  })
+
+  it("leaves out a contact's split share, which it lists as a request notice", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const share = {
+      id: `0x${"12".repeat(32)}`,
+      contactTag: "ada",
+      amount: 10,
+      asset: "USDC",
+      direction: "incoming",
+      status: "pending",
+      createdAt: NOW - 1_000,
+      amountAtomic: 10_000_000n,
+      tokenDecimals: 6,
+      splitShare: true,
+    } as unknown as PaymentRequest
+    const send: OperationRecord = {
+      operationId: "send-3",
+      flow: "send",
+      summary: "$12.00 to @ada",
+      state: "settled",
+      startedAt: NOW - 4,
+      endedAt: NOW - 3,
+    }
+    const sources = {
+      ...SOURCES,
+      requests: [share],
+      contactTags: new Set(["ada"]),
+      operations: { ended: [send], running: [], records: [send] },
+    }
+    const seconds = memoryStore(NOW)
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const list = openNotifications(
+      session,
+      { now: () => NOW, seconds: seconds.readonly },
+      memoryStore<readonly ContactAsk[]>([]).readonly,
+      memoryStore<readonly string[] | undefined>([]).readonly,
+    )
+    const off = list.list.subscribe(() => {})
+    await notifications.observe([{ id: `split-share:${share.id}` }], [], NOW, true)
+    await vi.waitFor(() =>
+      expect(list.list.get().items.map(({ id }) => id)).toEqual(["operation:send-3"]),
+    )
+    off()
     list.close()
   })
 

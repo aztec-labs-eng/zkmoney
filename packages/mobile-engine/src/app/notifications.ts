@@ -47,9 +47,11 @@ function wordsOf(entry: NotificationEntry) {
 
 /**
  * Whether the app's bell lists an entry. A request link that published is left out (Théo,
- * 2026-12-07). A link that failed to publish stays: it tells the person to share again.
+ * 2026-12-07). A link that failed to publish stays: it tells the person to share again. A contact's
+ * split share is left out too, since the bell lists it as a request notice.
  */
 function listedInBell({ about }: NotificationEntry): boolean {
+  if (about.kind === "splitShare") return false
   return !(
     about.kind === "operation" &&
     about.record.flow === "request-link" &&
