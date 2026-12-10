@@ -341,7 +341,7 @@ describe("transferEvents", () => {
 
   it("holds the cursor for a persistently failing store write and never drops the event", async () => {
     const h = harness({ events: [event()], addThrows: () => true })
-    for (let i = 0; i < 6; i++) await expect(h.pass()).rejects.toBe(STORE_WRITE_FAILED)
+    for (let i = 0; i < 6; i++) expect((await h.pass()).error).toBe(STORE_WRITE_FAILED)
     expect(h.adds).toHaveLength(0)
     // Still retrying the same range from block 1 — the event was never abandoned.
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
@@ -455,7 +455,7 @@ describe("transferEvents", () => {
   it("times out a hung source call instead of wedging the pass", async () => {
     const h = harness({ events: [], sourceTimeoutMs: 20 })
     h.source.headBlock = () => new Promise<number>(() => {})
-    await expect(h.pass()).rejects.toMatchObject({ code: "timeout" })
+    expect(await h.pass()).toMatchObject({ complete: false, error: { code: "timeout" } })
   })
 
   it("writes nothing once its pass is stopped, and does not count that as a failure", async () => {
@@ -515,6 +515,18 @@ describe("transferEvents", () => {
     await h.pass()
     // Resumes from the persisted chunk-1 cursor (minus the reorg margin), not from block 1.
     expect(calls[0]![0]).toBe(10_000 - TRANSFER_SCAN_REORG_MARGIN)
+  })
+
+  it("returns the rows earlier chunks filed when a later chunk's read fails", async () => {
+    const h = harness({ head: 15_000 })
+    const down = new Error("node down")
+    h.source.listIncoming = async (a) => {
+      if (a > 10_000) throw down
+      return [event({ blockNumber: 500 })]
+    }
+    const result = await h.pass()
+    expect(result).toMatchObject({ complete: false, error: down })
+    expect(result.filed).toEqual([expect.objectContaining({ txHash: event().txHash })])
   })
 
   it("rescans the reorg margin without double-inserting", async () => {

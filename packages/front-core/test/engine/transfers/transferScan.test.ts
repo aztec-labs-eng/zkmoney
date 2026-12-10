@@ -23,6 +23,7 @@ import {
   SAVINGS_LOOKUP_RETRY_MS,
   TRANSFER_SCAN_FULL_PASS_MS,
 } from "../../../src/engine/transfers/transferScan"
+import { TRANSFER_SCAN_SOURCE_TIMEOUT_MS } from "../../../src/engine/transfers/transferEvents"
 import { later, onceSteps, periodicSteps, sessions, table } from "../taskTable"
 
 const TOKEN = { address: "0xmain", symbol: "USD", decimals: 18 }
@@ -46,6 +47,7 @@ describe("transferScan task", () => {
       vaultFails?: number
       vaultOpensInMs?: number
       incomplete?: boolean
+      deferred?: boolean
       tag?: string
     } = {},
   ) {
@@ -77,6 +79,7 @@ describe("transferScan task", () => {
             const full = pass?.idleAt === undefined
             events.push(full ? "full" : "idle")
             // Head stands at 100: an idle pass reads no events and reports no head.
+            if (opts.deferred) return { complete: false, deferred: true, filed: [] }
             return { complete: !opts.incomplete, atHead: full ? 100 : undefined, filed: [] }
           },
           readBalance,
@@ -156,6 +159,15 @@ describe("transferScan task", () => {
     expect(t.events).toEqual(["built", "full", "full", "full"])
   })
 
+  it("keeps the 5 s cadence while only events it cannot read yet hold a pass", async () => {
+    const t = start({ deferred: true })
+    t.account.ready(ME)
+    t.token.ready(mainToken())
+    t.h.start()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(t.events).toEqual(["built", "full", "full", "full"])
+  })
+
   it("reads events while head is static only once the last full pass is a minute old", async () => {
     const t = start()
     t.account.ready(ME)
@@ -187,7 +199,6 @@ describe("transferScan task", () => {
     await flush()
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
     await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
-    // The balances alone, through the scan's scanner.
     expect(t.readBalance).toHaveBeenCalledTimes(1)
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
     t.shares.mockRejectedValueOnce(new Error("unreadable"))
@@ -226,7 +237,10 @@ describe("transferScan task", () => {
     })
   })
 
-  it("reads the balances alone, and wakes a full pass when that read fails", async () => {
+  it.each([
+    ["fails", () => Promise.reject(new Error("node down")), 0],
+    ["hangs", () => new Promise<boolean>(() => {}), TRANSFER_SCAN_SOURCE_TIMEOUT_MS],
+  ])("reads the balances alone, and wakes a full pass when that read %s", async (_, down, ms) => {
     const t = start()
     t.account.ready(ME)
     t.token.ready(mainToken())
@@ -237,12 +251,17 @@ describe("transferScan task", () => {
     await flush()
     expect(t.events).toEqual(["built", "full"])
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    t.readBalance.mockRejectedValueOnce(new Error("node down"))
-    await t.scan.refreshBalance()
+    t.readBalance.mockImplementationOnce(down)
+    const refreshed = t.scan.refreshBalance()
+    await vi.advanceTimersByTimeAsync(ms)
+    await refreshed
     await flush()
-    expect(t.events).toEqual(["built", "full", "full"])
+    expect(t.events.filter((e) => e === "full")).toHaveLength(2)
     expect(warn).toHaveBeenCalledWith("[balance.unread]", expect.any(Error))
     warn.mockRestore()
+    // The next read starts at once, not behind the one that failed.
+    await t.scan.refreshBalance()
+    expect(t.readBalance).toHaveBeenCalledTimes(3)
   })
 
   it("stamps each balance with when its own read resolved", async () => {

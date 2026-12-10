@@ -23,7 +23,10 @@ import type { ReadonlyStore } from "../store/store"
 /** How long a failed Savings lookup waits before it tries again. */
 export const SAVINGS_LOOKUP_RETRY_MS = 30_000
 
-/** Longest a static head goes without a full pass, so a reorg that rebuilt at the same height lands. */
+/**
+ * Longest a static head goes without a full pass, so a reorg that rebuilt at the same height
+ * lands.
+ */
 export const TRANSFER_SCAN_FULL_PASS_MS = 60_000
 
 /** Longest a `refresh()` issued while no pass can run waits for one. */
@@ -35,8 +38,9 @@ export interface BalanceReader {
 
 /**
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
- * backing off to a minute while passes fail. A pass reads no events while head stands where the
- * last full pass left it, until that pass is a minute old. A wake runs a full pass.
+ * backing off to a minute while passes fail. A pass held only by events it cannot read yet keeps
+ * the 5 s cadence. A pass reads no events while head stands where the last full pass left it, until
+ * that pass is a minute old. A wake runs a full pass.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
@@ -55,6 +59,9 @@ export function transferScanTask<const N extends Needs>(
       // A pass that throws or reads short leaves no full pass behind: the next one reads again.
       last = undefined
       const result = await pass({ signal: ctx.signal, idleAt: fresh ? held.head : undefined }, ctx)
+      if (result.error !== undefined) throw result.error
+      // A new sender's tag in a registry outage holds its row, not the balance: no backoff.
+      if (result.deferred) return
       if (!result.complete) throw new WalletError("scan.incomplete")
       last = result.atHead === undefined ? held : { head: result.atHead, at }
     },
@@ -333,8 +340,9 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
       await within(deps.burns(ctx, previous), "previousAccountBurns", { signal })
       if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
         throw new WalletError("scan.incomplete")
-      if (!(await built.scanner.pass(context, { signal })).complete)
-        throw new WalletError("scan.incomplete")
+      const result = await built.scanner.pass(context, { signal })
+      if (result.error !== undefined) throw result.error
+      if (!result.complete) throw new WalletError("scan.incomplete")
       passedAt = deps.now()
     },
   })

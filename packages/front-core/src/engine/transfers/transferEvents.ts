@@ -25,7 +25,7 @@
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
  * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. An
  * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's
- * cursor, so the pass reads short and the Task's backoff retries the range. Each pass rescans
+ * cursor, so the pass reads short and the Task reads the range again. Each pass rescans
  * `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes that free).
  *
  * Every await that leaves the device is bounded by a timeout and ends when the pass is aborted, so
@@ -177,6 +177,10 @@ export interface TransferScanPass {
 export interface TransferScanResult {
   /** False when a chunk could not complete: its cursor holds for the next pass. */
   complete: boolean
+  /** Set when only events whose rows cannot be read yet held the cursor: every read landed. */
+  deferred?: true
+  /** What stopped the pass when a read or write threw. */
+  error?: unknown
   /** The head the pass read every chunk up to; absent when it skipped, stopped or PXE trailed. */
   atHead?: number
   /** The rows the pass filed. */
@@ -234,7 +238,10 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
   const sourceTimeoutMs = deps.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
   const catchUpTimeoutMs = deps.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
 
-  /** One pass. Incomplete when a chunk could not complete: its cursor holds for the next pass. */
+  /**
+   * One pass. Incomplete when a chunk could not complete: its cursor holds for the next pass. A
+   * pass that throws still returns the rows its earlier chunks filed.
+   */
   async function pass(
     ctx: TransferScanContext,
     opts: TransferScanPass = {},
@@ -249,13 +256,14 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     }
     signal?.addEventListener("abort", release)
     try {
-      const atHead = await scan(ctx, opts, filed, () => {
+      const read = await scan(ctx, opts, filed, () => {
         if (!signal?.aborted) endCatchUp ??= (deps.catchUp ?? syncCatchUp).begin()
       })
-      return { complete: atHead !== false, atHead: atHead || undefined, filed }
-    } catch (err) {
+      if (read === "deferred") return { complete: false, deferred: true, filed }
+      return { complete: read !== false, atHead: read || undefined, filed }
+    } catch (error) {
       if (signal?.aborted) return { complete: true, filed }
-      throw err
+      return { complete: false, error, filed }
     } finally {
       signal?.removeEventListener("abort", release)
       release()
@@ -263,8 +271,9 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
   }
 
   /**
-   * The head when every chunk up to it completed (cursor at head), false when a chunk could not
-   * complete, and undefined when the pass ended early. `catchUp` holds the activity skeleton for
+   * The head when every chunk up to it completed (cursor at head), `deferred` when only events
+   * that cannot be read yet held a chunk, false when its balance did not write, and undefined
+   * when the pass ended early. `catchUp` holds the activity skeleton for
    * the pass: no cursor, or one more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head.
    */
   async function scan(
@@ -272,7 +281,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     { signal, idleAt }: TransferScanPass,
     filed: Transaction[],
     catchUp: () => void,
-  ): Promise<number | false | undefined> {
+  ): Promise<number | "deferred" | false | undefined> {
     const head = await bounded(deps.source.headBlock(), "headBlock", signal)
     let cursor = await loadCursor(ctx)
 
@@ -336,13 +345,14 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       anchor = snapshot.anchorBlock
       // Write the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never write here.
-      const balanceComplete = await published(anchor, snapshot, signal)
+      const balanceComplete = await writeSnapshotBalances(anchor, snapshot, signal)
       const ingested = await ingestEvents(ctx, snapshot.events, signal)
       if (signal?.aborted) return undefined
       const scannedTo = Math.min(chunkEnd, anchor)
       const covered = ingested.complete && balanceComplete && scannedTo >= from
       filed.push(...(await save(ctx, ingested.writes, covered ? scannedTo : undefined)))
-      if (!ingested.complete || !balanceComplete) return false
+      if (!balanceComplete) return false
+      if (!ingested.complete) return "deferred"
       if (anchor < chunkEnd) return undefined // next pass rescans and re-syncs
       from = chunkEnd + 1
     }
@@ -351,7 +361,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
   }
 
   /** Writes the snapshot's balances and passes `firstBalance`; a failure fails the pass. */
-  async function published(
+  async function writeSnapshotBalances(
     anchor: number,
     read: Partial<WalletBalanceRead>,
     signal: AbortSignal | undefined,

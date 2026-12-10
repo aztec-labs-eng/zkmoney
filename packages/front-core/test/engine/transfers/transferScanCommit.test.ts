@@ -37,7 +37,7 @@ describe("transfer scan: rows and cursor save together", () => {
     const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
 
     backend.failing.commits = true
-    await expect(scanner.pass(ctx)).rejects.toMatchObject({ code: "unknown" })
+    expect((await scanner.pass(ctx)).error).toMatchObject({ code: "unknown" })
     expect(await transfers.hasTxHash(HASH)).toBe(false)
     expect(backend.entries.get(CURSOR)).toBeUndefined()
     expect([...backend.entries.keys()].filter((k) => k.startsWith("acct/transfers/"))).toEqual([])
