@@ -319,7 +319,6 @@ export function createEngineClient(native: EngineNative): EngineClient {
    * the phone's log box show, so a failure can be copied whatever screen shows it.
    */
   const traceInDev = (method: string, reply: { ok: boolean; failure?: EngineFailure }) => {
-    if ((globalThis as { __DEV__?: boolean }).__DEV__ !== true) return
     if (reply.ok || !reply.failure || reply.failure.code === "aborted") return
     const { failure } = reply
     const id = failure.report
