@@ -32,18 +32,15 @@ interface Props {
   pager: BalancePager
 }
 
-/** Wallet's head: the wallet's balance, or a guest's $0 with a line on how to start. */
-export function walletHead(
-  account: WalletAccount | undefined,
-  guest: boolean | undefined,
-): BalancePage {
-  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance, guest }
+/** Wallet's head: the wallet's balance. */
+export function walletHead(account: WalletAccount | undefined): BalancePage {
+  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance }
 }
 
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
- * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
- * guest's $0 carries a line on how to start. `notice` holds the way in's and the payments' notices.
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * `notice` holds the way in's and the payments' notices.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */

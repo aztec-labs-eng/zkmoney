@@ -1,6 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState } from "react"
-import { Pill, Sheet } from "@obsidion/mobile-ds"
+import { NoteLine, Pill, Sheet } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { afterAsk, contactRequest, shownAmount } from "../../logic/pay/pay"
@@ -12,20 +12,22 @@ import { copy } from "./AskSheet.copy"
 
 interface Props {
   engine: EngineClient
-  /** The contact the request asks. */
+  /** The person the request goes to. */
   tag: string
   /** The amount the sheet opens with, as one typed into the search. */
   initialAmount?: string
-  /** Called once the contact has the request, and when the person closes the sheet. */
+  /** Called once they have the request, with the dollars it asks for. */
+  onAsked(amount: string): void
   onClose(): void
 }
 
 /**
- * Request, from a contact's page: Send's amount step, with the message the request carries, then
- * Send's wait while the request goes to them over XMTP. The sheet closes once they have it, and the
- * chat shows it. A request still on its way when the sheet closes, or another takes its place, stops.
+ * Request money from someone, from their chat, Receive's Request money or the search: Send's amount
+ * step, with the message the request carries, then Send's wait while the request goes to them over
+ * XMTP. The sheet closes once they have it. A request still on its way when the sheet closes, or
+ * another takes its place, stops.
  */
-export function AskSheet({ engine, tag, initialAmount = "", onClose }: Props) {
+export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: Props) {
   const demo = !!engine.demo
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
@@ -61,7 +63,7 @@ export function AskSheet({ engine, tag, initialAmount = "", onClose }: Props) {
     sending.current = false
     if (gone.current) return
     const next = afterAsk(reply)
-    if (next === "sent") return onClose()
+    if (next === "sent") return onAsked(figure)
     setSince(undefined)
     setFailure(next.failure)
   }
@@ -82,19 +84,25 @@ export function AskSheet({ engine, tag, initialAmount = "", onClose }: Props) {
   return (
     <Sheet onClose={close}>
       <AmountForm
-        title={fill(copy.title, { tag })}
-        subtitle={fill(payCopy.tag.subtitle, { tag })}
+        title={copy.title}
+        subtitle={fill(copy.subtitle, { tag })}
         mark={demo && <Pill label={payCopy.demo.pill} />}
         onClose={close}
         amount={amount}
         onAmount={setAmount}
-        message={{ value: note, onChange: setNote }}
+        message={{
+          value: note,
+          onChange: setNote,
+          label: copy.message,
+          placeholder: copy.messagePlaceholder,
+        }}
         submit={asked ? fill(copy.submitAmount, { amount: figure }) : copy.submit}
         ready={!!asked}
         onSubmit={() => void ask()}
         footnote={demo ? payCopy.demo.note : undefined}
       >
         {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {!demo && <NoteLine icon="info" label={fill(copy.note, { tag })} />}
       </AmountForm>
     </Sheet>
   )

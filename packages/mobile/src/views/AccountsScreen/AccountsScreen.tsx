@@ -31,8 +31,6 @@ interface Props {
   onHide(hidden: boolean): void
   /** A new account's setup card, under Receive and Send. */
   notice?: ReactNode
-  /** No account yet, by the person's choice: every figure is $0. */
-  guest?: boolean
   /** Receive opens once the account does. */
   receive: boolean
   /** Send waits for the balance. */
@@ -49,14 +47,12 @@ interface Props {
   onSavings?(): void
 }
 
-/** Accounts' head: Total value, which adds up every account, or a guest's $0. */
+/** Accounts' head: Total value, which adds up every account. */
 export function accountsHead(
   account: WalletAccount | undefined,
   savings: SavingsAccount | undefined,
-  guest: boolean | undefined,
 ): BalancePage {
-  const wallet = account?.balance ?? (guest ? GUEST : undefined)
-  return { label: copy.total, spoken: copy.total, figure: totalValue(wallet, savings), guest }
+  return { label: copy.total, spoken: copy.total, figure: totalValue(account?.balance, savings) }
 }
 
 /**
@@ -68,7 +64,6 @@ export function AccountsScreen({
   hidden,
   onHide,
   notice,
-  guest,
   receive,
   send,
   onReceive,
@@ -78,7 +73,6 @@ export function AccountsScreen({
   savings,
   onSavings,
 }: Props) {
-  const wallet = account?.balance ?? (guest ? GUEST : undefined)
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
@@ -94,7 +88,7 @@ export function AccountsScreen({
             icon="wallet"
             name={copy.wallet.name}
             note={copy.wallet.note}
-            figure={wallet}
+            figure={account?.balance}
             hidden={hidden}
             onPress={onWallet}
           />
@@ -117,9 +111,6 @@ export function AccountsScreen({
     </>
   )
 }
-
-/** A guest's figure: no account, so nothing in it. */
-const GUEST: Figure = { atomic: "0", decimals: 0, complete: true }
 
 /**
  * An account on Accounts: its mark, its name over a note, and its figure, which opens its tab. The

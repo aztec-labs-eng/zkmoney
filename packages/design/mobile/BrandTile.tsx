@@ -1,12 +1,16 @@
 import { Image, Text, View } from "react-native"
+import { Avatar } from "./Avatar"
 import { radius, type } from "./tokens"
 import { themedStyles } from "./theme"
 
 /** The web tile's side, which the art below is laid out on. */
 const SIDE = 44
 
-/** The app's tile: "zk." over "money" on the glow, as the web wallet draws it, at `size` points. */
-export function BrandTile({ size = SIDE }: { size?: number }) {
+/**
+ * The app's tile: "zk." over "money" on the glow, as the web wallet draws it, at `size` points.
+ * With `account`, that @tag's initial on a disc at its foot's corner, ringed in the page's color.
+ */
+export function BrandTile({ size = SIDE, account }: { size?: number; account?: string }) {
   const styles = useStyles()
   const offset = (size - SIDE) / 2
   return (
@@ -22,6 +26,28 @@ export function BrandTile({ size = SIDE }: { size?: number }) {
           money
         </Text>
       </View>
+      {account && <Badge tile={size} account={account} />}
+    </View>
+  )
+}
+
+/**
+ * The account's disc on the tile: 44 points with a 4-point ring on the 120-point tile, its center
+ * 110 points in from the tile's top left, so it overhangs the corner by 16, as Paper draws it.
+ */
+function Badge({ tile, account }: { tile: number; account: string }) {
+  const styles = useStyles()
+  const disc = (tile * 44) / 120
+  const ring = tile / 30
+  const side = disc + ring * 2
+  return (
+    <View
+      style={[
+        styles.ring,
+        { left: tile * 0.7, top: tile * 0.7, width: side, height: side, padding: ring },
+      ]}
+    >
+      <Avatar name={account} size={disc} />
     </View>
   )
 }
@@ -45,4 +71,5 @@ const useStyles = themedStyles(({ color }) => ({
     letterSpacing: -0.25,
     color: color.brandText,
   },
+  ring: { position: "absolute", borderRadius: radius.full, backgroundColor: color.canvas },
 }))

@@ -34,7 +34,7 @@ interface Props {
   onL1Wallet(address: string): void
 }
 
-/** Send to yourself: the Ethereum address a withdrawal pays. */
+/** Send to a wallet address: the Ethereum address a withdrawal pays. */
 export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
@@ -58,9 +58,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <Field
-        pill
         label={copy.field}
-        placeholder={copy.placeholder}
         value={text}
         onChangeText={(typed) => {
           setText(typed)

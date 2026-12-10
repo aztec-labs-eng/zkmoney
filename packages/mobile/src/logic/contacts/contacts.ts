@@ -93,6 +93,9 @@ export function requestersLine(asks: readonly Pick<NonContactAsk, "tag">[]): str
   return fill(copy.requesters.more, { first, second, more: String(tags.length - 2) })
 }
 
+/** How many recent people Send and Request money offer, as the web's Send. */
+export const RECENT_PEOPLE = 4
+
 /** The contacts the account last paid or was paid by, newest first. */
 export function recentOf(contacts: EngineContacts | undefined, limit: number): EngineContact[] {
   if (!contacts) return []
@@ -116,7 +119,7 @@ export type Lookup =
   | { kind: "none" }
   | { kind: "looking-up" }
   | { kind: "add-offer"; tag: string; address: string }
-  | { kind: "not-found" }
+  | { kind: "not-found"; tag: string }
   | { kind: "not-upgraded"; tag: string }
   | { kind: "failed"; failure: EngineFailure }
 
@@ -134,11 +137,11 @@ export function lookupOf(
         ? { kind: "add-offer", tag: looked.tag, address: looked.address }
         : { kind: "looking-up" }
     case "unknown":
-      return current ? { kind: "not-found" } : { kind: "looking-up" }
+      return current ? { kind: "not-found", tag: typedTag(query) } : { kind: "looking-up" }
     case "notUpgraded":
       return current ? { kind: "not-upgraded", tag: looked.tag } : { kind: "looking-up" }
     case "invalid":
-      return { kind: "not-found" }
+      return { kind: "not-found", tag: typedTag(query) }
     case "failed":
       return { kind: "failed", failure: looked.failure }
     default:

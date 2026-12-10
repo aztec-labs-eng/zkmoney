@@ -97,16 +97,16 @@ test("words a request with the name the person saved its sender under, else thei
     complete: true,
   }
   assert.deepEqual(requestWords(notice({ note: "Dinner" }), contacts), {
-    title: "Asked for money",
-    description: "Ada asked you for $25.00 · Dinner",
+    title: "Money requested",
+    description: "Ada requested $25.00 from you · Dinner",
   })
   assert.deepEqual(requestWords(notice({ tag: "bo", amount: "$4.50" }), contacts), {
-    title: "Asked for money",
-    description: "@bo asked you for $4.50",
+    title: "Money requested",
+    description: "@bo requested $4.50 from you",
   })
   assert.equal(
     requestWords(notice({ tag: "cleo" }), undefined).description,
-    "@cleo asked you for $25.00",
+    "@cleo requested $25.00 from you",
   )
   assert.deepEqual(requestWords(notice({ reminder: true, note: "Dinner" }), contacts), {
     title: "Reminder",
@@ -115,7 +115,7 @@ test("words a request with the name the person saved its sender under, else thei
   // The page matches a sender to the book whatever the case of their tag, and so does the row.
   assert.equal(
     requestWords(notice({ tag: "Ada" }), contacts).description,
-    "Ada asked you for $25.00",
+    "Ada requested $25.00 from you",
   )
 })
 
