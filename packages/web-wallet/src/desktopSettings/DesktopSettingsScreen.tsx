@@ -169,7 +169,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: state.token, ...body }),
-        // eslint-disable-next-line local/timer-in-view -- ZKM-1668
+        // eslint-disable-next-line local/timer-in-view -- ZKM-2604
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch {
