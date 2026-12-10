@@ -17,7 +17,7 @@ Money leaves a frozen portal through refunds that prove against that record, so 
 
 - A signature from the user's own keys. It fixes where the money goes, so the [relayer](/docs/glossary#oxide-relayer) that sends the refund cannot redirect it.
 - A signature from an [Oxide enclave](/docs/glossary#enclave).
-- Data from the old chain. Aztec Labs runs an archive node of the old rollup for about one month after the Aztec Network replaces it. After that, a snapshot of the old chain stays on Arweave, with the software that serves it. See [Funds on the old network](/docs/desktop#old-network).
+- Data from the old chain. Aztec Labs runs an archive node of the old rollup for about one month after the Aztec Network replaces it. After that, a snapshot of the old chain and its recovery client stay on Arweave. See [Funds on the old network](/docs/desktop#old-network).
 
 The zk.money v5 portals froze on 26 October 2026. zk.money v6 runs on the new rollup.
 
