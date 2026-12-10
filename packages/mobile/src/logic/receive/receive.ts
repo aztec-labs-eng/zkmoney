@@ -16,9 +16,9 @@ const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
 /**
  * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
  * but deposits still on their way and requests no one has paid. A new account's @tag registers with
- * its first deposit, so until that deposit lands Receive waits for it, and Wallet follows it. With
- * no deposit listed, the $0 must be read in full too; a deposit on its way keeps the balance's read
- * open until it lands.
+ * its first deposit, so until that deposit lands Receive waits for it, and Accounts' setup card
+ * follows it. With no deposit listed, the $0 must be read in full too; a deposit on its way keeps
+ * the balance's read open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
@@ -41,7 +41,7 @@ export function funded(account: WalletAccount | undefined) {
 
 /**
  * Where the account's deposit on its way stands, if one is: still moving, or added and not yet in
- * the balance. Before the first money, Wallet follows it.
+ * the balance. Before the first money, Accounts' setup card follows it.
  */
 export function onItsWay(deposits: readonly EngineDeposit[] | undefined) {
   const moving = deposits?.find(({ stage }) => stage === "arriving" || stage === "added")

@@ -249,8 +249,8 @@ export function Root({
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
-   * The @tag of the account Wallet last showed with no money: once its first money arrives, Wallet
-   * says the @tag is theirs, until dismissed.
+   * The @tag of the account last seen with no money: once its first money arrives, Accounts says
+   * the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
   /** The token the deposit address page takes. */
@@ -415,7 +415,7 @@ export function Root({
   /**
    * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
    * opens the account and claims the tag. The welcome holds until the passkey is saved, then Wallet
-   * says the account is being created. The new account lands on Accounts. Wallet's setup card
+   * says the account is being created. The new account lands on Accounts, whose setup card
    * offers Add money for the first deposit, which registers the tag, and so does Receive. A try that
    * failed goes on from where it stopped.
    */
@@ -439,6 +439,14 @@ export function Root({
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
+
+  const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
+  useEffect(() => {
+    // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
+    // open, as the setup card on Accounts does while it shows.
+    if (!awaitingDeposit) return
+    return engine.store("deposits").subscribe(() => {})
+  }, [engine, awaitingDeposit])
 
   useEffect(() => {
     const before = posted.current
@@ -1012,6 +1020,22 @@ export function Root({
                   account={account}
                   hidden={hidden}
                   onHide={onHide}
+                  notice={
+                    tag && !page.notice ? (
+                      <>
+                        {unfunded(state?.account) && (
+                          <SetupCard
+                            engine={engine}
+                            tag={tag}
+                            onAddMoney={() => open("addFunds")}
+                          />
+                        )}
+                        {tagReady && (
+                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
+                        )}
+                      </>
+                    ) : null
+                  }
                   receive={page.receive}
                   send={page.send}
                   onReceive={onReceive}
@@ -1032,16 +1056,6 @@ export function Root({
                       <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
-                        {tag && unfunded(state?.account) ? (
-                          <SetupCard
-                            engine={engine}
-                            tag={tag}
-                            onAddMoney={() => open("addFunds")}
-                          />
-                        ) : null}
-                        {tag && tagReady ? (
-                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                        ) : null}
                         {engine.demo && <DemoNotice />}
                         {account?.feesTooHigh && <FeesNotice />}
                         <PaymentNotice
@@ -1156,7 +1170,8 @@ export function Root({
                   engine={engine}
                   token={depositToken}
                   onBack={() => open("addFunds")}
-                  onWallet={() => open("wallet")}
+                  tabName={shellCopy.nav[bar]}
+                  onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
               )}
