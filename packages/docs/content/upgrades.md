@@ -1,17 +1,17 @@
-# Migrations
+# Upgrades
 
-A migration moves zk.money balances to new [Oxide portals](/docs/glossary#oxide-portal), the contracts on Ethereum that hold the money behind every balance. This page covers the two kinds of migration, what users do in each and what happens to their money.
+An upgrade moves zk.money balances to new [Oxide portals](/docs/glossary#oxide-portal), the contracts on Ethereum that hold the money behind every balance. This page covers the two kinds of upgrade, what users do in each and what happens to their money.
 
-## Two kinds of migration
+## Two kinds of upgrade
 
-- An inter-rollup migration moves balances from the Oxide portals of an old Aztec Network rollup to new portals on a new rollup.
-- An intra-rollup migration moves balances from old Oxide portals to new portals on the same Aztec Network rollup.
+- An inter-rollup upgrade moves balances from the Oxide portals of an old Aztec Network rollup to new portals on a new rollup.
+- An intra-rollup upgrade moves balances from old Oxide portals to new portals on the same Aztec Network rollup.
 
 A rollup is one chain of the [Aztec Network](/docs/glossary#aztec-network), and each Oxide portal serves one rollup.
 
-## When an inter-rollup migration happens
+## When an inter-rollup upgrade happens
 
-An inter-rollup migration starts when the Aztec Network moves to a new rollup. Once the Aztec Network's registry names the new rollup, anyone can [freeze](/docs/glossary#freeze) a portal of the old one. A freeze is permanent. The frozen portal takes no more deposits and keeps a record of the old rollup's last proven state.
+An inter-rollup upgrade starts when the Aztec Network moves to a new rollup. Once the Aztec Network's registry names the new rollup, anyone can [freeze](/docs/glossary#freeze) a portal of the old one. A freeze is permanent. The frozen portal takes no more deposits and keeps a record of the old rollup's last proven state.
 
 Money leaves a frozen portal through refunds that prove against that record, so refunds keep working after the old rollup stops. zk.money stays self-custodial throughout. Each refund needs:
 
@@ -66,10 +66,10 @@ For every route out of zk.money, see [Exiting zk.money](/docs/exit).
 
 A user who does nothing keeps their money in the frozen v5 portals. No contract sets a deadline to move it. The wallet offers the upgrade each time it opens, and v6 stays closed to the account until it upgrades.
 
-## Intra-rollup migration
+## Intra-rollup upgrade
 
-An intra-rollup migration happens when the Oxide enclave, portal or token code changes while the Aztec Network keeps the same rollup. The change needs new portals, which sit on that rollup beside the old ones. New deposits go to the new portals.
+An intra-rollup upgrade happens when the Oxide enclave, portal or token code changes while the Aztec Network keeps the same rollup. The change needs new portals, which sit on that rollup beside the old ones. New deposits go to the new portals.
 
 The old portals do not freeze, because a portal freezes only when its rollup is replaced. Money leaves them through ordinary withdrawals. The account keeps its address and its tag.
 
-Intra-rollup migration is not live, and users have nothing to do. zk.money v6 runs on a single set of portals, and the wallet's upgrade moves money only out of frozen portals.
+Intra-rollup upgrades are not live, and users have nothing to do. zk.money v6 runs on a single set of portals, and the wallet's upgrade moves money only out of frozen portals.
