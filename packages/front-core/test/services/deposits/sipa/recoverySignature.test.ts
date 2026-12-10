@@ -55,14 +55,16 @@ describe("recovery digests", () => {
   })
 
   it("rejects a nonce that is not 32 bytes", () => {
-    expect(() =>
-      buildRecoverErc20Digest({
-        contract: SIPA,
-        chainId: CHAIN_ID,
-        target: TARGET,
-        token: TOKEN,
-        nonce: Buffer.from("abcd", "hex"),
-      }),
+    expect(
+      () =>
+        buildRecoverErc20Digest({
+          contract: SIPA,
+          chainId: CHAIN_ID,
+          target: TARGET,
+          token: TOKEN,
+          nonce: Buffer.from("abcd", "hex"),
+        }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).toThrow(/32 bytes/)
   })
 })

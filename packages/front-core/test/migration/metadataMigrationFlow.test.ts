@@ -98,12 +98,17 @@ describe("shared metadata migration", () => {
     observed.recurringSponsorship = true
     await drive()
     expect(stored().fundsSent).toBeUndefined()
+    const lost = new Error("receipt lost")
+    let failure: unknown
     vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
       await gate!(async () => {
-        throw new Error("receipt lost")
-      }).catch(() => {})
+        throw lost
+      }).catch((error: unknown) => {
+        failure = error
+      })
     })
     await drive()
+    expect(failure).toBe(lost)
     expect(stored().fundsSent).toBe(true)
   })
 
@@ -513,7 +518,7 @@ describe("shared metadata migration", () => {
     await drive({
       start: true,
       beforeApproval: () => Promise.reject(new Error("Cancelled")),
-    }).catch(() => {})
+    })
     expect(sign).not.toHaveBeenCalled()
   })
 

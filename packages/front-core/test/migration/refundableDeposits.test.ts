@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 
 const observation = vi.hoisted(() => ({ observeSipas: vi.fn() }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/sipaObservation", () => observation)
 
 import {
@@ -118,6 +119,7 @@ describe("scanRefundableDeposits", () => {
       scanRefundableDeposits(TARGET, [source(A, 1), source(B, 2)]),
     ).rejects.toMatchObject({
       code: "scan.incomplete",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: `${B} was not observed`,
     })
 
@@ -130,6 +132,7 @@ describe("scanRefundableDeposits", () => {
     observe({ [A]: seen([]) }, [{ commitment: source(A, 1).recipientCommitment }])
     await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toMatchObject({
       code: "scan.incomplete",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringContaining("did not derive"),
     })
   })

@@ -386,6 +386,7 @@ describe("importHistoricActivity", () => {
       ...deps([]),
       readOtherDatabases: () => Promise.reject(new Error("pool busy")),
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(importHistoricActivity(failing)).rejects.toThrow("pool busy")
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })

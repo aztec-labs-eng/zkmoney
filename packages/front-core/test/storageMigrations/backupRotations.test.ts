@@ -48,7 +48,8 @@ async function opened(entries: Map<string, string>) {
   const db = openDatabase(memoryBackend(entries))
   const operations = createOperations({ db, now: () => 0 })
   const rotations = createBackupRotations({ db, after: operations.ready })
-  await rotations.ready.catch(() => undefined)
+  // A refused row fails `ready`; each test asserts that through `rotations.get`.
+  await Promise.allSettled([rotations.ready])
   return { rotations, ops: () => loadRecords(operations.view) }
 }
 
