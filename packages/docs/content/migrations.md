@@ -51,7 +51,7 @@ Account:
 - The account gets a new address on v6.
 - The same passkey signs in and approves the upgrade. A [backup passkey](/docs/passkeys#backup-passkeys) can be added once the upgrade finishes.
 
-The upgrade is free. The account update pays no fee, and a migration subsidy contract pays the relayer that sends each batch to Ethereum. Each batch arrives in full. The subsidy's owner can withdraw its funds, and the wallet sends a batch only while the subsidy pays the relayer.
+The upgrade is free. The account update pays no fee, and a migration subsidy contract pays the relayer that sends each batch to Ethereum.
 
 Each batch is a public Ethereum transaction that shows the amount it migrates. See [Privacy](/docs/privacy).
 
