@@ -1061,6 +1061,7 @@ async function claimSponsoredLinkFlow(
       const broadcast = burn ? await burn.recover(err) : null
       if (!broadcast) throw err
       await publish?.inFlight(broadcast)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new TxInFlightError(broadcast, err)
     }
     await publish?.landed()
