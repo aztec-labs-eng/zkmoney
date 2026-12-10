@@ -150,7 +150,7 @@ export const components = {
   TextTabs: { native: "TextTabs", note: "the web wallet's .homeTxnsTabs" },
   TitleGradientText: { web: "TitleGradientText" },
   TitledGlassRowCard: { web: "TitledGlassRowCard" },
-  Toast: { web: "Toast" },
+  Toast: { web: "Toast", native: "Toast" },
   TopBar: { native: "TopBar" },
   TopNavBar: { web: "TopNavBar" },
   TopNavBarStackedTitle: { web: "TopNavBarStackedTitle" },

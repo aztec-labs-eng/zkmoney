@@ -135,7 +135,7 @@ export function LookupRow({
         <ListRow
           size="large"
           leading={<Disc icon="user-unfollow" tone="control" size={size.avatar} />}
-          title={copy.notFound.title}
+          title={fill(copy.notFound.title, { tag: lookup.tag })}
           subtitle={copy.notFound.lead}
           announce
         />

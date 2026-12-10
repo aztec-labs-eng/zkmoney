@@ -58,9 +58,18 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
  * A chat's bubbles on a contact or wallet page. It fills the space between the page's head and its
  * buttons, scrolls on its own, and keeps the latest bubble in view. With no bubbles (`empty`), its
  * empty state shows from the top. Android runs a scroll before the layout that asked for it reaches
- * the screen, so the scroll waits a frame.
+ * the screen, so the scroll waits a frame. `over`, such as a toast, floats at the top of the chat,
+ * so the bubbles stay where they are as it comes and goes.
  */
-export function ChatScroll({ empty, children }: { empty: boolean; children: ReactNode }) {
+export function ChatScroll({
+  empty,
+  over,
+  children,
+}: {
+  empty: boolean
+  over?: ReactNode
+  children: ReactNode
+}) {
   const scroll = useRef<ScrollViewInstance>(null)
   const { color } = usePalette()
   const toEnd = () => {
@@ -94,6 +103,11 @@ export function ChatScroll({ empty, children }: { empty: boolean; children: Reac
       </ScrollView>
       {fade("top")}
       {fade("bottom")}
+      {over && (
+        <View pointerEvents="none" style={styles.over}>
+          {over}
+        </View>
+      )}
     </View>
   )
 }
@@ -106,4 +120,5 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   chat: { flexGrow: 1, gap: space[24], paddingVertical: space[24] },
   fade: { position: "absolute", left: 0, right: 0, height: space[24] },
+  over: { position: "absolute", top: space[24], left: 0, right: 0, alignItems: "center" },
 })

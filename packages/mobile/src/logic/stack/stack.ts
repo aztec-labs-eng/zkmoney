@@ -9,6 +9,7 @@ export type Tab =
   | "addFunds"
   | "deposit"
   | "send"
+  | "ask"
   | "withdraw"
   | "contacts"
   | "requests"

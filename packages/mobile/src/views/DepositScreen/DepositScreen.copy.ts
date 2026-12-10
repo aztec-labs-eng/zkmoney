@@ -14,7 +14,7 @@ export const copy = {
   minutes: "About {minutes} min",
   minutesLeft: "About {minutes} min left",
   arrivesIn: "Arrives in",
-  fee: "Fee",
+  fee: "Deposit fee",
   limits: "Min · Max",
   /** `{min}` and `{max}` are the least and most one deposit moves. */
   limitsValue: "{min} · {max}",
@@ -41,7 +41,7 @@ export const copy = {
     },
   },
   /** Before the sweep names the figure. */
-  addedNoFigure: "Funds added",
+  addedNoFigure: "Money added",
   steps: {
     received: "Received on {network}",
     moving: "Moving it to zk.money",
