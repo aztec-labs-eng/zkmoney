@@ -63,19 +63,54 @@ describe("logging confidentiality", () => {
   })
 
   it.each([
-    ["its path", "https://rpc.example/v2/KEY", "<pre>Cannot POST /v2/KEY</pre>"],
-    ["its JSON-escaped path", "https://rpc.example/v2/KEY", '{"path":"\\/v2\\/KEY"}'],
-    ["its bare key", "https://rpc.example/v2/KEY", "unknown API key KEY"],
-    ["its query", "https://rpc.example/?apikey=KEY", "rejected ?apikey=KEY"],
-  ])("removes %s when a request error's body echoes it without the scheme", (_label, url, body) => {
-    const key = "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY"
-    const request = Object.assign(new Error("HTTP request failed."), {
-      url: url.replace("KEY", key),
+    [
+      "its path",
+      "https://rpc.example/v2/k3y",
+      "<pre>Cannot POST /v2/k3y</pre>",
+      "<pre>Cannot POST [credential]</pre>",
+    ],
+    [
+      "its JSON-escaped path",
+      "https://rpc.example/v2/k3y",
+      '{"path":"\\/v2\\/k3y"}',
+      '{"path":"[credential]"}',
+    ],
+    [
+      "its query",
+      "https://rpc.example/?apikey=k3y",
+      "rejected ?apikey=k3y",
+      "rejected [credential]",
+    ],
+    [
+      "a long key on its own",
+      "https://rpc.example/v2/aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY",
+      "unknown API key aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY",
+      "unknown API key [credential]",
+    ],
+  ])(
+    "redacts %s when a request error's body echoes it without the scheme",
+    (_l, url, body, safe) => {
+      const error = new Error(`HTTP request failed.\nURL: ${url}\nDetails: ${body}`, {
+        cause: Object.assign(new Error("HTTP request failed."), { url }),
+      })
+      // The URL line keeps the digest of the whole URL, as the boot log prints it.
+      expect(safeErrorDetail(error)).toBe(
+        `HTTP request failed.\nURL: ${fingerprintUrl(url)}\nDetails: ${safe}`,
+      )
+    },
+  )
+
+  it("keeps what it found when reading an error's cause throws", () => {
+    const url = "https://rpc.example/v2/k3y"
+    const request = Object.assign(new Error("HTTP request failed."), { url })
+    Object.defineProperty(request, "cause", {
+      get() {
+        throw new Error("revoked")
+      },
     })
-    const error = new Error(`HTTP request failed.\nDetails: ${body.replaceAll("KEY", key)}`, {
-      cause: request,
-    })
-    expect(safeErrorDetail(error)).not.toContain(key)
+    expect(safeErrorDetail(new Error("POST /v2/k3y failed", { cause: request }))).toBe(
+      "POST [credential] failed",
+    )
   })
 
   it("removes a bare hex secret echoed by a parse error", () => {
