@@ -209,20 +209,19 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       )) ?? false
     )
   }
+  const reservedCoordinates = async () => {
+    await o.activity?.changed()
+    return (o.activity?.items() ?? []).flatMap((item) =>
+      item.direct ? [{ day: item.direct.day, nonce: item.direct.nonce }] : [],
+    )
+  }
   const source = await o.source(
     {
       ...context,
       destination: depositDestination,
       directDepositClaimed: (recipientCommitment) =>
         o.deposits.get(directDepositKey(recipientCommitment)).then(claimedSweepsTotal),
-      // The coordinates of every direct batch the account's runs saved on this device, planned
-      // ones included, so no new batch repeats one. Storage only, no chain read.
-      reservedCoordinates: async () => {
-        await o.activity?.changed()
-        return (o.activity?.items() ?? []).flatMap((item) =>
-          item.direct ? [{ day: item.direct.day, nonce: item.direct.nonce }] : [],
-        )
-      },
+      reservedCoordinates,
       approvalPass: (step) => gate.approvalPass(step),
       approvalsOnly: () => gate.approvalsOnly,
     },
@@ -243,6 +242,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     )
   const service = new MetadataMigrationService({
     ...context,
+    reservedCoordinates,
     destination,
     ...(separateAsset ? { depositDestination } : {}),
     ...(o.recoveryOnly ? { recoveryOnly: true } : {}),

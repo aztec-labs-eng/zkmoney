@@ -43,6 +43,16 @@ function fixture() {
 }
 
 describe("MetadataMigrationController durability", () => {
+  it("does not let a passive scan revoke another controller's prepared send", async () => {
+    const { make, steps } = fixture()
+    const owner = make()
+    await owner.advance(true, undefined, { prepareOnly: true })
+    await make().advance(false, undefined, { promptless: true })
+    expect(await owner.advance()).toMatchObject({ bootstrapTx: "tx-hash" })
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
+    expect(steps.broadcast).toHaveBeenCalledTimes(1)
+  })
+
   it("reloads without signing and does not rebroadcast a saved hash", async () => {
     const { make, steps } = fixture()
     await make().advance(true)

@@ -23,7 +23,7 @@ function savedRun(saved: Partial<MetadataMigrationRecord>) {
     },
   }
   const steps = {
-    binding: async () => "current",
+    binding: vi.fn(async () => "current"),
     prepare: vi.fn(async (draft) => {
       if (draft) throw new Error("used old draft")
       return "fresh plan"
@@ -78,6 +78,7 @@ describe("reopening an interrupted upgrade", () => {
       expect(await observe()).toMatchObject({ ...facts, phase: "waiting" })
       expect(await observe()).toMatchObject({ phase: "done" })
       expect(read()).toMatchObject(facts)
+      expect(steps.binding).not.toHaveBeenCalled()
       expect(steps.observe).not.toHaveBeenCalled()
       expect(steps.broadcast).not.toHaveBeenCalled()
       expect(steps.recoverRemaining).not.toHaveBeenCalled()
@@ -94,6 +95,15 @@ describe("reopening an interrupted upgrade", () => {
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
   })
 
+  it("can finish a definitively failed subscription on an observe-only reopen", async () => {
+    const { controller, steps, read } = savedRun({ subscriptionTx: "original subscription" })
+    steps.observeSubmitted.mockResolvedValue({ kind: "subscribe" })
+    steps.subscribeSubmitted.mockImplementation(async (onHash) => onHash("replacement"))
+    await controller.advance(false, undefined, { observeOnly: true })
+    expect(read()).toMatchObject({ phase: "waiting", subscriptionTx: "replacement" })
+    expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
   it("keeps the hash of a concluded setup while planning the outstanding work", async () => {
     const { controller, steps, read } = savedRun({ bootstrapTx: "previous setup" })
     steps.observeSubmitted.mockResolvedValue({ kind: "replan" })
@@ -107,5 +117,19 @@ describe("reopening an interrupted upgrade", () => {
     expect(read().plan).toBeUndefined()
     expect(read().bootstrapTx).toBeUndefined()
     expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
+  it("discards an explicitly stopped attempt even if the same controller is reused", async () => {
+    const { controller, steps, read } = savedRun({})
+    const stop = new AbortController()
+    await controller.advance(true, stop.signal, { prepareOnly: true })
+    expect(controller.getSnapshot()?.plan).toBe("fresh plan")
+    expect(read().plan).toBeUndefined()
+    stop.abort()
+    steps.prepare.mockResolvedValueOnce("replacement")
+    expect(await controller.advance(true, undefined, { prepareOnly: true })).toMatchObject({
+      plan: "replacement",
+    })
+    expect(steps.ready).not.toHaveBeenCalled()
   })
 })

@@ -316,6 +316,7 @@ function fixture() {
   return {
     ...make(),
     make,
+    storage,
     state,
     options,
     runtime,
@@ -337,6 +338,35 @@ beforeEach(() => {
 })
 
 describe("inter-rollup wallet behavior against a synthetic future destination", () => {
+  it.each(["controller replaced", "fingerprint replaced", "plan encoding replaced"])(
+    "settles a submitted account upgrade after reopening with the %s",
+    async (change) => {
+      const f = fixture()
+      const submitted = f.make({ external: true })
+      await submitted.controller.advance(true)
+      const raw = JSON.parse((await f.storage.getItem())!)
+      expect(raw.bootstrapTx).toBe(field(80))
+      const plan =
+        change === "plan encoding replaced"
+          ? "obsolete encoding"
+          : submitted.controller.getSnapshot()!.plan
+      const binding = change === "fingerprint replaced" ? field(99) : raw.binding
+      await f.storage.setItem("future-rollup", JSON.stringify({ ...raw, plan, binding }))
+      if (change === "controller replaced") f.options.destination.controller = addr(81)
+      const reopened = f.make({ external: true })
+      chain.recurring = true
+      f.state.hash = userRecordStateHash(f.options.record)
+      expect(
+        await reopened.controller.advance(false, undefined, { observeOnly: true }),
+      ).toMatchObject({
+        phase: "done",
+        bootstrapTx: raw.bootstrapTx,
+      })
+      expect(f.sends).toHaveLength(1)
+      expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("plans a frozen source as funds only, even when the run is not marked so", async () => {
     const f = fixture()
     const plan = JSON.parse(await f.make({}).service.prepare())

@@ -270,6 +270,14 @@ export async function advanceMetadataMigration(
       signal?.throwIfAborted()
       return step(operationId, sent)
     })
+  const sendSubscription = (subscribe: MetadataMigrationSteps["subscribeSubmitted"]) =>
+    send((operationId, sent) =>
+      subscribe(async (hash) => {
+        signal?.throwIfAborted()
+        await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
+        await sent?.(hash)
+      }, operationId),
+    )
   const progress = async (approved: number, total: number) => {
     await save({ approvals: { approved, total } })
     if (approved < total) await beforeApproval?.(approved, total)
@@ -277,7 +285,7 @@ export async function advanceMetadataMigration(
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
   try {
-    const binding = await steps.binding()
+    const binding = interrupted ? undefined : await steps.binding()
     if (interrupted || binding !== record.binding) {
       if (record.halt === "reverted" || record.halt === "recipient") return record
       const reset = {
@@ -313,14 +321,14 @@ export async function advanceMetadataMigration(
           } else if (submitted.kind === "repair" && !prepareOnly) {
             await save({ ...reset, phase: "arriving", waitReason: undefined })
             await steps.repairSubmitted(signal, send)
-          } else if (submitted.kind === "subscribe" && !prepareOnly && !observeOnly) {
+          } else if (
+            submitted.kind === "subscribe" &&
+            !prepareOnly &&
+            (!observeOnly || record.subscriptionTx)
+          ) {
             await save({ ...reset, phase: "subscribing" })
-            await send((operationId, sent) =>
-              steps.subscribeSubmitted(async (hash) => {
-                await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
-                await sent?.(hash)
-              }, operationId),
-            )
+            await sendSubscription((...args) => steps.subscribeSubmitted(...args))
+            if (observeOnly) await save({ phase: "waiting" })
           } else {
             await save({ ...reset, phase: "waiting", waitReason: undefined })
           }
@@ -328,10 +336,10 @@ export async function advanceMetadataMigration(
         }
       }
       if (!start || observeOnly || promptless) {
-        await save({
-          ...reset,
-          phase: "needsApproval",
-        })
+        // A scan cannot revoke another controller's still-live, unsubmitted work.
+        if (interrupted && record.executionId && !hasMigrationSubmission(record))
+          return { ...record, ...reset, phase: "needsApproval" }
+        await save({ ...reset, phase: "needsApproval" })
         return record
       }
       const previousSetupTxs = [
@@ -339,7 +347,7 @@ export async function advanceMetadataMigration(
         ...[record.bootstrapTx, record.subscriptionTx].filter((hash): hash is string => !!hash),
       ]
       record = {
-        ...newMetadataMigration(record.id, binding),
+        ...newMetadataMigration(record.id, binding ?? (await steps.binding())),
         ...(previousSetupTxs.length ? { previousSetupTxs } : {}),
         ...(record.fundsSent ? { fundsSent: true } : {}),
       }
@@ -398,21 +406,7 @@ export async function advanceMetadataMigration(
       observed.bootstrapStatus === "dropped" &&
       (!observed.bootstrapSpent || observed.recurringSponsorship)
 
-    const subscribe = () => {
-      signal?.throwIfAborted()
-      return send((operationId, sent) =>
-        steps.subscribe(
-          plan,
-          async (txHash) => {
-            signal?.throwIfAborted()
-            await save({ subscriptionTx: txHash, subscriptionStatus: "unknown" })
-            // The record holds the hash, so the step's operation is safe to reload over.
-            await sent?.(txHash)
-          },
-          operationId,
-        ),
-      )
-    }
+    const subscribe = () => sendSubscription((...args) => steps.subscribe(plan, ...args))
 
     const complete = observed.complete && observed.recurringSponsorship && observed.metadataSettled
     if (complete) {
