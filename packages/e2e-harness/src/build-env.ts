@@ -5,10 +5,10 @@
  * `VITE_ZKMONEY_API_URL` is a fake ingest origin so onboarding/consent.spec.ts can observe
  * fireEvent's POSTs by route interception; nothing listens on it, so a stray send fails silently.
  *
- * The paylink grace is longer than production's 100s on purpose: each mined block moves the chain
- * clock a 72s slot, the PXE reads a note only once the tip is two blocks past it, and the cancel
- * needs one more block to land, so a 100s grace is gone before Cancel can be offered.
- * paylink.spec.ts mirrors the number.
+ * Production links have no paylink grace and are claimable at once. The e2e build sets one on
+ * purpose, so paylink.spec.ts can see a link's countdown: each mined block moves the chain clock a
+ * 72s slot and the PXE reads a note only once the tip is two blocks past it, so a short grace is
+ * gone before the spec gets there. paylink.spec.ts mirrors the number.
  *
  * The virtual-authenticator flag admits Chromium's fixed provider id on top of the measured set;
  * the preflight spec exercises the hybrid hint on its own.
