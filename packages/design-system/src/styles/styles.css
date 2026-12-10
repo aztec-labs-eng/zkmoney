@@ -64,6 +64,10 @@
   --surface-sheet-pill: rgba(var(--ink-rgb), 0.08); /* a pill or chip on such a card */
   --surface-sheet-float: #27272b; /* --surface-sheet-pill over --surface-sheet, opaque: tips, popovers and toasts */
   --surface-step: rgba(var(--ink-rgb), 0.08); /* a stepper's round minus and plus */
+  --surface-step-hover: rgba(
+    var(--ink-rgb),
+    0.16
+  ); /* a stepper's minus or plus under the pointer */
   /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
   --tile-out: #a8ccf4;
   --tile-out-bg: rgba(168, 204, 244, 0.14);

@@ -17,4 +17,4 @@ export const Default: Story = {}
 export const Small: Story = { args: { size: 14 } }
 
 /** A row's edit, as beside a saved way to pay. */
-export const Edit: Story = { args: { label: "Edit Revolut", icon: "edit-line" } }
+export const Edit: Story = { args: { label: "Edit Revolut", icon: "edit-box-line" } }

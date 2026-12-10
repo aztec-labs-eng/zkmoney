@@ -6,7 +6,7 @@ export interface ClearButtonProps {
   onClick: () => void
   /** The glyph's size. Default 16. */
   size?: number
-  /** The glyph. Default the x; "edit-line" makes it a row's edit. */
+  /** The glyph. Default the x; "edit-box-line" makes it a row's edit. */
   icon?: IconName
   className?: string
 }

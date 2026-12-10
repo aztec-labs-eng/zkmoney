@@ -7,6 +7,8 @@ import { PickerMenu } from "../../parts/PickerMenu/PickerMenu"
 import { payAppLogo } from "../../parts/payAppLogos"
 import styles from "./AppField.module.css"
 
+const APPS = [...PAY_APP_IDS].sort((a, b) => waysCopy.apps[a].localeCompare(waysCopy.apps[b]))
+
 /** The app a way to pay goes through: its logo and name, picked from a searchable menu. */
 export function AppField({ value, onChange }: { value: PayApp; onChange: (app: PayApp) => void }) {
   const [open, setOpen] = useState(false)
@@ -37,7 +39,8 @@ export function AppField({ value, onChange }: { value: PayApp; onChange: (app: P
             onDismiss={() => setOpen(false)}
             label={copy.app}
             searchLabel={copy.searchApps}
-            items={PAY_APP_IDS.map((app) => ({
+            focusSearch={false}
+            items={APPS.map((app) => ({
               id: app,
               icon: <LogoTile name={waysCopy.apps[app]} src={payAppLogo(app)} />,
               title: waysCopy.apps[app],

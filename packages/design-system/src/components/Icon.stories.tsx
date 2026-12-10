@@ -19,6 +19,7 @@ const NAMES = [
   "wallet",
   "bank",
   "crypto-wallet",
+  "edit-box-line",
   "link",
   "link-unlink",
   "plus",

@@ -105,6 +105,7 @@ it("refuses a tag the registry doesn't hold at Add, before the next page", async
   expect(flow.state.get()).toMatchObject({
     step: "form",
     refusal: "unregistered",
+    refusedTag: "noor",
     places: [{ payer: { open: true } }],
   })
   expect(flow.state.get().checking).toBeUndefined()

@@ -45,6 +45,8 @@ export interface SplitScreenState {
   ways?: readonly number[]
   /** Why the last name or tag wasn't added. */
   refusal?: AddRefusal
+  /** The tag the registry doesn't hold, with an "unregistered" refusal. */
+  refusedTag?: string
   /** The tag being checked against the registry before it's added. */
   checking?: string
   creating: boolean
@@ -58,7 +60,7 @@ export type SplitScreenEvent =
   | { type: "fewer" }
   | { type: "checking"; tag: string }
   | { type: "add"; payer: NamedPayer }
-  | { type: "refused"; refusal: AddRefusal }
+  | { type: "refused"; refusal: AddRefusal; tag?: string }
   | { type: "remove"; place: number }
   /** A named or open place takes a typed name; an empty one opens the place to anyone. */
   | { type: "rename"; place: number; name: string }
@@ -110,7 +112,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return places.length > 1 && last && isOpen(last) ? { ...s, places: places.slice(0, -1) } : s
     }
     case "checking":
-      return { ...s, checking: e.tag, refusal: undefined }
+      return { ...s, checking: e.tag, refusal: undefined, refusedTag: undefined }
     case "add": {
       if (listFull(s)) return { ...s, checking: undefined }
       const open = places.findIndex(isOpen)
@@ -118,13 +120,14 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return {
         ...s,
         refusal: undefined,
+        refusedTag: undefined,
         checking: undefined,
         places:
           open < 0 ? [...places, added] : places.map((place, i) => (i === open ? added : place)),
       }
     }
     case "refused":
-      return { ...s, refusal: e.refusal, checking: undefined }
+      return { ...s, refusal: e.refusal, refusedTag: e.tag, checking: undefined }
     case "remove": {
       if (!places[e.place]) return s
       const rest = places.filter((_, i) => i !== e.place)
@@ -138,7 +141,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return { ...s, places: places.map((p, i) => (i === e.place ? { ...p, payer } : p)) }
     }
     case "typing":
-      return s.refusal ? { ...s, refusal: undefined } : s
+      return s.refusal ? { ...s, refusal: undefined, refusedTag: undefined } : s
     case "custom":
       return {
         ...s,

@@ -287,7 +287,11 @@ export function SplitFormScreen() {
       {full ? (
         <span className={styles.note}>{fmt(copy.full, { count: s.places.length + 1 })}</span>
       ) : (
-        s.refusal && <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>
+        s.refusal && (
+          <span className="ww-receive__error">
+            {fmt(copy.refusals[s.refusal], { tag: s.refusedTag ?? "" })}
+          </span>
+        )
       )}
     </>
   )

@@ -104,7 +104,7 @@ export function openSplitFlow(
       if (typeof first !== "string" && "tag" in first) {
         dispatch({ type: "checking", tag: first.tag })
         if ((await bestEffort("contact.unavailable", deps.registered(first.tag))) === false) {
-          dispatch({ type: "refused", refusal: "unregistered" })
+          dispatch({ type: "refused", refusal: "unregistered", tag: first.tag })
           return false
         }
       }

@@ -219,6 +219,14 @@
 .zkm-stepper__step:disabled {
   opacity: 0.4;
 }
+@media (hover: hover) {
+  button.zkm-stepper__step:hover:not(:disabled) {
+    background: var(--surface-step-hover);
+  }
+}
+button.zkm-stepper__step {
+  transition: background-color 0.15s ease;
+}
 .zkm-stepper__step:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;

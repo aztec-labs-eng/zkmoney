@@ -31,9 +31,9 @@ import {
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
-import zkMoneyLogo from "../../../assets/receive/coin.webp"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
+import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
 import { payWayLogo } from "../../parts/payAppLogos"
@@ -183,7 +183,11 @@ export function PayWaysEditor({
         <span className="ww-contacts__label">{copy.alwaysOn}</span>
         <div className="ww-contacts__group ww-lined-list">
           <SettingsRow
-            leading={<LogoTile name={copy.zkMoney} src={zkMoneyLogo} />}
+            leading={
+              <span className={styles.brand}>
+                <BrandTile />
+              </span>
+            }
             label={copy.zkMoney}
             labelSize={15}
             description={copy.private}
@@ -214,22 +218,25 @@ export function PayWaysEditor({
                 }
                 label={name}
                 labelSize={15}
-                description={payWayDetail(method)}
-                trailing={
-                  <span className={styles.trailing}>
+                description={
+                  <span className={styles.detail}>
+                    <span className={styles.detailText}>{payWayDetail(method)}</span>
                     {draft && (
                       <ClearButton
-                        icon="edit-line"
+                        icon="edit-box-line"
+                        size={14}
                         label={fmt(copy.editWay, { name })}
                         onClick={() => open(draft, method.id)}
                       />
                     )}
-                    <Checkbox
-                      label={fmt(copy.showWay, { name })}
-                      checked={isShown(method.id)}
-                      onChange={(on) => setShown(method.id, on)}
-                    />
                   </span>
+                }
+                trailing={
+                  <Checkbox
+                    label={fmt(copy.showWay, { name })}
+                    checked={isShown(method.id)}
+                    onChange={(on) => setShown(method.id, on)}
+                  />
                 }
               />
             )

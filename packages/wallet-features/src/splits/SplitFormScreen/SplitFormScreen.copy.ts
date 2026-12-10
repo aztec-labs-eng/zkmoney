@@ -42,7 +42,7 @@ export default {
     self: "That's you. You're on the list already",
     already: "They're on the list already",
     long: "Use a shorter name.",
-    unregistered: "That tag isn't registered",
+    unregistered: "@{tag} isn't registered",
   },
   howTheyPay: "How can they pay?",
   createLink: "Create link",

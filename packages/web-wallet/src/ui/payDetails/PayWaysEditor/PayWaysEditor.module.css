@@ -8,10 +8,29 @@
   flex-direction: column;
   gap: var(--space-8);
 }
-.trailing {
+/* A saved way's detail with its edit right after it. */
+.detail {
   display: flex;
   align-items: center;
-  gap: var(--space-16);
+  gap: var(--space-8);
+  min-width: 0;
+}
+.detailText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The side navigation's 44px brand tile, drawn at the 32px of the other tiles. */
+.brand {
+  display: flex;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.brand > * {
+  transform: scale(0.7273);
+  transform-origin: top left;
 }
 .actions {
   display: flex;

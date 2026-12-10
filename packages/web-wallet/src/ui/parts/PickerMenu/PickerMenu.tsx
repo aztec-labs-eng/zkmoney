@@ -11,6 +11,8 @@ export interface PickerChoices {
   onPick: (id: string) => void
   /** Unset, the menu has no search box. */
   searchLabel?: string
+  /** False leaves focus on the trigger when the menu opens, instead of in the search box. */
+  focusSearch?: boolean
 }
 
 /**
@@ -27,6 +29,7 @@ export function PickerMenu({
   selected,
   onPick,
   searchLabel,
+  focusSearch = true,
 }: PickerChoices & {
   anchor: RefObject<HTMLElement | null>
   trigger: RefObject<HTMLElement | null>
@@ -46,7 +49,7 @@ export function PickerMenu({
           items={items}
           selected={selected}
           searchLabel={searchLabel}
-          autoFocus={!!searchLabel && matchMedia("(hover: hover)").matches}
+          autoFocus={!!searchLabel && focusSearch && matchMedia("(hover: hover)").matches}
           onPick={(id) => {
             trigger.current?.focus()
             onPick(id)
