@@ -9,8 +9,9 @@ import {
   l1WalletNameAsWord,
   l1WalletSpelled,
   l1WalletsNamed,
+  l1WalletToSave,
 } from "../../../src/logic/withdraw/withdraw.ts"
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineContacts } from "@obsidion/mobile-engine/protocol"
 
 const ADDRESS = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
 
@@ -53,6 +54,33 @@ test("names a wallet by its saved name, else its ENS name, else by none", () => 
     name: "alice.eth",
   })
   assert.deepEqual(l1WalletNamed(undefined, undefined, ADDRESS), { address: ADDRESS })
+})
+
+test("a wallet's page saves an unsaved wallet under its ENS name, else unnamed, and offers nothing else", () => {
+  const book = (l1Wallets: EngineContacts["l1Wallets"], complete = true): EngineContacts => ({
+    all: [],
+    l1Wallets,
+    recent: [],
+    complete,
+  })
+  const ens = { [ADDRESS.toLowerCase()]: "alice.eth" }
+  const cases: [string, Parameters<typeof l1WalletToSave>, ReturnType<typeof l1WalletToSave>][] = [
+    ["with an ENS name", [book([]), ens, ADDRESS], { address: ADDRESS, name: "alice.eth" }],
+    ["with none", [book([]), undefined, ADDRESS], { address: ADDRESS, name: "" }],
+    [
+      "once saved, in any case",
+      [book([{ address: ADDRESS.toLowerCase() }]), ens, ADDRESS],
+      undefined,
+    ],
+    ["while the book reads", [book([], false), ens, ADDRESS], undefined],
+    ["before the page sends a book", [undefined, ens, ADDRESS], undefined],
+    [
+      "at the zero address a token mint reports",
+      [book([]), undefined, `0x${"0".repeat(40)}`],
+      undefined,
+    ],
+  ]
+  for (const [name, args, saved] of cases) assert.deepEqual(l1WalletToSave(...args), saved, name)
 })
 
 test("finds a wallet by any part of its name without its punctuation, the one spelled out first", () => {
