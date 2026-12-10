@@ -13,7 +13,7 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
+import { amountBucket, normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -376,7 +376,16 @@ function SplitLanding({
           result={crypto.result}
           onClose={flow.closeCrypto}
           onFeeChanged={flow.retryCrypto}
-          onPaid={flow.cryptoPaid}
+          onPaid={() => {
+            if (!own)
+              analytics.fireEvent("request_paid", {
+                source: "link",
+                route: "ethereum",
+                split: true,
+                amount_bucket: amountBucket(crypto.packet.amountAtomic, split.token.decimals),
+              })
+            flow.cryptoPaid()
+          }}
         />
       )}
     </InvitationChrome>

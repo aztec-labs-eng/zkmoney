@@ -50,6 +50,13 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  // Split bills on the requester's device: the form opened, a split saved, each share its wallet
+  // saw paid, every share paid, and a cancel.
+  "split_create_opened",
+  "split_created",
+  "split_share_paid",
+  "split_settled",
+  "split_cancelled",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -533,6 +540,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
   // backup_intro_answered: the most the add takes from paying, once read.
   eta: enumOf("<5m", "<15m", "<30m", ">=30m"),
+  // split_created: every share is what an even split of the bill gives.
+  even: BOOL,
   // backup_recovery: the funding arrived after the backup was added.
   extra: BOOL,
   // backup_pay_submitted: whether the faster speed was offered.
@@ -643,7 +652,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   more_keys: BOOL,
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
+  // split_created: the shares that name a payer by name, not by zk.money tag.
+  named_shares: INT,
   notes_used: INT,
+  // split_created: the open places, which whoever is not on the list takes.
+  open_shares: INT,
   // backup_place_chosen: how many places the picker offered.
   options: INT,
   // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
@@ -673,8 +686,45 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "declined",
     "stuck",
   ),
+  // split_cancelled: the shares still owed when the requester cancelled.
+  owed_shares: INT,
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
+  // split_cancelled: the shares already paid when the requester cancelled.
+  paid_shares: INT,
+  // split_share_paid: from a zk.money balance, by a crypto wallet at a deposit address, or another
+  // way the requester confirmed.
+  paid_via: enumOf("zkmoney", "ethereum", "other_way"),
+  // split_share_paid paid another way: the kind of the requester's way the payer named, or its app
+  // (front-core payApps.ts PAY_APP_IDS). Never the handle or the account.
+  pay_way: enumOf(
+    "bank",
+    "crypto",
+    "other",
+    "pix",
+    "upi",
+    "payid",
+    "paynow",
+    "interac",
+    "zelle",
+    "venmo",
+    "cashapp",
+    "swish",
+    "mobilepay",
+    "vipps",
+    "blik",
+    "bizum",
+    "twint",
+    "paypal",
+    "wise",
+    "revolut",
+  ),
+  // split_created: how many of the requester's other ways to pay the split shows.
+  pay_ways: INT,
+  // split_share_paid: whether the share named its payer by tag or by name, or was an open place.
+  payer: enumOf("tag", "name", "open"),
+  // split_created / split_settled: everyone splitting the bill, the requester included.
+  people: INT,
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -819,6 +869,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
+  // request_opened / request_paid: the request is a share of a split bill.
+  split: BOOL,
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -880,6 +932,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "finish",
   ),
   sync_ms: INT,
+  // split_created: the shares that name a payer by zk.money tag.
+  tagged_shares: INT,
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),

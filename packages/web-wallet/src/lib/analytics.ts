@@ -42,11 +42,20 @@ export type AnalyticsEvent =
   // A ticket signup that went on without its ticket: the network paused them under it.
   | "paylink_ticket_paused"
   // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
-  // request links. Amount ranges only; an any-amount link reports "any".
+  // request links, and `split` marks a share of a split bill. Amount ranges only; an any-amount
+  // link reports "any".
   | "request_created"
   | "request_opened"
   | "request_paid"
   | "request_declined"
+  // ── Split bills (wallet-features flows/splits/splitFunnel.ts) ── On the requester's device: the
+  // form opened, a split saved, each share its wallet saw paid (`paid_via`, and `pay_way` for
+  // another way), every share paid, and a cancel. Sizes, counts and amount ranges only.
+  | "split_create_opened"
+  | "split_created"
+  | "split_share_paid"
+  | "split_settled"
+  | "split_cancelled"
   // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.

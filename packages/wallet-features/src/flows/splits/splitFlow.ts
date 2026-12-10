@@ -3,7 +3,12 @@
  * created and its page opened.
  */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type PlatformTelemetry,
+  type ReadonlyStore,
+  type Session,
+} from "@obsidion/front-core/headless"
 import { fixedCents } from "../../money"
 import {
   listFull,
@@ -77,11 +82,14 @@ export function openSplitFlow(
     registered: (tag: string) => Promise<boolean>
     /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
+    /** Hears the form open; it sends nothing unless the user shares usage data. */
+    telemetry: Pick<PlatformTelemetry, "event">
   },
   latest: () => SplitInputs,
 ): SplitFlow {
   const state = memoryStore(splitScreenStart(deps.from?.total, deps.from?.note))
   const dispatch = (event: SplitScreenEvent) => state.set(splitScreenTransition(state.get(), event))
+  let opened = false
   return {
     state: state.readonly,
     setTotal: (value) => dispatch({ type: "total", value }),
@@ -152,6 +160,8 @@ export function openSplitFlow(
       }
     },
     start(signal) {
+      if (!opened) deps.telemetry.event("split_create_opened")
+      opened = true
       void deps.decimals(signal).then(
         (decimals) => dispatch({ type: "token", decimals }),
         () => dispatch({ type: "failed", failure: { code: "wallet.notReady" } }),

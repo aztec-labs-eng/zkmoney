@@ -78,6 +78,12 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  // Split bills on the requester's device (consented).
+  "split_create_opened",
+  "split_created",
+  "split_share_paid",
+  "split_settled",
+  "split_cancelled",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -207,6 +213,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
 
 /** Event properties referenced by seeded analytics panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
+  "paid_via",
+  "pay_way",
+  "people",
+  "split",
   "platform",
   "app_version",
   "account",
@@ -1297,6 +1307,89 @@ group by week order by week desc`,
             }),
           ],
           { breakdown: ["code"] },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Split bills",
+    description:
+      "Split bills (internal-docs/analytics/dashboards.md §2b). Created, paid, settled and cancelled come from the requester's device; shares paid from a zk.money balance or a split's page come from the payer's. Both count only browsers that agreed to share usage data. Sizes, counts and amount ranges only.",
+    insights: [
+      {
+        name: "Splits created",
+        description: "Splits saved per week, by the range of the whole bill.",
+        query: trends([ev("split_created", { label: "Splits created" })], {
+          breakdown: ["amount_bucket"],
+          interval: "week",
+          dateFrom: "-90d",
+        }),
+      },
+      {
+        name: "Split size",
+        description:
+          "Splits saved per week, by how many people split the bill, the requester included.",
+        query: trends([ev("split_created", { label: "Splits created" })], {
+          breakdown: ["people"],
+          interval: "week",
+          dateFrom: "-90d",
+        }),
+      },
+      {
+        name: "Split create funnel",
+        description: "On the requester's device, from opening the split form to saving the split.",
+        query: funnel([
+          ev("split_create_opened", { label: "Form opened" }),
+          ev("split_created", { label: "Split created" }),
+        ]),
+      },
+      {
+        name: "Shares paid by route",
+        description:
+          "Shares the requester's wallet saw paid, per week: from a zk.money balance (zkmoney), by a crypto wallet at a deposit address (ethereum), or another way the requester confirmed (other_way). Counted when the requester's wallet sees the payment, which can be later than the payment.",
+        query: trends([ev("split_share_paid", { label: "Shares paid" })], {
+          breakdown: ["paid_via"],
+          interval: "week",
+          dateFrom: "-90d",
+        }),
+      },
+      {
+        name: "Shares paid another way",
+        description:
+          "Shares paid outside zk.money, per week, by the requester's way the payer named: bank, crypto, other, or an app such as revolut. None when the payer named no way and the requester confirmed the share alone.",
+        query: trends(
+          [
+            ev("split_share_paid", {
+              label: "Shares paid another way",
+              filters: [where("paid_via", "other_way")],
+            }),
+          ],
+          { breakdown: ["pay_way"], interval: "week", dateFrom: "-90d" },
+        ),
+      },
+      {
+        name: "Settled and cancelled splits",
+        description:
+          "Per week: splits created, splits whose every share was paid, and splits cancelled. Each is counted the week it happened, so a week's settled can include splits created earlier.",
+        query: hogql(
+          `
+select toStartOfWeek(timestamp) as week,
+  countIf(event = 'split_created') as created,
+  countIf(event = 'split_settled') as settled,
+  countIf(event = 'split_cancelled') as cancelled
+from events
+where event in ('split_created', 'split_settled', 'split_cancelled') and {filters}
+group by week order by week desc`,
+          "-90d",
+        ),
+      },
+      {
+        name: "Split shares paid by payers",
+        description:
+          "On the payer's device, split shares paid per week: from the zk.money balance (no route), or by a crypto wallet from the split's page (route = ethereum). A payer with no account is never asked to share usage data, so most crypto wallet payments show only on Shares paid by route.",
+        query: trends(
+          [ev("request_paid", { label: "Shares paid", filters: [where("split", true)] })],
+          { breakdown: ["route"], interval: "week", dateFrom: "-90d" },
         ),
       },
     ],

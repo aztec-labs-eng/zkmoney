@@ -109,7 +109,9 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       if (opened) return
       opened = true
       const { share, link } = latest()
-      fireRequestOpened(telemetry, link ? "link" : "contact", share.id, shareBucket(share))
+      fireRequestOpened(telemetry, link ? "link" : "contact", share.id, shareBucket(share), {
+        split: true,
+      })
     },
 
     /** Offered while the send resolves the requester: it stops before proving starts. */
@@ -173,6 +175,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
         telemetry.event("request_paid", {
           source: link ? "link" : "contact",
           amount_bucket: shareBucket(share),
+          split: true,
         })
         dispatch({ type: "paid" })
       } catch (e) {

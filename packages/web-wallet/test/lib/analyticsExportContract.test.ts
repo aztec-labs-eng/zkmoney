@@ -11,9 +11,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { paylinkAmountBucket } from "@obsidion/front-core"
 import { testDemo } from "../support/demo"
 import {
+  SPLIT_PAID_VIA,
+  SPLIT_PAY_WAYS,
+  SPLIT_PAYERS,
+  splitChanged,
+  splitCreated,
+} from "@obsidion/wallet-features/flows/splits/splitFunnel"
+import type { PaymentRequest, Split } from "@obsidion/front-core"
+import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
   ONBOARDING_EVENT_PROPS,
+  sanitizeForwardedProps,
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
 } from "../../../backend/zkmoney-api/src/routes/events"
@@ -226,6 +235,50 @@ describe("wallet analytics against the export allowlists", () => {
       }
     }
     expect(problems).toEqual([])
+  })
+
+  it("exports every prop and value the split events send", () => {
+    const split: Split = {
+      createdAt: 0,
+      note: "",
+      token: { address: "0x" + "aa".repeat(32), decimals: 6, symbol: "USDC" },
+      requester: { tag: "joe" },
+      mineAtomic: 5_000_000n,
+      shares: [
+        { payer: { tag: "ada" }, amountAtomic: 5_000_000n, state: "owed" },
+        { payer: { open: true }, amountAtomic: 5_000_000n, state: "owed" },
+      ],
+      cancelled: false,
+    }
+    const paid: Split = {
+      ...split,
+      shares: split.shares.map((s) => ({ ...s, state: "paidOutside" as const })),
+    }
+    const claimed = (share: number) =>
+      ({ split: { index: 0, share }, claimedPaid: { method: 1, at: 0 } } as PaymentRequest)
+    const method = { id: 1, kind: "app", app: "revolut", handle: "@joe" } as const
+    const events = [
+      splitCreated(split),
+      ...splitChanged([split], paid, 0, [claimed(0), claimed(1)], [method]),
+      ...splitChanged([split], { ...split, cancelled: true }, 0, [], []),
+    ]
+    expect(events.map((e) => e.name).sort()).toEqual([
+      "split_cancelled",
+      "split_created",
+      "split_settled",
+      "split_share_paid",
+      "split_share_paid",
+    ])
+    for (const { name, props } of events) {
+      expect(FORWARDED_EVENTS.has(name), name).toBe(true)
+      expect(sanitizeForwardedProps(props), name).toEqual(props)
+    }
+    const values = { paid_via: SPLIT_PAID_VIA, payer: SPLIT_PAYERS, pay_way: SPLIT_PAY_WAYS }
+    const missing = Object.entries(values).flatMap(([key, sent]) => {
+      const spec = FORWARDED_PROPS[key]
+      return sent.filter((v) => spec?.kind !== "enum" || !spec.values.has(v)).map((v) => key + v)
+    })
+    expect(missing).toEqual([])
   })
 
   it("exports every named screen action", () => {

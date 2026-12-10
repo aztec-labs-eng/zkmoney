@@ -1,5 +1,7 @@
 # Web-wallet usage metrics — dashboards and views
 
+To add an event, follow [adding a wallet analytics event](adding-events.md).
+
 The existing project and all pre-release events belong to staging; production uses a separate project.
 
 The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every
@@ -38,6 +40,7 @@ So every device panel counts consenting browsers, and a missing usage step is no
 - A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
 - A returning user who signs in on a new browser is asked once their identity holds no pending tag.
+- A split bill's requester reports how each share was paid, by a payer named nowhere in the event: from a zk.money balance, at a deposit address, or another way, with the kind of the requester's way the payer named, such as a bank or Revolut. A payer with no account is never asked, so their payment shows only through a requester who consented.
 
 Consented wallet events, from the web wallet and the mobile app, also carry the device's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
@@ -66,7 +69,7 @@ Caveats:
 
 ## Dashboards
 
-Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Seventeen dashboards — one per funnel, the signup funnel and its conversion view, split bills, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -151,10 +154,30 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Send duration                     | Trends, percentiles of `duration_ms` (confirm→mine); all sends, fulfilling included. A send whose receipt was not back when the sheet closed carries `in_flight` and no duration                                                                                                  | `send_submitted`                                                     |
 | Send count by amount range        | Trends, breakdown by `amount_bucket` — counts sends, not the funds sent                                                                                                              | `send_submitted`                                                     |
 | Request creation                  | Trends by `source`: a contact request, or a request link the first time it is copied, shared or shown full screen — a separate panel because `request_created` fires on the requester's device while open/pay/decline fire on the payer's, so a distinct_id funnel cannot join them | `request_created`                                                    |
-| Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
+| Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`, and a share of a split bill `split = true`                                                                                                                                   | `request_opened` → `request_paid`                                    |
 | Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
 | Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
+
+### 2b. Split bills
+
+The requester's wallet reports a split's life: the form opened, the split saved, each share it sees paid, every share paid, and a cancel. A share is reported once, by the device that saves the first version of the split that holds it paid; a version another device published is not reported again. Each event is dated when the requester's wallet saw the change, not when the payer paid, so no panel reads how long payers take. A payer's own payment of a share is a pay-a-request event with `split = true`.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Splits created | Trends by week, breakdown by `amount_bucket`: the range of the whole bill, the requester's part included | `split_created` |
+| Split size | Trends by week, breakdown by `people`: everyone splitting the bill, the requester included. `split_created` also carries `even`, `tagged_shares`, `named_shares`, `open_shares` and `pay_ways` for ad hoc reads | `split_created` |
+| Split create funnel | Funnel on the requester's device: form opened → split saved | `split_create_opened` → `split_created` |
+| Shares paid by route | Trends by week, breakdown by `paid_via`: `zkmoney` from a zk.money balance, `ethereum` by a crypto wallet at a deposit address, `other_way` confirmed by the requester. Each share also carries `payer` (`tag`, `name` or `open`) and its `amount_bucket` | `split_share_paid` |
+| Shares paid another way | Trends by week, `paid_via = other_way`, breakdown by `pay_way`: the kind of the requester's way the payer named (`bank`, `crypto`, `other`) or its app (`revolut`, `wise`, …). None when the payer named no way and the requester confirmed the share alone | `split_share_paid` |
+| Settled and cancelled splits | HogQL: weekly counts of splits created, settled (every share paid) and cancelled. `split_cancelled` carries `paid_shares` and `owed_shares` | `split_created`, `split_settled`, `split_cancelled` |
+| Split shares paid by payers | Trends by week of `request_paid` with `split = true`, breakdown by `route`: none from the zk.money balance, `ethereum` by a crypto wallet from the split's page | `request_paid` |
+
+Caveats:
+
+- A requester with two devices can report a share twice when both save a version holding it paid before either reads the other's.
+- A crash between saving a version and sending its events loses them.
+- A reorg that undoes a payment that is then paid again reports the share twice.
 
 ### 3. Withdraw
 

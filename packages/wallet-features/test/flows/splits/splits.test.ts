@@ -3,6 +3,7 @@
  * A split share's paid state has one owner, its request: a confirm writes only the request, and
  * `splitsPublish` publishes the share from it. A cancel commits the split and its requests together.
  * A version another device published reaches this device's requests before it publishes again.
+ * Each paid share, settle and cancel is reported once, by the device that saved it.
  */
 import { afterEach, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -87,6 +88,7 @@ async function seeded(node: Node = noSplits) {
     runUserFlow: vi.fn(() => new Promise(() => {})),
     runBackground: vi.fn(() => new Promise(() => {})),
   }
+  const sent: { name: string; props?: object }[] = []
   wallet.ready({ node, networkId: NET })
   contractService.ready(bundledLinkLocator)
   account.ready({})
@@ -101,7 +103,10 @@ async function seeded(node: Node = noSplits) {
     operations,
     page: {
       now: () => 0,
-      platform: { passkey: { isCancelled: () => false } },
+      platform: {
+        passkey: { isCancelled: () => false },
+        telemetry: { event: (name: string, props?: object) => sent.push({ name, props }) },
+      },
       prover,
     },
   } as unknown as SplitSession
@@ -117,7 +122,7 @@ async function seeded(node: Node = noSplits) {
     requests.view.subscribe(() => {}),
     splits.view.subscribe(() => {}),
   )
-  return { session, requests, splits, operations, prover }
+  return { session, requests, splits, operations, prover, sent }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
@@ -188,7 +193,7 @@ function run(session: SplitSession, ...names: string[]) {
 }
 
 it("takes a share another device confirmed before it publishes again, so the share is never owed again", async () => {
-  const { session, requests, splits } = await seeded(chainWith(CONFIRMED_THERE, 2))
+  const { session, requests, splits, sent } = await seeded(chainWith(CONFIRMED_THERE, 2))
   await confirmSharePaid(session, 0, 0)
   run(session, "splitsPublish")
 
@@ -198,6 +203,13 @@ it("takes a share another device confirmed before it publishes again, so the sha
     { version: 3, shares: [{ state: "paidOutside" }, { state: "paidOutside" }] },
   ])
   expect(await requests.get(requestOf(1))).toMatchObject({ paidOutside: true })
+  expect(sent).toEqual([
+    {
+      name: "split_share_paid",
+      props: { paid_via: "other_way", payer: "tag", amount_bucket: "<50" },
+    },
+    { name: "split_settled", props: { people: 3, amount_bucket: "<50" } },
+  ])
 })
 
 it("reads a held split again, and takes the shares and the cancel another device published", async () => {
@@ -310,7 +322,7 @@ it("publishes every other split when one split's publish fails again, then backs
 
 it("cancels again over a version another device published since the cancel's publish failed", async () => {
   let chain = noSplits
-  const { session, splits, operations } = await seeded({
+  const { session, splits, operations, sent } = await seeded({
     getPrivateLogsByTags: (args) => chain.getPrivateLogsByTags(args),
   })
   await cancelSplit(session, 0)
@@ -322,6 +334,7 @@ it("cancels again over a version another device published since the cancel's pub
   expect(splits.view.get().records).toMatchObject([
     { version: 4, cancelled: true, shares: [{ state: "owed" }, { state: "paidOutside" }] },
   ])
+  expect(sent).toEqual([{ name: "split_cancelled", props: { paid_shares: 0, owed_shares: 2 } }])
 })
 
 it("reads a split another device made, past more owed splits than one pass re-reads", async () => {

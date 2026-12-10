@@ -19,6 +19,8 @@ import {
   task,
   type FoundSplit,
   type Page,
+  type PaymentRequest,
+  type PayMethod,
   type QueryFactory,
   type Requests,
   type Session,
@@ -42,6 +44,7 @@ import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
 import { announceLink, beginPublish, BY_TASK } from "../requests/shortRequest"
 import { shortSplitUrl } from "../shortLinks"
+import { sendSplitEvents, splitChanged, splitCreated } from "./splitFunnel"
 
 /** What the split flows read of the session. */
 export type SplitSession = PayDetailsSession &
@@ -220,6 +223,7 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
     for (const row of rows) await session.requests.add(row, w)
     return saved
   })
+  sendSplitEvents(session.page.platform.telemetry, [splitCreated(split)])
   void bestEffort("unknown", publish(session, kit, { key, version, split, operationId }))
   const unsent = await announceShares(session, networkId, rows, split.token)
   return {
@@ -262,8 +266,8 @@ async function adopt(
 
 /**
  * Split `index`'s next version: `change` applied to the newest this device or the chain holds,
- * one version past both, so readers never keep an older one. `ahead` is the chain's version when it
- * is newer than this device's. It reads the chain and writes nothing.
+ * one version past both, so readers never keep an older one. `held` is this device's version, and
+ * `ahead` the chain's when it is newer. It reads the chain and writes nothing.
  */
 async function nextVersion(
   session: SplitSession,
@@ -278,7 +282,15 @@ async function nextVersion(
   const ahead = found && found.version > held.version ? found : undefined
   const split = change(splitOf(ahead ?? held))
   const version = Math.max(found?.version ?? 0, held.version) + 1
-  return { index, key, version, split, operationId: operationIdOf(index, version), ahead }
+  return {
+    index,
+    key,
+    version,
+    split,
+    operationId: operationIdOf(index, version),
+    held: splitOf(held),
+    ahead,
+  }
 }
 
 type NextVersion = Awaited<ReturnType<typeof nextVersion>>
@@ -296,19 +308,42 @@ const save = (session: SplitSession, next: NextVersion, w: Write) =>
     w,
   )
 
+/** The account's pay methods, which name the way a share paid another way was paid with. */
+async function payMethods(session: SplitSession): Promise<readonly PayMethod[]> {
+  if (!session.payDetails) return []
+  return (await bestEffort("unknown", loadRecords(session.payDetails.view)))?.[0]?.methods ?? []
+}
+
+/** Reports what `next`, just saved, changed of split `index` against the versions `before`. */
+async function reportChange(
+  session: SplitSession,
+  before: readonly Split[],
+  next: NextVersion,
+  requests: readonly PaymentRequest[],
+): Promise<void> {
+  const events = splitChanged(before, next.split, next.index, requests, await payMethods(session))
+  sendSplitEvents(session.page.platform.telemetry, events)
+}
+
 /**
- * Publishes split `index` again as its next version, with `change` applied, as `splitsPublish`'s
- * background Operation, and resolves once it is sent. When the chain holds a newer version, another
- * device published it: this device takes it instead and publishes nothing, and `splitsPublish`
- * publishes again from the requests that leaves, so nothing done there is undone.
+ * Publishes split `index` again as its next version, each share in the state `requests` give it, as
+ * `splitsPublish`'s background Operation, and resolves once it is sent. When the chain holds a
+ * newer version, another device published it: this device takes it instead and publishes nothing,
+ * and `splitsPublish` publishes again from the requests that leaves, so nothing done there is
+ * undone.
  */
 async function republish(
   session: SplitSession,
   kit: SignerKit,
   index: number,
-  change: (split: Split) => Split,
+  requests: readonly PaymentRequest[],
 ): Promise<void> {
-  const next = await nextVersion(session, kit, index, change)
+  const next = await nextVersion(
+    session,
+    kit,
+    index,
+    (split) => splitWithRequestStates(split, index, requests) ?? split,
+  )
   const { ahead } = next
   if (ahead) {
     await session.db.write((w) =>
@@ -317,6 +352,7 @@ async function republish(
     return
   }
   await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w), BY_TASK)
+  await bestEffort("unknown", reportChange(session, [next.held], next, requests))
   await publish(session, kit, next, BY_TASK)
 }
 
@@ -368,6 +404,8 @@ async function saveCancel(
     },
     options,
   )
+  const before = next.ahead ? [next.held, splitOf(next.ahead)] : [next.held]
+  await bestEffort("unknown", reportChange(session, before, next, requests))
   return next
 }
 
@@ -468,12 +506,7 @@ export function splitTasks(session: SplitSession): Task[] {
           ? saveCancel(session, kit, index, BY_TASK).then((next) =>
               publish(session, kit, next, BY_TASK),
             )
-          : republish(
-              session,
-              kit,
-              index,
-              (split) => splitWithRequestStates(split, index, requests) ?? split,
-            )
+          : republish(session, kit, index, requests)
         const done = await bestEffort(
           "unknown",
           sent.then(() => true),

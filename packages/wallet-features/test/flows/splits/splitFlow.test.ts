@@ -12,16 +12,29 @@ function flowWith(
   registered: (tag: string) => Promise<boolean> = async (tag) => tag !== "noor",
 ) {
   const opened: CreatedSplit[] = []
+  const events: string[] = []
   const inputs: SplitInputs = { ownTag: "joe", saved, opened: (c) => opened.push(c) }
   const flow = openSplitFlow(
-    { create, decimals: async () => 6, registered, from: { total: "186", note: "Dinner" } },
+    {
+      create,
+      decimals: async () => 6,
+      registered,
+      from: { total: "186", note: "Dinner" },
+      telemetry: { event: (name) => events.push(name) },
+    },
     () => inputs,
   )
   flow.start(new AbortController().signal)
-  return { flow, opened }
+  return { flow, opened, events }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it("reports the form's opening once, a StrictMode replay of its start included", () => {
+  const { flow, events } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  flow.start(new AbortController().signal)
+  expect(events).toEqual(["split_create_opened"])
+})
 
 it("creates the split in base units with the ways left on, then opens it", async () => {
   const asked: NewSplit[] = []

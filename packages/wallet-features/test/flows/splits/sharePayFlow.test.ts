@@ -88,11 +88,11 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     await new Promise((resolve) => setTimeout(resolve, 0))
     return { paying, send: sends.at(-1)! }
   }
-  /** Where each request event says the share came from, and its amount bucket. */
+  /** Where each request event says the share came from, its amount bucket, and its split mark. */
   const told = () =>
     events.flatMap(([name, props]) =>
       name === "request_opened" || name === "request_paid"
-        ? [[name, props?.source, props?.amount_bucket]]
+        ? [[name, props?.source, props?.amount_bucket, props?.split]]
         : [],
     )
   return { flow, pay, closed: () => closed, told, reported }
@@ -112,8 +112,8 @@ describe("a split share's pay sheet", () => {
     expect(flow.state.get()).toEqual({ phase: "done" })
     const bucket = requestAmountBucket(SHARE.amount)
     expect(told()).toEqual([
-      ["request_opened", "contact", bucket],
-      ["request_paid", "contact", bucket],
+      ["request_opened", "contact", bucket, true],
+      ["request_paid", "contact", bucket, true],
     ])
   })
 
@@ -125,9 +125,9 @@ describe("a split share's pay sheet", () => {
     send.resolve({ contactUnsaved: true })
     await paying
     expect(flow.state.get()).toEqual({ phase: "done" })
-    expect(told().map(([name, source]) => [name, source])).toEqual([
-      ["request_opened", "link"],
-      ["request_paid", "link"],
+    expect(told().map(([name, source, , split]) => [name, source, split])).toEqual([
+      ["request_opened", "link", true],
+      ["request_paid", "link", true],
     ])
     expect(reported).toEqual([expect.objectContaining({ code: "contact.unsaved" })])
   })

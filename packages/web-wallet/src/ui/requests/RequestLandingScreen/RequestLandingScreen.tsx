@@ -376,7 +376,7 @@ function AccountlessRequest({
         source,
         packet.requestId,
         requestAmountBucket(amount),
-        packet.requesterTag,
+        { tag: packet.requesterTag },
       )
   })
 

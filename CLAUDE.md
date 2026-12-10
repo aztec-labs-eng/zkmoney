@@ -15,6 +15,8 @@ Implement a change however you like. CI and a hook check what leaves your machin
 
 Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./internal-docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./internal-docs/proposals/web-wallet-refactor-preamble.md).
 
+A wallet analytics event follows [adding a wallet analytics event](./internal-docs/analytics/adding-events.md): it sends only with the user's consent, and carries nothing that names a person, an address or an exact amount.
+
 ## Don't copy oxide/aztec logic to work around a boundary
 
 Never copy, port, inline or patch `@oxide/*` or `@aztec/*` logic to get around an API, artifact, runtime or build boundary. Add a seam upstream, land it, repin, and use it through its public subpath. An exception needs an upstream fix to be impractical, and all of: a rationale in `internal-docs/`, an upstream issue or PR where one applies, a parity or drift test, and a named owner and removal condition.

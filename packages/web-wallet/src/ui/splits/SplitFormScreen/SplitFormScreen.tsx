@@ -79,6 +79,7 @@ export function SplitFormScreen() {
           decimals: (signal) => tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
           from,
+          telemetry: session.page.platform.telemetry,
         },
         latest,
       ),
