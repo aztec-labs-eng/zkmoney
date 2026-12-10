@@ -185,6 +185,12 @@ export const size = {
   emptyList: 72,
   /** The widest a centered lead line runs. */
   readable: 306,
+  /** The launch screen's brand tile, which the welcome screen's carries on from. */
+  launchTile: 120,
+  /** The room the welcome screen's buttons stand in: two, or one at its foot. */
+  welcomeActions: 108,
+  /** The welcome screen's foot, from under its buttons to the screen's bottom edge. */
+  welcomeFoot: 80,
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
   qr: 160,

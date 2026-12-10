@@ -1,6 +1,9 @@
 import type { EngineFailure, SignUpStep } from "@obsidion/mobile-engine/protocol"
 
-/** Where the app's sign-up stands, from Create an account on. Its sheet is up while it is set. */
+/**
+ * Where the app's sign-up stands, from Create an account on, until its account opens or the person
+ * leaves it for another way in.
+ */
 export interface SignUp {
   /** A try runs: the page draws the @tag, the passkey sheet is up, or the page opens the account. */
   busy: boolean
@@ -15,7 +18,7 @@ export interface SignUp {
   failure?: EngineFailure
 }
 
-/** The sheet is up, and nothing has run. */
+/** Create an account was tapped, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
 
 const ORDER: readonly SignUpStep[] = ["waiting", "drawing", "creating", "opening", "claiming"]
@@ -28,21 +31,26 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
 }
 
 /**
- * Whether the sheet may close. Not while a try runs, and not once the page opened the account: the
- * page holds that account until its tag is claimed, so it can't log in to another one before then.
+ * Whether the person may leave the sign-up for another way in. Not while a try runs, and not once
+ * the page opened the account: the page holds that account until its tag is claimed, so it can't
+ * log in to another one before then.
  */
 export const closable = ({ busy, reached }: SignUp): boolean => !busy && reached !== "claiming"
+
+/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
+export const passkeySaved = ({ reached }: SignUp): boolean =>
+  reached === "opening" || reached === "claiming"
 
 /** A try asked: the last try's words go, and the step it reached stays. */
 export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })
 
-/** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
+/** Where a failed try leaves the sign-up. The page fails a closed passkey sheet as `aborted`. */
 export function afterSignUp({ reached }: SignUp, failure: EngineFailure): SignUp {
   const kept = { busy: false, ...(reached && { reached }) }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }
 
-/** What the sheet says once a try ended without an account. */
+/** What the welcome says once a try ended without an account. */
 export type SignUpTrouble =
   | { kind: "closed" }
   /** The phone has no screen lock, so no passkey sheet came up. Nothing to report. */
@@ -57,9 +65,9 @@ export type SignUpTrouble =
 export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   if (signUp.busy) return undefined
   if (signUp.closed) return { kind: "closed" }
-  const { failure, reached } = signUp
+  const { failure } = signUp
   if (!failure) return undefined
   if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
   if (failure.refusal) return { kind: "refused", failure }
-  return { kind: reached === "opening" || reached === "claiming" ? "saved" : "failed", failure }
+  return { kind: passkeySaved(signUp) ? "saved" : "failed", failure }
 }
