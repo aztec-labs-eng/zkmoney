@@ -10,7 +10,15 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@obsidion/sdk"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import {
+  decodeExecutorBridgeOut,
+  stablecoinPayoutMinOut,
+  type ScannedWithdrawEvent,
+} from "@obsidion/sdk"
+import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import {
   deriveBootstrapKey,
   deriveStablecoinPayoutRecoverySalt,
@@ -44,7 +52,20 @@ const SWAP_TUPLE = {
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  bridgeKey: "dai",
+  feeJar: `0x${"6a".repeat(20)}`,
 }
+// The deployment's MultiStepExecutor, with every adapter a bridge-out calls.
+const EXECUTOR = {
+  id: "fea-multistep-v6",
+  address: getAddress(`0x${"e0".repeat(20)}`),
+  adapters: {
+    makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    curve: getAddress(`0x${"a2".repeat(20)}`),
+    across: getAddress(`0x${"a3".repeat(20)}`),
+  },
+}
+const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => undefined)
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
@@ -66,6 +87,7 @@ const reads = fakeReads({
   oxideTuple: () => mockTuple(),
   currentTxAmountCap: () => TX_AMOUNT_CAP,
   withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+  multiStepExecutor: multiStep,
 })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
@@ -111,11 +133,13 @@ const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
+const { submitBridgeOut } = await import("@obsidion/wallet-features/flows/withdraw/bridgeOut")
 const { sendPlan } = await import("@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow")
 const { donationWithdraw } = await import("@obsidion/wallet-features/flows/donate/donateFlow")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
+  multiStep.mockResolvedValue(undefined)
   const page = testPage(fakeAuth())
   Object.assign(page.chain, reads)
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -170,6 +194,73 @@ const rescanDeps = () => ({
     tokenImmutablesOf: () => ({ portal: WIRED_TUPLE.portal }),
     portalDomain: () => ({}),
   }),
+})
+
+describe("submitBridgeOut", () => {
+  it("burns to the MultiStepExecutor, whose release bridges to the recipient and only the wallet recovers", async () => {
+    // A wired tuple, so the record names the executor the tracker reads a recovery off.
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
+    multiStep.mockResolvedValue(EXECUTOR)
+    const d = deps()
+    const quote: BridgeOutPriced = {
+      acrossFee: 500_000n,
+      minReceived: 97_000_000n,
+      tip: { relayerTip: RELAYER_TIP } as BridgeOutPriced["tip"],
+      withdrawalFee: 10n ** 17n,
+      withdrawalRelayerTip: 0n,
+      proverTip: 0n,
+    }
+    const record = await submitBridgeOut(
+      d as never,
+      {
+        chain: { chainId: 8453, name: "Base" } as never,
+        token: "USDC",
+        quote,
+        recipient: RECIPIENT,
+        amountAtomic: D120,
+      },
+      vi.fn(),
+    )
+
+    // The burn pays the executor; the recipient stays on the record and in the route.
+    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]!
+    expect((exitCall[0] as { toString(): string }).toString().toLowerCase()).toBe(
+      EXECUTOR.address.toLowerCase(),
+    )
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      phase: "l2_mined",
+      relayerTip: "0",
+      withdrawalFee: (10n ** 17n).toString(),
+      deployment: { executor: EXECUTOR.address },
+      bridgeOut: { executor: EXECUTOR.address, refundTo: ACCOUNT, minReceived: "97000000" },
+    })
+    expect(record.swapEscrow).toBeUndefined()
+
+    // Across refunds this wallet's Oxide account, which alone recovers a release that reverts,
+    // under a salt only its secret re-derives from the record's nonce.
+    const { multiStep: route } = (
+      exitCall[3] as {
+        withdrawal: { multiStep: { executor: unknown; operation: { userPayload: Buffer } } }
+      }
+    ).withdrawal
+    expect(route.executor).toBe(EXECUTOR)
+    const payload = decodeMultiStepPayload(route.operation.userPayload)
+    expect(decodeExecutorBridgeOut(payload)).toMatchObject({
+      token: "USDC",
+      chainId: 8453,
+      recipient: getAddress(RECIPIENT),
+      refundTo: ACCOUNT,
+      fee: 10n ** 17n,
+    })
+    expect(payload.recoveryCommitment).toBe(
+      deriveRecoveryCommitment(
+        deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.bridgeOut!.nonce),
+        EthAddress.fromString(ACCOUNT),
+      ).toString(),
+    )
+  })
 })
 
 describe("submitSponsoredWithdrawal", () => {
