@@ -1,4 +1,18 @@
 /* The paid pages: a pill, a heading, a privacy card, then the account buttons. */
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+  width: 100%;
+}
+/* The heading over the privacy card. */
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  width: 100%;
+}
 .heading {
   margin: 0;
   color: var(--text-primary);
@@ -15,8 +29,15 @@
   flex-direction: column;
   gap: 20px;
 }
+.foot {
+  width: 100%;
+}
 .foot :global(.ww-invite-modal-foot) {
   margin: 0;
+}
+.foot :global(.ww-invite__link) {
+  color: var(--accent-indigo-text);
+  font-weight: 600;
 }
 @media (max-width: 640px) {
   .heading {

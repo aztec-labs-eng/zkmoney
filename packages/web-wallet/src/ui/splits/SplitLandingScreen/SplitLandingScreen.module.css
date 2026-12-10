@@ -14,9 +14,20 @@
   color: var(--text-primary);
   text-align: left;
 }
-/* Every step sits 40px further under the top bar than the landing it shares its layout with. */
-.page {
-  margin-top: 40px;
+/* Every step starts 40px under the top bar, with the 24px the page pads above it, and sits on the
+   page itself, with no card around it. */
+.page.page {
+  width: min(480px, 100%);
+  margin-top: 16px;
+  padding: 0 24px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+@media (min-width: 641px) {
+  .page.page {
+    padding: 0;
+  }
 }
 /* Each view slides in as a modal's step does: forward from the right, Back from the left. */
 .step {
@@ -78,12 +89,6 @@
   top: 0;
   left: 0;
   width: auto;
-}
-@media (min-width: 641px) {
-  .step > :global(.ww-invite__back) {
-    top: -24px;
-    left: -32px;
-  }
 }
 /* The bill's note, over the list of names. */
 .bill {

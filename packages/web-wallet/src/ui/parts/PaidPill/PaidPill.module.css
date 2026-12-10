@@ -1,4 +1,4 @@
-:global(.ww-invite__content--landing) > .pill {
+:global(.ww-invite__content--landing) .pill {
   align-self: center;
   width: auto;
   gap: 10px;

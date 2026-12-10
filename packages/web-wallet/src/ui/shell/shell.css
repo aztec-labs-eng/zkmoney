@@ -1994,6 +1994,9 @@ dialog.ww-modal-overlay[data-closing] {
   justify-content: center;
   padding: 24px 16px;
 }
+.ww-invite__center--top {
+  justify-content: flex-start;
+}
 
 .ww-invite__content {
   display: flex;

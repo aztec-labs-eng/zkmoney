@@ -429,8 +429,12 @@ function SplitLanding({
               caption={caption}
             />
             <div className="ww-claim-modal__actions">
-              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
-              <PrimaryGradientButton title={copy.signIn} buttonStyle="dark" onClick={signIn} />
+              <PrimaryGradientButton
+                title={copy.createAccount}
+                buttonStyle="dark"
+                onClick={startSignup}
+              />
+              <PrimaryGradientButton title={copy.signIn} onClick={signIn} />
             </div>
           </>
         )
@@ -457,24 +461,26 @@ function SplitLanding({
       }
       case "paid":
         return (
-          <>
+          <div className={paid.page}>
             <PaidPill label={paidTitle(split, state.share)} mine />
-            <h1 className={paid.heading}>{requestCopy.payPrivately}</h1>
-            <PrivatePaymentCard
-              fromLabel={requestCopy.from}
-              toLabel={requestCopy.to}
-              caption={requestCopy.privatePayment}
-              note={requestCopy.onlyYouSee}
-            />
+            <div className={paid.lead}>
+              <h1 className={paid.heading}>{requestCopy.payPrivately}</h1>
+              <PrivatePaymentCard
+                fromLabel={requestCopy.from}
+                toLabel={requestCopy.to}
+                caption={requestCopy.privatePayment}
+                note={requestCopy.onlyYouSee}
+              />
+            </div>
             {accountFoot && <div className={paid.foot}>{accountFoot}</div>}
-          </>
+          </div>
         )
     }
   }
 
   const crypto = state.step === "route" ? state.crypto : undefined
   return (
-    <InvitationChrome page={page}>
+    <InvitationChrome top page={page}>
       <div
         className={`ww-invite__content ww-invite__content--landing ww-invite__content--pay ${styles.page}`}
         data-testid="split-landing"
