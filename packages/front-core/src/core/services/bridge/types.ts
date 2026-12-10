@@ -378,6 +378,13 @@ export interface WithdrawalRecord {
    */
   phaseEnteredAt?: number
 
+  /**
+   * ms epoch when the tracker first read the burn unspent on L1 in `finalizing_l1`, so its release
+   * came after. The bell shows a rebuilt withdrawal live in that phase only once it is set. A reorg
+   * clears it.
+   */
+  unspentAt?: number
+
   /** ms epoch when the burn was first seen mined: when its shares left the balance. A rebuilt burn's `startTime` is its block's time. */
   minedAt?: number
 
