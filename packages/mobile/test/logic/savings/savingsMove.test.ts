@@ -7,6 +7,8 @@ import {
   doneRows,
   doneWords,
   feeNote,
+  heldFigure,
+  maxOffered,
   maxText,
   moveAsk,
   moveFailure,
@@ -17,6 +19,7 @@ import {
   quoteSource,
   problemWords,
   shownQuote,
+  sourceQuote,
   vaultChoices,
   reviewable,
   reviewHead,
@@ -117,6 +120,71 @@ test("the amount step shows another vault's quote only until the picked one's is
   assert.equal(shownQuote("steak", undefined, IN), undefined)
 })
 
+test("moving in, a change of vault keeps the Wallet's figures while the vault is priced", () => {
+  const steak = { ...IN, vault: { id: "steak" }, choices: ["sky", "steak"] }
+  const source = sourceQuote("in", "steak", undefined, IN)
+  assert.equal(source, IN)
+  assert.equal(
+    availableText("in", heldFigure("in", "steak", source, LINES)),
+    "Available in Wallet: $4,820.15",
+  )
+  assert.equal(maxText(source), "4819.31")
+  // The new vault's quote then names the same Wallet.
+  assert.equal(sourceQuote("in", "steak", steak, IN), steak)
+  assert.equal(
+    availableText("in", heldFigure("in", "steak", steak, LINES)),
+    "Available in Wallet: $4,820.15",
+  )
+  // A quote the page turned the other way holds nothing for a move in, nor does its reply.
+  assert.equal(sourceQuote("in", "steak", undefined, OUT), undefined)
+  assert.equal(sourceQuote("in", "steak", OUT, OUT), undefined)
+  assert.equal(maxOffered(undefined, heldFigure("in", "steak", undefined, LINES)), false)
+})
+
+test("moving out, a change of vault shows its worth at once, from its Savings line", () => {
+  const lines = [
+    { id: "sky", balance: usd(7800), terms: [] },
+    { id: "steak", balance: usd(3606.8), terms: [] },
+  ] as never
+  // Sky's last quote is no source for Steakhouse, whose line stands until its quote comes.
+  const source = sourceQuote("out", "steak", undefined, OUT)
+  assert.equal(source, undefined)
+  assert.equal(
+    availableText("out", heldFigure("out", "steak", source, lines)),
+    "Available: $3,606.80",
+  )
+  assert.equal(maxText(source), undefined)
+  // Its quote then shows the same figure, and MAX's.
+  const steak = { ...OUT, vault: { id: "steak" }, available: usd(3606.8), max: usd(3606.8) }
+  assert.equal(
+    availableText("out", heldFigure("out", "steak", steak, lines)),
+    "Available: $3,606.80",
+  )
+  assert.equal(maxText(sourceQuote("out", "steak", steak, OUT)), "3606.80")
+  // Back on Sky, its last quote holds again, as it does before the page picks a vault.
+  assert.equal(sourceQuote("out", "sky", undefined, OUT), OUT)
+  assert.equal(sourceQuote("out", undefined, undefined, OUT), OUT)
+  // Before the page picks a vault, no line stands for it.
+  assert.equal(heldFigure("out", undefined, undefined, lines), undefined)
+})
+
+test("Max shows once the page says what it moves, or while an unquoted vault holds money", () => {
+  const cases: [
+    string,
+    SavingsMoveQuote | undefined,
+    ReturnType<typeof usd> | undefined,
+    boolean,
+  ][] = [
+    ["a quote with its max", IN, IN.available, true],
+    ["a quote with no max", { ...OUT, max: undefined }, OUT.available, false],
+    ["an unquoted vault's Savings line", undefined, usd(3606.8), true],
+    ["an unquoted vault that holds nothing", undefined, usd(0), false],
+    ["nothing known yet", undefined, undefined, false],
+  ]
+  for (const [name, source, held, offered] of cases)
+    assert.equal(maxOffered(source, held), offered, name)
+})
+
 test("the amount step names the vault: what it earns moving in, where it comes from moving out", () => {
   assert.deepEqual(amountHead("in", IN, LINES), {
     title: "Add to Savings",
@@ -131,8 +199,8 @@ test("the amount step names the vault: what it earns moving in, where it comes f
     subtitle: "From Sky Savings Rate",
   })
   assert.deepEqual(amountHead("in", undefined), { title: "Add to Savings" })
-  assert.equal(availableText("in", IN), "Available in Wallet: $4,820.15")
-  assert.equal(availableText("out", OUT), "Available: $7,800.00")
+  assert.equal(availableText("in", IN.available), "Available in Wallet: $4,820.15")
+  assert.equal(availableText("out", OUT.available), "Available: $7,800.00")
   assert.equal(maxText(IN), "4819.31")
 })
 
