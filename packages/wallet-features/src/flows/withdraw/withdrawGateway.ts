@@ -97,6 +97,21 @@ export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "deci
   gasOut?: bigint
 }
 
+/**
+ * What a burn pays before its payout. A routed leg names its own fee and relayer tip, and an
+ * executor route pays no withdrawal relayer. Any other burn pays `executorFee` and the relayer.
+ */
+export function burnCharges(
+  leg: { record: Partial<WithdrawalRecord> } | undefined,
+  executorFee: bigint,
+): { withdrawalFee: bigint; relayerTip: bigint } {
+  const { withdrawalFee, relayerTip } = leg?.record ?? {}
+  return {
+    withdrawalFee: withdrawalFee === undefined ? executorFee : BigInt(withdrawalFee),
+    relayerTip: relayerTip === undefined ? WITHDRAW_RELAYER_TIP : BigInt(relayerTip),
+  }
+}
+
 /** The live deployment's withdrawal coordinates and the executor a `payout` burn pays, stamped on its new record. */
 export async function currentDeployment(
   tuple: OxideEnvTuple,
