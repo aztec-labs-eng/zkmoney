@@ -96,7 +96,10 @@ export interface TransferScan {
    * never comes.
    */
   refresh(): Promise<void>
-  /** The balances alone at a fresh anchor; a full pass while the scan is not live. */
+  /**
+   * The balances alone at a fresh anchor; a full pass while the scan is not live. A failed read
+   * wakes a full pass and returns without waiting for it.
+   */
   refreshBalance(): Promise<void>
   dispose(): void
 }
@@ -217,7 +220,8 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       if (!built) return
       if (!live()) return built.wake()
       const read = await bestEffort("balance.unread", built.readBalance())
-      if (read === undefined) await built.wake()
+      // The full pass may queue behind the same hung read: its caller goes on without it.
+      if (read === undefined) void built.wake()
     },
     dispose() {
       disposed = true

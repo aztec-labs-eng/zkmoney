@@ -342,7 +342,7 @@ describe("the account's scan: balances and boot milestones", () => {
     h.source.readBalanceSnapshot.mockRejectedValueOnce(new Error("PXE anchor changed"))
     await h.refreshBalance()
     expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(1)
-    expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(h.source.readSnapshot).toHaveBeenCalledTimes(2))
     h.stop()
   })
 
