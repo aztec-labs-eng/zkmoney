@@ -33,7 +33,7 @@ import {
 import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
 import { logger } from "../utils/logger"
 
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
@@ -289,7 +289,7 @@ async function deriveCandidate(
           forwardingTable: EthAddress.fromString(deployment.forwardingTable),
           rollupVersion: deployment.rollupVersion,
         })
-      : computeAccountSIPAAddress(common)
+      : computeSIPAAddress(common)
   ).toString() as Address
   return {
     deployment,

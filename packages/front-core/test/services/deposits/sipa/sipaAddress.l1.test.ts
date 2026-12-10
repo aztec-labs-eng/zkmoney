@@ -3,7 +3,7 @@
  * Legacy SIPA parity for the ERC-1167 clone derivation, intent shape. Deploys the legacy SIPAFactory and its
  * DepositSIPA implementation (the end-to-end fixture's bytecode) on an L1 sim of its own, and asserts three
  * derivations agree for two intents, a deposit-shaped `intentHash` and a registration commitment
- * (`keccak256(registrationData)`): the offline `computeSIPAAddress`, an independent viem CREATE2 over the OZ 5.6.1
+ * (`keccak256(registrationData)`): the offline `computeLegacySIPAAddress`, an independent viem CREATE2 over the OZ 5.6.1
  * clone init code, and the factory's own `predictSIPA`.
  */
 
@@ -29,7 +29,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deployContract, deployMockLegacyDepositPool } from "@obsidion/l1-contracts/deploy/index.js"
 import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { startL1Sim } from "@obsidion/l1-sim"
-import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 import {
   encodeRegistrationData,
   registrationCommitment,
@@ -142,7 +142,7 @@ afterAll(async () => {
 
 /** The address each derivation gives for one intent: offline, independent viem CREATE2, the factory's own. */
 async function derivations(intentHash: Buffer, resweepable: boolean) {
-  const offline = computeSIPAAddress({
+  const offline = computeLegacySIPAAddress({
     sipaFactory: EthAddress.fromString(registry),
     implementation: EthAddress.fromString(implementation),
     intentHash,

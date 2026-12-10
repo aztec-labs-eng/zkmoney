@@ -8,8 +8,8 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { WalletError } from "../../../engine/errors"
 
-import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import {
   computeStealthRecipientHash,
@@ -124,7 +124,7 @@ export async function deriveRefundableSipaSources(args: {
         deriveRecoveryCommitment(secret, EthAddress.fromString(args.recoveryAccount!))
       const sipaAddress = (
         !accountProtocol
-          ? computeSIPAAddress({
+          ? computeLegacySIPAAddress({
               ...common,
               rollupVersion: BigInt(rollupVersion),
               recoveryAddress: deriveRecoveryAddress(args.stealthPublicKey, secret),
@@ -136,7 +136,7 @@ export async function deriveRefundableSipaSources(args: {
               rollupVersion: BigInt(rollupVersion),
               forwardingTable: EthAddress.fromString(forwardingTable!),
             })
-          : computeAccountSIPAAddress({ ...common, recoveryCommitment: recoveryCommitment() })
+          : computeSIPAAddress({ ...common, recoveryCommitment: recoveryCommitment() })
       ).toString()
       if (seen.has(sipaAddress.toLowerCase())) continue
       seen.add(sipaAddress.toLowerCase())

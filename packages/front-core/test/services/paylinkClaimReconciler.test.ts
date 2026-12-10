@@ -185,7 +185,7 @@ describe("markPaylinkMigrated", () => {
   })
 })
 
-// A reorg demote, as `sweepLinks` applies it, landing while another pass is mid-read.
+// A reorg demote, as `sweepLinks` applies it.
 const unclaim = async (storage: ReturnType<typeof makeStorage>) => {
   const link = (await storage.paylinks.byHash("0xrow"))!
   await storage.paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })

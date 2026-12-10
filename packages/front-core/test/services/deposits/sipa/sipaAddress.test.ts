@@ -23,7 +23,7 @@ import {
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
-import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 
 const INPUTS = {
   sipaFactory: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),
@@ -62,7 +62,7 @@ function abiEncodedArgs(inputs: typeof INPUTS): Hex {
   ])
 }
 
-describe("computeSIPAAddress (ERC-1167 clone)", () => {
+describe("computeLegacySIPAAddress (ERC-1167 clone)", () => {
   it("matches an independent viem CREATE2 over the clone init code (deployer = SIPAFactory, salt = 0)", () => {
     const expected = getContractAddress({
       opcode: "CREATE2",
@@ -70,26 +70,26 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
       salt: `0x${"00".repeat(32)}`,
       bytecode: cloneInitCode(INPUTS.implementation, abiEncodedArgs(INPUTS)),
     })
-    expect(computeSIPAAddress(INPUTS).toString()).toBe(expected.toLowerCase())
+    expect(computeLegacySIPAAddress(INPUTS).toString()).toBe(expected.toLowerCase())
   })
 
   it("is sensitive to the implementation and every immutable arg", () => {
-    const base = computeSIPAAddress(INPUTS).toString()
+    const base = computeLegacySIPAAddress(INPUTS).toString()
     expect(
-      computeSIPAAddress({
+      computeLegacySIPAAddress({
         ...INPUTS,
         implementation: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
     ).not.toBe(base)
-    expect(computeSIPAAddress({ ...INPUTS, intentHash: Buffer.alloc(32, 1) }).toString()).not.toBe(
-      base,
-    )
-    expect(computeSIPAAddress({ ...INPUTS, resweepable: true }).toString()).not.toBe(base)
     expect(
-      computeSIPAAddress({ ...INPUTS, rollupVersion: INPUTS.rollupVersion + 1n }).toString(),
+      computeLegacySIPAAddress({ ...INPUTS, intentHash: Buffer.alloc(32, 1) }).toString(),
+    ).not.toBe(base)
+    expect(computeLegacySIPAAddress({ ...INPUTS, resweepable: true }).toString()).not.toBe(base)
+    expect(
+      computeLegacySIPAAddress({ ...INPUTS, rollupVersion: INPUTS.rollupVersion + 1n }).toString(),
     ).not.toBe(base)
     expect(
-      computeSIPAAddress({
+      computeLegacySIPAAddress({
         ...INPUTS,
         sipaFactory: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
@@ -119,10 +119,10 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
     const generationA = EthAddress.fromString("0x7969c5ed335650692bc04293b07f5bf2e7a673c0")
     const generationC = EthAddress.fromString("0x02df3a3f960393f5b349e40a599feda91a7cc1a7")
 
-    expect(computeSIPAAddress({ ...rolled, implementation: generationA }).toString()).toBe(
+    expect(computeLegacySIPAAddress({ ...rolled, implementation: generationA }).toString()).toBe(
       "0x18910ce5ac36eb3a6e65a9605ac2602fdc879bc1",
     )
-    expect(computeSIPAAddress({ ...rolled, implementation: generationC }).toString()).toBe(
+    expect(computeLegacySIPAAddress({ ...rolled, implementation: generationC }).toString()).toBe(
       "0x8c9c6e8134ce978f753dc22597b8bd80f11fb498",
     )
   })
@@ -164,6 +164,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       inputs.rollupVersion,
       inputs.resweepable,
     )
-    expect(computeSIPAAddress(inputs).toString()).toBe(onChain.toLowerCase())
+    expect(computeLegacySIPAAddress(inputs).toString()).toBe(onChain.toLowerCase())
   }, 60_000)
 })
