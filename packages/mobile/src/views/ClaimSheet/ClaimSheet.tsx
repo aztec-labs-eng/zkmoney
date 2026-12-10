@@ -12,7 +12,7 @@ import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
-import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { claimStep, type ClaimStep, type LinkSignUpStep } from "../../logic/links/claimSheet"
 import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
@@ -124,6 +124,44 @@ function splitRows({ tag, network, balance }: LinkSplit): DetailItem[] {
   ]
 }
 
+/**
+ * Create account from the paylink: how the link pays for the @tag, the balance after, and the
+ * button. Beside Log in on a phone that remembers an account, it is the secondary action.
+ */
+function SignUpOffer({
+  step,
+  onSignUp,
+  buttonStyle,
+}: {
+  step: LinkSignUpStep
+  onSignUp: ((offer: LinkSignUpOffer, split?: LinkSplit) => void) | undefined
+  buttonStyle?: "secondary"
+}) {
+  return (
+    <>
+      <NoteLine
+        icon="info"
+        label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp[step.offer]}
+      />
+      {step.split && (
+        <NoteLine
+          icon="check"
+          label={fill(copy.signUp.receive, {
+            amount: exactDollars(step.split.balance.atomic, step.split.balance.decimals),
+          })}
+        />
+      )}
+      <Debug text={`sign-up: ${step.offer}${step.why ? ` (${step.why})` : ""}`} />
+      <Button
+        {...(buttonStyle && { buttonStyle })}
+        title={copy.signUp.button}
+        isDisabled={!onSignUp}
+        onPress={() => onSignUp?.(step.offer, step.split)}
+      />
+    </>
+  )
+}
+
 function Body({
   step,
   amount,
@@ -215,28 +253,7 @@ function Body({
         </>
       )
     case "signUp":
-      return (
-        <>
-          <NoteLine
-            icon="info"
-            label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp[step.offer]}
-          />
-          {step.split && (
-            <NoteLine
-              icon="check"
-              label={fill(copy.signUp.receive, {
-                amount: exactDollars(step.split.balance.atomic, step.split.balance.decimals),
-              })}
-            />
-          )}
-          <Debug text={`sign-up: ${step.offer}${step.why ? ` (${step.why})` : ""}`} />
-          <Button
-            title={copy.signUp.button}
-            isDisabled={!onSignUp}
-            onPress={() => onSignUp?.(step.offer, step.split)}
-          />
-        </>
-      )
+      return <SignUpOffer step={step} onSignUp={onSignUp} />
     case "signUpUnread":
       return (
         <>
@@ -245,6 +262,21 @@ function Body({
         </>
       )
     case "logIn":
+      return (
+        <>
+          {signedOutLink({
+            step,
+            copy,
+            remembered: remembered ?? "",
+            signingIn,
+            openInBrowser,
+            onLogIn,
+          })}
+          {step.signUp && (
+            <SignUpOffer step={step.signUp} onSignUp={onSignUp} buttonStyle="secondary" />
+          )}
+        </>
+      )
     case "noAccount":
       return signedOutLink({
         step,

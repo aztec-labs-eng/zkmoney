@@ -24,19 +24,32 @@ export type ClaimStep =
    * since the page runs one at a time.
    */
   | { kind: "ready"; waitsForLast: boolean }
-  | SignedOutStep
   /**
-   * No account on the phone: Create account. `offer` is how the link pays for the @tag: its golden
-   * ticket, which pays for any free tag, or the drawn tag's own price, with `split` once priced.
-   * With `none` the account is the app's own sign-up, and the link is claimed to it after. `why` is
-   * why no ticket applies, for a development build's debug line.
+   * The phone remembers an account: Log in as it. `signUp` is the paylink's sign-up, which Create
+   * account starts beside it, once the page has read how the link pays for the @tag.
    */
-  | { kind: "signUp"; offer: LinkSignUpOffer; split?: LinkSplit; why?: string }
+  | { kind: "logIn"; signUp?: LinkSignUpStep }
+  | Exclude<SignedOutStep, { kind: "logIn" }>
+  /** No account on the phone: Create account. */
+  | LinkSignUpStep
   /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
   | { kind: "signUpUnread" }
   | { kind: "claiming"; beat: SheetBeat }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
+
+/**
+ * Create account from the paylink. `offer` is how the link pays for the @tag: its golden ticket,
+ * which pays for any free tag, or the drawn tag's own price, with `split` once priced. With `none`
+ * the account is the app's own sign-up, and the link is claimed to it after. `why` is why no ticket
+ * applies, for a development build's debug line.
+ */
+export interface LinkSignUpStep {
+  kind: "signUp"
+  offer: LinkSignUpOffer
+  split?: LinkSplit
+  why?: string
+}
 
 export interface ClaimContext {
   /** The account's payment: the claim's beat while it runs. */
@@ -92,7 +105,10 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   const signedOut = signedOutStep(view, context.remembered)
   if (signedOut?.kind === "noAccount") return signUpStep(view.signUp)
-  if (signedOut) return signedOut
+  if (signedOut) {
+    const signUp = signUpStep(view.signUp)
+    return { kind: "logIn", ...(signUp.kind === "signUp" && { signUp }) }
+  }
   if (view.noteMissed) return { kind: "unread" }
   if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }
   if (view.opensAt !== undefined) return { kind: "waiting", opensAt: view.opensAt }

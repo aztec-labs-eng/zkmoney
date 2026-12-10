@@ -55,7 +55,12 @@ test("places the paylink the page shows at the claim sheet's step", () => {
       { remembered: false },
       { kind: "signUpUnread" },
     ],
-    [{ ...OPEN, signedIn: false, signUp: { offer: "ticket" } }, {}, { kind: "logIn" }],
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "ticket" } },
+      {},
+      { kind: "logIn", signUp: { kind: "signUp", offer: "ticket" } },
+    ],
+    [{ ...OPEN, signedIn: false, signUp: { offer: "unread" } }, {}, { kind: "logIn" }],
     [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
     [SHUT, {}, { kind: "checking" }],
     [OPEN, {}, { kind: "ready", waitsForLast: false }],
