@@ -61,6 +61,7 @@ import {
 import type { SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldSymbol,
+  moveRecoverySymbol,
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
@@ -104,9 +105,10 @@ export function SwapExitModal({
       record?: WithdrawalRecord
       /**
        * A stalled Savings move: `run` once its release funded the escrow, which goes on to the
-       * move's destination; recovery sends the escrow's DAI back to L1.
+       * move's destination; recovery sends what its burn released back to L1. `shareSymbol`: the
+       * moved holding's share token, once read.
        */
-      move: { record: MoveRecord; run: boolean }
+      move: { record: MoveRecord; run: boolean; shareSymbol?: string }
     }
 )) {
   const analytics = useAnalytics()
@@ -125,7 +127,11 @@ export function SwapExitModal({
   const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
-  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
+  const held = moved
+    ? moveRecoverySymbol(moved, move?.shareSymbol)
+    : swap && escrow
+    ? escrowHeldSymbol(swap, escrow)
+    : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -290,7 +296,7 @@ export function SwapExitModal({
               {move
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
-                  : exitCopy.moveRecover
+                  : fmt(exitCopy.moveRecover, { symbol: held })
                 : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
             </p>
 

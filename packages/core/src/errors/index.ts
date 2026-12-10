@@ -347,7 +347,10 @@ export type ErrorCode =
   | "withdraw.enclaveUnreachable"
   /** L1 did not answer whether a withdrawal was released. */
   | "withdraw.releaseUnread"
-  /** A finalization this wallet sent reverted, and no release shows; `data.hash` names it. */
+  /**
+   * A finalization this wallet sent reverted, or its gas estimate did, and no release shows;
+   * `data.hash` names one that was sent.
+   */
   | "withdraw.finalizeReverted"
   /** No portal on this network releases the withdrawal; `detail` names the record. */
   | "withdraw.finalizeUnavailable"

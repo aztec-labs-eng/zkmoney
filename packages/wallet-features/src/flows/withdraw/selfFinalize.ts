@@ -19,7 +19,7 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex, PublicClient } from "viem"
+import { BaseError, ExecutionRevertedError, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -162,16 +162,22 @@ export async function selfFinalizeWithdrawal(
     throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
   }
 
-  const hash = await deps.channel.sendTransaction(call.to, call.data)
-  if (!(await deps.channel.waitForReceipt(hash))) {
-    // A relayer that released it while this transaction was in flight is the likely revert.
-    if (
-      await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId))
-    ) {
-      throw new WalletError("withdraw.alreadyReleased", call.withdrawalId)
-    }
-    throw new WalletError("withdraw.finalizeReverted", undefined, { data: { hash } })
+  // A relayer that released it first is the likely revert, else what the release runs refused.
+  const reverted = async (hash?: Hex) =>
+    (await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId)))
+      ? new WalletError("withdraw.alreadyReleased", call.withdrawalId)
+      : new WalletError("withdraw.finalizeReverted", undefined, hash ? { data: { hash } } : {})
+  let hash: Hex
+  try {
+    hash = await deps.channel.sendTransaction(call.to, call.data)
+  } catch (err) {
+    // The gas estimate runs the release, so one that reverts fails here, before anything is sent.
+    // Its error carries the calldata, which the sheet's detail would show, so it is not kept.
+    if (!(err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)))
+      throw err
+    throw await reverted()
   }
+  if (!(await deps.channel.waitForReceipt(hash))) throw await reverted(hash)
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
   // to see the release on chain. Read the phase and the epoch back rather than echoing the
   // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and

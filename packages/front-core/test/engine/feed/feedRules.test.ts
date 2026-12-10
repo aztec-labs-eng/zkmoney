@@ -608,7 +608,7 @@ describe("notification target -> bridge row", () => {
 })
 
 describe("moveExitOffer", () => {
-  const burned = { phase: "burned" } as const
+  const burned = { phase: "burned", rail: "skyEscrow" } as const
   const both = { recoverable: true, runnable: true }
   const recoverOnly = { recoverable: true, runnable: false }
   const neither = { recoverable: false, runnable: false }
@@ -624,6 +624,14 @@ describe("moveExitOffer", () => {
     expect(moveExitOffer(item(pending, proven), both, 1)).toBeNull()
     expect(moveExitOffer(item(dropped), recoverOnly, later)).toBe("recover")
     expect(moveExitOffer(item(dropped), neither, later)).toBeNull()
+    // A Sky escrow holds nothing to recover until the release; a vault move's recovery is the release.
+    expect(moveExitOffer(item(dropped, proven), both, later)).toBe("finalize")
+    const vaultMove = {
+      state: dropped,
+      move: { ...burned, rail: "executor" },
+      burn: proven,
+    } as const
+    expect(moveExitOffer(vaultMove, recoverOnly, later)).toBe("recover")
   })
 
   it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {
@@ -635,13 +643,13 @@ describe("moveExitOffer", () => {
     // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
     const runOnly = { recoverable: false, runnable: true }
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
-    const ran = { phase: "released" } as const
+    const ran = { ...burned, phase: "released" } as const
     expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
   })
 
   it("offers no exit for a retired version's move, as that version offered none", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const migrated = { phase: "migrated", releasedAt: 0 } as const
+    const migrated = { ...burned, phase: "migrated", releasedAt: 0 } as const
     expect(moveExitOffer({ state: { kind: "done" }, move: migrated }, both, later)).toBeNull()
   })
 })

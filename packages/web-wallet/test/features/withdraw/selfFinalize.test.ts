@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
-import type { Address, Hex } from "viem"
+import { createPublicClient, custom, type Address, type Hex } from "viem"
 import {
   createClock,
   memoryBackend,
@@ -72,6 +72,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
+const { injectedWalletChannel } = await import("../../../src/session/l1ExitChannels")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -179,6 +180,41 @@ describe("selfFinalizeWithdrawal", () => {
     })
     expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
+
+  it.each([
+    [false, "withdraw.finalizeReverted"],
+    [true, "withdraw.alreadyReleased"],
+  ] as const)(
+    "words a release whose gas estimate reverts as a revert, released since: %s",
+    async (released, code) => {
+      // The node runs the release to estimate it, so a vault that refuses its route fails here.
+      const l1 = createPublicClient({
+        transport: custom(
+          {
+            request: async ({ method }) => {
+              if (method === "eth_getBlockByNumber") return { number: "0x1", gasLimit: "0x1c9c380" }
+              throw { code: 3, message: "execution reverted", data: "0xd93c0665" }
+            },
+          },
+          { retryCount: 0 },
+        ),
+      })
+      l1Clients.getL1Clients.mockResolvedValue({
+        walletClient: { sendTransaction: vi.fn(async () => L1_TX) },
+        account: WALLET,
+        chain: { id: 31337 },
+      })
+      const estimating = await injectedWalletChannel({ l1ChainId: 31337 } as never, {
+        pace,
+        wagmi: {} as never,
+        readClient: l1,
+      })
+      let reads = 0
+      const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: estimating }
+      await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
+      expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
+    },
+  )
 
   it("keeps the revert wording when the post-revert read fails", async () => {
     channel.waitForReceipt.mockResolvedValue(false)

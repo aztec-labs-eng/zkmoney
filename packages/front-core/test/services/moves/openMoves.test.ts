@@ -11,7 +11,8 @@ import {
 } from "../../../src/core/services/moves/openMoves"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
-import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
+import { moveExitOffer } from "../../../src/engine/feed/feedRules"
+import { RELAYER_MAX_PENDING_AGE_MS, selectMoveState } from "../../../src/engine/moves/moveState"
 import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
@@ -337,8 +338,23 @@ describe("openMoves", () => {
       async (direction) => {
         const world = await vaultWorld()
         const move = await moveOn(world, direction)
-        expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
-        world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+        const rails = world.ports.rails.get()
+        const rail = {
+          recoverable: selectMoveRecoverable(move, recoverableRails(rails)),
+          runnable: runnableRails(rails).has(move.rail),
+        }
+        expect(rail.recoverable).toBe(true)
+        // The sheet on the device that burned it: finalize while the relayer may still release it,
+        // then the recovery, as the release that keeps reverting would revert a finalize too.
+        const burn = await world.withdrawals.get(move.withdrawalLocalId ?? "")
+        const offer = () => {
+          const now = world.clock.now
+          return moveExitOffer({ state: selectMoveState(move, burn, now), move, burn }, rail, now)
+        }
+        world.clock.now += RELAYER_MAX_PENDING_AGE_MS - 1
+        expect(offer()).toBe("finalize")
+        world.clock.now += 1
+        expect(offer()).toBe("recover")
 
         const txHash = await world.service.recover(move.id, TO)
         const recovered = await world.read(move.id)
