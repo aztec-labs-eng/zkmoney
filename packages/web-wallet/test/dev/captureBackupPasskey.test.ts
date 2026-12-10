@@ -56,9 +56,9 @@ function keysRead(keys: FixtureKeys): KeysRead {
 /** What the host passes in a capture: no saved record, its deps building, no new add allowed. */
 const HOST: Omit<BackupScreenInput, "keys"> = {
   saved: null,
+  operations: { records: [], loaded: true, failed: false },
   deps: "building",
   passkey: BACKUP_PASSKEY,
-  addable: false,
   laptop: false,
   busy: false,
   cancelled: false,

@@ -71,6 +71,11 @@ export interface ContractServiceOptions {
    * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
+  /**
+   * Reads the pinned Oxide tuple. When set, the service reads the tuple here and builds no manifest
+   * client of its own, so the caller's one fetch serves every reader.
+   */
+  oxideTuple?: () => Promise<OxideEnvTuple>
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   /** Every class id the reviewed artifact manifest holds under an artifact name, e.g. "PaylinkDirect". */
   listClassIds?: (artifactName: string) => Promise<string[]>
@@ -384,11 +389,15 @@ export type BackupKeyCreation = {
     transports: readonly string[] | undefined
     /** The `user.id` the passkey was created under; the one key that can relabel it later. */
     userHandle: Uint8Array
+    /** Undefined when the response carried no readable authenticator data. */
+    backupEligible?: boolean
   }
   /** The slot the envelope must record; a later read evaluates the same salt. */
   slot: PrfSlot
   prfOutput: Uint8Array
   securityKey: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /**
@@ -620,7 +629,7 @@ export type { LocalConfig } from "../constants/index.js"
 export { ProvingStage, type OriginalFlowKind, type TxKind } from "./proving.js"
 
 // ── Benchmark DTOs ───────────────────────────────────────────────────
-// Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
+// Time-performance benchmark schema (internal-docs/plans/2026-06-03-001). Pure data.
 export type {
   BenchmarkFlow,
   BenchmarkSampleStatus,

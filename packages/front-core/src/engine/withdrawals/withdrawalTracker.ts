@@ -50,7 +50,7 @@
  * `isSpent` path never silently stalls.
  */
 
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -70,6 +70,7 @@ import type {
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
 import {
+  droppedMayLand,
   isAtLeastProven,
   isPostMineNonTerminal,
   isTerminalPhase,
@@ -78,7 +79,6 @@ import {
   isFailedSubmission,
   trackSubmission,
 } from "../../core/services/transactions/trackSubmission"
-import { logger } from "../../utils/logger"
 import { makeLimiter } from "../../utils/makeLimiter"
 import type { Database, Write } from "../store/database"
 import type { Operations } from "../operations/operations"
@@ -101,11 +101,14 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
 export interface BurnTx {
   /** The finalization request of each withdrawal the tx makes. */
   finalizationRequests?: readonly Hex[]
+  /** When the tx can no longer be included, ms. */
+  expiresAtMs?: number
 }
 
 /**
  * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request; a new hash drops an older one.
+ * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
+ * hash drops an older one's.
  */
 async function stampRecord(
   store: Withdrawals,
@@ -127,6 +130,7 @@ async function stampRecord(
         phase: "submitting",
         l2TxHash: txHash as Hex,
         finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        expiresAtMs: tx?.expiresAtMs,
       },
     },
     w,
@@ -167,10 +171,15 @@ export function trackWithdrawalSubmission(
       own ? own.db.write((w) => stampIn(txHash, w, tx)) : stampIn(txHash, undefined, tx),
     /** The stamp inside the caller's transaction. */
     stampIn,
-    /** The record while the burn may still land, else null. */
-    async recover(node: Pick<AztecNode, "getTxReceipt">) {
-      if (!(await submission.survived(node))) return null
-      return (await store.get(localId)) ?? null
+    /**
+     * The record while the burn may still land, else null. A move's burn a node answered dropped
+     * may still land until its expiry: the tracker reads it again.
+     */
+    async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
+      const record = await store.get(localId)
+      const mayLand = (receipt: { status: TxStatus }) =>
+        !!record && droppedMayLand(record, receipt, now)
+      return record && (await submission.survived(node, mayLand)) ? record : null
     },
     stop: () => submission.stop(),
   }
@@ -340,6 +349,7 @@ export function withdrawalStepper(
       if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
+        if (droppedMayLand(record, receipt, now())) return
         await patch(record.localId, {
           phase: "failed",
           failure: {
@@ -352,31 +362,21 @@ export function withdrawalStepper(
     }
 
     if (!record.withdrawalId) {
-      let derivedId: Hex | undefined
-      try {
-        const [withdrawal] = await withdrawalIds(
-          node,
-          txHash,
-          AztecAddress.fromStringUnsafe(l2Token),
-        )
-        derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
-        // The sender may have lost its receipt after broadcast. Only an indexed burn and
-        // its receipt can advance that durable submitting record to mined.
-        if (withdrawal && record.phase === "submitting") {
-          const receipt = await node.getTxReceipt(txHash)
-          if (receipt.blockNumber === undefined) return
-          const mined = await store.apply(record.localId, {
-            type: "mined",
-            l2TxHash,
-            blockNumber: receipt.blockNumber,
-          })
-          record = mined ?? record
-        }
-      } catch (err) {
-        // Burn effect not yet indexed (or transient RPC) — retryable. Surface
-        // it, then defer the rest of the step to the next pass.
-        logger.warn(`[withdrawalTracker] withdrawalId derivation deferred for ${l2TxHash}:`, err)
-        return
+      // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
+      // the next pass.
+      const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
+      const derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
+      // The sender may have lost its receipt after broadcast. Only an indexed burn and
+      // its receipt can advance that durable submitting record to mined.
+      if (withdrawal && record.phase === "submitting") {
+        const receipt = await node.getTxReceipt(txHash)
+        if (receipt.blockNumber === undefined) return
+        const mined = await store.apply(record.localId, {
+          type: "mined",
+          l2TxHash,
+          blockNumber: receipt.blockNumber,
+        })
+        record = mined ?? record
       }
       if (!derivedId) return // no withdrawal log yet — defer
       record = await patch(l2TxHash, {
@@ -567,14 +567,17 @@ export function withdrawalStepper(
         .get()
         .records.filter(tracked)
         .map((record) =>
-          limit(async () => {
-            await backfillPhaseEnteredAt(record)
-            await step(record)
-          }).catch((err) => {
-            // Fail loud, stay non-terminal, retry next pass. A mined burn is
-            // never failed by a transient read error.
-            logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
-          }),
+          // Fail loud, stay non-terminal, retry next pass. A mined burn is
+          // never failed by a transient read error.
+          bestEffort(
+            "withdrawal.stepUnfinished",
+            limit(async () => {
+              await backfillPhaseEnteredAt(record)
+              await step(record)
+            }).catch((err: unknown) => {
+              throw new WalletError("withdrawal.stepUnfinished", record.l2TxHash, { cause: err })
+            }),
+          ),
         ),
     )
   }

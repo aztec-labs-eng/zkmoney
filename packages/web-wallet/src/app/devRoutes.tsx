@@ -11,16 +11,14 @@ import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Link, useLinkClickHandler, useParams } from "react-router-dom"
 import { useDemoMode } from "../dev/demoFlag"
-import { showReportableError } from "../errors/errorModal"
 import { useSession } from "../session/session"
 import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { SplitLandingScreen } from "../ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { onboardingMockLinks } from "./onboardingMockLinks"
-import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "home"
@@ -32,12 +30,10 @@ interface MockListing {
   error?: { context: string; text: string }
 }
 
-/** The chosen-name claim under this build's asks. */
-const claimName = claimChosenName(askRules)
-
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
 const PAY = "Pay a request"
+const SPLIT = "Pay a split"
 
 const DEPOSIT_MOCKS = {
   "landing-empty": { group: "Landing", about: "New address only, no saved wallets" },
@@ -63,6 +59,10 @@ const DEPOSIT_MOCKS = {
     about: "Creating, held by addresses still publishing",
   },
   "address": { group: "Deposit address", about: "Address and QR to copy" },
+  "address-withheld": {
+    group: "Deposit address",
+    about: "Withheld until its broadcast lands: a passkey that stores nothing",
+  },
   "address-waiting": { group: "Deposit address", about: "Copied, waiting for the deposit" },
   "address-read-error": {
     group: "Deposit address",
@@ -212,6 +212,7 @@ const PAY_MOCKS = {
     group: PAY,
     about: "The pay flow: network and coin, then the address or a wallet",
   },
+  "pay-ways": { group: PAY, about: "Names a bank account and Revolut: Other ways to pay" },
   "pay-unresolved": { group: PAY, about: "A payment may already be on its way: Pay again" },
   "pay-bridge-amount": { group: PAY, about: "Bridge amount: $26 from Base" },
   "pay-bridge-review": { group: PAY, about: "Review before approving" },
@@ -221,6 +222,11 @@ const PAY_MOCKS = {
   "pay-bridge-failed": { group: PAY, about: "The bridge didn't go through: Try again" },
   "pay-bridge-expired": { group: PAY, about: "Expired before it filled: Try again" },
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
+  "split": { group: SPLIT, about: "Same amounts, an open place, two paid (try ?tag=)" },
+  "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
+  "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
+  "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
+  "split-mine": { group: SPLIT, about: "Signed in, with a share in your name: Home pays it" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
@@ -260,9 +266,6 @@ const ONBOARDING_MOCKS = {
   "draft-activating": { group: BACKUP, about: "Activate's sheet while the account is made" },
   "claim": { group: CLAIM, about: "The claim" },
   "claiming": { group: CLAIM, about: "The claim running" },
-  "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },
-  "deposit-free": { group: CLAIM, about: "The same for an earned tag" },
-  "deposit-expired": { group: CLAIM, about: "Past the reservation deadline with no deposit" },
   "funded": { group: CLAIM, about: "The deposit arrived" },
 } satisfies Record<string, MockListing>
 
@@ -307,15 +310,33 @@ export function DevMock({
   const { page } = useSession()
   const error = name ? LISTS[area][name]?.error : undefined
   useOpened(
-    () => error && showReportableError(new WalletError("tx.failed", error.text), error.context),
+    () =>
+      error && page.platform.errors.report(new WalletError("tx.failed", error.text), error.context),
   )
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
-  return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
+  if (screens.split)
+    return (
+      <SplitLandingScreen
+        node={node}
+        chainIdentity={screens.split.chainIdentity}
+        seed={screens.split.seed}
+        account={!!screens.split.account}
+        reports={screens.split.reports}
+      />
+    )
+  return (
+    <RequestLandingScreen
+      node={node}
+      chainIdentity={chainIdentity}
+      start={screens.pay}
+      reports={screens.payReports}
+    />
+  )
 }
 
 /** A link to every mock of `area`. */

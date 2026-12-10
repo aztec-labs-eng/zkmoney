@@ -2,8 +2,6 @@
 // counts as unset): `BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview` rehearses the challenge the
 // deployed CDN applies in its viewer-request function (credential in the distribution's
 // KeyValueStore — see iac/modules/app-tier/modules/web-wallet).
-//
-// packages/web-faucet carries its own copy of the same primitive (independent Vercel project).
 import { createHash } from "node:crypto"
 import { PAY_PAGE_PATH } from "./socialPreview"
 import { STARTUP_IMAGE_PATH } from "./startupImages"
@@ -47,11 +45,11 @@ export function checkBasicAuth(
 
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money wallet"'
 
-// A shared link lands in a chat as /link#…, /request#… or /pay/<tag>; the crawler behind the card
+// A shared link lands in a chat as /link#…, /request#…, /split#… or /pay/<tag>; the crawler behind the card
 // fetches the path alone and cannot answer a challenge, as does a wallet app fetching the
 // WalletConnect icon. The link pages and both images are public to GET and HEAD, as on the CDN.
 // Exact paths: nothing under them, and /claim stays gated.
-const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request"])
+const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request", "/split"])
 
 // What a phone fetches without the login to add the wallet to its Home Screen.
 const HOME_SCREEN_PATHS = new Set([

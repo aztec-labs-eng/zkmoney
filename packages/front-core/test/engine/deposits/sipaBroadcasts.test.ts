@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   openDatabase,
   type Database,
@@ -10,9 +10,10 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { fixed } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import {
-  broadcastDeferredError,
+  broadcastDeferral,
   broadcastJob,
   sipaBroadcasts,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastTxState,
 } from "../../../src/engine/deposits/sipaBroadcasts"
@@ -23,6 +24,7 @@ import {
   type SipaDeposits,
 } from "../../../src/engine/deposits/sipaDeposits"
 import { memoryStore } from "../../../src/engine/store/store"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
 import { createOperations, type Operations } from "../../../src/engine/operations/operations"
 
 /** The chain the task reads: every tx the prover sent, and what became of it. */
@@ -40,25 +42,35 @@ class FakeChain {
 /** A prover that sends what it is asked, in order, unless a test holds or fails the next send. */
 class FakeProver implements BroadcastExecutor {
   readonly sent: string[] = []
-  readonly recorded: BroadcastJob[] = []
+  /** Each landing its owner recorded, with the hash the chain included when the task sent it. */
+  readonly recorded: (BroadcastJob & { txHash?: string })[] = []
   private count = 0
-  /** An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it. */
-  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error
+  /**
+   * An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it.
+   * A deferral sends nothing.
+   */
+  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error | BroadcastDeferral
   /** Owner writes still to fail. */
   failRecords = 0
+  /** Landings whose owner records cannot follow yet. */
+  deferRecords = 0
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
   constructor(
     private readonly chain: FakeChain,
-    private readonly saved: () => Promise<SipaDeposits>,
+    private readonly saved: (address: string) => Promise<string | undefined>,
   ) {}
   landed = async (job: BroadcastJob) => this.chain.landed.has(job.address)
-  onLanded = (job: BroadcastJob) => {
+  onLanded = async (job: BroadcastJob, txHash: string | undefined) => {
+    if (this.deferRecords > 0) {
+      this.deferRecords--
+      return broadcastDeferral(clock + 30_000)
+    }
     if (this.failRecords > 0) {
       this.failRecords--
       throw new Error("storage full")
     }
-    this.recorded.push(job)
+    this.recorded.push({ ...job, txHash })
   }
   send = async (job: BroadcastJob, attempt: { onTxHash: (txHash: string) => Promise<void> }) => {
     const txHash = `0x${job.address.slice(-4)}${++this.count}`
@@ -67,9 +79,9 @@ class FakeProver implements BroadcastExecutor {
     this.next = undefined
     if (next === "hang") return new Promise<string>(() => {})
     if (next instanceof Error) throw next
+    if (typeof next === "object") return next
     await attempt.onTxHash(txHash)
-    const reloaded = await this.saved()
-    this.hashDurable.push((await reloaded.get(job.address))?.broadcast?.txHash === txHash)
+    this.hashDurable.push((await this.saved(job.address)) === txHash)
     if (next === "hang-after-hash") return new Promise<string>(() => {})
     // The node holds it either way; only the wait for it failed.
     this.chain.txs.set(txHash, "pending")
@@ -106,12 +118,16 @@ afterEach(() => {
 const record = (operations: Operations, id: string) =>
   operations.view.get().records.find((r) => r.operationId === id)
 
-const open = (on: DatabaseBackend | Database = backend) =>
-  createSipaDeposits({
-    db: "write" in on ? on : openDatabase(on),
-    account: true,
-    now: () => Date.now(),
-  })
+const open = (db: Database): SipaDeposits =>
+  createSipaDeposits({ db, account: true, now: () => Date.now() })
+
+/** The hash a fresh page reads for the broadcast of `address`, from the database alone. */
+async function savedHash(address: string): Promise<string | undefined> {
+  const db = openDatabase(backend)
+  const operationId = (await open(db).get(address))?.broadcast?.operationId
+  if (!operationId) return undefined
+  return (await createOperations({ db, now: () => Date.now() }).get(operationId))?.txHash
+}
 
 /** The shared database, its records read a moment after the store opens. */
 const slowRecords = (): DatabaseBackend => ({
@@ -133,7 +149,8 @@ function page(
   const db = openDatabase(opts.backend ?? backend)
   const operations = createOperations({ db, now: () => Date.now() })
   const store = open(db)
-  const prover = new FakeProver(chain, async () => open())
+  const prover = new FakeProver(chain, savedHash)
+  const describeOperation = () => ({ flow: "deposit", summary: "Deposit address" })
   const broadcasts = sipaBroadcasts<object>({
     wallet: fixed("wallet", {}),
     db,
@@ -143,8 +160,7 @@ function page(
     txState: (_wallet, txHash) => chain.state(txHash),
     runExclusive: (attempt) => attempt(),
     busy: opts.busy,
-    describe: (job) =>
-      job.kind === "pool" ? undefined : { flow: "deposit", summary: "Deposit address" },
+    describe: describeOperation,
     now: () => clock,
   })
   const runtime = startRuntime([broadcasts.task], {
@@ -157,23 +173,48 @@ function page(
   })
   runtimes.push(runtime)
   const job = (n: number) => broadcastJob(store.view.get().records, address(n))
+  /** The Operation the job of address `n` runs as. */
+  const operation = (n: number) => {
+    const operationId = job(n)?.operationId
+    return operationId === undefined ? undefined : record(operations, operationId)
+  }
   const owe = (n: number, owed: OwedBroadcast = slot(n)) => {
     clock += 1
     return store.oweBroadcast(address(n), owed)
+  }
+  /** Another sender owes the broadcast of address `n` sent, its Operation holding `txHash`. */
+  const oweSent = async (n: number, txHash: string) => {
+    const operationId = `sent_${n}`
+    await store.ready
+    await loadRecords(operations.view)
+    await db.write(async (w) => {
+      const owed = { ...slot(n), operationId }
+      await store.apply(
+        address(n),
+        { type: "broadcastOwed", address: address(n), owed, at: clock },
+        w,
+      )
+      await operations.begin({ operationId, ...describeOperation(), resumable: true }, clock, w)
+      await operations.apply(operationId, { type: "sent", txHash }, w)
+    })
+    operations.release(operationId)
   }
   /** Runs the task until nothing new happens; the chain includes whatever was sent, if asked to. */
   const drain = async ({ mine = true } = {}) => {
     for (let i = 0; i < 30; i++) {
       const before = JSON.stringify(store.view.get().records)
       if (mine)
-        for (const r of store.view.get().records)
-          if (r.broadcast?.state === "sent") chain.include(r.broadcast.txHash!, r.sipaAddress)
+        for (const r of store.view.get().records) {
+          const { operationId } = r.broadcast ?? {}
+          const txHash = operationId && record(operations, operationId)?.txHash
+          if (r.broadcast?.state === "sent" && txHash) chain.include(txHash, r.sipaAddress)
+        }
       await runtime.wake(broadcasts.task)
       if (JSON.stringify(store.view.get().records) === before) return
     }
     throw new Error("the task did not settle")
   }
-  return { store, operations, prover, broadcasts, runtime, job, owe, drain }
+  return { store, operations, prover, broadcasts, runtime, job, operation, owe, oweSent, drain }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -218,14 +259,15 @@ describe("sipaBroadcasts", () => {
     first.prover.next = "hang-after-hash"
     void first.runtime.wake(first.broadcasts.task)
     await settle()
-    const txHash = first.job(1)!.txHash!
+    const txHash = first.operation(1)!.txHash!
     chain.include(txHash, address(1))
     first.runtime.stop()
 
     const next = page()
     await next.drain({ mine: false })
     expect(next.prover.sent).toEqual([])
-    expect(next.job(1)).toMatchObject({ state: "landed", txHash })
+    expect(next.job(1)?.state).toBe("landed")
+    expect(next.operation(1)).toMatchObject({ state: "settled", txHash })
   })
 
   it("sends nothing from a run aborted while it asks whether the broadcast landed", async () => {
@@ -271,13 +313,16 @@ describe("sipaBroadcasts", () => {
     expect(p.prover.sent).toEqual([address(1)])
     expect(p.prover.recorded.map((job) => job.address).sort()).toEqual([address(1), address(2)])
     expect(p.prover.recorded.every((job) => job.state !== "landed")).toBe(true)
+    const told = (n: number) => p.prover.recorded.find((job) => job.address === address(n))
+    expect(told(1)?.txHash).toBe(p.operation(1)!.txHash)
+    expect(told(2)?.txHash).toBeUndefined()
   })
 
   it("sends a dropped broadcast again after its backoff", async () => {
     const p = page()
     await p.owe(1)
     await p.runtime.wake(p.broadcasts.task)
-    chain.txs.set(p.job(1)!.txHash!, "dropped")
+    chain.txs.set(p.operation(1)!.txHash!, "dropped")
     await p.drain({ mine: false })
     expect(p.job(1)).toMatchObject({
       state: "queued",
@@ -295,7 +340,7 @@ describe("sipaBroadcasts", () => {
     const p = page()
     await p.owe(1)
     for (let i = 0; i < 3; i++) {
-      p.prover.next = broadcastDeferredError(clock + 60_000, "unlock")
+      p.prover.next = broadcastDeferral(clock + 60_000, "unlock")
       await p.drain()
       expect(p.job(1)).toMatchObject({ state: "queued", failures: 0, wait: "unlock" })
       clock += 60_000
@@ -322,7 +367,7 @@ describe("sipaBroadcasts", () => {
     expect(p.job(1)?.state).toBe("landed")
   })
 
-  it("starts nothing while the user's own transaction runs, and reports pool fills nowhere", async () => {
+  it("starts nothing while the user's own transaction runs, and runs a pool fill as an Operation too", async () => {
     let userBusy = true
     const p = page({ busy: () => userBusy })
     await p.owe(1, slot(1, { kind: "pool" }))
@@ -332,7 +377,7 @@ describe("sipaBroadcasts", () => {
     userBusy = false
     await p.drain()
     expect(p.prover.sent).toEqual([address(2), address(1)])
-    expect(p.job(1)?.operationId).toBeUndefined()
+    expect(p.operation(1)).toMatchObject({ state: "settled", resumable: true })
   })
 
   it("proves nothing before the first balance", async () => {
@@ -393,7 +438,7 @@ describe("sipaBroadcasts", () => {
     p.prover.next = "fail-after-hash"
     await p.runtime.wake(p.broadcasts.task)
     expect(p.job(1)).toMatchObject({ state: "sent", failures: 0 })
-    chain.include(p.job(1)!.txHash!, address(1))
+    chain.include(p.operation(1)!.txHash!, address(1))
     await p.drain({ mine: false })
     expect(p.prover.sent).toEqual([address(1)])
     expect(p.job(1)?.state).toBe("landed")
@@ -403,13 +448,15 @@ describe("sipaBroadcasts", () => {
     const p = page()
     const release = p.broadcasts.hold(address(1))
     // Saved before the node takes the tx: the node reads it as dropped until then.
-    await p.owe(1, slot(1, { txHash: "0xmine" }))
+    await p.oweSent(1, "0xmine")
     await p.drain({ mine: false })
-    expect(p.job(1)).toMatchObject({ state: "sent", txHash: "0xmine" })
+    expect(p.job(1)?.state).toBe("sent")
+    expect(p.operation(1)).toMatchObject({ state: "sent", txHash: "0xmine", resumable: true })
     chain.include("0xmine", address(1))
     release()
     await p.drain({ mine: false })
     expect(p.job(1)?.state).toBe("landed")
+    expect(p.operation(1)?.state).toBe("settled")
     expect(p.prover.sent).toEqual([])
   })
 
@@ -427,11 +474,29 @@ describe("sipaBroadcasts", () => {
     expect(p.prover.sent).toEqual([])
   })
 
+  it("keeps a landing open, and logs nothing, while its owner's records cannot follow it yet", async () => {
+    const p = page()
+    await p.owe(1)
+    chain.landed.add(address(1))
+    p.prover.deferRecords = 1
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+    await p.drain()
+    expect(p.job(1)).toMatchObject({ state: "queued", retryAt: clock + 5_000, failures: 0 })
+    expect(p.prover.recorded).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+    clock += 5_000
+    await p.drain()
+    expect(p.job(1)?.state).toBe("landed")
+    expect(p.prover.sent).toEqual([])
+  })
+
   it("tells the owner of a pool fill shown while the chain was being asked that it was shown", async () => {
     const p = page()
     await p.owe(1, slot(1, { kind: "pool" }))
     await p.runtime.wake(p.broadcasts.task)
-    const txHash = p.job(1)!.txHash!
+    const txHash = p.operation(1)!.txHash!
     chain.state = async () => {
       await p.store.apply(address(1), { type: "shown", at: clock })
       return "included"
@@ -440,7 +505,7 @@ describe("sipaBroadcasts", () => {
     expect(p.prover.recorded[0]).toMatchObject({ kind: "deposit", shownAt: clock, txHash })
   })
 
-  it("keeps a sent hash when the operation cannot record it", async () => {
+  it("fails an attempt whose hash its Operation cannot hold, before the node takes the tx", async () => {
     const p = page()
     await p.owe(1)
     const apply = p.operations.apply
@@ -449,8 +514,13 @@ describe("sipaBroadcasts", () => {
       return apply(id, event, w)
     }
     await p.runtime.wake(p.broadcasts.task)
-    expect(p.job(1)).toMatchObject({ state: "sent", failures: 0 })
+    expect(p.job(1)).toMatchObject({ state: "queued", failures: 1 })
+    expect(p.operation(1)?.state).toBe("local")
+    expect(chain.txs.size).toBe(0)
+    p.operations.apply = apply
+    clock += 30_000
     await p.drain()
-    expect(p.prover.sent).toEqual([address(1)])
+    expect(p.prover.sent).toEqual([address(1), address(1)])
+    expect(p.job(1)?.state).toBe("landed")
   })
 })

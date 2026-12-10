@@ -47,7 +47,8 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: PRICED,
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  requests: [],
+  operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
 })

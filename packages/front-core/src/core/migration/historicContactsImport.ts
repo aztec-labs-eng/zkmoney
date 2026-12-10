@@ -11,6 +11,8 @@ import { WalletError } from "../../engine/errors"
 export const HISTORIC_CONTACTS_IMPORTED_KEY = "@obsidion/historic-contacts/imported/v1"
 
 export interface HistoricContactsImportDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** The account's storage on the active rollup, where the marker lives. */
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: IStorageAdapter
@@ -34,7 +36,7 @@ export async function importHistoricContacts(
       throw new WalletError("account.changed", "the account changed during the import")
     }
     const added = await deps.contacts.importContacts(books.flat().filter(carriesOver))
-    await deps.storage.setItem(HISTORIC_CONTACTS_IMPORTED_KEY, String(Date.now()))
+    await deps.storage.setItem(HISTORIC_CONTACTS_IMPORTED_KEY, String(deps.now()))
     return added
   }
   return deps.holdSession ? deps.holdSession(writes) : writes()

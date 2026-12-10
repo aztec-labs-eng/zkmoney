@@ -1,9 +1,10 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
- * on-chain `Transfer.meta`, not XMTP.)
+ * to a contact, and signal back to the requester a decline, or a split share's payer's other way
+ * to pay. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
+ * Four entry points — `announce`, `signalDeclined`, `signalPaidAnotherWay`,
+ * `signalDepositAddress`. Each
  * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
@@ -14,7 +15,13 @@
  * adapter; tests use a hand-rolled fake.
  */
 
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import { toFailure } from "@obsidion/core/errors"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestDeclined,
+  buildPaymentRequestDepositAddress,
+  buildPaymentRequestPaidAnotherWay,
+} from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -40,6 +47,8 @@ export interface AnnounceRequestInput {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -49,20 +58,35 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** A split share's payer, back to the requester: the pay method they say they used. */
+export interface SignalPaidAnotherWayInput extends SignalDeclinedInput {
+  method: number
+}
+
+/** A split share's payer, back to the requester: the deposit address they were shown. */
+export interface SignalDepositAddressInput extends SignalDeclinedInput {
+  sipaAddress: string
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
-  async announce(input: AnnounceRequestInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequest({
-        requestId: input.requestId,
-        requesterTag: input.requesterTag,
-        amountAtomic: input.amountAtomic,
-        token: input.token,
-        networkId: input.networkId,
-        note: input.note,
-        expiresAt: input.expiresAt,
-      }),
+  /** Sends nothing once `signal` has fired: the request then fails `aborted`. */
+  async announce(input: AnnounceRequestInput, signal?: AbortSignal): Promise<BroadcastStatus> {
+    return this.send(
+      input.recipientXmtpAddress,
+      () =>
+        buildPaymentRequest({
+          requestId: input.requestId,
+          requesterTag: input.requesterTag,
+          amountAtomic: input.amountAtomic,
+          token: input.token,
+          networkId: input.networkId,
+          note: input.note,
+          expiresAt: input.expiresAt,
+          splitShare: input.splitShare,
+        }),
+      signal,
     )
   }
 
@@ -75,15 +99,39 @@ export class RequestBroadcaster {
     )
   }
 
+  async signalPaidAnotherWay(input: SignalPaidAnotherWayInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestPaidAnotherWay({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        method: input.method,
+      }),
+    )
+  }
+
+  async signalDepositAddress(input: SignalDepositAddressInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestDepositAddress({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        sipaAddress: input.sipaAddress,
+      }),
+    )
+  }
+
   /**
    * Shared pipeline: reachability check → build (may throw on malformed input)
    * → send. The `build` thunk is deferred so a builder throw surfaces as
-   * `failed`, not an escaping exception.
+   * `failed`, not an escaping exception. A `signal` that fired before the send
+   * stops it, as `aborted`, whatever the reachability check answered.
    */
   private async send(
     recipientXmtpAddress: string | null | undefined,
     build: () => Parameters<IXmtpSender["sendRequest"]>[1],
+    signal?: AbortSignal,
   ): Promise<BroadcastStatus> {
+    const aborted: BroadcastStatus = { status: "failed", failure: { code: "aborted" } }
+    if (signal?.aborted) return aborted
     const recipient = (recipientXmtpAddress ?? "").trim()
     if (recipient.length === 0) {
       return { status: "skipped", reason: "no-xmtp-address" }
@@ -93,8 +141,9 @@ export class RequestBroadcaster {
     try {
       reachability = await this.xmtp.canMessage([recipient])
     } catch (cause) {
-      return failedFrom(cause)
+      return signal?.aborted ? aborted : failedFrom(cause)
     }
+    if (signal?.aborted) return aborted
 
     if (!isReachable(reachability, recipient)) {
       return { status: "skipped", reason: "recipient-not-reachable" }
@@ -121,6 +170,5 @@ function isReachable(map: Record<string, boolean>, address: string): boolean {
 }
 
 function failedFrom(cause: unknown): BroadcastStatus {
-  const reason = cause instanceof Error ? cause.message : String(cause)
-  return { status: "failed", reason, cause }
+  return { status: "failed", failure: toFailure(cause, "request.undelivered") }
 }

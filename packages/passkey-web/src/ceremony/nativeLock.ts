@@ -4,10 +4,7 @@
  * `keptPasskeyApiFor()` reads the extension wrapper it kept aside while restoring.
  */
 
-import {
-  PASSKEY_NATIVE_LOCKS,
-  type PasskeyNativeLock,
-} from "../telemetry/passkeyTelemetryVocabulary.js"
+import { PASSKEY_NATIVE_LOCKS, type PasskeyNativeLock } from "@obsidion/core/passkeyTelemetry"
 
 /** The browser's own method prints `function NAME() { [native code] }`, whitespace aside. */
 export const NATIVE_PRINT_PATTERN = "^function NAME\\(\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$"
@@ -25,10 +22,10 @@ export const KEPT_PASSKEY_API_KEY = "__zkMoneyKeptPasskeyApi"
 export type NativeLockCall = "create" | "get"
 
 /**
- * Proton Pass's bridge message names, which its minified Chromium wrappers still print. A
- * restored wrapper carrying the name's marker is kept so the ceremony can route to it: Proton
- * falls through to the browser's own function whenever it cannot answer, which no other
- * measured extension does.
+ * Proton Pass's bridge message names, which its page-world wrappers print on Chromium and Firefox. A
+ * restored wrapper carrying the name's marker, or one 1Password's accessor filed, is kept so the
+ * ceremony can route to it: Proton falls through to the browser's own function whenever it cannot
+ * answer, which no other measured extension does.
  */
 export const KEPT_WRAPPER_MARKERS: Readonly<Record<NativeLockCall, string>> = {
   create: "PASSKEY_CREATE",
@@ -115,9 +112,16 @@ export function lockNativePasskeyApi(
             }
             proto = Object.getPrototypeOf(proto)
           }
-          // An accessor anywhere on the chain is another script's (1Password's) and stays.
+          // An accessor anywhere on the chain is another script's (1Password's) and stays. Until
+          // its settings load, 1Password's setter files an assigned wrapper under "_" + name.
           if (accessor) {
             record[name] = "skipped_accessor"
+            const filed = markers[name]
+              ? Object.getOwnPropertyDescriptor(container, "_" + name)
+              : undefined
+            const filedSource = filed && "value" in filed ? wrapperSource(filed.value) : null
+            if (filedSource !== null && new RegExp("\\b" + markers[name] + "\\b").test(filedSource))
+              kept[name] = filed!.value
             continue
           }
           const desc = own || inherited

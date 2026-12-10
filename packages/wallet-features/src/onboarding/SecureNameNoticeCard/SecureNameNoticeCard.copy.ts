@@ -14,6 +14,8 @@ export default {
       blocked: "This payment cannot fund @{tag}",
       renew: "Refresh your reservation",
       open: "Open your payment link",
+      // A past user whose paylink is not on this tab never saw it, so they verify again.
+      verify: "Verify your old zk.money wallet",
     },
     body: {
       claiming: "Claiming your payment and setting up your account.",
@@ -24,6 +26,8 @@ export default {
       blocked: "The renewed price is not one the payment covers. Check on the registration.",
       renew: "The reservation for @{tag} needs a fresh quote. Open it to renew.",
       open: "@{tag} is reserved{heldFor}. Open the payment link you were sent again to claim it and fund the tag.",
+      verify:
+        "@{tag} is reserved{heldFor}. Verify your old zk.money wallet again to claim your $10 and fund the tag.",
     },
   },
   recovery: {
@@ -53,11 +57,8 @@ export default {
     held: "Reserved until {date}, {time}.",
     free: "The tag is free.",
     title: {
-      stale: "Refresh your deposit",
-      paused: "Activation is paused",
       unpublished: "Activate account",
     },
-    stale: "The deposit amount needs a refresh. Open it to get the current amount.",
     unpublished: "{held}Your deposit address was not published. Check on it to try again.",
   },
   registerName: {

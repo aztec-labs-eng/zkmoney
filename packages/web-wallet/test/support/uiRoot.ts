@@ -7,8 +7,10 @@ import {
   createDialogLayers,
   DialogLayersContext,
   type DialogLayers,
-} from "../../src/ui/parts/dialogLayers"
+} from "../../src/app/dialogLayers"
+import { ErrorModalContext } from "../../src/errors/errorModal"
 import { testAnalytics } from "./analytics"
+import { testErrors } from "./errors"
 import { testDemo } from "./demo"
 
 /** Survives a suite that imports the wallet's modules afresh, as the page core does. */
@@ -23,9 +25,12 @@ function suiteUi(): { bootScreen: BootScreen; dialogs: DialogLayers } {
   return (holder[SUITE_UI] ??= { bootScreen: createBootScreen(), dialogs: createDialogLayers() })
 }
 
+/** The suite's dialog layers, which its page's passkey ceremonies report to. */
+export const testDialogs = (): DialogLayers => suiteUi().dialogs
+
 /**
- * A root whose trees render under the suite's boot screen, demo switch, dialog layers and analytics,
- * as the wallet entry's do, each wrapped by `wrap`.
+ * A root whose trees render under the suite's boot screen, demo switch, dialog layers, analytics and
+ * error modal, as the wallet entry's do, each wrapped by `wrap`.
  */
 export function uiRoot(
   container: Element | DocumentFragment,
@@ -45,7 +50,11 @@ export function uiRoot(
             createElement(
               AnalyticsContext.Provider,
               { value: testAnalytics() },
-              createElement(DialogLayersContext.Provider, { value: dialogs }, wrap(children)),
+              createElement(
+                ErrorModalContext.Provider,
+                { value: testErrors() },
+                createElement(DialogLayersContext.Provider, { value: dialogs }, wrap(children)),
+              ),
             ),
           ),
         ),

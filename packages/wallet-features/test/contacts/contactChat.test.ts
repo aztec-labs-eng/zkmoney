@@ -117,9 +117,9 @@ describe("chatMessageOf", () => {
 
   it("dates the bubble, times it, and signs its dollars", () => {
     const one = item({ memo: "lunch" })
-    expect(chatMessageOf(one)).toEqual({
+    expect(chatMessageOf(one, ts)).toEqual({
       id: "i1",
-      dateLabel: formatDateLabel(ts),
+      dateLabel: formatDateLabel(ts, ts),
       timeLabel: formatTimeLabel(ts),
       amount: `+${usdCents(money)}`,
       role: "sent-confirmed",
@@ -129,7 +129,7 @@ describe("chatMessageOf", () => {
   })
 
   it("shows a transfer's state in place of the time, and an amount still read as detecting", () => {
-    const message = chatMessageOf(item({ status: "needsRecovery", amount: "detecting" }))
+    const message = chatMessageOf(item({ status: "needsRecovery", amount: "detecting" }), ts)
     expect(message.timeLabel).toBe(copy.time.needsRecovery)
     expect(message.amount).toBe(copy.detecting)
   })

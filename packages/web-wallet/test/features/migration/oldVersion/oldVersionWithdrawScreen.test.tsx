@@ -38,7 +38,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
 vi.mock("../../../../src/ui/parts/screening", () => ({

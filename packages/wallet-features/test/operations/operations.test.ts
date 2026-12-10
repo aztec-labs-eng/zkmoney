@@ -168,7 +168,10 @@ describe("runOperation", () => {
         },
       )
       await expect(failed).rejects.toThrow(refusal)
-      expect(operationRecord("op-h")).toMatchObject({ state: "failed", error: refusal })
+      expect(operationRecord("op-h")).toMatchObject({
+        state: "failed",
+        failure: { code: "unknown" },
+      })
     },
   )
 
@@ -184,11 +187,7 @@ describe("runOperation", () => {
       },
     )
     await expect(failed).rejects.toBe(teeDown)
-    expect(operationRecord("op-f")).toMatchObject({
-      state: "failed",
-      error: teeDown.message,
-      failure: { code: "unknown" },
-    })
+    expect(operationRecord("op-f")).toMatchObject({ state: "failed", failure: { code: "unknown" } })
   })
 
   it("keeps the code a failure carries, its own or its cause's", async () => {
@@ -313,23 +312,11 @@ describe("runOperation", () => {
       },
     )
     await expect(dropped).rejects.toBe(turnedDown)
-    expect(operationRecord("op-d")).toMatchObject({ state: "failed", error: turnedDown.message })
-    expect(operationRecord("op-d")?.cause).toBeUndefined()
-  })
-
-  it("binds the tab to a live operation", async () => {
-    const store = session.operations
-    await store.begin({
-      operationId: "op-visitor",
-      flow: "paylink-claim",
-      summary: "$1",
+    expect(operationRecord("op-d")).toMatchObject({
+      state: "failed",
+      failure: { code: "unknown" },
     })
-    try {
-      expect(!!store.tabBound.get()).toBe(true)
-    } finally {
-      await store.remove("op-visitor")
-    }
-    expect(!!store.tabBound.get()).toBe(false)
+    expect(operationRecord("op-d")?.cause).toBeUndefined()
   })
 
   it("holds the single-flight gate while it runs", async () => {

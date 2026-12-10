@@ -49,6 +49,14 @@ resource "aws_cloudfront_cache_policy" "this" {
   }
 }
 
+resource "aws_cloudfront_function" "viewer_request" {
+  count   = var.viewer_request_function_code == null ? 0 : 1
+  name    = var.bucket_name
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = var.viewer_request_function_code
+}
+
 resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   comment             = var.bucket_name
@@ -72,6 +80,23 @@ resource "aws_cloudfront_distribution" "this" {
     compress                   = true
     cache_policy_id            = aws_cloudfront_cache_policy.this.id
     response_headers_policy_id = var.response_headers_policy_id
+
+    dynamic "function_association" {
+      for_each = aws_cloudfront_function.viewer_request
+      content {
+        event_type   = "viewer-request"
+        function_arn = function_association.value.arn
+      }
+    }
+  }
+
+  dynamic "custom_error_response" {
+    for_each = var.not_found_page == null ? [] : [403, 404]
+    content {
+      error_code         = custom_error_response.value
+      response_code      = 404
+      response_page_path = var.not_found_page
+    }
   }
 
   restrictions {

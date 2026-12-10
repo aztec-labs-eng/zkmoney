@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Profiler } from "../../src/profiling"
-import { installFetchInterceptor } from "../../src/profiling/interceptors"
+import { installFetchInterceptor, installTeeInterceptor } from "../../src/profiling/interceptors"
 
 /** The suite's profiler, as the panel builds one for its page. */
 const profiler = new Profiler()
@@ -190,6 +190,48 @@ describe("instrumentWallet", () => {
     expect(names(report)).toContain("getBlockNumber")
   })
 
+  it("logs a method it cannot wrap with its name, and leaves it unwrapped", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const node = {}
+    Object.defineProperty(node, "getBlockNumber", { value: async () => 7, enumerable: true })
+    const wallet: any = { node }
+
+    profiler.instrumentWallet(wallet)
+    const report = await record(async () => {
+      expect(await wallet.node.getBlockNumber()).toBe(7)
+    })
+
+    expect(names(report)).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "node.getBlockNumber" }),
+    )
+    warn.mockRestore()
+  })
+
+  it("logs a reference it cannot repoint at a facade with its key, and leaves it as it was", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const target = { getBlockNumber: async () => 3 }
+    const trapped = new Proxy(target, {
+      get: (t, p) => {
+        const v = Reflect.get(t, p)
+        return typeof v === "function" ? v.bind(t) : v
+      },
+    })
+    const pxe = {}
+    Object.defineProperty(pxe, "cachedNode", { value: trapped, enumerable: true })
+    const wallet: any = { pxe }
+
+    profiler.instrumentWallet(wallet)
+
+    expect(wallet.pxe.cachedNode).toBe(trapped)
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "cachedNode" }),
+    )
+    warn.mockRestore()
+  })
+
   it("skips a queue-like object, whose blocking get() is idle time rather than work", async () => {
     const queue = { get: async () => "item", put: async () => {} }
     const wallet: any = { pxe: { jobQueue: queue } }
@@ -213,39 +255,6 @@ describe("instrumentWallet", () => {
 })
 
 describe("TEE signer interceptor", () => {
-  /** The seam the token service drives: a service inherits setTeeSigner, and the signer goes in through it. */
-  class FakeServiceBase {
-    _teeSigner: any
-    setTeeSigner(signer: any) {
-      this._teeSigner = signer
-    }
-  }
-
-  function installOn(proto: any) {
-    const original = proto.setTeeSigner
-    proto.setTeeSigner = function (this: any, signer: any) {
-      return original.call(this, signer ? wrapForTest(signer) : signer)
-    }
-    return () => {
-      proto.setTeeSigner = original
-    }
-  }
-
-  // Mirrors interceptors.ts wrapTeeSigner; the real one reaches through @obsidion/sdk, which
-  // pulls the whole wallet stack into a unit test.
-  function wrapForTest(signer: any) {
-    return new Proxy(signer, {
-      get(target, prop, receiver) {
-        const value = Reflect.get(target, prop, receiver)
-        if (typeof value !== "function" || typeof prop !== "string") return value
-        return (...args: any[]) =>
-          profiler.isRecording
-            ? profiler.runSpan(prop, "tee", () => value.apply(target, args))
-            : value.apply(target, args)
-      },
-    })
-  }
-
   /** TeeSigner's methods live on a prototype and its key material sits beside them. */
   class FakeSigner {
     readonly publicKey = "0xpub"
@@ -255,38 +264,46 @@ describe("TEE signer interceptor", () => {
     }
   }
 
+  /** A service as the sdk builds one, reading back the signer `setTeeSigner` gave it. */
+  async function service() {
+    const { ServiceBase } = await import("@obsidion/sdk")
+    class Probe extends ServiceBase {
+      signer() {
+        return this.getTeeSigner() as unknown as FakeSigner
+      }
+    }
+    return new Probe({} as never)
+  }
+
+  let restore: () => void
+  beforeEach(async () => {
+    restore = await installTeeInterceptor(profiler)
+    return () => restore()
+  })
+
   it("times each enclave call under the tee category", async () => {
-    const restore = installOn(FakeServiceBase.prototype)
-    const service = new FakeServiceBase()
-    service.setTeeSigner(new FakeSigner())
+    const probe = await service()
+    probe.setTeeSigner(new FakeSigner() as never)
 
     const report = await record(async () => {
-      await service._teeSigner.signTokenOperation()
+      await probe.signer().signTokenOperation()
     })
 
     expect(names(report)).toEqual(["signTokenOperation"])
     expect(report.records[0].category).toBe("tee")
     expect(report.records[0].duration).toBeGreaterThanOrEqual(4)
-    restore()
   })
 
-  it("passes the signer's key material through untouched", () => {
-    const restore = installOn(FakeServiceBase.prototype)
-    const service = new FakeServiceBase()
-    service.setTeeSigner(new FakeSigner())
-    // A copied object would drop a prototype getter; the facade must not.
-    expect(service._teeSigner.publicKey).toBe("0xpub")
-    restore()
+  it("passes the signer's key material through untouched", async () => {
+    const probe = await service()
+    probe.setTeeSigner(new FakeSigner() as never)
+    expect(probe.signer().publicKey).toBe("0xpub")
   })
 
-  it("leaves a cleared signer as undefined rather than facading it", () => {
-    const restore = installOn(FakeServiceBase.prototype)
-    const service = new FakeServiceBase()
-    // The token service clears it before every reconnect; a facade over undefined would break the
-    // "TEE signer not wired" guard downstream.
-    service.setTeeSigner(undefined)
-    expect(service._teeSigner).toBeUndefined()
-    restore()
+  it("leaves a cleared signer cleared, so the service still refuses to sign", async () => {
+    const probe = await service()
+    probe.setTeeSigner(undefined)
+    expect(() => probe.signer()).toThrow("TEE signer not wired") // debt-check-ignore: the sdk's untyped developer error, not copy
   })
 })
 

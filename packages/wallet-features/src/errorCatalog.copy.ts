@@ -1,3 +1,6 @@
+const RESERVATION_UNREFRESHED =
+  "Couldn't refresh the reservation for this name. No money moved. Try again in a moment."
+
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
@@ -61,6 +64,8 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
+  "registration.walletDisconnected":
+    "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
@@ -70,8 +75,15 @@ export default {
   "contact.unverified": "Couldn't verify this contact. Try adding it again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
-  "request.undelivered": "Request delivery failed: {reason}",
+  "connect.unreadable": "Couldn't read this code",
+  // Proposed copy, pending review.
+  "connect.unchecked": "We couldn't check this code right now.",
+  "request.undelivered": "We couldn't deliver your request. Try again.",
+  "request.undeclined": "We couldn't decline this request, so it's still open.",
+  "request.unread": "We couldn't open this request, so no funds were sent.",
+  "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
+  "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
     "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
@@ -83,6 +95,12 @@ export default {
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "migration.sourceOpen": "The old version is not closed yet.",
+  "migration.amountBelowMinimum": "This amount is too small to move.",
+  "migration.priceStale": "Price data is out of date. Try again later.",
+  "migration.subsidyLow": "The fund that pays for moves is low. Try again later.",
+  "migration.subsidyPaused": "Moves are paused. Try again later.",
+  "migration.subsidyUnavailable": "Moves are not available now. Try again later.",
   "deposit.broadcastDropped": "The network dropped the broadcast",
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
@@ -92,6 +110,9 @@ export default {
     "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
+  // Proposed copy, pending review.
+  "deposit.holdNotDurable":
+    "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
   "deposit.overCap": "This amount is over the network's maximum per deposit",
   "deposit.fundingReverted": "Funding transfer {hash} reverted",
@@ -115,7 +136,7 @@ export default {
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
-    "This deposit has already been swept. It will appear in your balance shortly.",
+    "This deposit has already been added. It will appear in your balance shortly.",
   "deposit.untrackedEmpty":
     "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
   "account.unlockWithPasskey": "Unlock your wallet with your passkey and try again.",
@@ -139,6 +160,8 @@ export default {
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
+  "recovery.tokenUnread":
+    "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
@@ -195,9 +218,8 @@ export default {
     "This name is still reserved to another address on this device. That reservation clears by itself, so try the sweep again in a few minutes.",
   "registration.claimInflight":
     "A name claim for this device is still going through. Try the sweep again in a moment.",
-  "registration.claimUnrefreshed": "Couldn't refresh the reservation for this name: {reason}",
-  "registration.quoteUnrenewed":
-    "Couldn't refresh the reservation for this name. No money moved. Try again in a moment.",
+  "registration.claimUnrefreshed": RESERVATION_UNREFRESHED,
+  "registration.quoteUnrenewed": RESERVATION_UNREFRESHED,
   "registration.earnedUnconfirmed":
     "Your earned tag price has not been confirmed yet. Wait a few minutes, then try again.",
   "registration.nameLocked":
@@ -205,6 +227,8 @@ export default {
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
   "registration.ticketBelowThreshold": "this payment is below the amount that waives the tag price",
   "registration.ticketCannotCover": "this payment cannot cover the account deposit",
+  "registration.ticketLinkSpent":
+    "This Paylink was already claimed or refunded, so it can't pay for your tag. Nothing was charged.",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
   "registration.earnedSameAddress":
     "The earned quote did not produce a new address for this wallet.",
@@ -227,6 +251,7 @@ export default {
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
   "pastUser.nameTaken": "That tag was just taken. Choose another.",
+  "pastUser.unscreened": "We couldn't verify this address. Check your connection and try again.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",
@@ -242,9 +267,12 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimTimedOut":
+    "The claim took too long to prepare. Nothing was sent, so you can try again.",
   "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
   "paylink.windowClosed":
     "The window for this action has closed. Refresh the link to see what it offers now.",
+  "paylink.alreadySpent": "This paylink has already been claimed or refunded.",
   "paylink.balanceChanged": "The link balance changed; reopen the withdrawal",
   "paylink.deploymentUnavailable": "This link's token deployment is unavailable",
   "paylink.notCreator": "Only the account that made this link can take it back",
@@ -310,6 +338,8 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.recordsUnread":
+    "Couldn't load your withdrawals from the old version, so nothing was sent. Try again.",
   "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
   "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
   "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",
@@ -336,5 +366,325 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  "backupPasskey.balanceMoving":
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits":
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+  "backupPasskey.linkWaits":
+    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
+  "identity.logoutFailed": "Couldn't sign out. Try again.",
+  "browser.outOfMemory":
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   "unknown": "Something went wrong. Try again.",
 } as const
+
+/** The modal's title for a code that has its own. */
+export const titles = {
+  "sponsorship.paused": "Sponsored transactions paused",
+  "sponsorship.feesTooHigh": "Network fees are too high",
+  "sponsorship.allowanceExhausted": "No sponsored transactions left",
+  "registration.walletDisconnected": "Wallet disconnected",
+  "deposit.alreadySwept": "Deposit already added",
+  "paylink.windowNotOpen": "Not claimable yet",
+  "paylink.windowClosed": "Window closed",
+  "paylink.alreadySpent": "Already claimed",
+  "backupPasskey.balanceMoving": "Moving your balance",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits": "Finish adding your backup passkey",
+  "backupPasskey.linkWaits": "Finish adding your backup passkey",
+  "browser.outOfMemory": "Not enough memory",
+  "passkey.tabWedged": "Passkey request still open",
+  // Proposed copy, pending review.
+  "connect.unchecked": "Contact not added",
+} as const
+
+/** A docs link's label, for a code whose docs page explains it. */
+export const links = {
+  "sponsorship.feesTooHigh": "How sponsored fees work",
+} as const
+
+/** The button a code whose `retry` is `reload` offers. */
+export const reload = "Reload page"
+
+/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
+// Proposed copy, pending review.
+const PROTON_APP_UPDATE =
+  "Update the Proton Pass app, then try again, or pick a different passkey provider."
+
+/** How the laptop's own route ends a refusal: the managers its retry names, or the phone. */
+const localTails = {
+  local: "Try again and choose {managers}, or use your phone instead.",
+  phone: "Use your phone instead.",
+} as const
+
+/** A line after a refusal: how to keep what answered out of the next attempt, or where it works. */
+const advice = {
+  by: "advice",
+  cases: {
+    // Bitwarden's excluded domains match the exact host, so the line names the page's own.
+    bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
+    samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
+    microsoftPasswordManager:
+      "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
+    // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
+    signInOnIos:
+      "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",
+  },
+  else: "",
+} as const
+
+/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
+export const iosFloor =
+  "zk.money needs iOS {iosFloor} or later to use passkeys. Update iOS in Settings, or use another device."
+
+const CREATION_UNFINISHED =
+  "This browser didn't return everything the wallet needs from your new passkey. Try again, or use your phone."
+
+/**
+ * The passkey refusals' words. A choice picks one piece by a data field, and pieces join with one
+ * space. A version floor or a name is a slot the thrower fills.
+ */
+export const passkey = {
+  "passkey.securityKeyRequired":
+    "Something other than your security key answered. Try again with the key you started with, and keep it in place until it finishes.",
+  "passkey.phoneRequired": [
+    {
+      by: "variant",
+      cases: {
+        local: "The browser didn't say where that passkey was saved.",
+        windowsHello:
+          "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a QR code, or a security key. When you try again and Windows offers to save it with Windows Hello, choose another way to save it, then pick your phone or a security key.",
+        // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
+        named:
+          "{provider} saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip {provider}'s offer on this device. If a QR code appears, scan it with your phone. Or use your security key.",
+        create:
+          "To sign up on this computer, your passkey has to be on your phone or a security key, and zk.money couldn't confirm this one is. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
+      },
+      else: "On this computer, your passkey has to come from your phone or a security key, and zk.money couldn't confirm this one did. Try again, then scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    },
+    { by: "tail", cases: localTails, else: "" },
+    advice,
+  ],
+  "passkey.localPasskeyRequired":
+    "That passkey came from another phone. Try again with this phone's own passkey, or a security key you can plug in or tap.",
+  "passkey.deviceBound": [
+    "This passkey can't be backed up, so it can't protect a wallet.",
+    {
+      by: "tail",
+      cases: localTails,
+      else: "Try again with a passkey manager that syncs, such as Apple Passwords or Google Password Manager.",
+    },
+  ],
+  "passkey.laptopRefused": [
+    {
+      by: "kind",
+      cases: {
+        "apple":
+          "Apple Passwords can't protect a wallet on macOS before {macosFloor}. Update macOS to use it.",
+        "apple-withdrawn": "Apple Passwords isn't available for a wallet on this browser yet.",
+        "unnamed":
+          "zk.money couldn't tell which passkey manager saved this one, so it can't use it.",
+        // Proposed: an id-less answer on a row admitting Windows Hello.
+        "windows-hello":
+          "This PC saved a passkey without the details zk.money needs, most likely in Windows Hello, so zk.money can't use it.",
+        "not-local":
+          "The passkey wasn't saved by a password manager on this computer, so zk.money can't use it from here.",
+      },
+      else: "zk.money couldn't tell which passkey manager saved this one, so it can't use it.",
+    },
+    { by: "tail", cases: localTails, else: localTails.phone },
+  ],
+  "passkey.securityKeyNoPrf":
+    "Your security key answered, but this device couldn't get the key a wallet needs from it. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
+  "passkey.creationIncomplete": [
+    {
+      by: "kind",
+      cases: {
+        "mislabelled":
+          "This browser didn't return everything the wallet needs from your phone. Update Safari or use Chrome, then try again.",
+        "unverified":
+          "This browser didn't return everything the wallet needs from your new passkey, and it can't finish the sign-up on this computer. Use your phone instead.",
+        "other-credential": CREATION_UNFINISHED,
+      },
+      else: CREATION_UNFINISHED,
+    },
+  ],
+  "passkey.noPrf": [
+    {
+      by: "manager",
+      cases: {
+        // By reports, Windows Hello gives key material only from Windows 11's February 2026 update.
+        windows_hello:
+          "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the February 2026 update or later.",
+        // Proposed copy, pending review. "This device": the same branch answers a laptop's
+        // extension and an Android phone's app.
+        proton: "Proton Pass didn't give the key a wallet needs on this device.",
+      },
+      else: "This passkey didn't give the key a wallet needs.",
+    },
+    {
+      by: "tail",
+      cases: { ...localTails, protonApp: PROTON_APP_UPDATE },
+      else: "Try again and pick a different passkey manager in the browser's prompt.",
+    },
+    advice,
+  ],
+  "passkey.providerUnsupported": [
+    {
+      by: "variant",
+      cases: {
+        securityKey:
+          "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today.",
+        // Proposed copy, pending review. The row names Proton Pass, but another option was picked.
+        protonSheet:
+          "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there.",
+      },
+      else: "{provider} can't protect a wallet yet.",
+    },
+    {
+      by: "tail",
+      cases: {
+        ...localTails,
+        managersOrKey:
+          "Try again with Apple Passwords, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key.",
+      },
+      else: "Try again with Apple Passwords, Google Password Manager, or 1Password.",
+    },
+    advice,
+  ],
+  "passkey.singleSalt": [
+    "This passkey returned only part of the key a wallet needs.",
+    { by: "tail", cases: localTails, else: "Try again with a different passkey manager." },
+  ],
+  // Proposed copy, pending review: picking the backup a restarted signup first added.
+  "passkey.existingBackupRefused": [
+    {
+      by: "kind",
+      cases: {
+        "sign-up": "That's the passkey you signed up with. Pick your backup passkey instead.",
+      },
+      else: "That passkey can't be used as your backup. Pick the backup passkey you added when you signed up, and unlock it with your face, fingerprint, or PIN when asked.",
+    },
+  ],
+  "passkey.noWallet": "Try the passkey you signed up with.",
+  "passkey.phoneUnreachable": [
+    {
+      by: "variant",
+      cases: {
+        floors:
+          "Signing up on a Mac needs Safari {safariFloor} or later, or Firefox {firefoxFloor} or later.",
+      },
+      // No floor at hand, as a failure record holds it.
+      else: "Signing up on a Mac needs a newer version of this browser.",
+    },
+    // Safari updates apart from macOS.
+    "Update this browser, or sign up in Chrome or on your phone. Safari updates are in System Settings > General > Software Update.",
+  ],
+  "passkey.credentialRotated":
+    "This passkey's key changed, so it no longer opens the wallet. Sign in with the passkey you created the wallet with.",
+  "passkey.ambiguous":
+    "This passkey matches more than one wallet, so zk.money can't tell which one to open. Nothing was changed. Sign in with a different passkey.",
+  "passkey.relatedOrigin": [
+    {
+      by: "variant",
+      cases: { iosBelowFloor: iosFloor },
+      else: "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser.",
+    },
+    advice,
+  ],
+  "passkey.claimMismatch":
+    "That's not the passkey you started with. Try again with the one you signed up with.",
+  "passkey.envelopeUnopened": "This passkey can't open the wallet on this device. Use another one.",
+  "passkey.storedAddressMismatch":
+    "That passkey didn't open your wallet this time. Try again, or open it with your phone or a security key.",
+} as const
+
+const WINDOWS_CLEANUP =
+  "If Windows kept a zk.money passkey from this attempt, remove it in Settings > Accounts > Passkeys."
+
+/**
+ * A backup refusal's words by variant: `title` names what failed, `fix` what to do instead, and
+ * `cleanup` where to delete the passkey the attempt left, in that device's own terms. keyNoPrf is
+ * the designer's. Proposed copy, pending review: the others' split into title and fix.
+ */
+export const backupRefusals = {
+  providerOverQr: {
+    title: "{provider} can't hold a backup passkey from a phone over QR",
+    fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
+  },
+  provider: {
+    title: "{provider} can't hold a backup passkey yet",
+    fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
+  },
+  noPrfWindows10: {
+    title: "Windows Hello on Windows 10 can't make a backup passkey",
+    fix: "Try again with a security key, Google Password Manager in Chrome, or 1Password.",
+    cleanup: WINDOWS_CLEANUP,
+  },
+  // Windows Hello returns key material only on Windows 11 with the February 2026 update or later.
+  noPrfWindowsHello: {
+    title: "Windows Hello on this PC didn't give the key a backup needs",
+    fix: "It needs Windows 11 with the February 2026 update or later. Open Settings > Windows Update, install updates, restart, and try again. Or use a security key, Google Password Manager in Chrome, or 1Password.",
+    cleanup: WINDOWS_CLEANUP,
+  },
+  noPrf: {
+    title: "{provider} can't make a backup passkey on this device",
+    fix: "Try again with a different passkey manager, or a security key.",
+  },
+  noPrfProton: {
+    title: "{provider} can't make a backup passkey on this device",
+    fix: PROTON_APP_UPDATE,
+  },
+  keyNoPrf: {
+    title: "Your security key can't hold a backup",
+    fix: "It's missing a feature backups need. Most people use their phone instead.",
+    cleanup:
+      "There's now a passkey on your security key that isn't linked to this account. You can delete it in the key's settings.",
+  },
+  unverified: {
+    title: "The passkey was saved without checking it was you",
+    fix: "It can't be a backup. Try again and unlock with your face, fingerprint, or PIN when asked.",
+  },
+  otherCredential: {
+    title: "The passkey that answered isn't the one you just made",
+    fix: "Try again and pick the new one.",
+  },
+  sameManager: {
+    title: "That's where your sign-up passkey already is",
+    fix: "It adds no protection there. Pick somewhere else.",
+    cleanup:
+      "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
+  },
+} as const
+
+/** A backup refusal with no variant at hand, as a failure record holds it. */
+export const backupRefusalDefault = {
+  title: "Couldn't use this passkey",
+  fix: "Try again with a different passkey manager, or a security key.",
+}
+
+/**
+ * What a refusal calls each manager a laptop may create on, with what Google Password Manager needs
+ * first and where Proton Pass can be reached: only the sheet's own option calls its extension.
+ */
+export const managerNames: Readonly<Record<string, string>> = {
+  "apple": "Apple Passwords",
+  "gpm": "Google Password Manager (sign in to Chrome first)",
+  "windows_hello": "Windows Hello",
+  "1password": "1Password",
+  // Proposed copy, pending review.
+  "proton": "Proton Pass (pick its option on this page)",
+}
+
+/** A provider that names none, at the start of a sentence. */
+export const unnamedProvider = "This passkey manager"
+
+// Proposed copy, pending review.
+/** Labels the passkey snapshot's reference a report carries, so support can find it. */
+export const reportReference = "Reference"
+
+// Proposed copy, pending review.
+/** What a report that carries a passkey snapshot sends, in place of the plain report's note. */
+export const reportIncludesPasskey =
+  "The report includes your device type, OS, browser and passkey provider. It also includes how this passkey attempt went: the text your browser sends to identify itself, what zk.money asked for, how it ended, the browser's error message, what your passkey provider answered and what your browser says it supports. It never includes your passkey, your keys or any secret."

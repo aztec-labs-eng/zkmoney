@@ -130,7 +130,16 @@ export function accountBackupFor(
   map: string | null,
   rpId: string,
   l2Address: string,
-): { pubkeyHex: string; credentialId: Hex; envelope: Hex; userHandle?: string } | undefined {
+):
+  | {
+      pubkeyHex: string
+      credentialId: Hex
+      envelope: Hex
+      pointer?: Hex
+      nonDiscoverable?: true
+      userHandle?: string
+    }
+  | undefined {
   const wanted = l2Address.toLowerCase()
   const entry = Object.values(entriesOf(map)).find(
     (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
@@ -141,8 +150,26 @@ export function accountBackupFor(
     pubkeyHex: entry.pubkey,
     credentialId: bytesToHex(base64UrlToBytes(entry.credentialId)),
     envelope: entry.backup.envelope as Hex,
+    ...(entry.backup.pointer && { pointer: entry.backup.pointer as Hex }),
+    ...(entry.nonDiscoverable && { nonDiscoverable: true }),
     ...(entry.userHandle && { userHandle: entry.userHandle }),
   }
+}
+
+/** Sync probe: the credential of the sign-up passkey this device keeps for `l2Address` under `rpId`. */
+export function accountRootFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+): string | undefined {
+  const wanted = l2Address.toLowerCase()
+  return Object.values(entriesOf(map)).find(
+    (e) =>
+      e?.rpId === rpId &&
+      e.isMskRoot &&
+      e.backup === undefined &&
+      e.l2Address?.toLowerCase() === wanted,
+  )?.credentialId
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */

@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * The move send's Transition: every event over every state a chunk or a paylink refund can hold,
- * and what an applied event writes beyond the send, a refused cover and a closed prompt.
+ * and what an applied event writes beyond the send, a refused cover and a closed prompt. Then the
+ * state each send reads as, joined to its latest try's Operation.
  */
 import { describe, expect, it } from "vitest"
 import type {
@@ -10,15 +11,28 @@ import type {
   MoveChunkRecord,
   MovePreauth,
 } from "../../../src/engine/backup/backupRotations"
-import { moveSendTransition, type MoveSendEvent } from "../../../src/engine/backup/moveSends"
+import {
+  moveSendState,
+  moveSendTransition,
+  sendOperations,
+  type MoveSendEvent,
+  type MoveSendState,
+} from "../../../src/engine/backup/moveSends"
 import type { Failure } from "../../../src/engine/errors"
+import { operationIndex } from "../../../src/engine/operations/operations"
+import type {
+  OperationRecord,
+  OperationState,
+} from "../../../src/engine/operations/operationTransition"
 import { signedRecord, word } from "../../__test-helpers__/backupRotation"
 
 type Send = MoveChunkRecord | LinkRefundRecord
-type Lifecycle = Partial<Omit<Send, "token" | "amount" | "link">>
+type Lifecycle = Partial<Omit<Send, "token" | "amount" | "link">> & { skipped?: true }
 
-const H = word(0x77)
-const CLAIM = { id: "c1", session: "life-1" }
+/** The try the events name, another try, and the try that replaces one. */
+const T = "op-1"
+const OTHER = "op-2"
+const NEXT = "op-3"
 const INCLUSION = { blockNumber: 9, blockHash: "0xb9" }
 const SPENT: Failure = { code: "backupPasskey.coverSpent", detail: "the intent is already used" }
 const PREAUTH: MovePreauth = {
@@ -30,26 +44,26 @@ const PREAUTH: MovePreauth = {
   ],
 }
 
-const sent = { txHash: H, expiresAtMs: 99, preauth: 0 }
-const included = { ...sent, state: "included", inclusion: INCLUSION } as const
+const tried = { operationId: T, preauth: 0 }
+const sent = { ...tried, expiresAtMs: 99 }
+const included = { ...sent, inclusion: INCLUSION }
 /** Every state a send can hold, `absent` before it is planned; each but `planned` rides cover 0. */
 const STATES = {
   absent: undefined,
-  planned: { state: "planned" },
-  covered: { state: "planned", preauth: 0 },
-  claimed: { state: "claimed", claim: CLAIM, preauth: 0 },
-  claimedElsewhere: { state: "claimed", claim: { id: "c2", session: "life-1" }, preauth: 0 },
-  claimedBefore: { state: "claimed", claim: { id: "c0", session: "life-0" }, preauth: 0 },
-  submitted: { ...sent, state: "submitted" },
-  submittedElsewhere: { ...sent, state: "submitted", txHash: word(0x78) },
+  planned: {},
+  covered: { preauth: 0 },
+  claimed: tried,
+  claimedElsewhere: { operationId: OTHER, preauth: 0 },
+  submitted: sent,
+  submittedElsewhere: { ...sent, operationId: OTHER },
   included,
   reverted: { ...included, effect: "reverted" },
-  mined: { ...included, state: "mined" },
-  skipped: { state: "skipped", preauth: 0 },
+  mined: { ...included, checkpointed: true },
+  skipped: { skipped: true, preauth: 0 },
 } satisfies Record<string, Lifecycle | undefined>
 type State = keyof typeof STATES
 
-const read = { txHash: H }
+const read = { operationId: T }
 const at = { chunk: 0 }
 /** Each event, and the state it leaves per state it applies to; it applies to no other. */
 const EVENTS: {
@@ -68,27 +82,35 @@ const EVENTS: {
   },
   {
     name: "claimed",
-    event: (send) => ({ type: "claimed", send, claim: CLAIM }),
-    to: { planned: { state: "claimed", claim: CLAIM }, covered: STATES.claimed },
+    event: (send) => ({ type: "claimed", send, operationId: NEXT, read: undefined }),
+    to: { planned: { operationId: NEXT }, covered: { operationId: NEXT, preauth: 0 } },
+  },
+  {
+    name: "claimed over the try it read",
+    event: (send) => ({ type: "claimed", send, operationId: NEXT, read: T }),
+    to: {
+      claimed: { operationId: NEXT, preauth: 0 },
+      submitted: { operationId: NEXT, preauth: 0 },
+    },
   },
   {
     name: "sent",
-    event: (send) => ({ type: "sent", send, claim: "c1", txHash: H, expiresAtMs: 99 }),
+    event: (send) => ({ type: "sent", send, operationId: T, expiresAtMs: 99 }),
     to: { claimed: STATES.submitted },
   },
   {
     name: "failed",
-    event: (send) => ({ type: "failed", send, claim: "c1" }),
+    event: (send) => ({ type: "failed", send, operationId: T }),
     to: { claimed: STATES.covered },
   },
   {
     name: "failed, its cover refused",
-    event: (send) => ({ type: "failed", send, claim: "c1", refused: SPENT }),
+    event: (send) => ({ type: "failed", send, operationId: T, refused: SPENT }),
     to: { claimed: STATES.planned },
   },
   {
     name: "failed, the prompt closed",
-    event: (send) => ({ type: "failed", send, claim: "c1", declined: true }),
+    event: (send) => ({ type: "failed", send, operationId: T, declined: true }),
     to: { claimed: STATES.covered },
   },
   {
@@ -96,7 +118,7 @@ const EVENTS: {
     event: (send) => ({
       type: "failed",
       send: { refund: refundAt(send) },
-      claim: "c1",
+      operationId: T,
       skipped: true,
     }),
     refundOnly: true,
@@ -104,14 +126,15 @@ const EVENTS: {
   },
   {
     name: "skipped",
-    event: (send) => ({ type: "skipped", send: { refund: refundAt(send) } }),
+    event: (send) => ({ type: "skipped", send: { refund: refundAt(send) }, read: undefined }),
     refundOnly: true,
-    to: { planned: { state: "skipped" }, covered: STATES.skipped },
+    to: { planned: { skipped: true }, covered: STATES.skipped },
   },
   {
-    name: "released by this life",
-    event: (send) => ({ type: "released", send, session: "life-1" }),
-    to: { claimedBefore: STATES.covered },
+    name: "skipped over the try it read",
+    event: (send) => ({ type: "skipped", send: { refund: refundAt(send) }, read: T }),
+    refundOnly: true,
+    to: { claimed: STATES.skipped, submitted: STATES.skipped },
   },
   {
     name: "included",
@@ -123,7 +146,12 @@ const EVENTS: {
       reverted: false,
       checkpointed: false,
     }),
-    to: { submitted: included, included, reverted: included },
+    to: {
+      claimed: { ...tried, inclusion: INCLUSION },
+      submitted: included,
+      included,
+      reverted: included,
+    },
   },
   {
     name: "included, reverted",
@@ -136,6 +164,7 @@ const EVENTS: {
       checkpointed: false,
     }),
     to: {
+      claimed: { ...tried, inclusion: INCLUSION, effect: "reverted" },
       submitted: STATES.reverted,
       included: STATES.reverted,
       reverted: STATES.reverted,
@@ -152,6 +181,7 @@ const EVENTS: {
       checkpointed: true,
     }),
     to: {
+      claimed: { ...tried, inclusion: INCLUSION, checkpointed: true },
       submitted: STATES.mined,
       included: STATES.mined,
       reverted: STATES.mined,
@@ -167,13 +197,14 @@ const EVENTS: {
       reverted: true,
       checkpointed: true,
     }),
-    to: replannedFrom(["submitted", "included", "reverted"]),
+    to: replannedFrom(["claimed", "submitted", "included", "reverted"]),
   },
   {
     name: "mined",
     event: (send) => ({ ...read, send, type: "mined" }),
     to: {
-      submitted: { ...sent, state: "mined" },
+      claimed: { ...tried, checkpointed: true },
+      submitted: { ...sent, checkpointed: true },
       included: STATES.mined,
       reverted: STATES.mined,
     },
@@ -181,16 +212,16 @@ const EVENTS: {
   {
     name: "dropped",
     event: (send) => ({ ...read, send, type: "dropped" }),
-    to: replannedFrom(["submitted", "included", "reverted"]),
+    to: replannedFrom(["claimed", "submitted", "included", "reverted"]),
   },
   {
     name: "rejected",
-    event: (send) => ({ type: "rejected", send, txHash: H }),
+    event: (send) => ({ type: "rejected", send, operationId: T }),
     to: replannedFrom(["submitted"]),
   },
   {
     name: "rejected, its cover refused",
-    event: (send) => ({ type: "rejected", send, txHash: H, refused: SPENT }),
+    event: (send) => ({ type: "rejected", send, operationId: T, refused: SPENT }),
     to: { submitted: STATES.planned },
   },
   {
@@ -198,7 +229,7 @@ const EVENTS: {
     event: (send) => ({
       type: "rejected",
       send: { refund: refundAt(send) },
-      txHash: H,
+      operationId: T,
       skipped: true,
     }),
     refundOnly: true,
@@ -284,16 +315,14 @@ describe("moveSendTransition", () => {
   })
 
   it("plans a send only at the end of its list", () => {
-    const record = KINDS.chunk.record({ token: "tok", amount: "5", state: "mined", txHash: H })
+    const mined = { token: "tok", amount: "5", ...STATES.mined }
+    const record = KINDS.chunk.record(mined)
     const plan = { token: "tok", amount: "6" }
     expect(
       moveSendTransition(record, { type: "planned", send: { chunk: 2 }, plan }),
     ).toBeUndefined()
     const next = moveSendTransition(record, { type: "planned", send: { chunk: 1 }, plan })
-    expect(next?.move?.runs.at(-1)?.chunks).toEqual([
-      { token: "tok", amount: "5", state: "mined", txHash: H },
-      { ...plan, state: "planned" },
-    ])
+    expect(next?.move?.runs.at(-1)?.chunks).toEqual([mined, plan])
   })
 
   it.each((Object.keys(STATES) as State[]).filter((s) => s !== "planned" && s !== "skipped"))(
@@ -308,9 +337,9 @@ describe("moveSendTransition", () => {
   )
 
   it("trims a planned chunk with no cover out of the run, keeping the others in order", () => {
-    const mined = { token: "tok", amount: "4", state: "mined", txHash: H } as const
-    const trim = { token: "tok", amount: "5", state: "planned" } as const
-    const covered = { token: "tok", amount: "6", state: "planned", preauth: 0 } as const
+    const mined = { token: "tok", amount: "4", ...STATES.mined }
+    const trim = { token: "tok", amount: "5" }
+    const covered = { token: "tok", amount: "6", preauth: 0 }
     const record = KINDS.chunk.record(mined)
     const run = record.move!.runs[0]!
     const three = { ...record, move: { runs: [{ ...run, chunks: [mined, trim, covered] }] } }
@@ -320,18 +349,109 @@ describe("moveSendTransition", () => {
   })
 
   it("refuses no cover for a send that rides none", () => {
-    const record = KINDS.chunk.record({ token: "tok", amount: "5", state: "claimed", claim: CLAIM })
+    const record = KINDS.chunk.record({ token: "tok", amount: "5", operationId: T })
     const next = moveSendTransition(record, {
       type: "failed",
       send: at,
-      claim: "c1",
+      operationId: T,
       refused: SPENT,
     })
     expect(next?.preauth).toEqual(PREAUTH)
-    expect(next && KINDS.chunk.sendOf(next)).toEqual({
-      token: "tok",
-      amount: "5",
-      state: "planned",
+    expect(next && KINDS.chunk.sendOf(next)).toEqual({ token: "tok", amount: "5" })
+  })
+})
+
+/** Try `T`'s Operation in `state`, with a hash once it was sent. */
+const op = (state: OperationState, hashed = state !== "local"): OperationRecord =>
+  ({
+    operationId: T,
+    flow: "backup-move",
+    summary: "",
+    state,
+    startedAt: 1,
+    ...(hashed && { txHash: word(0x77) }),
+  } as OperationRecord)
+
+/** Each send's saved fields with its try's Operation, and the state it reads as. */
+const JOINED: { name: string; send: Lifecycle; op?: OperationRecord; reads: MoveSendState }[] = [
+  { name: "never tried", send: STATES.covered, reads: "planned" },
+  { name: "a checkpoint holds it", send: STATES.mined, op: op("failed"), reads: "mined" },
+  { name: "a block holds it", send: STATES.included, op: op("failed"), reads: "included" },
+  { name: "its link was spent", send: STATES.skipped, reads: "skipped" },
+  { name: "proving", send: STATES.claimed, op: op("local"), reads: "claimed" },
+  { name: "proving, its hash out", send: STATES.claimed, op: op("local", true), reads: "claimed" },
+  {
+    name: "its hash on the Operation alone",
+    send: STATES.claimed,
+    op: op("sent"),
+    reads: "submitted",
+  },
+  { name: "sent", send: STATES.submitted, op: op("sent"), reads: "submitted" },
+  {
+    name: "settled, no block read yet",
+    send: STATES.submitted,
+    op: op("settled"),
+    reads: "submitted",
+  },
+  {
+    name: "failed before its hash",
+    send: STATES.claimed,
+    op: op("failed", false),
+    reads: "planned",
+  },
+  {
+    name: "failed with its hash on the Operation alone",
+    send: STATES.claimed,
+    op: op("failed"),
+    reads: "planned",
+  },
+  {
+    name: "failed after the node may have taken it",
+    send: STATES.submitted,
+    op: op("failed"),
+    reads: "submitted",
+  },
+  { name: "its Operation gone before its hash", send: STATES.claimed, reads: "planned" },
+]
+
+describe("moveSendState", () => {
+  it.each(JOINED)("$name reads $reads", ({ send, op: record, reads }) => {
+    const ops = operationIndex(record ? [record] : [])
+    expect(moveSendState({ token: "tok", amount: "5", ...send } as Send, ops)).toBe(reads)
+  })
+})
+
+describe("sendOperations", () => {
+  it("names each Operation a chunk of any run or a refund names until it is checkpointed or skipped", () => {
+    const chunk = (send: Lifecycle) => ({ token: "tok", amount: "5", ...send })
+    const record = signedRecord("rerooted", {
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: 1,
+            depositBound: false,
+            chunks: [chunk({ ...sent, operationId: "earlier" })],
+          },
+          {
+            plannedAt: 2,
+            m: 3,
+            depositBound: false,
+            chunks: [
+              chunk({ ...included, operationId: "included" }),
+              chunk(STATES.mined),
+              chunk({}),
+            ],
+          },
+        ],
+      },
+      refunds: {
+        links: [
+          { link: "link-1", ...sent, operationId: "refund" },
+          { link: "link-2", operationId: "skipped", skipped: true },
+        ],
+      },
     })
+    expect(sendOperations(record)).toEqual(["earlier", "included", "refund"])
   })
 })

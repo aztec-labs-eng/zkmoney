@@ -393,6 +393,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     // The PXE reads events and stores deposits only on tokens it knows.
     for (const row of rows) await notifier(wallet, row.l2Token)
     return {
+      now: () => Date.now(),
       publicClient: l1,
       node: setup.node as never,
       masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(recipientKeys.secret),

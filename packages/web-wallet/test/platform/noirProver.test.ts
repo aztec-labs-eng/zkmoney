@@ -2,7 +2,8 @@
  * The plain-Noir prover takes bb.js's page-wide instance, the one the PXE's ClientIVC prover takes
  * too, and leaves it alive; a warm-up readies it ahead of the proof.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
 
 const h = vi.hoisted(() => ({
   initACVM: vi.fn(async () => {}),
@@ -83,5 +84,41 @@ describe("noirProver", () => {
       publicInputs: ["0x1"],
     })
     expect(h.initACVM).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("noirProver's bb.js start on a Mac user agent", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    h.initSingleton.mockReset().mockResolvedValue(h.api)
+    h.initACVM.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(offMacUserAgent)
+
+  /** The options of every bb.js start a claim proof and the warm-up before it made. */
+  async function startsOnPage() {
+    const { initNoirWasm, proveNoirCircuit, warmNoirProver } = await import(
+      "../../src/platform/noirProver"
+    )
+    await warmNoirProver(initNoirWasm)
+    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm, now: () => 0 })
+    return h.initSingleton.mock.calls.map(([options]) => options as object)
+  }
+
+  it("gives a claim proof on a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    const starts = await startsOnPage()
+    expect(starts).toHaveLength(2)
+    for (const options of starts) expect(options).toMatchObject(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a claim proof on a Mac none of them", async () => {
+    onMacUserAgent(0)
+    const starts = await startsOnPage()
+    expect(starts).toHaveLength(2)
+    for (const options of starts) {
+      expect(options).not.toHaveProperty("memory")
+      expect(options).not.toHaveProperty("srsSize")
+    }
   })
 })

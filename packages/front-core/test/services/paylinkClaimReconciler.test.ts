@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
+import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 import {
-  demotePaylinkClaim,
+  checkSpentViaPaylinkService,
   markPaylinkMigrated,
   sweepLinks,
   type CheckSpent,
@@ -56,7 +57,11 @@ const sweep = (
   operations: Operations = createOperations({ db: storage.db, now: () => Date.now() }),
   signal?: AbortSignal,
 ) =>
-  sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
+  sweepLinks(
+    { now: () => Date.now(), checkSpent, links: storage.paylinks, operations, transfers: storage },
+    NET,
+    signal,
+  )
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {
@@ -180,21 +185,13 @@ describe("markPaylinkMigrated", () => {
   })
 })
 
-describe("demotePaylinkClaim (reorg)", () => {
-  it("flips isClaimed back to false and bumps the row's reorgEpoch", async () => {
-    const storage = makeStorage([row({ isClaimed: true })])
-    expect(await demotePaylinkClaim("0xrow", storage.paylinks)).toBe(true)
-    const demotedRow = await at(storage, 0)
-    expect(demotedRow.isClaimed).toBe(false)
-    expect(demotedRow.reorgEpoch).toBe(1)
-  })
+// A reorg demote, as `sweepLinks` applies it.
+const unclaim = async (storage: ReturnType<typeof makeStorage>) => {
+  const link = (await storage.paylinks.byHash("0xrow"))!
+  await storage.paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })
+}
 
-  it("is a no-op on an unclaimed row", async () => {
-    const storage = makeStorage([row()])
-    expect(await demotePaylinkClaim("0xrow", storage.paylinks)).toBe(false)
-    expect((await at(storage, 0)).reorgEpoch).toBeUndefined()
-  })
-
+describe("a reorg demote", () => {
   it("a stale sweep (rows read pre-demote) cannot re-flip a demoted claim", async () => {
     const storage = makeStorage([row()])
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
@@ -205,7 +202,7 @@ describe("demotePaylinkClaim (reorg)", () => {
         refundInFlight: false,
         by: "chain",
       })
-      await demotePaylinkClaim("0xrow", storage.paylinks)
+      await unclaim(storage)
       return new Map(rows.map((r) => [r.txHash, true]))
     })
     await sweep(storage, checkSpent)
@@ -214,7 +211,7 @@ describe("demotePaylinkClaim (reorg)", () => {
 
   it("a fresh reconcile after demote re-flips when the note is still spent on-chain", async () => {
     const storage = makeStorage([row({ isClaimed: true })])
-    await demotePaylinkClaim("0xrow", storage.paylinks)
+    await unclaim(storage)
     await sweep(storage, spentCheck(["0xrow"]))
     expect((await at(storage, 0)).isClaimed).toBe(true)
   })
@@ -262,7 +259,7 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
     const storage = makeStorage([row({ isClaimed: true })]) // epoch 0 at read
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
       // A reorg undoes the claim mid-read and a later pass claims it again, at the next epoch.
-      await demotePaylinkClaim("0xrow", storage.paylinks)
+      await unclaim(storage)
       const link = (await storage.paylinks.byHash("0xrow"))!
       await storage.paylinks.apply(link.id, {
         type: "claimed",
@@ -337,5 +334,27 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
     expect(creator.refundKind).toBeUndefined()
     expect(creator.isRefunded).toBeUndefined()
     expect(creator.paylink).toBe("https://x/#frag")
+  })
+})
+
+describe("checkSpentViaPaylinkService", () => {
+  it("leaves out a link whose spent check fails, logging it with the link's hash", async () => {
+    const parse = vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue({} as PaylinkParams)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const isPaylinkClaimed = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("rpc down"))
+      .mockResolvedValueOnce(true)
+    const check = checkSpentViaPaylinkService({ isPaylinkClaimed })
+
+    const spent = await check([row({ txHash: "0xfail" }), row({ txHash: "0xok" })])
+
+    expect(spent).toEqual(new Map([["0xok", true]]))
+    expect(warn).toHaveBeenCalledWith(
+      "[paylink.statusUnread]",
+      expect.objectContaining({ code: "paylink.statusUnread", detail: "0xfail" }),
+    )
+    warn.mockRestore()
+    parse.mockRestore()
   })
 })

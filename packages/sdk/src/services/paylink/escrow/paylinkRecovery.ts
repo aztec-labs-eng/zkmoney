@@ -11,7 +11,7 @@ import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import type { ContractName } from "@obsidion/contracts"
-import { escrowInstancesForClasses } from "./paylinkEscrow.js"
+import { instanceUnderClasses } from "../../helpers/contractClasses.js"
 import {
   deriveSlotPaylinkKeys,
   MAX_PAYLINK_NONCES_PER_DAY,
@@ -72,7 +72,7 @@ export async function scanPaylinkEscrows(args: {
               salt: new Fr(0n),
               publicKeys: keys.publicKeys,
             })
-            const instances = await escrowInstancesForClasses(instance, args.classIds ?? [])
+            const instances = await instanceUnderClasses(instance, args.classIds ?? [])
             return instances.map((escrow) => ({ n, keys, instance: escrow }))
           }),
         )

@@ -19,7 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Added: Story = {
-  args: { name: "Sign-up passkey", detail: "This Mac · iCloud Keychain", status: "added" },
+  args: { name: "Sign-up passkey", detail: "This Mac · Apple Passwords", status: "added" },
 }
 
 export const Missing: Story = {

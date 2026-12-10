@@ -11,6 +11,7 @@ import {
   PORTAL,
   PROVER_SUBSIDY,
   SIPA_FACTORY,
+  SOURCE_PORTAL,
   STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
@@ -18,6 +19,7 @@ import {
   deploymentOf,
   entry,
   manifestOf,
+  migrationManifestOf,
   portalTokensOf,
   releasesDocument,
 } from './test_helpers.js';
@@ -189,6 +191,22 @@ describe('readL1Stats', () => {
     expect(result.labels).toEqual([
       { ...shared, label: 'v1', portalBalance: 2_000_000n },
       { ...shared, label: 'v2', portalBalance: 3_000_000n },
+    ]);
+  });
+
+  it('reports no FPC funding for a label whose bridge has no FPC funder', async () => {
+    const manifest = manifestOf([entry(), entry({ portal: PORTAL_B, label: 'v2', fpcFunder: undefined })]);
+    const client = new FakeL1Client({
+      balances: { [PORTAL]: 2_000_000n, [PORTAL_B]: 3_000_000n, [FPC_FUNDER]: 6_000_000n },
+      fpcQuotes: { [FPC_FUNDER]: [6_000_000n, 600_000n] },
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    expect(result.tokens).toMatchObject([{ fpcFunderBalance: 6_000_000n, fpcFunderBounty: 600_000n }]);
+    expect(result.labels).toMatchObject([
+      { label: 'v1', fpcFunderBalance: 6_000_000n, fpcFunderBounty: 600_000n },
+      { label: 'v2', fpcFunderBalance: undefined, fpcFunderBounty: undefined },
     ]);
   });
 
@@ -383,6 +401,30 @@ describe('readL1Stats', () => {
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
       tokens: [{ portalBalance: 0n }],
+    });
+  });
+
+  it('adds a migration source portal to the escrow but not to the portal counts', async () => {
+    const client = new FakeL1Client({
+      balances: { [PORTAL]: 2_000_000n, [SOURCE_PORTAL]: 9_000_000n },
+      frozenPortals: [SOURCE_PORTAL],
+    });
+    const manifest = migrationManifestOf([SOURCE_PORTAL]);
+
+    const stats = await readL1Stats(
+      client as unknown as PublicClient,
+      manifest,
+      new Map([
+        [PORTAL, TOKEN],
+        [SOURCE_PORTAL, TOKEN],
+      ]),
+    );
+
+    expect(stats).toMatchObject({
+      frozenPortalCount: 0,
+      portalCount: 1,
+      tokens: [{ address: TOKEN, portalBalance: 11_000_000n }],
+      labels: [{ label: 'v1', portalBalance: 2_000_000n }],
     });
   });
 

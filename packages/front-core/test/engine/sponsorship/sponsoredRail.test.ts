@@ -1,14 +1,15 @@
 // @vitest-environment node
 /** The sponsored-rail check: asked while subscribed and pending, waiting out a message import. */
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import { createMilestones, type Milestones } from "../../../src/engine/runtime/milestones"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
-import type { ClaimSponsorDeps } from "../../../src/engine/sponsorship/claimSponsorship"
 import type { RegistrationPending } from "../../../src/engine/sponsorship/registrationRail"
 import { sponsoredRail, sponsoredRailPending } from "../../../src/engine/sponsorship/sponsoredRail"
+import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { memoryStore } from "../../../src/engine/store/store"
 
 const MESSAGE: RegistrationPending = { pending: "message" }
@@ -16,10 +17,26 @@ const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** A rail whose reads answer `answers` in turn, then the last one again. */
-function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredRailPending) {
+const booted: Milestones[] = []
+afterEach(() => booted.splice(0).forEach((m) => m.stop()))
+
+/**
+ * A rail whose reads answer `answers` in turn, then the last one again. Its first balance is in
+ * unless `balanced` is false.
+ */
+function rail(
+  answers: (RegistrationPending | false)[],
+  read?: typeof sponsoredRailPending,
+  { balanced = true } = {},
+) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })
+  const milestones = createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 })
+  booted.push(milestones)
+  if (balanced) {
+    milestones.mark("firstBalance")
+    milestones.mark("depositsReplayed")
+  }
   let imported = () => {}
   let reads = 0
   const entry = sponsoredRail(
@@ -28,7 +45,7 @@ function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredR
       contractService: fixed("contractService", {} as ContractService),
       account: fixed("account", {} as ObsidionAccount),
     },
-    { page: { query } } as unknown as ClaimSponsorDeps["session"],
+    { page: { query }, milestones } as unknown as Parameters<typeof sponsoredRail>[1],
     {
       read:
         read ?? (async () => answers[Math.min(reads++, answers.length - 1)] as RegistrationPending),
@@ -38,6 +55,7 @@ function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredR
   return {
     reads: () => reads,
     pace,
+    milestones,
     imported: () => imported(),
     entry,
     value: () => {
@@ -72,6 +90,43 @@ describe("sponsoredRail", () => {
     await settle()
     expect([r.reads(), r.value()]).toEqual([2, false])
     off()
+  })
+
+  it("reads nothing until the balance has settled, so the balance's reads go first", async () => {
+    const r = rail([false], undefined, { balanced: false })
+    const off = r.entry.subscribe(() => {})
+    await settle()
+    expect(r.reads()).toBe(0)
+
+    r.milestones.mark("firstBalance")
+    await settle()
+    expect(r.reads()).toBe(0)
+
+    r.milestones.mark("depositsReplayed")
+    await settle()
+    expect([r.reads(), r.value()]).toEqual([1, false])
+    off()
+  })
+
+  it("waits for the balance on its first read only, so a refresh reads at once", async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rail([MESSAGE], undefined, { balanced: false })
+      r.milestones.mark("firstBalance")
+      const off = r.entry.subscribe(() => {})
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(r.reads()).toBe(0)
+      // The deposit replay never lands: its wait runs out.
+      await vi.advanceTimersByTimeAsync(1)
+      expect(r.reads()).toBe(1)
+
+      r.entry.refresh()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.reads()).toBe(2)
+      off()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("keeps a read that cannot answer as read-error", async () => {

@@ -1,3 +1,5 @@
+import { xBrowser } from "./xBrowser"
+
 // Identifier-free page pings: no id, cookie or storage, only closed values. They ride the wallet
 // CDN's /svc/usage proxy, which adds the ingest key; zkmoney-api forwards them to PostHog.
 
@@ -73,7 +75,11 @@ export function ping(event: string, props?: Record<string, string>) {
 }
 
 export function mountMetrics(doc: Document) {
-  ping("marketing_landing_view", { source: trafficSource(location.href, doc.referrer) })
+  const inApp = xBrowser(navigator.userAgent)
+  ping("marketing_landing_view", {
+    source: trafficSource(location.href, doc.referrer),
+    ...(inApp && { in_app: inApp }),
+  })
   doc.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((a) => {
     if (WALLET_HOST.test(a.hostname)) a.href = walletHref(a.href, location.href, doc.referrer)
   })

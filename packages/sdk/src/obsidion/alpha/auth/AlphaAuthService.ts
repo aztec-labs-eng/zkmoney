@@ -71,9 +71,10 @@ export type RecoveryMetadata = {
   /**
    * Set on a backup credential: the Ethereum account its envelope is bound to and the envelope
    * itself, `0x`-prefixed hex. Present exactly when the record opens the wallet without deriving
-   * the MSK.
+   * the MSK. `pointer` is the recovery entry sealed under the passkey's PRF output when it was
+   * made, as `recoveryEntryToHex` stores it, for the transaction that installs it to write.
    */
-  backup?: { account: string; envelope: string }
+  backup?: { account: string; envelope: string; pointer?: string }
   /**
    * Every key of the account, as `pubkey` is encoded, in the account's order; `l2Address` derives
    * from all of them. Absent means `pubkey` alone.

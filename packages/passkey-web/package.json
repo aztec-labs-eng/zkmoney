@@ -9,6 +9,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.js"
+    },
+    "./device": {
+      "source": "./src/browser/devicePosture.ts",
+      "types": "./dist/browser/devicePosture.d.ts",
+      "import": "./dist/browser/devicePosture.js",
+      "require": "./dist/browser/devicePosture.js"
     }
   },
   "scripts": {

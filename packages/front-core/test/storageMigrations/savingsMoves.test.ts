@@ -261,7 +261,10 @@ describe("converting what a retired move's records cannot place", () => {
     const id = caseOf("retiredOpen").withdrawalLocalId
     const named = warn.mock.calls.filter((call) => call.some((arg) => String(arg).includes(id)))
     expect(named).toHaveLength(1)
-    expect(named[0]?.some((arg) => arg instanceof SyntaxError)).toBe(true)
+    expect(named[0]).toEqual([
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: id, cause: expect.any(SyntaxError) }),
+    ])
   })
 
   it("logs the malformed moves once, with their count", async () => {

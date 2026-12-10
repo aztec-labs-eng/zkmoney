@@ -50,7 +50,6 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import { showReportableError } from "../../../errors/errorModal"
 import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
@@ -279,7 +278,7 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
   return (
     <span>
       <b>{row.name}</b>
-      <span>{row.detail}</span>
+      {row.detail && <span>{row.detail}</span>}
     </span>
   )
 }
@@ -294,7 +293,7 @@ function AccountPasskeys(props: {
    */
   tag: string
   staleFor?: string
-  /** Absent where no backup can be added from here. */
+  /** Absent after the claim, where a backup waits for the account to be active. */
   onAddBackup?: () => void
 }) {
   const staleFor = props.backup && props.staleFor
@@ -331,7 +330,9 @@ function AccountPasskeys(props: {
                     old: staleFor,
                     tag: props.tag,
                   })
-                : copy.backupMissing}
+                : props.onAddBackup
+                ? copy.backupMissing
+                : copy.backupLater}
             </span>
           </span>
         )}
@@ -406,8 +407,7 @@ export function ActivationDraft(props: {
   onCreate: () => void
   /** The deposit step's button, once the passkey exists: the claim, then the deposit. */
   onActivate: () => void
-  /** Absent where the registration installs no backup. */
-  onAddBackup?: () => void
+  onAddBackup: () => void
   /** The passkey this signup made, and its backup, before the account is saved. */
   madePasskey?: SignupPasskey
   madeBackup?: SignupPasskey
@@ -454,14 +454,11 @@ export function ActivationDraft(props: {
             backup={backup}
             tag={tag}
             staleFor={saved.staleFor}
-            onAddBackup={
-              props.onAddBackup &&
-              (() => {
-                // The backup is made under the tag shown, which a refused pick may not have kept.
-                pick()
-                props.onAddBackup?.()
-              })
-            }
+            onAddBackup={() => {
+              // The backup is made under the tag shown, which a refused pick may not have kept.
+              pick()
+              props.onAddBackup()
+            }}
           />
         )
       }
@@ -500,13 +497,7 @@ export function ActivationDraft(props: {
         </>
       }
     >
-      {verifying && (
-        <VerifyPastUserModal
-          claim={claimName}
-          onChoose={props.onChooseOwn}
-          onKeepRandom={props.onKeep}
-        />
-      )}
+      {verifying && <VerifyPastUserModal claim={claimName} onChoose={props.onChooseOwn} />}
     </ActivationSteps>
   )
 }
@@ -523,6 +514,7 @@ export function ActivationHome() {
   const terms = useRegistrationTerms(session, open?.record?.account, open?.record?.tag)
   const verified = useStore(session.pastUser.state, (s) => s.verified)
   const verifying = useStore(session.pastUser.state, (s) => s.open)
+  const named = useStore(session.identity, (view) => Boolean(view.value?.handle))
   const free = usePastUserCheck(session).state.step === "confirmed"
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -538,15 +530,20 @@ export function ActivationHome() {
       gone: registrationGone(latest()),
       path: () => window.location.pathname,
       now: () => latest().page.wallClock.get(),
-      report: (e) => showReportableError(e, "registration:deposit"),
+      report: (e) => latest().page.platform.errors.report(e, "registration:deposit"),
     }),
   )
   // The page's overlay holds its loader while the re-sign runs.
   const renewing = useStore(flow.state, (s) => s.renewing)
   const depositTokens = useDepositTokensRead(session, "registration")
   const device = useStore(session.device)
+  // A registered account hosts the past-user check here, opened by a link to it: it earns the paylink.
+  if (!open)
+    return verifying && named ? (
+      <VerifyPastUserModal registered claim={claimName} onChoose={() => setOwn(true)} />
+    ) : null
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
-  if (!open || open.stage === undefined || open.stage === "failed") return null
+  if (open.stage === undefined || open.stage === "failed") return null
   const { record } = open
   const { route } = record
   const { root, backup, staleFor } = selectAccountPasskeys(
@@ -613,7 +610,7 @@ export function ActivationHome() {
                       ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
                       : total
                   }
-                  onClick={() => void flow.activate(record, terms)}
+                  onClick={flow.activate}
                 />
               }
             />
@@ -623,7 +620,7 @@ export function ActivationHome() {
     >
       {asked && !renewing && (depositTokens.tokens || depositTokens.failed) && (
         <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
-          <DepositScreen claimName={claimName} onClose={() => askDeposit(false)} />
+          <DepositScreen onClose={() => askDeposit(false)} />
         </ModalSteps>
       )}
       {verifying && (

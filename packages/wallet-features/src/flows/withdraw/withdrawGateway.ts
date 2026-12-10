@@ -11,13 +11,14 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  RAIL_REGISTERED,
   createWithdrawEventSource,
   nextOperationId,
   planSwapOnWithdraw,
@@ -44,16 +45,17 @@ import {
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
   rebuildWithdrawals,
+  refusedOnSend,
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   type BurnTx,
   withdrawalRecipients,
   bestEffort,
+  memoryStore,
   task,
   within,
   WalletError,
-  withdrawalFailure,
   accountKitOf,
   type AccountKit,
   type ExecutorReads,
@@ -62,17 +64,18 @@ import {
   type SponsorParts,
   requireTupleField,
   tokenMetadata,
-  RAIL_REGISTERED,
   noteSubscribed,
   withdrawalExecutorFee,
   type WithdrawalPayout,
 } from "@obsidion/front-core/headless"
 import type {
+  ReadonlyStore,
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
   AddressScreener,
   FieldLike,
+  WithdrawalProvenance,
   WithdrawalRecord,
   Withdrawals,
   Service,
@@ -83,7 +86,6 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -129,7 +131,7 @@ export interface RescanToken {
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
 export interface RescanDeps
-  extends Pick<WithdrawalRescanDeps, "keep" | "chainName">,
+  extends Pick<WithdrawalRescanDeps, "keep" | "chainName" | "now">,
     Pick<Parameters<typeof createWithdrawEventSource>[0], "onSighted"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
@@ -191,6 +193,12 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   }
 }
 
+export interface WithdrawalRescan {
+  task: Task
+  /** A pass read the burns of Main and of each token `shares` named. */
+  rescanned: ReadonlyStore<boolean>
+}
+
 /**
  * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
  * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
@@ -204,8 +212,9 @@ export function withdrawalRescan(
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
   shares: (account: ObsidionAccount) => Promise<RescanToken[]>,
-): Task {
-  return task("withdrawalRescan", {
+): WithdrawalRescan {
+  const rescanned = memoryStore(false)
+  const rebuild = task("withdrawalRescan", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
@@ -214,8 +223,10 @@ export function withdrawalRescan(
       const owner = account.getAddress().toString()
       const tokens = [{ tokenService: token }, ...(await shares(account))]
       await within(rescan(wallet, owner, tokens), "withdrawalRescan", { signal })
+      if (!signal.aborted) rescanned.set(true)
     },
   })
+  return { task: rebuild, rescanned: rescanned.readonly }
 }
 
 async function rescanToken(
@@ -254,6 +265,7 @@ async function rescanToken(
     store: deps.store,
     keep: deps.keep,
     chainName: deps.chainName,
+    now: deps.now,
     tokenSymbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
@@ -316,6 +328,8 @@ export function submitSponsoredWithdrawal(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
@@ -334,6 +348,7 @@ export function submitSponsoredWithdrawal(
         receiveAsset,
         swap,
         proverTip,
+        recipientProvenance,
       ),
   )
 }
@@ -369,8 +384,16 @@ export interface BurnInput<R extends BurnResult> {
   ) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
-  /** The context the failure copy is worded for; "withdraw:submit" when absent. */
-  reportContext?: string
+}
+
+/**
+ * What a withdrawal that never went out keeps. A passkey refusal keeps `withdrawal.failed`, with
+ * its own code as the detail: a stored failure has no data, so it couldn't pick the refusal's words.
+ */
+export function withdrawalFailure(err: unknown): Failure {
+  return err instanceof WalletError && isPasskeyRefusal(err.code)
+    ? { code: "withdrawal.failed", detail: err.code }
+    : toFailure(err, "withdrawal.failed")
 }
 
 /**
@@ -423,7 +446,9 @@ export async function runBurn<R extends BurnResult>(
         data: { txHash: conflict },
       })
     }
-    const pending = await submission.recover(wallet.node)
+    const pending = refusedOnSend(err)
+      ? null
+      : await submission.recover(wallet.node, session.page.now())
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
       void session.wake(session.withdrawalTracker)
@@ -433,10 +458,7 @@ export async function runBurn<R extends BurnResult>(
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
-      const message =
-        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
-        (err instanceof Error ? err.message : "Withdrawal failed")
-      const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+      const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err
@@ -692,6 +714,7 @@ async function submitSponsoredWithdrawalFlow(
   swapCommit?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip = 0n,
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
@@ -707,7 +730,15 @@ async function submitSponsoredWithdrawalFlow(
     ctx.tuple,
     proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, ...splitLeg(leg), swapCommit, proverTip }
+  const burn = {
+    recipient,
+    recipientAlias,
+    recipientProvenance,
+    amount,
+    ...splitLeg(leg),
+    swapCommit,
+    proverTip,
+  }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
@@ -743,6 +774,8 @@ export type BurnContext = Awaited<ReturnType<typeof burnContext>>
 export interface SponsoredBurnInput {
   recipient: Address
   recipientAlias?: string
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
   /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
@@ -796,7 +829,7 @@ export async function runSponsoredBurn(
     session: deps.session,
     record: {
       recipient,
-      recipientProvenance: "saved-recipient",
+      recipientProvenance: input.recipientProvenance ?? "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),

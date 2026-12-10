@@ -200,6 +200,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
+      now: deps.page.now,
     }
   }
 
@@ -215,6 +216,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     tuple: inputs.tuple,
     rows: inputs.rows,
     tokenServiceFor,
+    now: deps.page.now,
   })
 
   /** The resolver's addresses with no record yet, read while the page is shown. */
@@ -237,6 +239,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
     await ensureDirectMigrationDepositRecords({
       store,
+      now: deps.page.now,
       // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
       batches: async () =>
         (
@@ -348,6 +351,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
+      // The resolver's window reads L1 and derives offline, so it runs while discovery sets up. A
+      // direct deposit's record, which the pass may write first, holds no slot of its window.
+      const candidates = deps.visible.get()
+        ? bestEffort("scan.incomplete", resolverCandidates(keys, signal))
+        : undefined
       await deps.discovery().ready(signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
@@ -356,13 +364,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             "scan.incomplete",
             discoverDirectDeposits(keys, wallet.networkId, inputs),
           )
-          const candidates = deps.visible.get()
-            ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
-            : []
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
-            resolverCandidates: candidates,
+            resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
             signal,

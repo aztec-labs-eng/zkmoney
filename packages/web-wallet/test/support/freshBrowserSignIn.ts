@@ -14,6 +14,7 @@ import { recordingAccounts } from "./accountRecord"
 import { fakeReads } from "./fakeReads"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 import { testPage, pageOver, testPlatform, closeTestSession } from "./page"
+import { recoveryLogsHolding } from "./recoveryLogs"
 import { openTestSession } from "./session"
 
 export const h = {
@@ -111,6 +112,7 @@ export const page = {
   readInstalledPasskeyKey: (
     ...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>
   ) => readInstalledPasskeyKey(masterKeys, pubkeyCandidates, { ...deps, reader: installedReader }),
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 
 /** An anchor that names only `secret`, as the campaign's signup record does. */

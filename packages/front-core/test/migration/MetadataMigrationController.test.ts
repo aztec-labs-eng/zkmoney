@@ -51,6 +51,34 @@ describe("MetadataMigrationController durability", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
   })
 
+  it("loads an earlier version's words as codes, and its next save keeps the codes", async () => {
+    const { make, storage } = fixture()
+    const cause = "relayer down"
+    const waitReason = "Moves are paused. Try again later."
+    await storage.setItem(
+      "migration",
+      JSON.stringify({
+        id: "migration",
+        binding: "account-and-deployments",
+        phase: "waiting",
+        allowance: "unknown",
+        plan: "signed-plan",
+        error: cause,
+        waitReason,
+      }),
+    )
+    const restarted = make()
+    await restarted.load()
+    expect(restarted.getSnapshot()).toMatchObject({
+      error: { code: "migration.stepUnfinished", detail: cause },
+      waitReason: ["migration.subsidyPaused"],
+    })
+    await restarted.advance()
+    expect(JSON.parse((await storage.getItem())!)).toMatchObject({
+      waitReason: ["migration.subsidyPaused"],
+    })
+  })
+
   it("serializes two contexts and re-reads storage inside the shared lock", async () => {
     const { make, steps } = fixture()
     await Promise.all([make().advance(true), make().advance(true)])

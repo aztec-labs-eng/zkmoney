@@ -18,6 +18,7 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
+import { tokenLabel } from "@obsidion/wallet-features/format"
 import {
   firstDepositNetwork,
   tokenAddress,
@@ -183,7 +184,7 @@ export function DepositFlow({
     { chainId: l1ChainId, name: chainName },
     ...routes.map(({ chain }) => ({ chainId: chain.chainId, name: chain.name })),
   ]
-  const balance = (id: number, address: Address, coinSymbol: string) =>
+  const balance = (id: number, address: Address, coinSymbol: string, label = coinSymbol) =>
     account && (
       <CoinBalance
         account={account}
@@ -191,6 +192,7 @@ export function DepositFlow({
         l1={id === l1ChainId}
         token={address}
         symbol={coinSymbol}
+        label={label}
         pricing={coinPricing(coins, coinSymbol)}
       />
     )
@@ -205,16 +207,20 @@ export function DepositFlow({
       : (routes.find((r) => r.chain.chainId === id)?.tokens ?? []).map((t) => {
           return {
             symbol: t.symbol,
+            label: tokenLabel(t),
             name: tokenName(t.symbol),
             icon: <OriginTokenIcon symbol={t.symbol} coins={coins} size={size} />,
             comingSoon: t.comingSoon,
-            trailing: t.comingSoon ? undefined : balance(id, tokenAddress(t), t.symbol),
+            trailing: t.comingSoon
+              ? undefined
+              : balance(id, tokenAddress(t), t.symbol, tokenLabel(t)),
           }
         })
   const network = networks.find((n) => n.chainId === chainId) ?? networks[0]!
   const offered = coinsOn(network.chainId)
   const coin = offered.find((c) => c.symbol === symbol && !c.comingSoon) ?? offered[0]!
   const onL1 = network.chainId === l1ChainId
+  const walletOff = onL1 ? !fundReady : !bridgeReady
   const firstNetwork = firstDepositNetwork({
     intent,
     networks,
@@ -239,12 +245,18 @@ export function DepositFlow({
     return { chainId: nextChain, symbol: kept.symbol }
   }
   const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
-  /** `l1` is the network about to be picked, where it is not yet the shown one. */
-  const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
+  const walletReady = (l1: boolean) => (l1 ? fundReady : bridgeReady)
+  /**
+   * `l1` is the network about to be picked, where it is not yet the shown one. A wallet that cannot
+   * send there opens nothing, from the method row or a network change alike.
+   */
+  const toWallet = (l1 = onL1) => {
+    if (walletReady(l1)) onWallet(l1 ? "fund" : "bridge", saved)
+  }
   /** Where the first pick leads: the step the intent names when it can start, else the method. */
   const proceed = (nextChain: number) => {
     const l1 = nextChain === l1ChainId
-    if (intent === "wallet" && (l1 ? fundReady : bridgeReady)) return toWallet(l1)
+    if (intent === "wallet" && walletReady(l1)) return toWallet(l1)
     if (intent === "address" && l1 && addressReady && privacyRows) return go("privacy")
     go("method")
   }
@@ -275,7 +287,7 @@ export function DepositFlow({
   const crumb = (locked: boolean) => (
     <Crumb
       network={network}
-      coin={coin.symbol}
+      coin={coin.label ?? coin.symbol}
       coinIcon={coinsOn(network.chainId, 20).find((c) => c.symbol === coin.symbol)?.icon}
       locked={locked || originLocked}
       onOpen={() => openPicker("change")}
@@ -416,16 +428,20 @@ export function DepositFlow({
               {
                 icon: <Icon name="wallet" size={20} />,
                 title: copy.method.wallet,
-                detail:
-                  (onL1 ? !fundReady : !bridgeReady) && labels?.walletBlocked
-                    ? labels.walletBlocked
-                    : fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
-                        network: network.name,
-                      }),
+                detail: fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
+                  network: network.name,
+                }),
                 onClick: () => toWallet(),
                 testId: "deposit-method-wallet",
               },
-              onL1 ? !fundReady : !bridgeReady,
+              walletOff,
+            )}
+            {walletOff && labels?.walletBlocked && (
+              // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
+              <p className={flowStyles.note} role="status" data-testid="deposit-method-wallet-off">
+                <Icon name="information-line" size={12} color="var(--text-secondary)" />
+                <span>{labels.walletBlocked}</span>
+              </p>
             )}
             {row(
               {
@@ -498,7 +514,10 @@ export function DepositFlow({
                 >
                   {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
                   <span className="ww-deposit__coin-name">
-                    {fmt(flowCopy.crumb.label, { coin: coin.symbol, network: network.name })}
+                    {fmt(flowCopy.crumb.label, {
+                      coin: coin.label ?? coin.symbol,
+                      network: network.name,
+                    })}
                   </span>
                   {!originLocked && (
                     <Icon name="chevron-down" size={12} color="var(--text-primary)" />
@@ -508,7 +527,10 @@ export function DepositFlow({
               <p className="ww-deposit-coin__note">
                 {onL1
                   ? intro?.l1Note
-                  : fmt(copy.intro.noteBridge, { coin: coin.symbol, network: network.name })}
+                  : fmt(copy.intro.noteBridge, {
+                      coin: coin.label ?? coin.symbol,
+                      network: network.name,
+                    })}
               </p>
             </div>
             <PrimaryGradientButton

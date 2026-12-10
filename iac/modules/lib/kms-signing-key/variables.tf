@@ -43,7 +43,7 @@ variable "tags" {
 }
 
 variable "denied_signing_principal_arns" {
-  description = "Principal ARN patterns denied signing and changes that authorize signing on this key."
+  description = "Principal ARN patterns denied signing with this key, disabling it, scheduling its deletion, and changes that authorize signing."
   type        = list(string)
   default     = []
 }

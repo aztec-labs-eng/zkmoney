@@ -31,6 +31,7 @@ import {
   resolveTagViaRegistry,
   WalletError,
   type RegistryTagResolution,
+  tagVouched,
 } from "@obsidion/front-core/headless"
 import { createTransferEventSource } from "@obsidion/sdk"
 import type { Network } from "@obsidion/sdk"
@@ -163,6 +164,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
   // tag rides the event meta and is verified against the on-chain `from` via the registry.
   const scanner = new TransferEventScanner({
+    now: Date.now,
     source: createTransferEventSource({
       wallet: wallet.backend,
       tokenAddress: wallet.defaultTokenAddress,
@@ -184,7 +186,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
             (e) =>
               e.tag &&
               (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-              e.address.toLowerCase() === needle,
+              e.address.toLowerCase() === needle &&
+              tagVouched(e),
           )
           return match?.tag ? { tag: match.tag } : null
         } catch {
@@ -222,6 +225,10 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    claimPaidAnotherWay: (requestId, method, sentAt) =>
+      requests.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? Date.now(), Date.now())),
+    setDepositAddress: (requestId, sipaAddress) =>
+      requests.setDepositAddress(requestId, sipaAddress),
   }
 
   const driver = new XmtpInboxReceiverDriver({

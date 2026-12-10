@@ -1,16 +1,42 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  computeContractAddressFromInstance,
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
+import { siloNullifier } from "@aztec-labs/stdlib/hash"
+import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { instanceUnderClasses } from "../../helpers/contractClasses.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { assertLinkClass, LINK_CLASS_REFUSAL } from "../link/paylinkInlineCodec.js"
 import { derivePaylinkKeys, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 
 export type PaylinkFlavor = "direct" | "email"
+
+/** Both escrows keep the note in their first storage slot. */
+export const PAYLINK_NOTE_STORAGE_SLOT = 1n
+
+/**
+ * The L2 block whose transaction spent the escrow, by claim or refund; undefined while it is
+ * unspent. The escrow never nullifies its note, so a PXE lists the note as active after a spend.
+ * Every claim and refund runs the escrow's `_get_note`, which pushes its own marker instead:
+ * noir stdlib's `Poseidon2::hash([contract_address, storage_slot], 2)`, siloed to the escrow.
+ * `@zkpassport/poseidon2` matches that hash; aztec's `poseidon2HashWithSeparator` does not.
+ */
+export async function escrowSpentAt(
+  node: Pick<AztecNode, "findLeavesIndexes">,
+  escrow: AztecAddress,
+): Promise<number | undefined> {
+  const marker = new Fr(poseidon2Hash([escrow.toBigInt(), PAYLINK_NOTE_STORAGE_SLOT]))
+  const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
+    await siloNullifier(escrow, marker),
+  ])
+  return leaf?.data === undefined ? undefined : Number(leaf.l2BlockNumber)
+}
 
 export function paylinkTypeOf(flavor: PaylinkFlavor): ContractName {
   return flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
@@ -35,36 +61,13 @@ export async function paylinkEscrowInstance(
   })
 }
 
-/** The same keys' escrow under each of `classIds`, `instance` itself first. */
-export async function escrowInstancesForClasses(
-  instance: ContractInstanceWithAddress,
-  classIds: string[],
-): Promise<ContractInstanceWithAddress[]> {
-  const { address: _, ...fields } = instance
-  const own = instance.currentContractClassId.toString()
-  const others = await Promise.all(
-    classIds
-      .filter((id) => id !== own)
-      .map(async (id) => {
-        const classId = Fr.fromHexString(id)
-        const swapped = {
-          ...fields,
-          currentContractClassId: classId,
-          originalContractClassId: classId,
-        }
-        return { ...swapped, address: await computeContractAddressFromInstance(swapped) }
-      }),
-  )
-  return [instance, ...others]
-}
-
-/** {@link escrowInstancesForClasses} over every class the flavor has had in this deployment. */
+/** The escrow under every class the flavor has had in this deployment, `instance` itself first. */
 export async function escrowInstancesForKnownClasses(
   contractService: Pick<ContractService, "getKnownClassIds">,
   paylinkType: ContractName,
   instance: ContractInstanceWithAddress,
 ): Promise<ContractInstanceWithAddress[]> {
-  return escrowInstancesForClasses(instance, await contractService.getKnownClassIds(paylinkType))
+  return instanceUnderClasses(instance, await contractService.getKnownClassIds(paylinkType))
 }
 
 /**

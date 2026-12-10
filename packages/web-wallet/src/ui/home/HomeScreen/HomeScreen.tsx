@@ -11,7 +11,7 @@ import {
   moveInLine,
   peekClaimStash,
   type SavingsAccount,
-  type SavingsDirection,
+  type MoveDirection,
   type SavingsLine,
   savingsTotal,
   selectEarnedPending,
@@ -23,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { DepositArt } from "../../parts/DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../parts/PhoneIcon"
@@ -37,12 +38,12 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../savings/AccountSwitcher/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
+import { EarningsCalculatorSheet } from "../../savings/EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
 import { SavingsCards } from "../../savings/SavingsCards/SavingsCards"
@@ -66,7 +67,6 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
-import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
@@ -311,10 +311,10 @@ function Home() {
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
   const [sheet, setSheet] = useState<
-    | SavingsDirection
+    | MoveDirection
     | { amount: string }
     | { vault: string }
-    | { move: SavingsDirection; holdingId: string }
+    | { move: MoveDirection; holdingId: string }
     | "calculator"
     | null
   >(null)
@@ -326,11 +326,11 @@ function Home() {
     },
     openActionGuard,
   ).press
-  const openMove = (direction: SavingsDirection, amount?: string) =>
+  const openMove = (direction: MoveDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
     )
-  const openVaultMove = (move: SavingsDirection, holdingId: string) =>
+  const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
   const { feed, movePrice } = useActivityHost()
@@ -388,7 +388,8 @@ function Home() {
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const updating = !onSavings && mainUpdating
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
+  const toDeposit = useOpenDeposit()
+  const openDeposit = () => guard("deposit", () => toDeposit())
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
@@ -547,7 +548,6 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
       <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (

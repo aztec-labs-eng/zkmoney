@@ -8,25 +8,11 @@ import type { Address, PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"
 
-/** Waits between the three attempts. */
-const RETRY_DELAYS_MS = [500, 1_000]
-
 export const portalContract = (client: PublicClient, portal: Address) =>
   new OxidePortalContract(
     client as unknown as ConstructorParameters<typeof OxidePortalContract>[0],
     portal,
   )
-
-export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await read()
-    } catch (err) {
-      if (attempt >= RETRY_DELAYS_MS.length) throw err
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
-    }
-  }
-}
 
 const freshBridges = (reads: Pick<ChainFacts, "manifestBridges">) => {
   reads.manifestBridges.refresh()
@@ -43,7 +29,7 @@ export async function readTokenImmutables(
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
   const published = bridge?.l2TokenImmutables
-  return readWithRetry(() => portalTokenImmutables(portalContract(client(), portal), published))
+  return portalTokenImmutables(portalContract(client(), portal), published)
 }
 
 /** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */

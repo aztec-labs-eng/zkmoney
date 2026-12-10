@@ -6,6 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { createContext, useContext } from "react"
+import { sinceLoad } from "../platform/wallClock"
 import { afterAnimations } from "../ui/parts/afterAnimations"
 
 export interface BootScreen {
@@ -47,7 +48,7 @@ export function createBootScreen(): BootScreen {
    * showing anything. The splash stays until the page has text to show, then fades.
    */
   const releaseSplash = () => {
-    const since = performance.now()
+    const since = sinceLoad()
     delete document.body.dataset.bootCovers
     // Once this commit has settled, before it paints: a screen that replaced the last copy takes
     // over from a stand-in at once, so the two never show together. The stand-in hid the boot
@@ -63,7 +64,7 @@ export function createBootScreen(): BootScreen {
       firstScreen.set(true)
     })
     const look = () => {
-      if (!rootShowsText() && performance.now() - since < SPLASH_MAX_WAIT_MS) {
+      if (!rootShowsText() && sinceLoad() - since < SPLASH_MAX_WAIT_MS) {
         watch = requestAnimationFrame(look)
         return
       }

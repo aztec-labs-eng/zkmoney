@@ -1,4 +1,4 @@
-// The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
+// The one criterion for code migrated to the wallet's rules (internal-docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
 import { readFileSync } from "node:fs"
@@ -28,20 +28,26 @@ const NO_SWALLOW = [
     message: "Log the error with bestEffort or bestEffortSync, instead of leaving the catch empty.",
   },
 ]
-const THROWN = "Throw a WalletError with a code from the closed set, not a built-in Error."
+const THROWN = "Throw a WalletError with a code from the closed set, not another Error class."
 const BUILTIN_ERRORS =
   "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
-// A throw, or a rejection through `Promise.reject` or a `reject` callback.
-const NO_THROW = [
-  "ThrowStatement",
-  "CallExpression[callee.name='reject']",
-  "CallExpression[callee.property.name='reject']",
-].flatMap((site) =>
-  ["NewExpression", "CallExpression"].map((made) => ({
-    selector: `${site} > ${made}[callee.name=${BUILTIN_ERRORS}]`,
-    message: THROWN,
-  })),
-)
+// Wallet code throws only WalletError, so with the debt rules the ban covers every class named
+// `…Error`, an sdk subclass among them. Lower packages throw their own typed errors. The rule runs
+// without type information, so it matches the name.
+const ERROR_CLASSES = String.raw`/^(?!WalletError$)(([A-Z]\w*)?Error|DOMException)$/`
+// A throw, or a rejection through `Promise.reject` or a `reject` callback, of an error `names`
+// matches.
+const noThrow = (names) =>
+  [
+    "ThrowStatement",
+    "CallExpression[callee.name='reject']",
+    "CallExpression[callee.property.name='reject']",
+  ].flatMap((site) =>
+    ["NewExpression", "CallExpression"].map((made) => ({
+      selector: `${site} > ${made}:matches([callee.name=${names}], [callee.property.name=${names}])`,
+      message: THROWN,
+    })),
+  )
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Pass an in-memory fake of the module's public interface, instead of mocking the module.",
@@ -214,17 +220,27 @@ const PACKAGE = ["**/*.{ts,tsx,js,mjs}"]
 const TESTS = ["test/**", "e2e/**"]
 // Build and test output a package may hold untracked.
 const OUTPUT = [
-  ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
+  ...["dist", "dest", "coverage", "storybook-static"],
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Pass in the session this code runs in, instead of reading the page's current one through current.open."
 const STORE = "Move the records kept in {{channel}} into a persistent store on the Database."
+const LISTENERS =
+  "Write what happened to a Store that readers subscribe to, or build a live Store with liveStore: no listener sets or hand-written subscribe."
+// The Store primitive keeps the engine's listeners and `subscribe`, the Database keeps its commit
+// listeners, and the Query, whose entries are live Stores, keeps the readers waiting on a load.
+const STORE_PRIMITIVES = [
+  "src/engine/store/store.ts",
+  "src/engine/store/liveStore.ts",
+  "src/engine/store/database.ts",
+  "src/engine/runtime/query.ts",
+]
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 const WALL_CLOCK =
-  'Take the time from the `now` in deps or an argument, not Date.now or performance.now (docs/conventions/wallet-architecture.md, "The engine").'
+  'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (internal-docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
@@ -346,6 +362,70 @@ function reactBindings(context, node, pick) {
     for (const variable of context.sourceCode.getDeclaredVariables(spec)) visit(variable, named ? "hook" : "react")
   }
   return found
+}
+const SOURCE_READ = "Test the module through what it exports, instead of reading the package's source files."
+const PAGE_EXIT = "Leave or reload the page through the page-exit helpers, which wait for queued writes."
+// Calls that read a file or list a directory, by name or as a member: `fs.promises.readFile`, `import.meta.glob`.
+const READS = /^(readFileSync|readFile|readdirSync|readdir|opendirSync|opendir|createReadStream|glob|globSync)$/
+// Calls that build a path from their arguments.
+const PATH_BUILDERS = /^(join|resolve|dirname|fileURLToPath)$/
+const calleeName = (callee) =>
+  callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? memberKey(callee) : undefined
+// The initializer of the `const` an identifier names, if any.
+function constInit(context, id) {
+  let variable
+  for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
+    variable = scope.references.find((r) => r.identifier === id)?.resolved
+  const def = variable?.defs[0]
+  return def?.type === "Variable" && def.parent.kind === "const" ? def.node.init : undefined
+}
+// A string's text, a template's with `_` for each expression, or `_` for any other path segment.
+function segment(context, node) {
+  const at = unwrap(node)
+  if (at.type === "Literal" && typeof at.value === "string") return at.value
+  if (at.type === "TemplateLiteral") return at.quasis.map((q, i) => (i === 0 ? "" : "_") + q.value.cooked).join("")
+  const init = at.type === "Identifier" && constInit(context, at)
+  return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? segment(context, init) : "_"
+}
+/**
+ * The absolute path an expression names, or undefined. A path starts at the test's own location
+ * (`__dirname`, `__filename`, `import.meta.dirname`, `.filename` or `.url`, or `process.cwd()`) and
+ * goes through `join`, `resolve`, `dirname`, `fileURLToPath` and `new URL(path, import.meta.url)`. A
+ * bare string, or a `const` bound to one, starts nowhere unless `bare` places it.
+ */
+function pathOf(context, node, bare = () => undefined) {
+  const at = unwrap(node)
+  const file = context.filename
+  const meta = at.type === "MemberExpression" && at.object.type === "MetaProperty" && memberKey(at)
+  if (meta === "dirname" || (at.type === "Identifier" && at.name === "__dirname")) return path.dirname(file)
+  if (meta === "filename" || meta === "url" || (at.type === "Identifier" && at.name === "__filename")) return file
+  if (at.type === "Literal") return typeof at.value === "string" ? bare(at.value) : undefined
+  if (at.type === "Identifier") {
+    const init = constInit(context, at)
+    return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? pathOf(context, init, bare) : undefined
+  }
+  if (at.type === "TemplateLiteral") {
+    if (at.expressions.length === 0 || at.quasis[0].value.cooked !== "") return bare(segment(context, at))
+    // A leading expression is where the path starts.
+    const start = pathOf(context, at.expressions[0], bare)
+    const rest = at.quasis.slice(1).map((q, i) => (i === 0 ? "" : "_") + q.value.cooked)
+    return start && path.join(start, rest.join(""))
+  }
+  if (at.type === "NewExpression" && at.callee.name === "URL" && at.arguments.length === 2) {
+    const base = unwrap(at.arguments[1])
+    if (base.type !== "MemberExpression" || base.object.type !== "MetaProperty" || memberKey(base) !== "url") return undefined
+    return pathOf(context, at.arguments[0], (text) => path.resolve(path.dirname(file), text))
+  }
+  if (at.type !== "CallExpression") return undefined
+  const name = calleeName(at.callee)
+  if (name === "cwd" && at.callee.object?.name === "process") return context.cwd
+  if (!PATH_BUILDERS.test(name ?? "") || at.arguments.length === 0) return undefined
+  const [first, ...more] = at.arguments
+  const start = pathOf(context, first, bare)
+  if (start === undefined) return undefined
+  if (name === "dirname") return path.dirname(start)
+  if (name === "fileURLToPath") return start
+  return path[name](start, ...more.map((arg) => segment(context, arg)))
 }
 const RANGE = "Disable one line at a time, with eslint-disable-next-line."
 const UNTAGGED = "End the disable with `-- ZKM-<n>`, the issue that removes it."
@@ -537,6 +617,57 @@ const local = {
         },
       }),
     },
+    // Each listener set, and each `subscribe` built by hand: a `Set` of functions or of `…Listener`s,
+    // or one held under a `…listeners` name, and a `subscribe` member that takes one listener. A
+    // `subscribe` with other parameters, such as a sponsorship step, is no listener.
+    "listener-set": {
+      meta: { type: "problem", schema: [], messages: { listeners: LISTENERS } },
+      create: (context) => {
+        const LISTENER_NAME = /[lL]isteners$/
+        // A quoted key holds its name in `value`.
+        const keyName = (key) => (key.type === "Literal" ? key.value : key.name)
+        const heldAs = (parent) => {
+          if (parent.type === "PropertyDefinition" || parent.type === "Property") return keyName(parent.key)
+          if (parent.type === "VariableDeclarator") return parent.id.name
+          if (parent.type !== "AssignmentExpression") return undefined
+          return parent.left.type === "MemberExpression" ? memberKey(parent.left) : parent.left.name
+        }
+        const listenerItem = (item) => item?.type === "TSFunctionType" || /Listener$/.test(item?.typeName?.name ?? "")
+        // The item type of the `Set<…>` annotation on the variable or field that holds the set.
+        const annotatedItem = (parent) => {
+          const holder = parent.type === "VariableDeclarator" ? parent.id : parent
+          const type = parent.type === "VariableDeclarator" || parent.type === "PropertyDefinition" ? holder.typeAnnotation?.typeAnnotation : undefined
+          if (type?.type !== "TSTypeReference" || type.typeName.name !== "Set") return undefined
+          return (type.typeArguments ?? type.typeParameters)?.params[0]
+        }
+        const report = (node) => context.report({ node, messageId: "listeners" })
+        // The function a `subscribe` member names, when this file defines it: `return { get, subscribe }`.
+        const localFunction = (id) => {
+          let scope = context.sourceCode.getScope(id)
+          while (scope && !scope.set.has(id.name)) scope = scope.upper
+          const def = scope?.set.get(id.name).defs[0]
+          if (def?.type === "FunctionName") return def.node
+          return def?.type === "Variable" ? def.node.init : undefined
+        }
+        return {
+          NewExpression(node) {
+            if (node.callee.type !== "Identifier" || node.callee.name !== "Set") return
+            const item = (node.typeArguments ?? node.typeParameters)?.params[0]
+            if (
+              listenerItem(item) ||
+              listenerItem(annotatedItem(node.parent)) ||
+              LISTENER_NAME.test(heldAs(node.parent) ?? "")
+            )
+              report(node)
+          },
+          ":matches(Property, MethodDefinition, PropertyDefinition):matches([key.name='subscribe'], [key.value='subscribe'])"(node) {
+            const fn = node.value?.type === "Identifier" ? localFunction(node.value) : node.value
+            if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(fn?.type ?? "")) return
+            if (fn.params.length === 1 && fn.params[0].type === "Identifier") report(node)
+          },
+        }
+      },
+    },
     // Each legacy channel a wallet source file persists state through, at its first use.
     "legacy-store": {
       meta: { type: "problem", schema: [], messages: { store: STORE } },
@@ -565,8 +696,9 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
-    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
+    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout`, `deadline` or `AbortSignal.timeout`) or
+    // pace poll a view, a hook's file or presentational code starts, and with `everywhere`, each one
+    // any file starts.
     "timer-in-view": {
       meta: {
         type: "problem",
@@ -592,6 +724,8 @@ const local = {
             if (TIMERS.test(key(callee) ?? "")) calls.push(node)
             else if (callee.type === "MemberExpression" && POLLS.test(memberKey(callee) ?? "")) {
               if (key(callee.object) === "pace") calls.push(node)
+            } else if (callee.type === "MemberExpression" && memberKey(callee) === "timeout") {
+              if (key(callee.object) === "AbortSignal") calls.push(node)
             }
           },
           "Program:exit"() {
@@ -602,13 +736,18 @@ const local = {
         }
       },
     },
-    // Each read of `Date.now` or `performance.now`: a call, a default or a fallback.
+    // Each read of the wall clock: `Date.now` or `performance.now` (a call, a default or a
+    // fallback), `new Date()` with no argument, or a bare `Date()` call.
     "wall-clock": {
       meta: { type: "problem", schema: [], messages: { clock: WALL_CLOCK } },
-      create: (context) => ({
-        "MemberExpression[object.name=/^(Date|performance)$/][property.name='now']": (node) =>
-          context.report({ node, messageId: "clock" }),
-      }),
+      create: (context) => {
+        const report = (node) => context.report({ node, messageId: "clock" })
+        return {
+          "MemberExpression[object.name=/^(Date|performance)$/][property.name='now']": report,
+          "NewExpression[callee.name='Date'][arguments.length=0]": report,
+          "CallExpression[callee.name='Date']": report,
+        }
+      },
     },
     "storage-migration-header": {
       meta: { type: "problem", schema: [], messages: { header: HEADER } },
@@ -744,6 +883,71 @@ const local = {
         }
       },
     },
+    /**
+     * Each read of a path in the package's own `src/`: a read call (see READS) of a path into it, or
+     * a path into it that the test builds from its own location (see pathOf), read or not. Another
+     * package's files, fixtures and build output pass. A bare string counts as a read's path from
+     * the package root, where fs resolves it as the tests run. It is a heuristic, so it misses a
+     * path that reaches the read through a function's parameter, another module or a computed
+     * value, and it takes a template's expression for one path segment. An import passes, `?raw`
+     * included.
+     */
+    "source-read": {
+      meta: { type: "problem", schema: [], messages: { read: SOURCE_READ } },
+      create: (context) => {
+        const src = path.join(context.cwd, "src")
+        const inSrc = (at) => at !== undefined && (at === src || at.startsWith(src + path.sep))
+        const dir = path.dirname(context.filename)
+        // `import.meta.glob` reads `/…` from the package root, and `./…` from the test's folder.
+        const globbed = (text) => (text.startsWith("/") ? path.join(context.cwd, text) : path.resolve(dir, text))
+        const fromRoot = (text) => path.resolve(context.cwd, text)
+        // The path a read or a path builder names; undefined for any other node.
+        const target = (node) => {
+          if (node.type === "NewExpression") return pathOf(context, node)
+          if (node.type !== "CallExpression") return undefined
+          const name = calleeName(node.callee) ?? ""
+          if (PATH_BUILDERS.test(name)) return pathOf(context, node)
+          if (!READS.test(name)) return undefined
+          const bare = node.callee.object?.type === "MetaProperty" ? globbed : fromRoot
+          const [arg] = node.arguments
+          const paths = arg?.type === "ArrayExpression" ? arg.elements.filter(Boolean) : arg ? [arg] : []
+          return paths.map((p) => pathOf(context, p, bare)).find(inSrc)
+        }
+        const check = (node) => {
+          if (!inSrc(target(node))) return
+          // The read or the builder that takes this path reports it.
+          const outer = node.parent
+          if (/^(CallExpression|NewExpression)$/.test(outer.type) && outer.arguments.includes(node) && inSrc(target(outer)))
+            return
+          context.report({ node, messageId: "read" })
+        }
+        return { CallExpression: check, NewExpression: check }
+      },
+    },
+    // Each direct navigation or reload: `location.assign`, `.replace` or `.reload`, and a write to
+    // `location.href`, on `location` or any `x.location`, or to `window.location` itself.
+    "page-exit": {
+      meta: { type: "problem", schema: [], messages: { exit: PAGE_EXIT } },
+      create: (context) => {
+        const isLocation = (node) =>
+          (node.type === "Identifier" && node.name === "location") ||
+          (node.type === "MemberExpression" && memberKey(node) === "location")
+        const report = (node) => context.report({ node, messageId: "exit" })
+        return {
+          MemberExpression(node) {
+            if (/^(assign|replace|reload)$/.test(memberKey(node) ?? "") && isLocation(node.object)) report(node)
+          },
+          AssignmentExpression(node) {
+            const { left } = node
+            if (left.type !== "MemberExpression") return
+            // A write to `window.location` navigates the way a write to its `href` does.
+            const page = /^(window|document|globalThis|self)$/.test(left.object.name ?? "")
+            if (memberKey(left) === "href" ? isLocation(left.object) : memberKey(left) === "location" && page)
+              report(node)
+          },
+        }
+      },
+    },
     // User-facing text written into a component's JSX instead of its copy file.
     "view-copy": {
       meta: { type: "problem", schema: [], messages: { copy: VIEW_COPY } },
@@ -762,12 +966,12 @@ const local = {
  * @param {string[]} [migrated.hooks] framework-free code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
- * @param {string[]} [migrated.tests] tests: no module mocks
+ * @param {string[]} [migrated.tests] tests: no module mocks, and no reads of the package's source files
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
- * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, and the tagged disables every package file
+ * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, the throw ban every Error class but WalletError, and the tagged disables every package file
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
@@ -801,6 +1005,7 @@ export function migrated({
 }) {
   const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
+  const NO_THROW = noThrow(debt ? ERROR_CLASSES : BUILTIN_ERRORS)
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
@@ -854,6 +1059,7 @@ export function migrated({
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    debt && { files: SOURCE, ignores: STORE_PRIMITIVES, rules: { "local/listener-set": "error" } },
     // Guidelines "Repository structure" and "Component structure", and the preamble's rules.
     debt && {
       files: SOURCE,
@@ -962,6 +1168,8 @@ export function migrated({
         ],
       },
     },
+    // The wallet's tests never read its source, listed or not.
+    debt && { files: TESTS, plugins: { local }, rules: { "local/source-read": "error" } },
     pageTime.length > 0 && { files: pageTime, plugins: { local }, rules: { "local/wall-clock": "error" } },
     // The wrappers call React's effect hooks with their callers' deps, which the callers check.
     domEffects.length > 0 && {

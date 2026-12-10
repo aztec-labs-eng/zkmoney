@@ -11,6 +11,7 @@ import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  RAIL_REGISTERED,
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -29,7 +30,7 @@ import {
 import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
-  broadcastDeferredError,
+  broadcastDeferral,
   sipaDeployArgCandidates,
   WalletError,
   type BroadcastExecutor,
@@ -42,7 +43,6 @@ import {
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
-  RAIL_REGISTERED,
   noteSubscribed,
   getOxideToken,
   requireTupleField,
@@ -303,10 +303,10 @@ export function slotExecutor(
       if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
-        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
-        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await session.page.chain.oxideTuple.read()
 
       const contractService = await session.contractService.ready()
@@ -318,7 +318,7 @@ export function slotExecutor(
         )
       } catch (err) {
         if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
-        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "registration")
+        return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))

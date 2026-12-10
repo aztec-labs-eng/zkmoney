@@ -43,6 +43,9 @@ source "${DEPLOYCTL}/bash/lib/target_common.sh"
 load_target_env "${TARGET}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
+# The fee-per-gas the target's ClaimFPC sponsors at; deploy.ts keeps the core default when it is empty.
+CLAIM_FPC_MAX_FEE_PER_GAS="$(jq -r '.claimFpcMaxFeePerGas // empty' "${TARGET_FILE}")"
+export CLAIM_FPC_MAX_FEE_PER_GAS
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 

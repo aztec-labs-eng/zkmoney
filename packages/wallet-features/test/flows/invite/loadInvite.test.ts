@@ -26,7 +26,10 @@ function service(credited: number) {
 
 /** A session over a page with `config`, whose auth holds `secretKey`. */
 const session = (secretKey: Fr | undefined) =>
-  ({ page: { config }, auth: { getSecretKey: async () => secretKey } } as never)
+  ({
+    page: { config, now: () => Date.now() },
+    auth: { getSecretKey: async () => secretKey },
+  } as never)
 const unlocked = () => session(new Fr(123n))
 const locked = () => session(undefined)
 

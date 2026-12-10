@@ -11,7 +11,6 @@ import type { PrfSlot } from "@obsidion/core/types"
 import {
   PASSKEY_ENVELOPE_BYTES,
   PASSKEY_ENVELOPE_VERSION,
-  PasskeyEnvelopeError,
   credentialIdHash,
   envelopeSlot,
   matchKind,
@@ -58,8 +57,7 @@ async function expectFailure(promise: Promise<unknown>, reason: "version" | "dec
     () => undefined,
     (e: unknown) => e,
   )
-  expect(error).toBeInstanceOf(PasskeyEnvelopeError)
-  expect((error as PasskeyEnvelopeError).reason).toBe(reason)
+  expect(error).toMatchObject({ code: "passkey.envelopeUnopened", data: { reason } })
 }
 
 describe("sealMasterKey / openMasterKey", () => {
@@ -118,7 +116,6 @@ describe("sealMasterKey / openMasterKey", () => {
       envelope.subarray(0, 61),
       concatBytes(envelope, new Uint8Array(1)),
     ]) {
-      expect(() => envelopeSlot(bad)).toThrow(PasskeyEnvelopeError)
       expect(() => envelopeSlot(bad)).toThrow(/version/)
       await expectFailure(open(bad), "version")
     }
@@ -326,16 +323,6 @@ describe("metadata readers", () => {
       credentialIdHash: credentialIdHash(short),
     })
     expect(dropped(CRED, `0x${"5c".repeat(8)}`)).toEqual(noId)
-  })
-
-  it("reads a raw credential id back as credential-id", () => {
-    for (const len of [16, 64]) {
-      const id = toBase64Url(patterned(len, 59))
-      expect(parseKeyMetadata(credentialIdToMetadata(id))).toEqual({
-        kind: "credential-id",
-        credentialId: id,
-      })
-    }
   })
 
   it("judges by length and first byte only", () => {

@@ -26,8 +26,8 @@ vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes n
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { KIND_BY_ANY } from "@obsidion/sdk"
-import { claimSponsorContext, RAIL_REGISTERED } from "@obsidion/front-core"
+import { KIND_BY_ANY, RAIL_REGISTERED } from "@obsidion/sdk"
+import { claimSponsorContext } from "@obsidion/front-core"
 import { fakeReads } from "../../support/fakeReads"
 import { selfPayingSession } from "../../support/sponsors"
 

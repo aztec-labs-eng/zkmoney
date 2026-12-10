@@ -148,7 +148,7 @@ Run it on the bastion, not through a tunnel: it writes `RDS_ENDPOINT` into each 
 Wire the account-service signer first:
 
 - **staging, prod:** derive the KMS key's address and have the `Registry`'s domain owner authorize it. See [Verify the domain-owner address](services.md#verify-the-domain-owner-address).
-- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner, and the Oxide manifest entry's `fpcBeneficiary` and `fpcBeneficiarySalt` must match the address derived from dev's `CLAIM_FPC_PASSWORD`. The deploy refuses a mismatch before sending any transaction. Ask Oxide for a dev-compatible manifest entry; the staging entry cannot be reused.
+- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner, and the `passwordHash` in dev's ClaimFPC seeds (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`) must be the hash of dev's `CLAIM_FPC_PASSWORD` (the l1-deployer's `claim_fpc_password_hash` command). The manifest entry's `fpcBeneficiary` derives from that seed, and the deploy refuses a mismatch before sending any transaction.
 
 Then deploy everything except the wallet. This is the first profile for this tier, so tick `bootstrap_generation`:
 
@@ -179,11 +179,11 @@ If account-service still crash-loops, read its boot log ([Boot checks](services.
 
 The wallet build bakes in the live profile, so it must run after step 7.
 
-1. Dispatch **Deploy zkMoney** with only `web_wallet` ticked. On prod, cut a release ([Delivery](../../docs/architecture/delivery.md#production-release)): it now finds the profile and deploys every layer, the wallet included.
+1. Dispatch **Deploy zkMoney** with only `web_wallet` ticked. On prod, cut a release ([Delivery](../../internal-docs/architecture/delivery.md#production-release)): it now finds the profile and deploys every layer, the wallet included.
 2. Decide whether the wallet is public. With no `basic-auth` key in the KeyValueStore it is open. To gate it, [set a credential](operations.md#open-or-close-the-basic-auth-gate).
 3. Register the wallet origin with the Google OAuth client (JavaScript origins and redirect URI).
 
-Passkeys bind to the relying party for the tier (`auth.zk.money` on prod, `staging.zk.money` on staging). Follow the [passkey deployment order](../../docs/account/web-passkey-rps.md#deployment-order) before the first publish.
+Passkeys bind to the relying party for the tier (`auth.zk.money` on prod, `staging.zk.money` on staging). Follow the [passkey deployment order](../../internal-docs/account/web-passkey-rps.md#deployment-order) before the first publish.
 
 ## 9. Smoke test
 

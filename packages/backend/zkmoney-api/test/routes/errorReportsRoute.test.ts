@@ -91,6 +91,7 @@ describe("POST /error-reports", () => {
       "test-agent/1.0",
       "staging",
       null,
+      null,
     ])
   })
 

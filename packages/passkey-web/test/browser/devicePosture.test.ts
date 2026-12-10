@@ -27,7 +27,7 @@ describe("classifyDevicePosture", () => {
     ["androidChrome", "phone"],
     ["macChrome", "laptop"],
     ["windowsEdge", "laptop"],
-    ["ipadSafari", "laptop"],
+    ["ipadSafari", "phone"],
     ["desktopModeSafari", "laptop"],
     ["androidTablet", "laptop"],
     ["empty", "laptop"],

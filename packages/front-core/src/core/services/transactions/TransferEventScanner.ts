@@ -66,6 +66,7 @@ import { bestEffort, WalletError } from "../../../engine/errors"
 import type { Database, Write } from "../../../engine/store/database"
 import type { Operations } from "../../../engine/operations/operations"
 import { within } from "../../../engine/runtime/runtime"
+import { holdsTransfer, transferRowId } from "../../../engine/transfers/transfers"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
@@ -104,6 +105,18 @@ export function scannedNetworks(db: { keys(prefix: string): string[] }): Set<str
   return networks
 }
 
+/** Whether `row` records `event`: the same amount between the same accounts, where it names them. */
+function recordsEvent(row: Transaction, event: ScannedTransferEvent): boolean {
+  const { amountAtomic, senderL2Address, recipientL2Address } = row as TokenTransaction
+  const same = (held: string | undefined, read: string) =>
+    !held || held.toLowerCase() === read.toLowerCase()
+  return (
+    String(amountAtomic) === event.amount &&
+    same(senderL2Address, event.from) &&
+    same(recipientL2Address, event.to)
+  )
+}
+
 function block(raw: string | undefined): number | undefined {
   const n = raw === undefined ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
@@ -127,6 +140,8 @@ export interface TransferScanContext {
 }
 
 export interface TransferEventScannerOptions {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
   /** The account's database: the cursor saves in one transaction with the rows it covers. */
   db: Database
@@ -162,7 +177,7 @@ export class TransferEventScanner {
   private readonly opts: TransferEventScannerOptions
   private readonly sourceTimeoutMs: number
   private readonly catchUpTimeoutMs: number
-  /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
+  /** Failed ingest attempts per row id; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
@@ -298,15 +313,13 @@ export class TransferEventScanner {
     signal: AbortSignal | undefined,
   ): Promise<boolean> {
     if (!this.opts.onSynced || signal?.aborted) return true
-    try {
-      await this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal)
-      return true
-    } catch (err) {
-      if (signal?.aborted) throw err
-      logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
-      this.lastScannedHead = undefined
-      return false
-    }
+    const ok = await bestEffort(
+      "balance.unread",
+      this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal).then(() => true),
+    )
+    if (ok || signal?.aborted) return true
+    this.lastScannedHead = undefined
+    return false
   }
 
   private readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
@@ -336,6 +349,38 @@ export class TransferEventScanner {
     if (filed.length > 0) this.opts.onFiled?.(filed)
   }
 
+  /**
+   * Each of the account's events' place among its transaction's transfers. The source lists a
+   * transaction's transfers in order, and all of them in one chunk. An older build filed whichever
+   * transfer it read first under the bare hash, so the transfer that row records takes the first
+   * place. A transaction whose rows do not read gets no places.
+   */
+  private async placesOf(
+    ctx: TransferScanContext,
+    events: readonly ScannedTransferEvent[],
+  ): Promise<Map<ScannedTransferEvent, number>> {
+    const byTx = new Map<string, ScannedTransferEvent[]>()
+    for (const event of events) {
+      if (!this.direction(event, ctx)) continue
+      const hash = event.txHash.toLowerCase()
+      byTx.set(hash, [...(byTx.get(hash) ?? []), event])
+    }
+    const places = new Map<ScannedTransferEvent, number>()
+    for (const [hash, transfers] of byTx) {
+      const rows =
+        transfers.length > 1
+          ? await bestEffort("scan.incomplete", this.opts.transactionStore.allByHash(hash))
+          : []
+      if (!rows) continue
+      const keyed = rows.find((row) => row.id === hash)
+      const held = keyed ? transfers.findIndex((event) => recordsEvent(keyed, event)) : -1
+      const ordered =
+        held > 0 ? [transfers[held]!, ...transfers.filter((_, i) => i !== held)] : transfers
+      ordered.forEach((event, place) => places.set(event, place))
+    }
+    return places
+  }
+
   /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */
   private async ingestEvents(
     ctx: TransferScanContext,
@@ -344,28 +389,37 @@ export class TransferEventScanner {
   ): Promise<{ complete: boolean; writes: Filing[] }> {
     let complete = true
     const writes: Filing[] = []
-    /** Hashes this chunk files, which the store holds only once `save` runs. */
-    const filed = new Set<string>()
+    const places = await this.placesOf(ctx, events)
     for (const event of events) {
       if (signal?.aborted) return { complete: false, writes: [] }
       const action = this.direction(event, ctx)
       if (!action) continue
-      const attempts = this.ingestAttempts.get(event.txHash) ?? 0
-      try {
-        const degraded = attempts >= MAX_INGEST_ATTEMPTS
-        const write = await this.ingest(event, ctx, action, degraded, filed, signal)
-        if (write) writes.push(write)
-        this.ingestAttempts.delete(event.txHash)
-      } catch (err) {
-        if (signal?.aborted) throw err
-        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
-        this.ingestAttempts.set(event.txHash, attempts + 1)
+      const place = places.get(event)
+      // Its transaction's rows did not read: hold the cursor and place it next pass.
+      if (place === undefined) {
         complete = false
-        logger.warn(
-          `${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`,
-          err,
-        )
+        continue
       }
+      const id = transferRowId(event.txHash, place)
+      const attempts = this.ingestAttempts.get(id) ?? 0
+      const degraded = attempts >= MAX_INGEST_ATTEMPTS
+      const ingested = await bestEffort(
+        "scan.incomplete",
+        this.ingest(event, place, ctx, action, degraded, signal)
+          .then((write) => ({ write }))
+          .catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", event.txHash, { cause: error })
+          }),
+      )
+      if (!ingested) {
+        if (signal?.aborted) return { complete: false, writes: [] }
+        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
+        this.ingestAttempts.set(id, attempts + 1)
+        complete = false
+        continue
+      }
+      if (ingested.write) writes.push(ingested.write)
+      this.ingestAttempts.delete(id)
     }
     return { complete, writes }
   }
@@ -407,13 +461,16 @@ export class TransferEventScanner {
     return undefined
   }
 
-  /** Reads what the event's row needs and returns its write. */
+  /**
+   * Reads what the event's row needs and returns its write. `place` is the event's place among its
+   * transaction's transfers: each files its own row, under `transferRowId`.
+   */
   private async ingest(
     event: ScannedTransferEvent,
+    place: number,
     ctx: TransferScanContext,
     action: "send" | "receive",
     degraded: boolean,
-    filed: Set<string>,
     signal: AbortSignal | undefined,
   ): Promise<Filing | undefined> {
     const store = this.opts.transactionStore
@@ -422,7 +479,7 @@ export class TransferEventScanner {
       const { operations } = this.opts
       const { memo } = event
       return async (w) => {
-        await operations?.apply(op, { type: "settled", at: Date.now() }, w)
+        await operations?.apply(op, { type: "settled", at: this.opts.now() }, w)
         if (memo) await operations?.apply(op, { type: "noted", memo }, w)
         return undefined
       }
@@ -446,22 +503,24 @@ export class TransferEventScanner {
         networkId: ctx.networkId,
       })
       return async (w) => {
-        const { tx, inserted } = await store.record(row, { replaces: TokenActionEnum.RECEIVE }, w)
+        const replaces = TokenActionEnum.RECEIVE
+        const { tx, inserted } = await store.record(row, { replaces, event: place }, w)
         if (!inserted) return undefined
         logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
         return tx
       }
     }
 
-    // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
-    // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
-    // to us. Matching only send/receive would file it a second time as a stranger receive. It is
-    // also what keeps a send this client made itself from being filed twice. The payout carries the
-    // creator's memo, which a claim or refund row written before the tx mined does not have yet.
-    const hash = event.txHash.toLowerCase()
-    if (filed.has(hash) || (await store.hasTxHash(event.txHash))) {
+    // The event's own row, or any row carrying this hash that is not one of its transaction's
+    // transfers: the paylink escrow pays the claimant with the same token `transfer`, so a claim or
+    // refund arrives here as a `Transfer` to us. Matching only send/receive would file it a second
+    // time as a stranger receive. It is also what keeps a send this client made itself from being
+    // filed twice. The payout carries the creator's memo, which a claim or refund row written
+    // before the tx mined does not have yet.
+    const held = await store.allByHash(event.txHash)
+    if (held.some(holdsTransfer(transferRowId(event.txHash, place)))) {
       const { memo } = event
-      return memo
+      return memo && place === 0
         ? async (w) => {
             await store.backfillMemo(event.txHash, memo, w)
             return undefined
@@ -483,7 +542,6 @@ export class TransferEventScanner {
     const timestamp = await this.timestampOf(event, signal)
     // The awaits above can outlive a stop; never write once the pass is stopped.
     if (signal?.aborted) return undefined
-    filed.add(hash)
     const row = scannedRow({
       action,
       txHash: event.txHash,
@@ -500,7 +558,7 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     return async (w) => {
-      const { tx, inserted } = await store.record(row, {}, w)
+      const { tx, inserted } = await store.record(row, { event: place }, w)
       if (!inserted) return undefined
       logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
       return tx
@@ -526,8 +584,9 @@ export class TransferEventScanner {
   }
 
   /**
-   * Display attribution: a saved contact's tag wins; else the claimed tag, only when the registry
-   * resolves it to the on-chain sender (then auto-added as a contact); else the raw address.
+   * Display attribution: a saved contact's tag wins, when the Registry vouched for it; else the
+   * claimed tag, only when the registry resolves it to the on-chain sender (then auto-added as a
+   * contact); else the raw address.
    * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
    * registry entirely and settles for the raw address after repeated deferrals.
    */
@@ -570,9 +629,8 @@ export class TransferEventScanner {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
       return false
     }
-    await this.opts.contacts
-      .registerL2?.({ tag, l2Address })
-      .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
+    const added = this.opts.contacts.registerL2?.({ tag, l2Address })
+    if (added) await bestEffort("contact.unsaved", added)
     return true
   }
 

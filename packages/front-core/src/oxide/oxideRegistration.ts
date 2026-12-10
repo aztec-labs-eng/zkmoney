@@ -1,6 +1,6 @@
 import type { Pace } from "@obsidion/core/cadence"
 /**
- * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
+ * Deposit-gated name registration. The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
  * consent; a relayer sweeps the deposit, and the RegistrationSIPA deploys the owner's 4337 account,
  * registers the name through the RegistrationController, installs the owner's passkey (r1) key, pays
@@ -34,6 +34,8 @@ import {
   backupKeyEntry,
   type BackupPasskeyAdd,
   type DomainAuthArg,
+  type PasskeyFacts,
+  type RecoveryEntry,
   type SignedTermsArg,
   type SipaDeployArgs,
 } from "@obsidion/sdk"
@@ -41,6 +43,7 @@ import {
 import { composeWireNameHash } from "../core/services/wireDomain"
 import {
   isTerminalRegistrationPhase,
+  type PendingRegistrationBackup,
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type RegistrationTerms,
@@ -65,9 +68,10 @@ import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
-import { WalletError, bestEffort } from "../engine/errors"
+import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
+import { registrationRecoveryEntries } from "../engine/recovery/accountRecovery"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -127,7 +131,7 @@ export type RegistrationL1Reads = Pick<
   | "readAuthKeys"
 >
 
-/** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
+/** The claim-server routes the flow drives — just the NameClaim signer. */
 export type OxideAccountServiceRoutes = Pick<AccountServiceClient, "signDomain">
 
 /** Resolved registration environment (from the OxideEnvTuple + the resolved factory/resolver). */
@@ -189,7 +193,7 @@ export interface RegistrationDerivation {
 }
 
 /**
- * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
+ * Self-initiated intent tracking: a registration deposit cannot be
  * identified from its discovery event (the event carries no intent type), so the wallet records the
  * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
  * wherever the derivation is in hand; idempotent by address.
@@ -230,6 +234,8 @@ export interface RegistrationBroadcastPayload {
   recipient: Hex
   /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
+  /** The recovery entries the broadcast writes, so a cleared browser can get back in before the sweep. */
+  recovery: RecoveryEntry[]
 }
 
 /**
@@ -288,6 +294,7 @@ function assemblePayload(
   consentSig: Hex,
   r1Install: R1InstallArg,
   bootstrap: Address,
+  recovery: RecoveryEntry[],
 ): RegistrationBroadcastPayload {
   return {
     sipaAddress: derivation.sipaAddress,
@@ -304,6 +311,7 @@ function assemblePayload(
     r1Install,
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
+    recovery,
   }
 }
 
@@ -429,6 +437,10 @@ export interface OxideSignDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** Whether the device's record of the passkey holding `key` says its authenticator stores nothing. */
+  nonDiscoverable(key: R1PublicKeyArg): boolean
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
@@ -440,6 +452,8 @@ export interface OxideSignDeps {
 }
 
 export interface OxideRegistrationDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** Bare tag ("alice"); the wire nameHash is composed from it + `env.ensDomain`. */
   tag: string
   env: OxideRegistrationEnv
@@ -457,8 +471,12 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** The device passkey's authenticator stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** A backup passkey the sweep installs after the device passkey. */
-  backup?: BackupPasskeyAdd
+  backup?: PendingRegistrationBackup
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -484,6 +502,8 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
 }
 
 export interface OxideResumeDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** The one turn every registration session and tick shares: two ticks would double-broadcast,
    *  and a session racing a tick would double-claim. */
   turn: Turn
@@ -596,7 +616,7 @@ export function startOxideRegistrationSession(
 async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSessionResult> {
   const { env, l1, accountService, registrations } = deps
   const name = `${deps.tag}.${env.ensDomain}`
-  const t0 = Date.now()
+  const t0 = deps.now()
 
   const bootstrap = deriveBootstrapKey(deps.masterSecret)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
@@ -655,7 +675,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
   // is written.
   deps.onStage?.("claim")
-  const tClaim = Date.now()
+  const tClaim = deps.now()
   let claim: NameClaimResponse
   try {
     claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
@@ -667,7 +687,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
     throw err
   }
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
+  logger.info("[oxideRegistration] NameClaim signed", `${deps.now() - tClaim}ms`)
   const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
 
   deps.onStage?.("derive")
@@ -697,6 +717,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l2Address: deps.l2Address,
       r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
       credentialId: deps.credentialId,
+      ...(deps.nonDiscoverable ? { nonDiscoverable: true } : {}),
       ...(deps.backup ? { backup: deps.backup } : {}),
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
@@ -731,7 +752,22 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     derivation.sipaArgs.implementation,
     started.backup,
   )
-  const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: deps.masterSecret,
+    record: started,
+    env,
+    keys: r1Install.keys,
+    facts: deps.passkeyFacts,
+    salt: derivation.sharedSecretSalt,
+  })
+  const payload = assemblePayload(
+    derivation,
+    claim,
+    consentSig,
+    r1Install,
+    bootstrap.address,
+    recovery,
+  )
 
   // The broadcast is the ledger's: the caller owes it, and it retries until it lands. A predecessor
   // that spent the account's one-shot rail leaves nothing to broadcast.
@@ -739,7 +775,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   logger.info(
     "[oxideRegistration] awaiting deposit at",
     derivation.sipaAddress,
-    `(session ${Date.now() - t0}ms)`,
+    `(session ${deps.now() - t0}ms)`,
   )
   return {
     status: "awaiting_deposit",
@@ -784,14 +820,14 @@ async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<O
     : currentRegistration(records)
   if (!record) return settled(opts.expectedRecord ? "pending" : "idle")
   if (isTerminalRegistrationPhase(record.phase)) return settled("idle")
-  const t0 = Date.now()
+  const t0 = deps.now()
   const resume = await resumeTickBody(deps, opts, record)
   logger.info(
     "[oxideRegistration] resume tick:",
     resume.outcome,
     "for",
     record.account,
-    `phase=${record.phase} ${Date.now() - t0}ms`,
+    `phase=${record.phase} ${deps.now() - t0}ms`,
   )
   return resume
 }
@@ -881,7 +917,7 @@ async function resumeTickBody(
   }
   // The quote ran out with nothing at the address: the funnel hears it once.
   const deadline = record.terms?.deadline ?? 0
-  if (funded === false && !swept && deadline > 0 && Date.now() > deadline * 1000)
+  if (funded === false && !swept && deadline > 0 && deps.now() > deadline * 1000)
     await registrations.apply(sipa, { type: "lapsed" })
 
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
@@ -921,14 +957,14 @@ async function resumeTickBody(
 
 /**
  * `payload`: ready to send. `spent`: the rail was spent by a predecessor, so the claim was renewed
- * and nothing is published. `wait`: not possible yet, ask again in `ms`. `closed`: the record ended
- * (the name was lost, the claim budget ran out, or its address no longer derives), so nothing is
- * owed.
+ * and nothing is published. `wait`: not possible yet, ask again in `ms`; why is logged under its
+ * code. `closed`: the record ended (the name was lost, the claim budget ran out, or its address no
+ * longer derives), so nothing is owed.
  */
 export type RegistrationRebuild =
   | { kind: "payload"; payload: RegistrationBroadcastPayload }
   | { kind: "spent" }
-  | { kind: "wait"; ms: number; reason: string }
+  | { kind: "wait"; ms: number }
   | { kind: "closed"; outcome: "failed" | "taken" }
 
 /**
@@ -977,13 +1013,16 @@ async function rebuildBody(
   const sipa = record.sipaAddress as Address
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
-  const wait = (ms: number, reason: string): RegistrationRebuild => ({ kind: "wait", ms, reason })
+  const wait = (ms: number, failure: Failure): RegistrationRebuild => {
+    console.warn(`[${failure.code}]`, failure)
+    return { kind: "wait", ms }
+  }
 
   // Account-scoped: the unlocked secret must derive THIS record's account.
   const bootstrap = deriveBootstrapKey(signDeps.masterSecret)
   const predicted = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   if (!eqAddr(predicted, account))
-    return wait(RESUME_TRANSIENT_RETRY_MS, "Another account is unlocked")
+    return wait(RESUME_TRANSIENT_RETRY_MS, { code: "account.changed" })
 
   // Counted before anything is spent; a strict-write failure aborts.
   await registrations.apply(sipa, { type: "retried" })
@@ -1013,7 +1052,7 @@ async function rebuildBody(
       record.fundingTxHash !== undefined
     if (custodial) {
       await registrations.apply(sipa, { type: "derived", lands: false })
-      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+      return wait(RESUME_TRANSIENT_RETRY_MS, { code: "registration.addressRetired" })
     }
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
@@ -1025,7 +1064,7 @@ async function rebuildBody(
       deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address),
     )
     if (held === undefined || held > 0n)
-      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+      return wait(RESUME_TRANSIENT_RETRY_MS, { code: "registration.addressRetired" })
     // Closed, not dropped: the old address stays recoverable on the registration route.
     await deps.close(record, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
@@ -1056,19 +1095,20 @@ async function rebuildBody(
       await deps.close(record, { type: "closed", outcome: "taken" })
       return { kind: "closed", outcome: "taken" }
     }
-    return wait(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS), "The claim server did not answer")
+    return wait(
+      retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS),
+      toFailure(err, "accountService.refused"),
+    )
   }
 
   // The re-issued quote must price the fee the address committed to: the sweep pays exactly that
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
-  if (quotedFee !== committedFee) {
-    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee", {
-      committed: committedFee.toString(),
-      quoted: quotedFee.toString(),
+  if (quotedFee !== committedFee)
+    return wait(RESUME_TRANSIENT_RETRY_MS, {
+      code: "registration.priceCommitted",
+      detail: `committed ${committedFee}, quoted ${quotedFee}`,
     })
-    return wait(RESUME_TRANSIENT_RETRY_MS, "The quote no longer matches the address")
-  }
   // The renewed claim is all a spent rail gets: nothing to publish.
   if (record.replaced?.broadcastSpent === true) return { kind: "spent" }
 
@@ -1094,8 +1134,23 @@ async function rebuildBody(
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
     await bestEffort("unknown", signDeps.persistStealthScalar(derivation.stealthScalar))
+  // A record an older build saved carries no flag; the device's records of its passkeys do.
+  const listed = (key: R1PublicKeyArg | undefined) => !!key && signDeps.nonDiscoverable(key)
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: signDeps.masterSecret,
+    record: {
+      ...record,
+      ...(listed(record.r1Key) && { nonDiscoverable: true }),
+      ...(record.backup &&
+        listed(record.backup.pubkey) && { backup: { ...record.backup, nonDiscoverable: true } }),
+    },
+    env,
+    keys: r1Install.keys,
+    facts: signDeps.passkeyFacts,
+    salt: derivation.sharedSecretSalt,
+  })
   return {
     kind: "payload",
-    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address, recovery),
   }
 }

@@ -47,6 +47,7 @@ import {
   usdFigure,
 } from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
@@ -421,6 +422,7 @@ export function WithdrawFlow({
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }
+  const coinLabel = bridgeTokenLabel(page.config, "out", v.chainId, coin)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainsCopy.ethereum },
@@ -429,6 +431,7 @@ export function WithdrawFlow({
   const coinsOn = (id: number): Coin[] =>
     v.offered(id).map((symbol) => ({
       symbol,
+      label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
       icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
@@ -596,7 +599,7 @@ export function WithdrawFlow({
       {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
       {v.onContract && !v.ethOnContract && !etherfiCash && (
         <Warning title={copy.amount.contractRisk.title} expanded={!match}>
-          {fmt(copy.amount.contractRisk.body, { token: coin, network: network.name })}
+          {fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
         </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
@@ -996,7 +999,7 @@ export function WithdrawFlow({
             : "unknown",
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
-            symbol: coin,
+            symbol: coinLabel,
             detail: network.name,
             onPick: s.donation ? undefined : openPicker,
           },
@@ -1041,7 +1044,7 @@ export function WithdrawFlow({
       )
     const chip = v.chipAtomic
     const gasFigure = usdFigure(formatUnits(chip, DEFAULT_DECIMALS))
-    const lands = { received: receivedShown ?? copy.pending, coin }
+    const lands = { received: receivedShown ?? copy.pending, coin: coinLabel }
     return card(
       copy.gas.title,
       <>
@@ -1138,8 +1141,9 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
+    // Only a verified link's title names the payee; any other donation names its address.
     const reviewTitle = s.donation
-      ? fmt(copy.review.donateTitle, { title: s.donation.title })
+      ? fmt(copy.review.donateTitle, { title: s.donation.verified ? s.donation.title : short4 })
       : copy.title
     return card(
       reviewTitle,
@@ -1164,7 +1168,7 @@ export function WithdrawFlow({
                   ? []
                   : [
                       {
-                        label: coin,
+                        label: coinLabel,
                         icon: <img src={coinLogo.icon} alt="" width={16} height={16} />,
                       },
                     ]),
@@ -1172,7 +1176,10 @@ export function WithdrawFlow({
             />
           }
           send={fmt(copy.review.send, { amount: amountFigure })}
-          receive={fmt(copy.review.receive, { received: receivedShown ?? copy.pending, coin })}
+          receive={fmt(copy.review.receive, {
+            received: receivedShown ?? copy.pending,
+            coin: coinLabel,
+          })}
           gas={
             v.gasAtomic > 0n
               ? fmt(copy.review.gas, { gas: usdFigure(formatUnits(v.gasAtomic, DEFAULT_DECIMALS)) })
@@ -1203,6 +1210,9 @@ export function WithdrawFlow({
             arrivesInMinutes: v.arrivesIn,
           }}
         />
+        {s.donation && !s.donation.verified && (
+          <Warning title={copy.review.donateUnverified} testId="withdraw-donation-unverified" />
+        )}
         {blockers}
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
@@ -1267,6 +1277,14 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
+    const { donation } = s
+    // A verified link's title names the payee; any other donation names its address, marked unverified.
+    const payee = donation?.verified ? donation.title : to
+    const donationLine =
+      donation &&
+      (donation.verified
+        ? fmt(copy.done.donationSees, { title: payee })
+        : copy.done.donationUnverified)
     const record = sent.localId ? records.find((r) => r.localId === sent.localId) : undefined
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
@@ -1289,8 +1307,14 @@ export function WithdrawFlow({
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
     const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const sentLabel = bridgeTokenLabel(
+      page.config,
+      "out",
+      p.route.kind === "bridge" ? p.route.choice.chain.chainId : undefined,
+      p.coin,
+    )
     const landed = (atomic: bigint, decimals: number) =>
-      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: p.coin })
+      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
     // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
@@ -1319,7 +1343,7 @@ export function WithdrawFlow({
         : delivered === undefined
         ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
         : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: p.coin })
+        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
         : fmt(copy.done.bodyGasDelivered, {
             amount,
             name: to,
@@ -1344,25 +1368,21 @@ export function WithdrawFlow({
               : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: s.donation
-          ? fmt(copy.status.donating, { title: s.donation.title })
+        title: donation
+          ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
-        note: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : copy.status.note,
+        note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
       {
         key: "done",
-        title: s.donation
-          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
+        title: donation
+          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : doneLine(arrived ?? exact ?? estimate),
+        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

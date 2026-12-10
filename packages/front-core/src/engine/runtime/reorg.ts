@@ -19,6 +19,8 @@ export interface ReorgDeps {
   /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
   tracker: Task
   onOutcome: ConfirmationListener
+  /** The page's wall time, ms epoch. */
+  now: () => number
 }
 
 /** Status and executionResult pass through as the @aztec enums; block fields become plain values. */
@@ -46,12 +48,14 @@ export function reorg({
   operations,
   tracker,
   onOutcome,
+  now,
 }: ReorgDeps): Task {
   const monitor = new ReorgMonitor({
     transactionStorage: transfers,
     withdrawalStorage: withdrawals,
     operationStorage: operations,
     onOutcome,
+    now,
   })
   return task("reorg", {
     needs: { wallet },

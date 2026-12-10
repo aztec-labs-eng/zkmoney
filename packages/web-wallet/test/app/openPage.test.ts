@@ -5,10 +5,11 @@ import { createPace } from "@obsidion/core/cadence"
 import { openPage, pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
 import { sandboxBoot } from "../support/seedBootConfig"
+import { testErrors } from "../support/errors"
 
 it("hands every session its page, over the boot's config", async () => {
   const boot = await sandboxBoot()
-  const page = openPage(boot)
+  const page = openPage(boot, { errors: testErrors() })
   const visitor = pageSessionDeps(page).open(namespaceOf(null))
   const account = pageSessionDeps(page).open(namespaceOf("a1"))
 
@@ -19,11 +20,11 @@ it("hands every session its page, over the boot's config", async () => {
 
 it("polls on the pace the boot hands it", async () => {
   const pace = createPace()
-  expect(openPage(await sandboxBoot(), { pace }).pace).toBe(pace)
+  expect(openPage(await sandboxBoot(), { pace, errors: testErrors() }).pace).toBe(pace)
 })
 
 it("counts its tab as active from the page's start until the gate says when", async () => {
-  const page = openPage(await sandboxBoot())
+  const page = openPage(await sandboxBoot(), { errors: testErrors() })
   expect(page.activeSince.get()).toBe(performance.timeOrigin)
 })
 
@@ -33,10 +34,13 @@ it("bridges in through a demo's bridge in place of the profile's, and none witho
   const fake: BridgeInProvider = { quote: vi.fn(), status: vi.fn() }
   const demo = openPage(
     { ...boot, config: { ...boot.config, features: { across } } },
-    { bridgeInProvider: fake },
+    { bridgeInProvider: fake, errors: testErrors() },
   )
   expect(valueOf(demo.bridgeInProvider)).toBe(fake)
   expect(valueOf(demo.bridgeInDeposits)).toBeNull()
-  const none = openPage({ ...boot, config: { ...boot.config, features: {} } })
+  const none = openPage(
+    { ...boot, config: { ...boot.config, features: {} } },
+    { errors: testErrors() },
+  )
   expect(valueOf(none.bridgeInProvider)).toBeNull()
 })

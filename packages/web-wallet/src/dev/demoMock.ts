@@ -11,6 +11,7 @@ import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SipaPredictions } from "./fakeL1Rpc"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 export interface DemoMock {
   loaders: Partial<PageLoaders>
@@ -20,6 +21,8 @@ export interface DemoMock {
   connected: boolean
   /** The private balance, atomic DAI, in place of the scenario's. */
   balance?: bigint
+  /** The deposit screen's fixture address, in place of the demo's. */
+  demoDepositAddress?: (tag: string) => ShownAddress
   /**
    * Writes the mock's records and starts its journey; resolves to where its screen opens. A record
    * whose sweep the fake Registry must predict registers its address in `predictions`.

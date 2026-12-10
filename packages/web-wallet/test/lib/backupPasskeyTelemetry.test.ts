@@ -3,13 +3,16 @@
  * events path, kept apart from the wallet's passkey tracker.
  */
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
-import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
+import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES, createClock } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
+import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
+
+const clock = ceremonyClock({ now: () => Date.now(), seconds: createClock(1000, () => Date.now()) })
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -38,7 +41,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding(), testDemo())
+  const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
   analytics.bindConsent(() => consent)
   return {
     analytics,
@@ -71,6 +74,9 @@ const key = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
 
 type Loaded = Awaited<ReturnType<typeof load>>
 
+/** The tab's passkey request goes nowhere: these adds open no sheet. */
+const noRequest = () => {}
+
 /** One add through the driver on `fake`, with `after` standing in for the rest of the add step. */
 function add(
   loaded: Loaded,
@@ -81,6 +87,8 @@ function add(
   const ceremony = fake instanceof FakePasskeyCeremony ? fake : new FakePasskeyCeremony(fake)
   return loaded.telemetry.trackBackupPasskeyAdd(
     loaded.analytics,
+    clock,
+    noRequest,
     async (_browser, observe) => {
       const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
         posture: "laptop",
@@ -128,7 +136,7 @@ describe("trackBackupPasskeyAdd", () => {
   it("reports a refusal with the passkey that was refused and why", async () => {
     const loaded = await load()
     const error = await add(loaded, { route: "local", aaguid: WINDOWS_HELLO }).catch((e) => e)
-    expect(error).toBeInstanceOf(loaded.policy.BackupPasskeyRefusedError)
+    expect(error).toMatchObject({ code: "passkey.backupRefused" })
     expect(rows("backup_passkey_add")).toEqual([
       {
         outcome: "refused",
@@ -136,6 +144,25 @@ describe("trackBackupPasskeyAdd", () => {
         device_bound: false,
         prf_at_create: true,
         reason: "provider",
+      },
+    ])
+  })
+
+  it("reports an existing backup's refusal with why", async () => {
+    const loaded = await load()
+    const refused = loaded.policy.existingBackupRefused("sign-up")
+    await expect(
+      add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID }, () => {
+        throw refused
+      }),
+    ).rejects.toBe(refused)
+    expect(rows("backup_passkey_add")).toEqual([
+      {
+        outcome: "refused",
+        provider: "icloud_keychain",
+        device_bound: false,
+        prf_at_create: true,
+        reason: "sign-up",
       },
     ])
   })
@@ -172,7 +199,7 @@ describe("trackBackupPasskeyAdd", () => {
       },
     }
     const error = await telemetry
-      .trackBackupPasskeyAdd(analytics, () => Promise.reject(hostile))
+      .trackBackupPasskeyAdd(analytics, clock, noRequest, () => Promise.reject(hostile))
       .catch((e: unknown) => e)
     expect(error).toBe(hostile)
     expect(rows("backup_passkey_add")).toEqual([{ outcome: "failed", provider: "unknown" }])
@@ -266,9 +293,7 @@ describe("backupPasskeyOutcomeFor", () => {
       "cancelled",
     )
     expect(telemetry.backupPasskeyOutcomeFor(new DOMException("x", "AbortError"))).toBe("cancelled")
-    expect(telemetry.backupPasskeyOutcomeFor(new policy.BackupPasskeyRefusedError("no-prf"))).toBe(
-      "refused",
-    )
+    expect(telemetry.backupPasskeyOutcomeFor(policy.backupRefused("no-prf"))).toBe("refused")
     expect(telemetry.backupPasskeyOutcomeFor(new Error("x"))).toBe("failed")
     expect(telemetry.backupPasskeyOutcomeFor("x")).toBe("failed")
   })
@@ -312,7 +337,7 @@ describe("the backup ceremony", () => {
 
     const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
-        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (own, observe) =>
+        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, noRequest, (own, observe) =>
           loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {
             posture: "laptop",
             rpId: "localhost",
@@ -338,7 +363,7 @@ describe("the backup ceremony", () => {
     const { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } = loaded.policy
     await addOn(
       loaded.tracker.wrap(
-        new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, loaded.tracker.requestHook),
+        new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, loaded.tracker.requestHook),
       ),
     )
     expect(posted("passkey_ceremony").map(({ body }) => body)).toEqual([
@@ -372,15 +397,19 @@ describe("the backup ceremony", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
     await expect(
-      loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (ceremony, observe) =>
-        loaded.policy.runBackupPasskeyCreation(ceremony, {
-          posture: "laptop",
-          rpId: "localhost",
-          rpName: "zk.money",
-          userName: "@alice",
-          challengeForChained: () => new Uint8Array(32),
-          observe,
-        }),
+      loaded.telemetry.trackBackupPasskeyAdd(
+        loaded.analytics,
+        clock,
+        noRequest,
+        (ceremony, observe) =>
+          loaded.policy.runBackupPasskeyCreation(ceremony, {
+            posture: "laptop",
+            rpId: "localhost",
+            rpName: "zk.money",
+            userName: "@alice",
+            challengeForChained: () => new Uint8Array(32),
+            observe,
+          }),
       ),
     ).rejects.toMatchObject({ code: "passkey.unsupportedAlgorithm" })
     expect(rows("backup_passkey_add")).toEqual([
@@ -423,10 +452,10 @@ describe("values", () => {
     for (const outcome of telemetry.BACKUP_PASSKEY_OUTCOMES) {
       expect(enumValues("outcome").has(outcome), outcome).toBe(true)
     }
-    for (const provider of policy.PASSKEY_PROVIDERS) {
-      expect(enumValues("provider").has(provider), provider).toBe(true)
-    }
-    for (const reason of policy.BACKUP_REFUSAL_KINDS) {
+    for (const reason of [
+      ...policy.BACKUP_REFUSAL_KINDS,
+      ...policy.EXISTING_BACKUP_REFUSAL_KINDS,
+    ]) {
       expect(enumValues("reason").has(reason), reason).toBe(true)
     }
     for (const phase of [...BACKUP_ROTATION_PHASES, "unknown"]) {
@@ -446,7 +475,7 @@ describe("values", () => {
       "phone-or-key": true,
       "key": true,
     } satisfies Record<BackupAddChoice, true>
-    for (const choice of [...Object.keys(choices), "none"]) {
+    for (const choice of [...Object.keys(choices), "none", "existing"]) {
       expect(enumValues("choice").has(choice), choice).toBe(true)
     }
     expect(FORWARDED_PROPS.unswept).toEqual({ kind: "bool" })

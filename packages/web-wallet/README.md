@@ -4,66 +4,13 @@ title: web-wallet — zk.money browser wallet
 
 # web-wallet — zk.money browser wallet
 
-The zk.money **web wallet**: users claim their X handle as their username,
-see their private L2 balances, and generate payment links. The package holds the running app —
+The zk.money **web wallet**: users see their private L2 balances and generate payment links. The package holds the running app —
 onboarding (passkey → gasless L1 claim → ClaimFPC sponsored setup), the paylink and SIPA-deposit
 rails, the browser platform seams, and the Playwright e2e.
 
 ## Run it locally
 
-```shell
-pnpm sandbox:up      # full local stack: anvil (P256) → aztec → oxide + obsidion deploys → services
-pnpm dev             # app on http://localhost:5173 (needs the profile pair below)
-pnpm test:e2e        # headless suite against the sandbox profile the stack serves on 8083
-pnpm sandbox:down    # stop everything; --wipe also drops per-sandbox state for a cold restart
-```
-
-All four run from `packages/web-wallet/` (`sandbox:down` also exists at the repo root). `sandbox:up`
-is idempotent — it completes a partially-up stack, detects a wiped chain under a surviving
-`sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
-`/tmp/webwallet-sandbox-logs/`.
-
-### What the suite covers
-
-Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
-
-| Folder        | Rail                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------ |
-| `onboarding/` | PXE boot and route guards, the invitation page's states, the deposit-funded claim, a fault at every registration phase boundary, the analytics consent gate |
-| `payments/`   | Paylinks (create/claim/reclaim), a sponsored send to a @tag resolved from the Registry, payment-request links read by an account-less browser |
-| `bridge/`     | L1→L2 deposits over a one-time SIPA address, and L2→L1 withdrawal — direct, and swapped to another output — through to the L1 credit |
-| `migration/`  | Funds left on a retired deployment, and the modal that will not stay dismissed until they move |
-
-```shell
-pnpm test:e2e:onboarding                # one folder (also :payments, :bridge, :migration)
-pnpm test:e2e bridge/withdraw.spec      # one spec
-```
-
-Every spec runs against the live sandbox: real passkeys (a PRF-capable virtual authenticator over
-CDP), real contracts, a real relayer. Nothing is stubbed except in-browser proving on CI, which is
-upstream's to cover. Where a spec needs the chain to move it says so — `e2e/support/chain.ts` mines
-blocks and warps time over the node's debug RPC rather than sleeping.
-
-### Watching the e2e
-
-The flows are minutes long and mostly assert on user-visible copy, so seeing one run is the
-fastest way to judge what they actually cover.
-
-```shell
-pnpm test:e2e:ui                        # Playwright UI: timeline + DOM snapshot per step
-pnpm test:e2e:headed                    # real browser window, full suite
-pnpm test:e2e:headed payments/paylink   # ...one spec
-E2E_SLOW_MO=250 pnpm test:e2e:headed    # pad every action so the UI is readable
-pnpm test:e2e:debug                     # Playwright Inspector, step through
-pnpm test:e2e:report                    # open the HTML report from the last run
-```
-
-Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
-
-`PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
-iterating on a spec, wrong the moment you touch app source or a contract artifact.
-
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
+The [`run` skill](../../.claude/skills/run/SKILL.md) brings up the sandbox and this app. Its [wallet flows](../../.claude/skills/run/wallet-flows.md#the-web-wallet-e2e-suite) cover the Playwright e2e suite.
 
 ## Pointing it at another network
 
@@ -86,7 +33,7 @@ default.
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PROVE_TX_PERF_LOGS`                                    | `false`                              | `true` prints each transaction's `[Perf][ProveTx]` console line (request build, simulation, app and kernel witness, proof and total times); the e2e build turns it on                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
-| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
+| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the deployed CloudFront service proxy |
 | `VITE_CONFIG_PROFILE_URL`                                    | unset (the build does not boot)      | the config profile to boot from — it serves the node, L1 RPC, account-service, XMTP and oxide values plus the contract snapshot; node and L1 RPC build overrides still win where set                                                |
 | `VITE_CONFIG_EXPECTED_PROFILE_ID`                            | unset                                | the `profileId` the fetched document must carry. Required whenever the URL is set (a URL that vouches for itself checks nothing); inert on its own                                                                                                  |
 
@@ -167,8 +114,8 @@ Each sign-up step opens directly at `/claim?demo=onboarding&mock=<state>&handle=
 | `backup`, `backup-adding`   | The backup picker, and the picker while the backup is made                                      |
 | `backup-refused`            | A backup in the sign-up passkey's own manager                                                   |
 | `account-ready`             | "Your account is ready" with both passkeys                                                      |
-| `draft` (on `/`)            | Home's drawn tag with the passkey made and "Add backup"; needs `VITE_BACKUP_PASSKEY_SIGNUP=true` under `pnpm dev` |
-| `claim`, `claiming`, `deposit`, `deposit-free`, `deposit-expired`, `funded` | The claim and the deposit panel                         |
+| `draft` (on `/`)            | Home's drawn tag with the passkey made and "Add backup" |
+| `claim`, `claiming`, `funded` | The claim, and the pending step once the deposit arrived |
 
 Settings › Passkeys' backup passkey screens need the capture server's fixtures. Run `pnpm ui:serve` (port 5499; `--port` picks another). `http://127.0.0.1:5499/__views` links to every sign-up mock and backup passkey fixture. For one fixture, open `http://127.0.0.1:5499/settings?demo=activity&flowFixture=success&backupFixture=<name>` and tap Passkeys. The names are the keys of `BACKUP_FIXTURES` in `scripts/ui-capture/fixtures/backup-passkey.ts`; [the plans](scripts/ui-capture/plans/backup-passkey/README.md) capture each one. The same server serves the `/claim?mock=` states with the sign-up backup flag on.
 
@@ -217,7 +164,7 @@ node send `*`, account-service reflects the origin), so those use their configur
 
 ### Who can see the deployment
 
-The viewer-request function can gate the whole site — SPA, assets and the `/svc/*` behaviors — with HTTP basic auth on the canonical host and its `wallet-pr-<n>` previews. While the gate is armed, `GET` and `HEAD` of exactly `/og.png`, `/link` and `/request` serve the chat-app crawler behind a shared link's card (the Open Graph tags of `link.html` and `request.html`, which the edge serves at those paths, and the image they name), `/favicon.png` serves the WalletConnect icon to wallet apps, and `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` serve the [Home Screen app](#home-screen-app)'s files, which phones fetch without the login; the app's scripts, `/claim`, everything under those paths and every other method stays gated. The credential lives in the distribution's CloudFront KeyValueStore (key `basic-auth`, value `Basic <base64(user:pass)>`; write it with `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent key disarms the gate — that is the public-launch state, and it means the KVS entry is the load-bearing part, never a build input. Rotation is a KVS write; no deploy.
+The viewer-request function can gate the whole site — SPA, assets and the `/svc/*` behaviors — with HTTP basic auth on the canonical host and its `wallet-pr-<n>` previews. While the gate is armed, `GET` and `HEAD` of exactly `/og.png`, `/link`, `/request` and `/split` serve the chat-app crawler behind a shared link's card (the Open Graph tags of `link.html`, `request.html` and `split.html`, which the edge serves at those paths, and the image they name), `/favicon.png` serves the WalletConnect icon to wallet apps, and `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` serve the [Home Screen app](#home-screen-app)'s files, which phones fetch without the login; the app's scripts, `/claim`, everything under those paths and every other method stays gated. The credential lives in the distribution's CloudFront KeyValueStore (key `basic-auth`, value `Basic <base64(user:pass)>`; write it with `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent key disarms the gate — that is the public-launch state, and it means the KVS entry is the load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
 Browsers forget basic-auth credentials when they quit. The distribution's viewer-response function answers a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credential). The viewer-request function accepts that cookie in place of the header. The cookie is only compared while a credential exists: the public-launch state ignores it, a missing required key still fails closed, and rotating the key revokes every remembered browser. It is host-only, so each preview host remembers its own login.
 
@@ -272,7 +219,7 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                 |
-| `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
+| `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default uses the deployed service proxy, whose upstream selects the Predicate tier |
 | `WEB_WALLET_CONFIG_PROFILE_URL`          | var    | `VITE_CONFIG_PROFILE_URL`          | the published profile                                                                                                  |
 | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`  | var    | `VITE_CONFIG_EXPECTED_PROFILE_ID`  | the id that document must carry — required with the URL                                                                |
 
@@ -371,9 +318,6 @@ without the flag carries none of it. Caveats and how to read a report:
 
 ## Product shape
 
-- **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
-  session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
-  session's server-verified X handle.
 - **Account** → `ObsidionAccountAlpha` accounts; the MSK derives from the passkey's WebAuthn PRF, so
   every browser produces the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
@@ -383,8 +327,6 @@ without the flag carries none of it. Caveats and how to read a report:
 
 ## Decisions (settled)
 
-1. **X handle proof:** server verifies the X OAuth token and gates the existing domain-owner
-   `NameClaim` signature — the only authority-signed artifact; its semantics stay identity-only.
 2. **Sponsorship:** `ClaimFPC` as tx entrypoint (callstack control = the griefing defense; a nested
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
@@ -394,15 +336,10 @@ without the flag carries none of it. Caveats and how to read a report:
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
    source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
    **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
-   `docs/account/secret-key.md`).
-
-## External dependencies (tracked in roadmap §3)
-
-oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9).
+   `internal-docs/account/secret-key.md`).
 
 ## Passkey RP policy
 
-`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([sandbox runbook §2c](../../docs/sandbox-e2e-runbook.md#2c-serve-the-wallet-at-a-public-url)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([public URL](../../.claude/skills/run/public-url.md)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
-The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.
+The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

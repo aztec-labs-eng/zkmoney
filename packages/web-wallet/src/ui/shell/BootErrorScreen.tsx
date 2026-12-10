@@ -8,6 +8,7 @@ import type { OpenSession } from "@obsidion/wallet-features/flows/operations/use
 import type { BootError } from "../../app/pxeBoot"
 import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
+import copy from "./BootErrorScreen.copy"
 
 /** Where the boot screen's spinner sat, so a boot that stops says so on the same screen. */
 export const BOOT_ERROR_LAYOUT = {
@@ -21,6 +22,12 @@ export const BOOT_ERROR_LAYOUT = {
   maxWidth: 430,
   margin: "0 auto",
 } as const
+
+/** Opens the reset page, which asks before it clears this browser's wallet data. */
+export const clearWalletData = {
+  label: copy.clearData,
+  run: () => void leavePage(RESET_PATH, true),
+}
 
 /**
  * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
@@ -57,13 +64,13 @@ export function BootErrorScreen({
       )}
       {stopped?.kind === "corrupt" ? (
         <PrimaryGradientButton
-          title="Clear wallet data"
+          title={clearWalletData.label}
           testId="boot-clear-data"
-          onClick={() => void leavePage(RESET_PATH, true)}
+          onClick={clearWalletData.run}
         />
       ) : (
         <>
-          <PrimaryGradientButton title="Retry" onClick={onRetry} />
+          <PrimaryGradientButton title={copy.retry} onClick={onRetry} />
           <BootRecovery walletOpen={walletOpen} config={config} session={session} />
         </>
       )}
@@ -95,23 +102,20 @@ function BootRecovery({
   const useDefaults = () => {
     const { ok } = clearAllEndpointOverrides()
     if (ok) void reloadPage()
-    else
-      setClearError(
-        "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
-      )
+    else setClearError(copy.clearFailed)
   }
   return (
     <>
       {fromSettings && (
         <PrimaryGradientButton
-          title="Use default endpoints"
+          title={copy.useDefaults}
           buttonStyle="secondary"
           testId="boot-use-default-endpoints"
           onClick={useDefaults}
         />
       )}
       <PrimaryGradientButton
-        title="Change endpoints"
+        title={copy.changeEndpoints}
         buttonStyle="secondary"
         testId="boot-change-endpoints"
         onClick={() => setEditing(true)}
@@ -136,7 +140,7 @@ function BootRecovery({
         style={{ color: "var(--text-secondary)" }}
         data-testid="boot-contact-operator"
       >
-        If this keeps happening, contact the operator of this wallet.
+        {copy.contactOperator}
       </span>
     </>
   )

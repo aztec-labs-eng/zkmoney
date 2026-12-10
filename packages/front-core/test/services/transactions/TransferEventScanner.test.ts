@@ -7,6 +7,7 @@ import {
   scannedRow,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import type { MemoryBackend } from "../../../src/engine/store/memoryBackend"
+import type { TokenTransaction } from "../../../src/types/transactions"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 import {
   ALICE,
@@ -128,17 +129,73 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([])
   })
 
-  it("skips self-transfers, other accounts' transfers, and already-stored hashes", async () => {
+  it("skips self-transfers, other accounts' transfers, and already-stored events", async () => {
     const h = harness({
       events: [
         event({ from: ME, txHash: "0x" + "02".repeat(32) }),
         event({ from: ALICE, to: MALLORY, txHash: "0x" + "03".repeat(32) }),
         event(),
-        event(),
       ],
     })
     await h.pass()
+    await h.pass()
     expect(h.adds).toHaveLength(1)
+  })
+
+  it("files every Transfer event of one transaction once, whichever files first", async () => {
+    const [A, B] = ["0x" + "0a".repeat(32), "0x" + "0b".repeat(32)]
+    let fail = true
+    const h = harness({
+      events: [
+        event({ amount: "100", requestId: A }),
+        event({ from: MALLORY, senderTag: undefined, amount: "200", requestId: B, memo: "b" }),
+      ],
+      resolve: async () => {
+        if (fail) throw new Error("registry down")
+        return { l2Address: ALICE }
+      },
+    })
+    await h.pass()
+    expect(h.adds.map((a) => a.requestId)).toEqual([B])
+    fail = false
+    await h.pass()
+    await h.pass()
+    const rows = (await h.transfers.all()) as TokenTransaction[]
+    expect(rows.map((r) => [r.txHash, r.requestId, r.amountAtomic, r.memo]).sort()).toEqual([
+      [event().txHash, A, 100n, undefined],
+      [event().txHash, B, 200n, "b"],
+    ])
+  })
+
+  it("keeps the transfer an older build filed under the hash in the hash's row", async () => {
+    const h = harness({
+      events: [
+        event({ amount: "100" }),
+        event({ from: MALLORY, senderTag: undefined, amount: "200" }),
+      ],
+    })
+    // That build read only the second transfer, and filed it under the bare hash.
+    const token = { ...TOKEN, name: "DAI", logo: "", amount: 0.0002, price: 1 }
+    await h.transfers.record(
+      scannedRow({
+        txHash: event().txHash,
+        from: MALLORY,
+        senderL2Address: MALLORY,
+        to: "me",
+        recipientL2Address: ME,
+        token,
+        amountAtomic: 200n,
+        timestamp: 10_000,
+        networkId: "net",
+      }),
+    )
+    await h.pass()
+    await h.pass()
+    const rows = (await h.transfers.all()) as TokenTransaction[]
+    expect(rows.map((r) => [r.id, r.amountAtomic]).sort()).toEqual([
+      [event().txHash, 200n],
+      [`${event().txHash}:1`, 100n],
+    ])
   })
 
   it("skips transfers with the wallet's other account, either way", async () => {
@@ -249,11 +306,31 @@ describe("TransferEventScanner", () => {
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
   })
 
+  it("logs an event whose ingest is deferred with its hash", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const h = harness({
+      events: [event()],
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
+    await h.pass()
+    expect(h.adds).toHaveLength(0)
+    expect(warn).toHaveBeenCalledWith(
+      "[scan.incomplete]",
+      expect.objectContaining({ code: "scan.incomplete", detail: "0x" + "01".repeat(32) }),
+    )
+    warn.mockRestore()
+  })
+
   it("skips a Transfer whose hash a paylink row already holds", async () => {
     // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
     // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.
     const claimHash = "0x" + "01".repeat(32)
-    const h = harness({ events: [event({ txHash: claimHash })], otherRowHashes: [claimHash] })
+    const h = harness({
+      events: [event({ txHash: claimHash }), event({ txHash: claimHash, amount: "1" })],
+      otherRowHashes: [claimHash],
+    })
     await h.pass()
     expect(h.adds).toHaveLength(0)
   })

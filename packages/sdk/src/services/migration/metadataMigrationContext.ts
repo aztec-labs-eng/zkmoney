@@ -8,6 +8,7 @@ import {
   type ContractService,
 } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { RAIL_REGISTERED, RAIL_REGISTRATION_BROADCAST } from "../../feePaymentMethod/claimFpc/rails.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
 
@@ -31,8 +32,8 @@ export async function metadataMigrationContext(
     }
     return { ...sponsor, fpcArtifact: await registerSponsorFpc(wallet, sponsor), user }
   }
-  const bootstrap = await rail("registration-broadcast", "nameClaim")
-  const registered = await rail("registered", "registration")
+  const bootstrap = await rail(RAIL_REGISTRATION_BROADCAST, "nameClaim")
+  const registered = await rail(RAIL_REGISTERED, "registration")
   if (!tuple.l2Broadcaster) throw new Error("Destination broadcaster is missing")
   const address = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
   const artifact = await contracts.getArtifactForInstance(address, getBroadcasterArtifact)

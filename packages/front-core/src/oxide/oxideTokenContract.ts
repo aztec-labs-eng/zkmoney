@@ -6,18 +6,32 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 
-/** The deployment's L2 token, registered in this PXE: it sends a SIPA's `SIPA` event. */
-export async function getOxideToken(
-  wallet: ObsidionWallet,
+/**
+ * Registers the deployment's L2 token in this PXE and returns its artifact. The token sends a
+ * SIPA's `SIPA` event, and a PXE reads those events only once it holds the token.
+ */
+export async function registerOxideToken(
+  wallet: Pick<ObsidionWallet, "pxe" | "node">,
   contractService: Pick<ContractService, "getArtifactForContract">,
   l2Token: string,
-): Promise<OxideTokenContract> {
+): Promise<ContractArtifact> {
   const address = AztecAddress.fromStringUnsafe(l2Token)
   const artifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
     address,
   )
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, async () => artifact)
-  return OxideTokenContract.at(address, artifact, wallet as never)
+  return artifact
+}
+
+/** The deployment's L2 token, registered in this PXE. */
+export async function getOxideToken(
+  wallet: ObsidionWallet,
+  contractService: Pick<ContractService, "getArtifactForContract">,
+  l2Token: string,
+): Promise<OxideTokenContract> {
+  const artifact = await registerOxideToken(wallet, contractService, l2Token)
+  return OxideTokenContract.at(AztecAddress.fromStringUnsafe(l2Token), artifact, wallet as never)
 }

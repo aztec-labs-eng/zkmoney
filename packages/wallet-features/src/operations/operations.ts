@@ -21,9 +21,12 @@ export type OperationFlow =
   | "paylink-reclaim"
   | "deposit"
   | "request-link"
+  | "pay-details"
+  | "split"
   | "migration"
   | "migration-arrival"
   | "savings"
+  | "backup-move"
 
 /**
  * Whether the user stopped the flow before anything was sent, such as by closing the passkey
@@ -45,6 +48,7 @@ export function retryableFailure(code: ErrorCode | undefined): boolean {
   return (
     code === "timeout" ||
     code === "paylink.voucherUnread" ||
+    code === "paylink.tokenUnread" ||
     code === "registration.publishUnsettled"
   )
 }
@@ -104,6 +108,28 @@ export function runOperation<T>(
   })
 }
 
+/** How a begun operation is sent: a `background` one is a Task's, begun as background. */
+export interface BegunOptions {
+  background?: boolean
+}
+
+/**
+ * Run `run` as an operation its caller already began, such as a link's publish begun in the write
+ * that saved it. A user's runs behind the single-flight gate. A `background` one waits its turn on
+ * the background proving reservation, behind the user's. It ends as {@link runOperation}'s does.
+ */
+export function runBegunOperation<T>(
+  session: RunSession,
+  cancelled: FlowCancelled,
+  operationId: string,
+  run: (op: OperationHandle) => Promise<T>,
+  { background = false }: BegunOptions = {},
+): Promise<T> {
+  const { prover } = session.page
+  const send = () => operate(session, cancelled, operationId, run)
+  return background ? prover.runBackground(send) : prover.runUserFlow(send)
+}
+
 /**
  * Run `run` as one user operation that is NOT behind the gate: the bell lists it and it keeps the
  * tab, as {@link runOperation} does, but it raises no user flow. Use it for a long flow that sends
@@ -157,7 +183,8 @@ async function operate<T>(
   txHashOf?: (result: T) => string | undefined,
   opts?: RunOptions,
 ): Promise<T> {
-  const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
+  const apply = (event: OperationEvent) =>
+    bestEffort("storage.unavailable", operations.apply(operationId, event))
   /** The event, strictly: an operation that did not save it must not let the tx go out. */
   const strict = async (event: OperationEvent) => {
     if (!(await operations.apply(operationId, event)))
@@ -181,17 +208,15 @@ async function operate<T>(
     return result
   } catch (err) {
     const record = await bestEffort("unknown", operations.get(operationId))
-    const message = err instanceof Error ? err.message : String(err)
     const failed = {
       type: "failed",
-      error: message,
       failure: { code: failureCodeOf(err) },
       at: page.now(),
     } as const
     if (err instanceof TxInFlightError) {
       await toChain(err.txHash)
     } else if (record?.state === "sent") {
-      // The flow saw the chain turn it down: its message is the specific one.
+      // The flow saw the chain turn it down: its failure is the specific one.
       await apply(failed)
     } else if (record?.state === "local") {
       // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
@@ -201,7 +226,7 @@ async function operate<T>(
       const passing =
         !record.kind || (!!opts?.dropRetryable && retryableFailure(failed.failure.code))
       if (cancelled(err) || (!lost && passing)) {
-        await operations.remove(operationId).catch(console.warn)
+        await bestEffort("storage.unavailable", operations.remove(operationId))
       } else {
         await apply({ ...failed, quiet: !lost })
       }

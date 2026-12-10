@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
   createOperations,
+  createPayDetails,
+  createSplits,
   createWithdrawals,
   memoryBackend,
   memoryStore,
@@ -21,6 +23,10 @@ import {
   recoverInterrupted,
 } from "../../../src/flows/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
+import {
+  seededRotations,
+  signedRecord,
+} from "../../../../front-core/test/__test-helpers__/backupRotation"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
@@ -76,6 +82,9 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       wallet: h.wallet,
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
+      backupRotations: null,
+      splits: null,
+      payDetails: null,
       activeSince: () => 5_000,
       now: () => Date.now(),
     }),
@@ -129,27 +138,31 @@ describe("recoverInterrupted", () => {
   const sweepStores = () => ({
     withdrawals: stores.withdrawals,
     operations: testOperations(),
+    backupRotations: null,
+    splits: null,
+    payDetails: null,
   })
 
+  /** A withdrawal that started before this tab became active, sent when it holds `l2TxHash`. */
+  const seedWithdrawal = (localId: string, l2TxHash?: string) =>
+    stores.withdrawals.create({
+      localId,
+      networkId: "0xnet",
+      recipient: `0x${"22".repeat(20)}`,
+      recipientProvenance: "saved-recipient",
+      amount: "12.1",
+      tokenSymbol: "DAI",
+      phase: "submitting",
+      startTime: activeSince - 5_000,
+      ...(l2TxHash ? { l2TxHash } : {}),
+    } as Parameters<typeof stores.withdrawals.create>[0])
+
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
-    const withdrawals = stores.withdrawals
-    const seed = (localId: string, l2TxHash?: string) =>
-      withdrawals.create({
-        localId,
-        networkId: "0xnet",
-        recipient: `0x${"22".repeat(20)}`,
-        recipientProvenance: "saved-recipient",
-        amount: "12.1",
-        tokenSymbol: "DAI",
-        phase: "submitting",
-        startTime: activeSince - 5_000,
-        ...(l2TxHash ? { l2TxHash } : {}),
-      } as Parameters<typeof withdrawals.create>[0])
-    await seed("cut-off")
-    await seed("sent", hash)
+    await seedWithdrawal("cut-off")
+    await seedWithdrawal("sent", hash)
     await recoverInterrupted(sweepStores(), activeSince, now)
-    expect((await withdrawals.get("cut-off"))?.phase).toBe("failed")
-    expect((await withdrawals.get("sent"))?.phase).toBe("submitting")
+    expect((await stores.withdrawals.get("cut-off"))?.phase).toBe("failed")
+    expect((await stores.withdrawals.get("sent"))?.phase).toBe("submitting")
   })
 
   it("fails every operation from before this tab became active, never this tab's", async () => {
@@ -172,4 +185,120 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
   })
+
+  /** A backup move's Operation that settled at `now`, past retention 31 days later. */
+  const settledMove = async (operationId: string) => {
+    const ops = testOperations()
+    await ops.begin({ operationId, flow: "backup-move", summary: "" }, activeSince + 1)
+    await ops.apply(operationId, { type: "sent", txHash: hash })
+    await ops.apply(operationId, { type: "settled", txHash: hash, at: now })
+    ops.release(operationId)
+  }
+  const pastRetention = now + 31 * 24 * 60 * 60 * 1000
+
+  it("keeps a settled backup move past retention while a send waits on its checkpoint, and sweeps one no send names", async () => {
+    await settledMove("held")
+    await settledMove("free")
+    const backupRotations = seededRotations(openDatabase(memoryBackend()))
+    const chunk = { token: "tok", amount: "5", operationId: "held", expiresAtMs: now }
+    await backupRotations.put(
+      signedRecord("rerooted", {
+        move: {
+          runs: [
+            {
+              plannedAt: 1,
+              m: 1,
+              depositBound: false,
+              chunks: [{ ...chunk, inclusion: { blockNumber: 9, blockHash: "0xb9" } }],
+            },
+          ],
+        },
+      }),
+    )
+    await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
+    expect(operationRecord("held")?.state).toBe("settled")
+    expect(operationRecord("free")).toBeUndefined()
+  })
+
+  /** A link publish's Operation, handed off, that ended `state` at `now`. */
+  const endedPublish = async (operationId: string, state: "failed" | "settled") => {
+    const ops = testOperations()
+    await ops.begin({ operationId, flow: "split", summary: "" }, activeSince + 1)
+    await ops.apply(operationId, { type: "handedOff", at: activeSince + 1 })
+    await ops.apply(
+      operationId,
+      state === "failed"
+        ? { type: "failed", failure: { code: "unknown" }, at: now }
+        : { type: "settled", txHash: hash, at: now },
+    )
+    ops.release(operationId)
+  }
+
+  it("keeps a failed publish past retention while its split or pay details name it, and sweeps the rest", async () => {
+    await endedPublish("split-failed", "failed")
+    await endedPublish("details-failed", "failed")
+    await endedPublish("split-settled", "settled")
+    await endedPublish("replaced", "failed")
+    const linkDb = openDatabase(memoryBackend())
+    const splits = createSplits({ db: linkDb })
+    const payDetails = createPayDetails({ db: linkDb })
+    const split = {
+      createdAt: 0,
+      note: "",
+      token: { address: "0x" + "aa".repeat(32), decimals: 6, symbol: "USDC" },
+      requester: { tag: "joe" },
+      mineAtomic: 0n,
+      shares: [],
+      cancelled: false,
+    }
+    await splits.apply({
+      type: "saved",
+      index: 0,
+      version: 1,
+      operationId: "split-failed",
+      ...split,
+    })
+    await splits.apply({
+      type: "saved",
+      index: 1,
+      version: 1,
+      operationId: "split-settled",
+      ...split,
+    })
+    await payDetails.apply({
+      type: "saved",
+      version: 1,
+      operationId: "details-failed",
+      lastId: 0,
+      methods: [],
+    })
+    await recoverInterrupted({ ...sweepStores(), splits, payDetails }, activeSince, pastRetention)
+    expect(operationRecord("split-failed")?.state).toBe("failed")
+    expect(operationRecord("details-failed")?.state).toBe("failed")
+    expect(operationRecord("split-settled")).toBeUndefined()
+    expect(operationRecord("replaced")).toBeUndefined()
+  })
+
+  it.each([
+    { read: "fails", fails: true },
+    { read: "succeeds", fails: false },
+  ])(
+    "ends what an earlier tab cut off when the rotations' read $read, keeping every Operation past retention only when it fails",
+    async ({ fails }) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await settledMove("settled")
+      const ops = testOperations()
+      await ops.begin({ operationId: "cut-off", flow: "send", summary: "$1" }, activeSince - 1)
+      await ops.apply("cut-off", { type: "proving", at: activeSince - 1 })
+      ops.release("cut-off")
+      await seedWithdrawal("cut-off")
+      const backend = memoryBackend()
+      backend.failing.reads = fails
+      const backupRotations = seededRotations(openDatabase(backend))
+      await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
+      expect(operationRecord("settled")?.state).toBe(fails ? "settled" : undefined)
+      expect(operationRecord("cut-off")).toMatchObject({ state: "failed", cause: "interrupted" })
+      expect((await stores.withdrawals.get("cut-off"))?.phase).toBe("failed")
+    },
+  )
 })

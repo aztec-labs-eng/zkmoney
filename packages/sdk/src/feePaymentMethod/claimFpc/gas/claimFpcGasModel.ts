@@ -257,6 +257,14 @@ export const linkAnnounceEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** noticeboard.post: one log per post, each the tag plus a full ciphertext. */
+export const noticeboardPostEffects = (posts: number): SideEffects => ({
+  nullifiers: 0,
+  noteHashes: 0,
+  privateLogEmittedLengths: Array.from({ length: posts }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
+  l2ToL1Msgs: 0,
+})
+
 /** The token's `Transfer` event, delivered to both parties. */
 const transferEventEffects = () => eventEffects(2)
 
@@ -310,17 +318,24 @@ function publicCallSurcharge(
   return { daGas: Math.max(0, surcharge.daGas), l2Gas: surcharge.l2Gas }
 }
 
-/** An L1-operation broadcast emits nothing privately, so its entry is the surcharge alone. */
+/**
+ * An L1-operation broadcast emits nothing privately, so its entry is the surcharge, except for DA.
+ * Every operation after a batch's first adds `operationDa` of its own, which the first one's
+ * surcharge nets against the base's DA, and an entry can't know where its operations fall in a batch.
+ * So every entry declares at least `operationDa` per operation it broadcasts, a lone one included.
+ */
 export function operationBroadcastMarginal(
   measured: ClaimFpcMeasuredTx,
   publicCalls: 1 | 2,
   budgetedBase: ClaimFpcMeasuredTx,
+  operationDa: number,
 ): ClaimFpcMeasuredTx {
-  return publicCallSurcharge(
+  const surcharge = publicCallSurcharge(
     operationAvmExecutionGas(measured, publicCalls),
     publicCalls,
     budgetedBase,
   )
+  return { ...surcharge, daGas: Math.max(surcharge.daGas, publicCalls * operationDa) }
 }
 
 /**

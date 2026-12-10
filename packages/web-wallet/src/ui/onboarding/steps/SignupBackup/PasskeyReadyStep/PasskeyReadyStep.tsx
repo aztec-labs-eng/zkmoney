@@ -1,5 +1,5 @@
 import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
-import { KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import { InfoBox, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
 import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
@@ -27,6 +27,9 @@ export function PasskeyReadyStep({
   busy,
   continueLabel,
   onAdd,
+  onUseExisting,
+  existingBusy = false,
+  error,
   onContinue,
   onBack,
   onClose,
@@ -36,6 +39,12 @@ export function PasskeyReadyStep({
   /** The main path's label: funding the account, or a ticket's claim. */
   continueLabel: string
   onAdd: () => void
+  /** A restarted signup's way back to the backup its first run added. */
+  onUseExisting?: () => void
+  /** The backup the account already has is being picked. */
+  existingBusy?: boolean
+  /** Why the backup the account already has couldn't be used. */
+  error?: string
   onContinue: () => void
   /** Gives the passkey up for another. */
   onBack?: () => void
@@ -55,9 +64,26 @@ export function PasskeyReadyStep({
           label: continueLabel,
           onClick: onContinue,
           loading: busy,
+          disabled: existingBusy,
           testId: "signup-ready-continue",
         }}
+        {...(onUseExisting && {
+          secondary: {
+            label: copy.ready.useExisting,
+            onClick: onUseExisting,
+            disabled: busy,
+            loading: existingBusy,
+            testId: "signup-ready-existing-backup",
+          },
+        })}
       >
+        {error && (
+          <InfoBox tone="alert">
+            <span role="alert" data-testid="signup-ready-error">
+              {error}
+            </span>
+          </InfoBox>
+        )}
         <div className={styles.list} data-testid="signup-passkey-ready" data-level={level}>
           <ProtectionCard
             level={level}
@@ -84,7 +110,7 @@ export function PasskeyReadyStep({
             action={{
               label: copy.ready.add,
               onClick: onAdd,
-              disabled: busy,
+              disabled: busy || existingBusy,
               testId: "signup-ready-backup",
             }}
           />

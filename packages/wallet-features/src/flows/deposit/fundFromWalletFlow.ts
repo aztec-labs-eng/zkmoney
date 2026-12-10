@@ -1,5 +1,5 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
-import type { Address, Hex } from "viem"
+import { parseUnits, type Address, type Hex } from "viem"
 import {
   isHoldRefusal,
   memoryStore,
@@ -17,12 +17,16 @@ import {
   type WalletPromptToken,
   amountBucket,
   clockPasses,
-  l1TokenBalance,
   lapTimer,
   WalletError,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
-import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
+import { actionFailed } from "../../failureCode"
+import {
+  browserSubmission,
+  holdEnds,
+  type fundDeposit,
+  type FundDepositParams,
+} from "./fundDeposit"
 import {
   isDesktopRefusal,
   isFundingRefusal,
@@ -71,7 +75,8 @@ export interface FundInputs {
   mint: boolean
   /** The row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
-  onApproving: (submission: string) => Promise<void>
+  /** `sent`: the base units the wallet is asked to send, fee included. */
+  onApproving: (submission: string, sent: bigint) => Promise<void>
   onNotApproved: (submission: string) => void
   onSent: (sent: SentDeposit) => void
   onSendFailed: () => void
@@ -90,7 +95,7 @@ export interface FundDeps {
   now: () => number
   /** The chain the transfer is sent on. */
   chainId: number
-  fundDeposit: (params: FundDepositParams) => Promise<unknown>
+  fundDeposit: (params: FundDepositParams) => ReturnType<typeof fundDeposit>
   contacts?: SavedWallets | null
   start?: FundStart
   /** The fee the sheet opened with. */
@@ -147,8 +152,9 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     let approving: string | undefined
     let request: WalletPromptToken | undefined
     try {
+      const sent = parseUnits(transfer.charged, token.decimals)
       request = prompt.begin()
-      await deps.fundDeposit({
+      const funded = await deps.fundDeposit({
         target: deposit,
         amountDisplay: transfer.charged,
         from: inputs.account ?? undefined,
@@ -161,13 +167,13 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         onBrowserSubmit: (url) => dispatch({ type: "browser", url }),
         beforeApprove: (submission) => {
           approving = submission
-          return latest().onApproving(submission)
+          return latest().onApproving(submission, sent)
         },
         // A payer's hold is saved before the wallet prompt: the page may close before the hash.
         beforeSend: payee
           ? () => {
               approving = browserSubmission()
-              return latest().onApproving(approving)
+              return latest().onApproving(approving, sent)
             }
           : undefined,
         preflight: (fresh) =>
@@ -198,6 +204,13 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           })
         },
       })
+      if ("shortfall" in funded) {
+        return dispatch({
+          type: "failed",
+          at: "form",
+          shortfall: { balance: funded.shortfall, over: inputs.balance },
+        })
+      }
       latest().onConfirmed?.()
       telemetry.event("deposit_funded", {
         duration_ms: elapsed(),
@@ -212,19 +225,10 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      telemetry.event("action_failed", { action: "deposit:send", code: failureCode(e) })
+      actionFailed(telemetry.event, "deposit:send", e)
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")
-      }
-      if (e instanceof WalletError && e.code === "deposit.insufficientBalance") {
-        const { raw, symbol, decimals } = e.data!
-        const balance = l1TokenBalance(BigInt(raw), Number(decimals), symbol)
-        return dispatch({
-          type: "failed",
-          at: "form",
-          shortfall: { balance, over: inputs.balance },
-        })
       }
       // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })

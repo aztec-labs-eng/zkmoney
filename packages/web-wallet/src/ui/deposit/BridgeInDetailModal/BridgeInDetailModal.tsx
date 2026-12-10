@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../useOpenDeposit"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"
@@ -11,6 +12,7 @@ import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDeposi
 /** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */
 export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate()
+  const openDeposit = useOpenDeposit()
   const session = useSession()
   const { bridgeIns, page } = session
   const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
@@ -38,7 +40,7 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
           // A payment starts over on its payee's pay page, with the wallet-pay sheet.
           if (pays)
             navigate(`/pay/${encodeURIComponent(pays.payee)}`, { state: { external: true } })
-          else navigate("/deposit", { state: { startDeposit: true } })
+          else openDeposit({ state: { startDeposit: true } })
         }}
         onClose={onClose}
       />

@@ -36,7 +36,7 @@ import {
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { SentL1Tx } from '../l1/l1_tx_queue.js';
 import { fixedPriceOracle } from '../price_oracle/fixed_price_oracle.js';
-import type { PriceOracle } from '../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';

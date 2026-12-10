@@ -1,5 +1,5 @@
 /** Which account a backup passkey add still has to switch: the one its signed change was built over. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   balanceMoving,
   balanceMovingNow,
@@ -51,13 +51,19 @@ describe("balanceMovingNow", () => {
   const over = (set: RecordSet<BackupRotationRecord>) => ({ view: memoryStore(set).readonly })
   const moving = signed("rerooted")
 
-  it("counts records that do not read as moving, so its callers defer", async () => {
+  it("counts records that do not read as moving, so its callers defer, and logs each read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     expect(
       await balanceMovingNow(over({ records: [], loaded: false, failed: true }), ONE_KEY),
     ).toBe(true)
     expect(await balanceMovingNow(over({ records: [], loaded: true, failed: true }), ONE_KEY)).toBe(
       true,
     )
+    expect(warn.mock.calls.map(([tag]) => tag)).toEqual([
+      "[backupPasskey.recordsUnread]",
+      "[backupPasskey.recordsUnread]",
+    ])
+    warn.mockRestore()
   })
 
   it("reads the loaded records, and a session with no rotations moves nothing", async () => {

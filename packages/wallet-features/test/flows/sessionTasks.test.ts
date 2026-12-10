@@ -2,8 +2,7 @@
  * The builder joins a front's part of a session to the account's shared scan and link sweep, the
  * shared fee refuel and the operations' Tasks: a visitor's session has no sweep to read, an
  * account's reads the one its front built, the session owes refuels to the Task its front lists,
- * the front lists the operations' Tasks, and a part the front builds on its first read stays
- * unbuilt until then.
+ * and a part the front builds on its first read stays unbuilt until then.
  */
 import { expect, it } from "vitest"
 import { fixed, memoryStore, task, type SessionCore } from "@obsidion/front-core/headless"
@@ -43,6 +42,7 @@ const reads = {
 } as unknown as AccountReads
 const page = {
   fpcRefuel: fixed("fpcRefuel", { refuel: unread }),
+  fpcRefuelCursors: { get: unread, save: unread },
   prover: { runBackground: unread, progress: memoryStore({ stages: {} }).readonly },
   activeSince: memoryStore(0).readonly,
   now: () => 0,
@@ -96,13 +96,6 @@ it("owes the session's refuels to the Task its front lists", () => {
   const { features, shared } = open(false)
   expect(features.parts.oweFpcRefuel).toBe(shared?.fees.oweFpcRefuel)
   expect(features.tasks).toContain(shared?.fees.refuels)
-})
-
-it("hands the front the operations' Tasks to list", () => {
-  const { features, shared } = open(false)
-  const { provingMarks, settle, interruptedSweep } = shared!.operations
-  expect(features.tasks).toEqual(expect.arrayContaining([provingMarks, settle, interruptedSweep]))
-  expect(new Set([provingMarks, settle, interruptedSweep]).size).toBe(3)
 })
 
 it("gives an account's session the sweep its front built for the account", () => {

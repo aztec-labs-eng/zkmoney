@@ -63,18 +63,6 @@ export function rowTypeFees(fees: SweepFees, key: string): TypeFees {
   ) as TypeFees;
 }
 
-// The FPC funder of the table's beneficiary row converts only its own token, so only that row can charge a
-// beneficiary fee.
-export function requireBeneficiaryFees(fees: SweepFees, beneficiaryRow: string): void {
-  for (const type of sipaTypes)
-    for (const [key, { beneficiaryFee }] of Object.entries(fees[type] ?? {}))
-      requireValue(
-        key === beneficiaryRow || BigInt(beneficiaryFee) === 0n,
-        `row ${key} charges a ${type} beneficiary fee, but only the beneficiary row ${beneficiaryRow} of the forwarding ` +
-          'table can',
-      );
-}
-
 // The fees that a row lists for each SIPA factory, by factory address, with the SIPA type of the factory.
 export type ListedFactory = FactoryFees & { sipaType: SipaType };
 export type ListedFactories = Record<string, ListedFactory>;

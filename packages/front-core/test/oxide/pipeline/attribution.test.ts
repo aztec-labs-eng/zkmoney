@@ -1,7 +1,8 @@
 // @vitest-environment node
 /** Who funded an address, how a pass derives it, and a second payment to a claimed one. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
+import type { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import { DAI, FEE, FUNDER, pipelineWorld, PORTAL, salt, TABLE, TUPLE, USDC } from "./world"
@@ -293,10 +294,16 @@ describe("SIPAs of one commitment swept in one transaction", () => {
       })
 
     // Without the logs, neither sender is observed this pass: their window is read again.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
     expect(await w.scan()).toMatchObject({ complete: false })
     for (const sipa of [b, c])
       expect(await w.get(sipa.address)).toMatchObject({ phase: "broadcast" })
+    const unread = warn.mock.calls.filter(([label]) => label === "[tx.receiptUnread]")
+    expect(
+      unread.map(([, error]) => Number((error as WalletError).detail?.match(/\d+$/)?.[0])).sort(),
+    ).toEqual([7, 8])
+    warn.mockRestore()
     w.l1.failing = () => false
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 2, failed: 0 })

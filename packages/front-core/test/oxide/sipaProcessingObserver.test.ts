@@ -4,7 +4,8 @@ import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
 
 import type { RecordSet } from "../../src/engine/store/persistentStore"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
-import { memoryStore } from "../../src/engine/store/store"
+import { memoryStore, type ReadonlyStore } from "../../src/engine/store/store"
+import { createClock } from "../../src/engine/store/clock"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
@@ -107,6 +108,7 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
   const registry = createPortalCapacityRegistry({
     read,
     query,
+    now: () => Date.now(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const termsFailures = new Set<string>()
@@ -119,7 +121,23 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
     retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
     ...termsSpec,
   })
+  const clock = createClock(1_000, () => Date.now())
+  let following = 0
+  /** The page's clock, counting who follows it. */
+  const seconds: ReadonlyStore<number> = {
+    get: clock.get,
+    subscribe(listener) {
+      following += 1
+      const stop = clock.subscribe(listener)
+      return () => {
+        following -= 1
+        stop()
+      }
+    },
+  }
   const observer = createSipaProcessingObserver({
+    now: () => Date.now(),
+    seconds,
     deposits: deposits.readonly,
     capacity: (key) => registry.store(key),
     terms,
@@ -131,7 +149,17 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
     deposits.set({ records: [record], loaded: true, failed: false })
     return Promise.resolve()
   }
-  return { deposits, observer, read, readTerms, terms, capacity, termsFailures, upsert }
+  return {
+    deposits,
+    observer,
+    read,
+    readTerms,
+    terms,
+    capacity,
+    termsFailures,
+    upsert,
+    clockFollowers: () => following,
+  }
 }
 
 describe("createSipaProcessingObserver", () => {
@@ -378,15 +406,15 @@ describe("createSipaProcessingObserver", () => {
   })
 
   it("reads a stored record's own origin over a description", async () => {
-    const { observer, readTerms, upsert } = setup()
+    const { observer, upsert } = setup()
     await upsert()
     const { origin, ...rest } = described()
-    await observer.refreshForSweep(SIPA, {
+    const state = await observer.refreshForSweep(SIPA, {
       ...rest,
       origin: { ...origin!, forwardingTable: ACTIVE_TABLE },
     })
-    expect(readTerms).toHaveBeenCalledWith(route(OLD_TABLE))
-    expect(readTerms).not.toHaveBeenCalledWith(route(ACTIVE_TABLE))
+    // The active portal has room for it; the stored origin's old portal has 50.
+    expect(state?.reason).toMatchObject({ kind: "capacity", availableAtomic: 50n * E18 })
   })
 
   it("funds a stored placeholder from the live read, keeping its origin", async () => {
@@ -495,6 +523,59 @@ describe("createSipaProcessingObserver", () => {
     expect(listener.mock.calls.length).toBe(settled + 1)
     expect(observer.stateFor(SIPA)?.reason.kind).toBe("processing")
     stop()
+  })
+
+  it("publishes a snapshot's age as it passes, with no new read", async () => {
+    const { observer, read, upsert } = setup()
+    await upsert()
+    const stop = observer.states.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.states.get().get(SIPA.toLowerCase())?.reason.kind).toBe("capacity")
+
+    read.mockImplementation(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(observer.states.get().get(SIPA.toLowerCase())?.reason).toEqual({
+      kind: "unavailable",
+      cause: "capacity-unread",
+      last: { availableAtomic: 50n * E18, decimals: 18, observedAt: T0 },
+    })
+    stop()
+  })
+
+  it("publishes an over-cap deposit once while the clock ticks", async () => {
+    const { observer, upsert } = setup()
+    await upsert({ amount: "20000" })
+    const listener = vi.fn()
+    const stop = observer.states.subscribe(listener)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.states.get().get(SIPA.toLowerCase())?.reason).toEqual({
+      kind: "operation-cap",
+      observedAt: T0,
+    })
+    const published = listener.mock.calls.length
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(listener.mock.calls.length).toBe(published)
+    stop()
+  })
+
+  it("follows the page's clock only while it follows a capacity bucket", async () => {
+    const { observer, clockFollowers, upsert } = setup()
+    await upsert()
+    const first = observer.states.subscribe(() => {})
+    expect(clockFollowers()).toBe(0)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(clockFollowers()).toBe(1)
+    first()
+    expect(clockFollowers()).toBe(0)
+
+    const second = observer.states.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(clockFollowers()).toBe(1)
+    await upsert({ inboxIndex: "4", sweepTxHash: `0x${"02".repeat(32)}` }, "pendingClaim")
+    expect(clockFollowers()).toBe(0)
+    second()
   })
 
   it("stops reading capacity when the last subscriber leaves", async () => {

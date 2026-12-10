@@ -10,6 +10,7 @@ import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { encodeL1OperationCalldata } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type { Address } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -112,7 +113,8 @@ export async function prepareMigrationBootstrap(
     if (
       await claimFpcIdentitySubscribed(args.wallet.node, fpc.fpcAddress, update.owner, fpc.railId)
     ) {
-      throw new Error(
+      throw new WalletError(
+        "migration.allowanceSpent",
         "The registration-broadcast allowance is already spent for this identity and FPC",
       )
     }

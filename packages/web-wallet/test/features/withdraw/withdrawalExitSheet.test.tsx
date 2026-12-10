@@ -4,6 +4,7 @@
  * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
  * the portal revert this transaction without moving anything.
  */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
@@ -14,7 +15,7 @@ import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
@@ -31,7 +32,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
@@ -219,12 +219,7 @@ describe("WithdrawalExitModal", () => {
     document.body.appendChild(container)
     root = pageRoot(container)
     await act(async () => {
-      root.render(
-        <>
-          <WithdrawalExitModal record={record} onClose={vi.fn()} />
-          <SlotProbe />
-        </>,
-      )
+      root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />)
     })
   })
 
@@ -257,18 +252,14 @@ describe("WithdrawalExitModal", () => {
     const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
     const finalize = () => act(async () => button("Finalize this withdrawal")!.click())
     const cancel = () => act(async () => note()!.querySelector("button")!.click())
-    const slotOpen = () =>
-      container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
     /** A release the wallet holds at its prompt until the test answers for it. */
     const atPrompt = () => {
       const held = {} as {
         resolve: (hash: Hex) => void
         reject: (e: unknown) => void
-        stage: (stage: string) => void
       }
       h.selfFinalize.mockImplementationOnce(
         (_record: unknown, _wallet: unknown, opts: { onStage: (stage: string) => void }) => {
-          held.stage = opts.onStage
           opts.onStage("signing")
           return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
         },
@@ -292,7 +283,7 @@ describe("WithdrawalExitModal", () => {
       expect(note()).toBeNull()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
       await act(async () => held.reject(new Error("wallet closed")))
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
     })
 
@@ -308,15 +299,6 @@ describe("WithdrawalExitModal", () => {
       )
       await act(async () => held.resolve(L1_TX))
       expect(container.textContent).toContain("Withdrawal released")
-    })
-
-    it("frees the slot once the transaction is confirming, before the receipt lands", async () => {
-      const held = atPrompt()
-      await finalize()
-      expect(slotOpen()).toBe("true")
-      await act(async () => held.stage("confirming"))
-      expect(slotOpen()).toBe("false")
-      expect(button("Finalize this withdrawal")).toBeUndefined()
     })
   })
 

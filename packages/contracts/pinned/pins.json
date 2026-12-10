@@ -160,6 +160,20 @@
       }
     }
   },
+  "noticeboard": {
+    "dir": "packages/contracts/contracts/noticeboard",
+    "source": "00ada7d5f76b9c47935400815235d197ddd41562a7f3f96ec95ccb1aee707b89",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "noticeboard-Noticeboard.json": {
+        "sha256": "32a3eaf7b57c61400c3812a459ddd8b792eed3bae90e0d3a6bad78df376e8036",
+        "classId": "0x0908b491db19855adeee78574422f57622823f7cfd91e0ee69c9331da848700f"
+      }
+    }
+  },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
     "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",
@@ -227,7 +241,7 @@
   },
   "paylink_email": {
     "dir": "packages/contracts/contracts/paylink/paylink_email",
-    "source": "6acc9446cdca65e4410b72f997227a8ecf14303399e7c498c7a62d1da3134b44",
+    "source": "36a39d6cb8cc63b6dd72abfb6c4734410532b47d27166841e992df7ff0dd25f0",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -240,7 +254,7 @@
     ],
     "artifacts": {
       "paylink_email-PaylinkEmail.json": {
-        "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
+        "sha256": "a95dc695726e2c86770758756e89f7e0f7a0f0f76465002ea0d415e3ce79a15a",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
       }
     }

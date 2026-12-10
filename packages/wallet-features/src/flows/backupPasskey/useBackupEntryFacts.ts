@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react"
 import {
-  serviceStatus,
   UNREAD,
   type After,
   type BackupLinkHold,
@@ -53,7 +52,7 @@ function useBackupLinks(
   )
 }
 
-/** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
+/** The chain is read once the boot's balance and move replay are in, or their waits ran out. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /** The chain's read as the entry shows it: checking while it reads, again included. */
@@ -68,18 +67,18 @@ const chainRead = (s: QueryState<ChainReads & { token: string }>) =>
  * The entry's facts for the signed-in account, while `active`: the chain's read once the device has
  * synced, whenever Main's balance changes and on `refresh`; the rest kept current and gated by
  * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
- * unreadable until the page reloads. The caller reads what the old versions hold and the upgrade
- * lock's state.
+ * unreadable until the page reloads. A milestone's wait that ran out never stands for the replay:
+ * the entry checks until the rescan finished and the replay read every rail bound now. The caller
+ * reads what the old versions hold and the upgrade lock's state.
  */
 export function useBackupEntryFacts(
   session: LinksSession &
     Pick<
       Session,
-      | "wallet"
-      | "contractService"
       | "identity"
       | "milestones"
       | "moves"
+      | "savingsReplayed"
       | "balances"
       | "withdrawals"
       | "backupChainReads"
@@ -100,17 +99,15 @@ export function useBackupEntryFacts(
   refresh: () => void
 } {
   const withdrawals = useStore(session.withdrawals.list)
-  const wallet = useStore(session.wallet, serviceStatus)
-  const contracts = useStore(session.contractService, serviceStatus)
-  const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(session.identity, (s) => s.value?.address)
   const upgradeState = useUpgradeStatus().state
   const synced = useAfter(session.milestones, READ_AFTER)
   const moves = useStore(session.moves.view)
+  const replayed = useStore(session.savingsReplayed)
   // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
   const balance = useStore(session.balances.view, (view) => view.main?.atomic)
   const reads =
-    active && built && synced && identity ? session.backupChainReads(identity, balance) : undefined
+    active && synced && identity ? session.backupChainReads(identity, balance) : undefined
   const chain = useStore(reads ?? UNREAD, chainRead)
   const links = useBackupLinks(
     session,
@@ -130,6 +127,7 @@ export function useBackupEntryFacts(
     withdrawalsHydrated: withdrawals.hydrated,
     holdingsPending: holdings.pending,
     synced,
+    replayed,
   })
   if (typeof open === "string") return { facts: open, refresh }
   return {

@@ -97,6 +97,7 @@ describe("reorg e2e (light node)", () => {
   /** Passes every 400 ms, one at a time, against the chain the test drives. */
   const startMonitor = (graceWindowMs: number): PausableSerialTask => {
     const monitor = new ReorgMonitor({
+      now: () => Date.now(),
       transactionStorage: storage,
       graceWindowMs,
       onOutcome: (o) => {

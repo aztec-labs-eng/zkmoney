@@ -8,7 +8,6 @@ import { signInDeps } from "./signInDeps"
 import { admissionRules, askRules } from "./askRules"
 import { grantPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 import { buildPageDetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationFront"
-import { backupPasskeySignupEnabled } from "../config/features"
 import { signupBackup } from "./signupBackup"
 
 /** What this build hands a signup on `page` that no platform member answers. */
@@ -30,6 +29,6 @@ export const signupFront = (page: Session["page"]): SignupFront => ({
   pastUserUsed: (error) => error instanceof WalletError && error.code === "pastUser.alreadyUsed",
   inAppHold: () => walletInAppUpFront(page.device.get(), page.config.rpId) !== undefined,
   attemptStatus: statusForAttempt,
-  ...(backupPasskeySignupEnabled && { signupBackup }),
+  signupBackup,
   discardPasskey: (credentialId) => discardPasskey(page.config.rpId, credentialId),
 })

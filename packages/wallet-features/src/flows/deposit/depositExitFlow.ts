@@ -1,5 +1,6 @@
 /** The exit modal's flow: one exit from the registration's sign-in to its hash, and the sign-in it ends when the modal goes. */
 import type { Address, Hex } from "viem"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
 import {
   canManualRegistrationSweep,
   memoryStore,
@@ -10,6 +11,7 @@ import {
   type PasskeyAttempt,
   type PlatformErrors,
   type RecoveryReason,
+  type RouteRefusal,
   type Session,
   type SipaDeposit,
   type SipaFundingToken,
@@ -19,7 +21,7 @@ import {
   registrationRecordForSipa,
   lapTimer,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
@@ -52,7 +54,7 @@ export interface DepositExitState {
   /** Why the last exit sent nothing: the wallet still holds a request, or the sweep was refused. */
   refused?: Error
   /** A passkey policy refused the registration's sign-in. */
-  refusal?: Error
+  refusal?: RouteRefusal
   /** A recovery was started, so a sweep a later read clears is not offered over it. */
   recovering: boolean
   /** A sheet opened for recovery offers the sweep too, now that a read cleared what held it. */
@@ -64,7 +66,7 @@ export type DepositExitEvent =
   | { type: "progress"; progress: Pick<DepositExitState, "stage" | "submitUrl" | "notice"> }
   | { type: "done"; hash: Hex }
   /** Back to the form, saying why when the exit was refused. */
-  | { type: "stopped"; refused?: Error; refusal?: Error }
+  | { type: "stopped"; refused?: Error; refusal?: RouteRefusal }
   /** The sheet stopped waiting on the wallet, which still holds the request. */
   | { type: "back" }
   /** A read found nothing holding the sweep. */
@@ -237,24 +239,19 @@ export function openDepositExitFlow(
       if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
         return
       const sweep = next === "sweep"
-      platform.telemetry.event("action_failed", {
-        action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: failureCode(e),
-      })
-      if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
-      if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
-      if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
-        latest().onClose()
-        return platform.errors.notice({
-          title: copy.errors.alreadySwept,
-          message: platform.errors.message(e),
+      actionFailed(platform.telemetry.event, sweep ? "deposit:self-sweep" : "deposit:recover", e)
+      if (e instanceof WalletError && isPasskeyRefusal(e.code))
+        return dispatch({
+          type: "stopped",
+          refusal: { code: e.code, data: e.data, cause: e },
         })
-      }
+      if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep
         ? "deposit:recovery"
         : inputs.registered
         ? "registration:sweep"
         : "deposit:sweep"
+      if (e instanceof WalletError && e.code === "deposit.alreadySwept") latest().onClose()
       platform.errors.report(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
     } finally {
       prompt.settle(request)

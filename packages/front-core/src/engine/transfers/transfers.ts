@@ -22,7 +22,8 @@ import { legacyLinkRows, moveLinksOut } from "../paylinks/paylinks"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
 import { operationIndex, operationRows } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
-import { memoryStore, type ReadonlyStore } from "../store/store"
+import { subscribedStore } from "../store/liveStore"
+import type { ReadonlyStore } from "../store/store"
 
 /** Rows the store keeps in memory: the newest, which Home and the recent feed read. */
 export const RECENT_ROWS = 10
@@ -50,9 +51,10 @@ export interface TransfersDeps {
 
 /**
  * Every transfer the chain shows that this device did not start, in both directions, one record
- * each, keyed by tx hash. This device's own transfers are their operations; an own row an older
- * build kept, keyed by its operation id, stays. A created link's row is its funding transfer; the
- * link is in `paylinks`. A row's status and anchors change only through `transferTransition`. Reads
+ * each, keyed by tx hash, and a transaction's later transfers by `transferRowId`. This device's own
+ * transfers are their operations; an own row an older build kept, keyed by its operation id, stays.
+ * A created link's row is its funding transfer; the link is in `paylinks`. A row's status and
+ * anchors change only through `transferTransition`, and a transaction's rows change together. Reads
  * hold saved rows only. A write without `w` commits on its own and resolves once saved; with one,
  * it joins that transaction.
  */
@@ -65,27 +67,37 @@ export interface Transfers {
   get(id: string, w?: Write): Promise<Transaction | undefined>
   /** The row whose own hash this is. */
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
+  /** Every row carrying this hash, the one keyed by it first. */
+  allByHash(txHash: string, w?: Write): Promise<Transaction[]>
   /** Whether any row carries this hash. */
   hasTxHash(txHash: string, w?: Write): Promise<boolean>
   /** Applies `event` to the row; the row when it changed. */
   apply(id: string, event: TransferEvent, w?: Write): Promise<Transaction | undefined>
   /**
-   * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
-   * receive when `replaces` names it: a paylink payout's row takes its place, under its id.
+   * A row read off chain, keyed by `transferRowId`: the hash for its transaction's first transfer.
+   * A row that `holdsTransfer` for that id wins, except a plain receive when `replaces` names it: a
+   * paylink payout's row takes its place, under its id.
    */
   record<T extends Transaction>(
     row: OnNetwork<T>,
-    opts?: { replaces?: TokenActionEnum.RECEIVE },
+    opts?: { replaces?: TokenActionEnum.RECEIVE; event?: number },
     w?: Write,
   ): Promise<Recorded<T>>
   /** Sets the memo on the row with this hash when it has none. */
   backfillMemo(txHash: string, memo: string, w?: Write): Promise<boolean>
-  /** Reorg: back to pending under a new epoch, or failed for good. */
+  /** Applies {@link untagged} to every row that carries `tag`; resolves to how many changed. */
+  untag(tag: string, address: string, w?: Write): Promise<number>
+  /** Reorg: every row of the hash back to pending under a new epoch, or failed for good. */
   demoteByTxHash(
     txHash: string,
     opts?: { terminal?: "failed" },
   ): Promise<{ matched: boolean; reorgEpoch?: number }>
-  /** Settles by hash unless the write is from an older reorg epoch or the row was cancelled. */
+  /** Anchors every row of the hash at the tier and block its receipt reports. */
+  anchorByHash(
+    txHash: string,
+    at: { tier: Transaction["tier"]; blockNumber?: number; blockHash?: string },
+  ): Promise<void>
+  /** Settles every row of the hash, except one cancelled or of another reorg epoch. */
   settleByHash(
     txHash: string,
     status: QueueStatus.SUCCESS | QueueStatus.FAILED,
@@ -105,6 +117,38 @@ export interface Transfers {
 }
 
 const lower = (value: string) => value.toLowerCase()
+
+/**
+ * The id of a transaction's row for the account's `event`-th transfer in it, counted from 0: the
+ * hash for the first, so a transaction with one transfer keeps the id it always had.
+ */
+export const transferRowId = (txHash: string, event = 0): string =>
+  event ? `${lower(txHash)}:${event}` : lower(txHash)
+
+/** Whether `row` is a send or receive filed under its `transferRowId`, as the scan files them. */
+function isTransferRow(row: Transaction): boolean {
+  if (row.action !== TokenActionEnum.SEND && row.action !== TokenActionEnum.RECEIVE) return false
+  const hash = lower(row.txHash)
+  return row.id === hash || row.id.startsWith(`${hash}:`)
+}
+
+/**
+ * Whether a row of the transaction already holds the transfer filed under `id`: it is that row, or
+ * a row the scan does not file, such as a claim, a refund or an own send an older build kept,
+ * which stands for every transfer in it.
+ */
+export const holdsTransfer =
+  (id: string) =>
+  (row: Transaction): boolean =>
+    row.id === id || !isTransferRow(row)
+
+/**
+ * The key Activity and the bell know a row by: its tx hash, or its own id when it is one of its
+ * transaction's later transfers, so each transfer shows on its own. A row with no hash yet goes by
+ * its id.
+ */
+export const rowKey = (row: Transaction): string =>
+  isTransferRow(row) && row.id !== lower(row.txHash) ? row.id : row.txHash || row.id
 
 const PREFIX = "acct/transfers"
 const LINKS = "acct/paylinks"
@@ -173,7 +217,10 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     await store.ready
     return db.write(fn)
   }
-  /** Every row carrying the hash. Inside a write, rows are read through `w`, so what it staged counts. */
+  /**
+   * Every row carrying the hash, the one keyed by it first. Inside a write, rows are read through
+   * `w`, so what it staged counts.
+   */
   const carrying = async (txHash: string, w?: Write): Promise<Transaction[]> => {
     if (!txHash) return []
     const hash = lower(txHash)
@@ -181,9 +228,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
       loadRecords(store.where("hash", hash)),
       store.get(hash, w),
     ])
-    const rows = new Map(indexed.map((row) => [row.id, row]))
-    if (keyed) rows.set(keyed.id, keyed)
-    const ids = [...rows.keys()]
+    const ids = [...new Set([...(keyed ? [keyed.id] : []), ...indexed.map((row) => row.id)])]
     // What the write staged over the saved rows.
     const current = await Promise.all(ids.map((id) => store.get(id, w)))
     return current.flatMap((row) => (row && lower(row.txHash) === hash ? [row] : []))
@@ -198,20 +243,22 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     where: store.where,
     get: store.get,
     byHash,
+    allByHash: carrying,
     hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
     apply,
     record: <T extends Transaction>(
       row: OnNetwork<T>,
-      opts: { replaces?: TokenActionEnum.RECEIVE } = {},
+      opts: { replaces?: TokenActionEnum.RECEIVE; event?: number } = {},
       w?: Write,
     ): Promise<Recorded<T>> =>
       writing(w, async (w): Promise<Recorded<T>> => {
-        const existing = await byHash(row.txHash, w)
+        const id = transferRowId(row.txHash, opts.event)
+        const existing = (await carrying(row.txHash, w)).find(holdsTransfer(id))
         if (existing && existing.action !== opts.replaces) return { tx: existing, inserted: false }
         const txHash = lower(row.txHash)
         const tx: T = {
           ...row,
-          id: existing?.id ?? txHash,
+          id: existing?.id ?? id,
           txHash,
           networkId: row.networkId.toLowerCase(),
         }
@@ -228,22 +275,45 @@ export function createTransfers(deps: TransfersDeps): Transfers {
           w,
         ))
       }),
+    untag: (tag, address, w) =>
+      writing(w, async (w) => {
+        const peer = peerOf(tag)
+        if (!peer) return 0
+        let changed = 0
+        for (const row of await loadRecords(store.where("peer", peer))) {
+          if (!untagged(row, tag, address)) continue
+          const next = await store.apply(
+            row.id,
+            (current) => {
+              const plain = current && untagged(current, tag, address)
+              return plain && keepOwned(current, plain)
+            },
+            w,
+          )
+          if (next) changed++
+        }
+        return changed
+      }),
     demoteByTxHash: (txHash, opts = {}) =>
       writing(undefined, async (w) => {
-        const row = await byHash(txHash, w)
-        if (!row) return { matched: false }
-        const next = await apply(
-          row.id,
-          { type: "demoted", at: deps.now(), terminal: opts.terminal },
-          w,
-        )
-        return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }
+        const [first, ...rest] = await carrying(txHash, w)
+        if (!first) return { matched: false }
+        const event = { type: "demoted", at: deps.now(), terminal: opts.terminal } as const
+        const next = await apply(first.id, event, w)
+        for (const row of rest) await apply(row.id, event, w)
+        return { matched: true, reorgEpoch: (next ?? first).reorgEpoch }
+      }),
+    anchorByHash: (txHash, at) =>
+      writing(undefined, async (w) => {
+        const event = { type: "anchored", ...at } as const
+        for (const row of await carrying(txHash, w)) await apply(row.id, event, w)
       }),
     settleByHash: (txHash, status, completionTime, reorgEpoch) =>
       writing(undefined, async (w) => {
-        const row = await byHash(txHash, w)
-        if (!row) return { matched: false }
-        await apply(row.id, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch }, w)
+        const rows = await carrying(txHash, w)
+        if (rows.length === 0) return { matched: false }
+        const event = { type: "confirmed", at: completionTime, status, epoch: reorgEpoch } as const
+        for (const row of rows) await apply(row.id, event, w)
         return { matched: true }
       }),
     all: () => loadRecords(store.where("time", {})),
@@ -251,6 +321,8 @@ export function createTransfers(deps: TransfersDeps): Transfers {
       writing(undefined, async (w) => {
         const saved = await loadRecords(store.where("time", {}))
         const hashes = new Set<string>()
+        /** Hashes a row the scan does not file holds, which stands for all of its transfers. */
+        const whole = new Set<string>()
         const ids = new Set<string>()
         const links = new Set(
           (await db.range(`${LINKS}/`)).flatMap(([, raw]) => {
@@ -261,6 +333,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
         const index = (row: Transaction) => {
           ids.add(row.id)
           if (row.txHash) hashes.add(lower(row.txHash))
+          if (row.txHash && !isTransferRow(row)) whole.add(lower(row.txHash))
           const link = (row as PaylinkTransaction).paylink
           if (isLink(row) && link) links.add(link)
         }
@@ -271,18 +344,27 @@ export function createTransfers(deps: TransfersDeps): Transfers {
           // No queue here owns a retired rollup's row.
           const kept: Record<string, unknown> = { ...raw }
           delete kept.queueId
-          const row = historicRow(legacyRow(kept, i))
+          const converted = historicRow(legacyRow(kept, i))
+          // A transaction's later transfer keeps its own id; the conversion keys every row by hash.
+          const { id } = raw as { id?: unknown }
+          const row =
+            typeof id === "string" && isTransferRow({ ...converted, id })
+              ? { ...converted, id }
+              : converted
+          const transfer = isTransferRow(row)
           const hash = row.txHash ? lower(row.txHash) : undefined
           const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
           if (!hash && !link) continue
-          const held = hash ? await byHash(hash, w) : undefined
+          const carried = hash ? await carrying(hash, w) : []
+          const held = transfer ? carried.find(holdsTransfer(row.id)) : carried[0]
           if (held) {
             const next = withCounterpartyTag(held, row)
             if (next)
               await store.apply(held.id, (current) => current && keepOwned(current, next), w)
             continue
           }
-          if ((hash && hashes.has(hash)) || (link && links.has(link)) || ids.has(row.id)) continue
+          const covered = hash && (transfer ? whole : hashes).has(hash)
+          if (covered || (link && links.has(link)) || ids.has(row.id)) continue
           index(row)
           await store.put(row, w)
           put.push(row.id)
@@ -310,6 +392,25 @@ function withCounterpartyTag(held: Transaction, row: Transaction): Transaction |
     into.from?.toLowerCase() === from.senderL2Address.toLowerCase()
   ) {
     return { ...held, from: from.from } as Transaction
+  }
+  return undefined
+}
+
+/**
+ * `row` named by `address` where it names that address by `tag`: a receive's `from` becomes its
+ * sender, and a send loses its `toTag`. For a tag the Registry never vouched for at that address.
+ * Undefined when `row` makes no such claim.
+ */
+export function untagged(row: Transaction, tag: string, address: string): Transaction | undefined {
+  const tx = row as TokenTransaction
+  const peer = peerOf(tag)
+  const at = (raw: string | undefined) => !!raw && lower(raw) === lower(address)
+  if (tx.action === TokenActionEnum.RECEIVE && peerOf(tx.from) === peer && at(tx.senderL2Address))
+    return { ...row, from: tx.senderL2Address } as Transaction
+  if (tx.action === TokenActionEnum.SEND && peerOf(tx.toTag) === peer && at(tx.to)) {
+    const plain = { ...tx }
+    delete plain.toTag
+    return plain as Transaction
   }
   return undefined
 }
@@ -350,7 +451,6 @@ export function transferPages(
 ): TransferPages {
   type Shown = RecordSet<Transaction> & { complete: boolean }
   type Page = { limit: number; records: ReadonlyStore<RecordSet<Transaction>> }
-  const shown = memoryStore<Shown>({ records: [], loaded: false, failed: false, complete: false })
   const pageOf = (limit: number): Page => ({
     limit,
     records: transfers.where("time", { reverse: true, limit }),
@@ -358,7 +458,7 @@ export function transferPages(
   /** The page shown, and the larger one loading behind it. */
   let held = [pageOf(page)]
   let offs: (() => void)[] = []
-  let watchers = 0
+  let watching = false
   const publish = () => {
     const next = held[held.length - 1].records.get()
     if (held.length > 1 && next.loaded) {
@@ -375,32 +475,28 @@ export function transferPages(
     shown.set({ ...set, complete: set.loaded && set.records.length < limit })
   }
   const watch = ({ records }: Page) => offs.push(records.subscribe(publish))
-  return {
-    rows: {
-      get: shown.get,
-      subscribe(listener) {
-        const off = shown.subscribe(listener)
-        if (watchers++ === 0) {
-          held.forEach(watch)
-          publish()
-        }
-        let done = false
-        return () => {
-          if (done) return
-          done = true
-          off()
-          if (--watchers > 0) return
-          offs.forEach((stop) => stop())
-          offs = []
-        }
-      },
+  // `more` writes it too, so its owner holds the writable form.
+  const shown = subscribedStore<Shown>(
+    { records: [], loaded: false, failed: false, complete: false },
+    () => {
+      watching = true
+      held.forEach(watch)
+      publish()
+      return () => {
+        watching = false
+        offs.forEach((stop) => stop())
+        offs = []
+      }
     },
+  )
+  return {
+    rows: shown.readonly,
     more() {
       const current = shown.get()
       if (held.length > 1 || !current.loaded || current.complete) return
       const next = pageOf(held[0].limit + page)
       held = [...held, next]
-      if (watchers > 0) watch(next)
+      if (watching) watch(next)
       publish()
     },
   }

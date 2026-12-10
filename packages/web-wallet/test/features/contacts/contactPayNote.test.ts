@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError, WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
   createPageWallet,
   memoryStore,
@@ -379,6 +381,29 @@ describe("contact pay note", () => {
   })
 })
 
+describe("an undelivered request", () => {
+  it("words it from its code and keeps the transport's text as detail only", async () => {
+    vi.spyOn(xmtpClient, "sendRequest").mockRejectedValueOnce(new Error("closed"))
+    const failure = await runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    ).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "request.undelivered", detail: "closed" })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["request.undelivered"])
+    expect(words).not.toContain("{")
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+})
+
 it("makes a payee the wallet added a contact once the send lands", async () => {
   vi.clearAllMocks()
   await runContactPay(
@@ -447,7 +472,10 @@ describe("approving an unsaved requester", () => {
     try {
       h.addOrMergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
-      await expect(runContactPay(send, () => {})).resolves.toEqual({ txHash: "0xhash" })
+      await expect(runContactPay(send, () => {})).resolves.toEqual({
+        txHash: "0xhash",
+        contactUnsaved: true,
+      })
       expect(h.addEntry).toHaveBeenCalledOnce()
     } finally {
       warn.mockRestore()
@@ -543,7 +571,7 @@ describe("contact send cancellation and failure identity", () => {
     await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId: "op" })
     // Failed before its proof: kept as the send's history, with no notification.
-    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", error: rejection.message })
+    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", failure: { code: "unknown" } })
     expect(sendOp()?.readAt).toBeDefined()
     expect(operationRows(testOperations().view.get()).records).toEqual([
       expect.objectContaining({ id: "op", status: "failed", failure: { code: "tx.failed" } }),

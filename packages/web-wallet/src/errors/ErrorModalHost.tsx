@@ -1,105 +1,40 @@
 import { Modal } from "../ui/parts/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
+import type { Page } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../lib/analytics"
-import {
-  reportEnv,
-  showReportableError,
-  subscribeErrorModal,
-  type ErrorModalPayload,
-} from "./errorModal"
-import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
-import { isExtensionError } from "./extensionError"
-import { isWalletConnectChainSwitchError } from "./walletConnectError"
+import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
+import { useCopy } from "../ui/parts/hooks"
+import { useErrorModal, type ErrorModalPayload } from "./errorModal"
+import { errorReportText, sendErrorReport } from "./shareErrorReport"
+import words from "./ErrorModalHost.copy"
 import type { Network } from "@obsidion/core/constants"
 
-const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-const BROWSER_NOTICES: ReadonlySet<string> = new Set([
-  "Script error.",
-  "ResizeObserver loop completed with undelivered notifications.",
-])
-
-/** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
-function surfaceUncaught(raw: unknown): void {
-  showReportableError(raw, "unhandled")
-}
-
 /**
- * Global mount for the unified error/info modal. Lives at the root (over every
- * route); catch blocks surface reportable failures via `showReportableError()`.
+ * The failure on screen in the page's error modal, over every route. The boot failure screen and
+ * the app each mount one, never together, and both show the same queue. A copied report is stamped
+ * with the clock's time. `exit` is a way off the page under the modal, offered in it: the modal
+ * sits in the top layer, so nothing on the page can be reached while it is open.
  */
-export function ErrorModalHost({ network }: { network: Network }) {
-  const analytics = useAnalytics()
-  const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
-  const [copyLabel, setCopyLabel] = useState("Copy")
-  const [reportLabel, setReportLabel] = useState("Report")
-  // Errors arriving while one is visible queue behind it instead of replacing
-  // a message the user is reading.
-  const queueRef = useRef<ErrorModalPayload[]>([])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(
-    () =>
-      subscribeErrorModal((raised) => {
-        if (raised === null) {
-          setPayload(queueRef.current.shift() ?? null)
-          return
-        }
-        const next = { ...raised, env: reportEnv(analytics.passkeys.tracker) }
-        setPayload((current) => {
-          if (current) {
-            if (queueRef.current.length < 3) queueRef.current.push(next)
-            return current
-          }
-          return next
-        })
-      }),
-    [analytics],
-  )
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const onError = (e: ErrorEvent) => {
-      if (isExtensionError(e.filename, e.error)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1945
-      if (e.error == null && BROWSER_NOTICES.has(e.message)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1945
-      surfaceUncaught(e.error ?? e.message)
-    }
-    const onRejection = (e: PromiseRejectionEvent) => {
-      if (isExtensionError(undefined, e.reason)) return
-      e.preventDefault() // handled: keep the default console spam down
-      if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
-      if (isWalletConnectChainSwitchError(e.reason)) return
-      surfaceUncaught(e.reason)
-    }
-    window.addEventListener("error", onError)
-    window.addEventListener("unhandledrejection", onRejection)
-    return () => {
-      window.removeEventListener("error", onError)
-      window.removeEventListener("unhandledrejection", onRejection)
-    }
-  }, [])
+export function ErrorModalHost({
+  network,
+  clock,
+  exit,
+}: {
+  network: Network
+  clock: Pick<Page, "now" | "seconds">
+  exit?: { label: string; run: () => void }
+}) {
+  const errors = useErrorModal()
+  const payload = useStore(errors.shown, (shown) => shown[0])
+  // A new key per report gives each one its own Copy and Report state.
+  const [current, setCurrent] = useState({ payload, key: 0 })
+  if (current.payload !== payload) setCurrent({ payload, key: current.key + 1 })
 
   if (!payload) return null
 
-  const dismiss = () => {
-    setCopyLabel("Copy")
-    setReportLabel("Report")
-    setPayload(queueRef.current.shift() ?? null)
-  }
-  const copy = async () => {
-    try {
-      await copyErrorReport(payload, network)
-      setCopyLabel("Copied")
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Clipboard denied — leave the label alone.
-    }
-  }
-  const report = async () => {
-    setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload, analytics)) ? "Sent" : "Failed")
-  }
+  const dismiss = () => errors.dismiss()
 
   return (
     <Modal
@@ -123,7 +58,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
         >
           {payload.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        <TopNavIconButton icon="x" ariaLabel={words.close} onClick={dismiss} />
       </div>
       <span
         style={{
@@ -172,33 +107,72 @@ export function ErrorModalHost({ network }: { network: Network }) {
           }}
         />
       )}
+      {exit && (
+        <PrimaryGradientButton title={exit.label} buttonStyle="secondary" onClick={exit.run} />
+      )}
       {payload.showReport && (
-        <>
-          <div style={{ display: "flex", gap: 12 }}>
-            <PrimaryGradientButton
-              title={copyLabel}
-              buttonStyle="secondary"
-              onClick={() => void copy()}
-              style={{ flex: 1 }}
-            />
-            <PrimaryGradientButton
-              title={reportLabel}
-              isDisabled={reportLabel !== "Report"}
-              onClick={() => void report()}
-              style={{ flex: 1 }}
-            />
-          </div>
-          <span
-            style={{
-              color: "var(--text-secondary)",
-              fontFamily: "var(--font-body)",
-              fontSize: 12,
-            }}
-          >
-            The report includes your device type, OS, browser and passkey provider.
-          </span>
-        </>
+        <ReportActions key={current.key} payload={payload} network={network} clock={clock} />
       )}
     </Modal>
+  )
+}
+
+/** Copy and Report for one report. Copy reads Copied until the beat ends on the page's clock. */
+function ReportActions({
+  payload,
+  network,
+  clock,
+}: {
+  payload: ErrorModalPayload
+  network: Network
+  clock: Pick<Page, "now" | "seconds">
+}) {
+  const analytics = useAnalytics()
+  const { copied, copy: copyText } = useCopy(clock)
+  const [reportLabel, setReportLabel] = useState<string>(words.report)
+  const copy = () => copyText(errorReportText(payload, network, clock.now()))
+  const report = async () => {
+    setReportLabel(words.sending)
+    setReportLabel((await sendErrorReport(payload, analytics)) ? words.sent : words.failed)
+  }
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 12 }}>
+        <PrimaryGradientButton
+          title={copied ? words.copied : words.copy}
+          buttonStyle="secondary"
+          onClick={() => void copy()}
+          style={{ flex: 1 }}
+        />
+        <PrimaryGradientButton
+          title={reportLabel}
+          isDisabled={reportLabel !== words.report}
+          onClick={() => void report()}
+          style={{ flex: 1 }}
+        />
+      </div>
+      <span
+        style={{
+          color: "var(--text-secondary)",
+          fontFamily: "var(--font-body)",
+          fontSize: 12,
+        }}
+      >
+        {payload.diagnostics ? reportIncludesPasskey : words.reportIncludes}
+      </span>
+      {payload.diagnostics && (
+        <span
+          data-testid="error-report-reference"
+          style={{
+            color: "var(--text-secondary)",
+            fontFamily: "var(--font-body)",
+            fontSize: 12,
+          }}
+        >
+          {reportReference} {payload.diagnostics.reference}
+        </span>
+      )}
+    </>
   )
 }

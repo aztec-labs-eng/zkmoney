@@ -21,12 +21,11 @@ import {
   depositRowStatusLabel,
   upgradeRowStatusLabel,
 } from "../../../src/ui/parts/activityView"
-import { tokenAmount, usdFigure } from "../../../src/ui/parts/format"
 import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositDetailModal"
 import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
 import { fmt } from "../../../src/lib/fmt"
 import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
-import modalCopy from "../../../src/ui/withdraw/WithdrawalDetailModal.copy"
+import modalCopy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -91,7 +90,7 @@ describe("depositStatus", () => {
 })
 
 describe("depositRowAmount", () => {
-  it("adds back the price a tag purchase row lists, so the two rows net what landed", () => {
+  it("reads what landed for a registration, its tag price and fee taken", () => {
     const E16 = 10n ** 16n
     const registered = {
       ...deposit("claimed"),
@@ -99,7 +98,6 @@ describe("depositRowAmount", () => {
       fee: (425n * E16).toString(),
     }
     expect(depositRowAmount(registered, false)).toBe("+$0.75")
-    expect(depositRowAmount(registered, false, 18, 375n * E16)).toBe("+$4.50")
   })
 })
 
@@ -276,15 +274,13 @@ describe("a deposit's detail headline and gross", () => {
   })
 
   it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
-    expect(depositGrossFigure(deposit("funded"))).toBe(usdFigure("18"))
+    expect(depositGrossFigure(deposit("funded"))).toBe("$18")
     const eth: SipaDeposit = {
       ...deposit("funded"),
       amount: "0.123456789",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
-    expect(depositGrossFigure(eth)).toContain(eth.amount)
-    expect(depositGrossFigure(eth)).toMatch(/ETH$/)
-    expect(depositGrossFigure(eth, "row")).toBe(`${tokenAmount("0.123456789")} ETH`)
-    expect(depositGrossFigure(eth, "row")).not.toBe(depositGrossFigure(eth))
+    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH") // debt-check-ignore: a figure, not copy
   })
 })

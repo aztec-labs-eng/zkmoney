@@ -14,8 +14,9 @@ import {
   type SipaDeposit,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import { phoneRequired } from "@obsidion/passkey-web"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
 import {
   openDepositExitFlow,
@@ -61,7 +62,7 @@ let unsubscribe = () => {}
 beforeEach(async () => {
   states.set(new Map())
   reported.length = 0
-  unsubscribe = subscribeErrorModal((payload) => reported.push(payload))
+  unsubscribe = onReported((payload) => reported.push(payload))
   const stateFor = (address: string) => states.get().get(address.toLowerCase())
   await openTestSession({
     wallet: {},
@@ -171,7 +172,10 @@ describe("an exit's run", () => {
     const failing = world({ exits: { recover: () => Promise.reject(new Error("rpc down")) } })
     await failing.flow.run("recover")
     expect(failing.closed).not.toHaveBeenCalled()
-    expect(reported.map((p) => p.context)).toEqual([undefined, "deposit:recovery"])
+    expect(reported.map((p) => [p.context, !!p.showReport])).toEqual([
+      ["deposit:sweep", false],
+      ["deposit:recovery", true],
+    ])
   })
 
   it("runs nothing until the paid address is ready", async () => {
@@ -264,19 +268,22 @@ describe("a registration-backed deposit", () => {
 
   it("keeps a passkey policy's refusal on the sheet, never the report modal", async () => {
     await registration()
-    const refusal = new PhoneRequiredError()
+    const refusal = phoneRequired()
     const { flow } = world({
       inputs: { registered: true },
       exits: { signIn: () => Promise.reject(refusal) },
     })
     await flow.run("sweep")
-    expect(flow.state.get()).toMatchObject({ phase: "form", refusal })
+    expect(flow.state.get()).toMatchObject({
+      phase: "form",
+      refusal: { code: "passkey.phoneRequired", data: refusal.data },
+    })
     expect(reported).toEqual([])
   })
 
   it("keeps a passkey policy's refusal when a later exit finds the wallet holding a request", async () => {
     await registration()
-    const refusal = new PhoneRequiredError()
+    const refusal = phoneRequired()
     const { flow, session } = world({
       inputs: { registered: true },
       exits: { signIn: () => Promise.reject(refusal) },
@@ -286,7 +293,11 @@ describe("a registration-backed deposit", () => {
     session.page.walletPrompt.cancel()
     await flow.run("sweep")
     expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
-    expect(flow.state.get().refusal).toBe(refusal)
+    expect(flow.state.get().refusal).toEqual({
+      code: "passkey.phoneRequired",
+      data: refusal.data,
+      cause: refusal,
+    })
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

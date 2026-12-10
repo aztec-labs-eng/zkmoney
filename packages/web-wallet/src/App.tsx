@@ -38,6 +38,7 @@ import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { SplitLandingScreen } from "./ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
@@ -47,10 +48,11 @@ import {
   NON_CONTACT_REQUESTS_PATH,
   REQUESTS_PATH,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { DepositScreen } from "./ui/deposit/DepositScreen/DepositScreen"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "./app/askRules"
+import { DepositRoute } from "./ui/deposit/DepositRoute/DepositRoute"
 import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
+import { PayWaysScreen } from "./ui/payDetails/PayWaysScreen/PayWaysScreen"
+import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
+import { SplitScreen } from "./ui/splits/SplitScreen/SplitScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
@@ -63,7 +65,6 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
-import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
@@ -220,7 +221,6 @@ function DraftHome({ tag }: { tag: string }) {
 }
 
 function WalletGate() {
-  const demoMode = useDemoMode()
   const location = useLocation()
   const session = useSession()
   const claimPending = useNameClaimPending(session)
@@ -236,8 +236,6 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
-      {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
       <MigrationDetectionMount
@@ -442,6 +440,27 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                               </Route>
                             </Route>
                           ))}
+                          {/* A split bill's link: a payer picks their share and pays it. */}
+                          {["split", "s"].map((path) => (
+                            <Route
+                              key={path}
+                              path={path}
+                              element={
+                                <SplitLandingScreen
+                                  node={services.node}
+                                  chainIdentity={
+                                    activeTab.pxeBoot.kind === "pxe"
+                                      ? activeTab.pxeBoot.identity
+                                      : undefined
+                                  }
+                                />
+                              }
+                            >
+                              <Route element={<BootHold />}>
+                                <Route index element={<OnboardingScreen embedded />} />
+                              </Route>
+                            </Route>
+                          ))}
                           {/* A donation link: public, and a visitor signs up from it. */}
                           <Route path="d" element={<DonateLanding />}>
                             <Route element={<BootHold />}>
@@ -530,6 +549,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             path={NON_CONTACT_REQUESTS_PATH}
                                             element={<NonContactRequestsScreen />}
                                           />
+                                          <Route path="pay-ways" element={<PayWaysScreen />} />
+                                          <Route path="splits/new" element={<SplitFormScreen />} />
+                                          <Route path="splits/:index" element={<SplitScreen />} />
                                         </Route>
                                         <Route path="connect" element={<ConnectReceiveScreen />} />
                                         <Route path="contacts/:idOrTag" element={<ContactRoute />}>
@@ -540,12 +562,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         </Route>
                                       </Route>
                                       <Route element={<ActionGate action="deposit" />}>
-                                        <Route
-                                          path="deposit"
-                                          element={
-                                            <DepositScreen claimName={claimChosenName(askRules)} />
-                                          }
-                                        />
+                                        <Route path="deposit" element={<DepositRoute />} />
                                         {DevMock && (
                                           <Route
                                             path="dev/mock/deposit/:name?"
@@ -611,8 +628,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                   </ScanNavigationProvider>
                 </SheetHost>
               </AppRouter>
-              {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
-              <ErrorModalHost network={page.config.network} />
+              {/* The page's error modal: every report a catch block raises shows here. */}
+              <ErrorModalHost network={page.config.network} clock={page} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
         </RainbowKitProvider>

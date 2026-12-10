@@ -20,7 +20,9 @@ import { AZTEC_NODE_URL } from "@obsidion/core/constants"
  * P2P node" / "Insufficient fee per gas"). Returns max(floor, latest block base fee) per
  * dimension so callers price against reality, not the floor.
  */
-export async function getBlockBaseMaxFees(node: AztecNode): Promise<GasFees> {
+export async function getBlockBaseMaxFees(
+  node: Pick<AztecNode, "getCurrentMinFees" | "getBlockData">,
+): Promise<GasFees> {
   const minFees = await node.getCurrentMinFees()
   const blockFees = (await node.getBlockData("latest"))?.header.globalVariables.gasFees
   if (!blockFees) return minFees

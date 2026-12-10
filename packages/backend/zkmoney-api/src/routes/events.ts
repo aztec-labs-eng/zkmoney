@@ -1,5 +1,13 @@
 import { Router, type Request, type Response } from "express"
 import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import {
+  PASSKEY_CAMPAIGN_APP_VERSION,
+  PASSKEY_CEREMONY_ENUM_PROPS as CEREMONY_ENUM_PROPS,
+  PASSKEY_CEREMONY_EVENT,
+  PASSKEY_CEREMONY_INTEGER_PROPS as CEREMONY_INTEGER_PROPS,
+  PASSKEY_PROVIDERS,
+  PASSKEY_TELEMETRY_PLATFORMS,
+} from "@obsidion/core/passkeyTelemetry"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -117,26 +125,6 @@ export const STORED_ONLY_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new M
   ["backup_passkey_sign_in", new Set(["aaguid"])],
 ])
 
-/** The provider slugs passkey-web's vocabulary names; `passkey_ceremony` and the backup events share them. */
-const PASSKEY_PROVIDERS = [
-  "icloud_keychain",
-  "google_password_manager",
-  "chrome_profile",
-  "windows_hello",
-  "1password",
-  "bitwarden",
-  "nordpass",
-  "dashlane",
-  "proton_pass",
-  "samsung_pass",
-  "yubikey",
-  "ledger",
-  "trezor",
-  "not_reported",
-  "other",
-  "unknown",
-]
-
 /**
  * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
  * can purge), but the PostHog copy is a third-party export: only known events leave, and only with
@@ -150,6 +138,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  // The docs site's identifier-free reading pings.
+  "docs_page_viewed",
+  "docs_page_depth",
+  "docs_searched",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -222,6 +214,39 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "wallet_opened",
 ])
 
+/**
+ * The docs site's pages by doc id (packages/docs src/docs.ts), its search page, and any path it
+ * does not serve. packages/docs test/metrics.test.ts mirrors the list.
+ */
+const DOCS_PAGES = [
+  "index",
+  "faq",
+  "get-started",
+  "passkeys",
+  "deposit",
+  "receive-and-send",
+  "withdraw",
+  "savings",
+  "settings",
+  "limits",
+  "trust",
+  "privacy",
+  "exit",
+  "glossary",
+  "download",
+  "desktop",
+  "how-it-works",
+  "run-an-enclave",
+  "cli",
+  "privacy-policy",
+  "terms",
+  "search",
+  "not_found",
+]
+
+/** A docs search holds typed words, so its row is stored without the browser's user agent. */
+const DOCS_SEARCH_EVENT = "docs_searched"
+
 type ForwardedPropSpec =
   | { kind: "bool" }
   /** Rounded non-negative integer (durations, counts). */
@@ -288,6 +313,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // A restarted signup's pick of the backup passkey its first run added.
+    "use_existing_backup",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -392,7 +419,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit_below_minimum",
     "note_sync_failed",
     "admission_unreachable",
-    // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
+    // Passkey policy refusals on sign-in (their report labels in wallet-features' errorCatalog.ts).
     "passkey_wrong_device",
     "passkey_device_bound",
     "passkey_no_wallet",
@@ -455,7 +482,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "account",
     "ethereum",
     // backup_place_chosen / backup_passkey_add: where the backup passkey is saved; `none` is an
-    // add with no picker.
+    // add with no picker, `existing` a backup the account already has, picked again.
     "phone",
     "phone-or-key",
     "key",
@@ -463,6 +490,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "proton",
     "computer",
     "none",
+    "existing",
   ),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
   // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
@@ -496,6 +524,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
+  // docs_page_depth: the percent of the page's article shown so far.
+  depth: enumOf("25", "50", "75", "100"),
+  // docs_*: the docs page read, measured or searched from.
+  doc: enumOf(...DOCS_PAGES),
   enclave_ms: INT,
   // backup_add_checked: what a tap of the add found: ready, or the sheet that holds it.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
@@ -507,6 +539,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   faster: enumOf("offered", "blocked", "none"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
+  // docs_searched: whether the site search found anything. The search's words are not exported.
+  found: BOOL,
   flow: enumOf(
     "send",
     "request",
@@ -524,6 +558,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "request-link",
     "migration",
     "migration-arrival",
+    // screening_blocked from the past-user check (VerifyPastUserModal).
+    "past-user",
   ),
   fresh: BOOL,
   // backup_sheet_opened: where the backup sheet opened from; backup_cancelled: where it was
@@ -537,6 +573,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "failure_sheet",
     "check_passkeys",
   ),
+  // docs_page_viewed: the docs page read before this one in the same tab.
+  from_doc: enumOf(...DOCS_PAGES),
+  // docs_page_viewed: the page was opened from a search result.
+  from_search: BOOL,
   // migration_resumed: time since the stopped upgrade's last activity in this browser.
   gap_ms: INT,
   fulfills_request: BOOL,
@@ -695,6 +735,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unverified",
     "other-credential",
     "same-manager",
+    // A refused pick of a backup passkey the account already has also carries
+    // EXISTING_BACKUP_REFUSAL_KINDS: no-prf and unverified above, and these.
+    "sign-up",
+    "other-account",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
@@ -911,6 +955,7 @@ const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "marketing-web",
+  "docs-web",
   "campaign-web",
   ...APP_PLATFORMS,
 ])
@@ -999,123 +1044,20 @@ function withoutViewerGeo(props: Record<string, unknown>): Record<string, unknow
   return kept
 }
 
-export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
-
-/**
- * `passkey_ceremony` props and their allowed values, mirroring passkey-web's
- * passkeyTelemetryVocabulary.ts (a browser package this service does not depend on);
- * test/passkeyTelemetryVocabulary.test.ts fails when the two drift.
- */
+/** `passkey_ceremony` props and their allowed values. */
 export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  Object.entries({
-    ceremony: ["create", "sign_in", "unlock", "approve_tx", "untracked"],
-    outcome: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
-    reason: [
-      "prompt_closed",
-      "prompt_aborted",
-      "in_app_cancel",
-      "security_key_required",
-      "phone_required",
-      "local_passkey_required",
-      "not_synced",
-      "security_key_no_prf",
-      "incomplete_creation",
-      "no_prf",
-      "single_salt_provider",
-      "provider_not_supported",
-      "no_wallet_for_passkey",
-      "phone_unreachable",
-      "rotated_credential",
-      "ambiguous_passkey",
-      "related_origin",
-      "passkey_mismatch",
-      "apple_below_floor",
-      "provider_unnamed",
-      "local_route_mismatch",
-      "request_stuck",
-      "no_credential_returned",
-      "unsupported_algorithm",
-      "invalid_state",
-      "security_error",
-      "not_supported",
-      "constraint",
-      "signer_mismatch",
-      "session_lost",
-      "registry_unconfirmed",
-      "backup_envelope",
-      "request_failed",
-      "after_prompt",
-    ],
-    provider: PASSKEY_PROVIDERS,
-    credential_created: ["yes", "no"],
-    backup_eligible: ["yes", "no", "unknown"],
-    route: ["same_device", "phone_qr", "security_key", "unknown"],
-    prompts: ["0", "1", "2+"],
-    attempt: ["1", "2", "3+"],
-    elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
-    phone_reach: ["ok", "no_hybrid", "unknown"],
-    error_name: [
-      "AbortError",
-      "NotAllowedError",
-      "NotSupportedError",
-      "NotReadableError",
-      "SecurityError",
-      "InvalidStateError",
-      "ConstraintError",
-      "UnknownError",
-      "DataError",
-      "TypeError",
-      "other",
-    ],
-    platform_authenticator: ["yes", "no", "unknown"],
-    extension: ["none", "1password", "bitwarden", "other"],
-    native_lock_create: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
-    native_lock_get: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
-    made_on: [
-      "unknown",
-      "ios_app",
-      "ios_browser",
-      "android_browser",
-      "phone_other",
-      "mac_local",
-      "mac_qr",
-      "mac_key",
-      "windows_local",
-      "windows_qr",
-      "windows_key",
-      "laptop_other_local",
-      "laptop_other_qr",
-      "laptop_other_key",
-    ],
-    device_class: ["phone", "laptop"],
-    os: ["ios", "macos", "android", "windows", "linux", "chromeos", "unknown"],
-    browser: ["safari", "chrome", "edge", "firefox", "samsung", "brave", "unknown"],
-    flow: [
-      "enter",
-      "handoff",
-      "onboarding",
-      "unlock",
-      "deposit",
-      "send",
-      "paylink-create",
-      "paylink-claim-l1",
-      "withdraw",
-      "backup",
-      "other",
-    ],
-  }).map(([key, values]) => [key, new Set(values)] as const),
+  Object.entries(CEREMONY_ENUM_PROPS).map(
+    ([key, values]) => [key, new Set<string>(values)] as const,
+  ),
 )
 
-/** `passkey_ceremony` props that carry a whole major version in 1–999. */
-export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
-  "os_major",
-  "browser_major",
-])
+/** `passkey_ceremony` props that carry a whole number, with its inclusive range. */
+export const PASSKEY_CEREMONY_INTEGER_PROPS: ReadonlyMap<string, readonly [number, number]> =
+  new Map(Object.entries(CEREMONY_INTEGER_PROPS))
 
-const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
+const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(PASSKEY_TELEMETRY_PLATFORMS)
 /** The wallet front that carries no identifier: its build version is stored and never exported. */
 export const PASSKEY_SIGNUP_PLATFORM = "web-signup"
-const PASSKEY_CAMPAIGN_APP_VERSION = "1"
 
 /** Takes envelope values of any type; the projection keeps only the valid ones. */
 const PasskeyCeremonySchema = EventSchema.extend({
@@ -1149,14 +1091,9 @@ export function projectPasskeyProps(
     if (key === "flow" && platform !== "web") continue
     if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
       payload[key] = value
-    } else if (
-      PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
-      typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 1 &&
-      value <= 999
-    ) {
-      payload[key] = value
+    } else if (typeof value === "number" && Number.isInteger(value)) {
+      const range = PASSKEY_CEREMONY_INTEGER_PROPS.get(key)
+      if (range && value >= range[0] && value <= range[1]) payload[key] = value
     }
   }
   return payload
@@ -1208,7 +1145,16 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
+  channel: enumOf(
+    "paylink",
+    "ticket",
+    "request_link",
+    "split_link",
+    "pay_page",
+    "invite",
+    "site",
+    "none",
+  ),
   source: enumOf(
     "email",
     "x-post",
@@ -1225,7 +1171,7 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * The onboarding stream (internal-docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
  * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
  * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
  * the UTC hour.
@@ -1236,7 +1182,7 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
 > = new Map(
   Object.entries<Record<string, ForwardedPropSpec>>({
     landing_viewed: {
-      page: enumOf("signup", "login", "paylink", "request_link", "pay_page"),
+      page: enumOf("signup", "login", "paylink", "request_link", "split_link", "pay_page"),
       ...ATTRIBUTION,
     },
     onboarding_started: { entry: ENTRY, ...ATTRIBUTION },
@@ -1519,7 +1465,8 @@ export function createEventsRouter(
         platform: platform ?? null,
         app_version: app_version ?? null,
         // Browser/OS breakdowns come from the User-Agent request header, not the client body.
-        user_agent: req.headers["user-agent"]?.slice(0, 256) ?? null,
+        user_agent:
+          event === DOCS_SEARCH_EVENT ? null : req.headers["user-agent"]?.slice(0, 256) ?? null,
         payload: withoutViewerGeo(props ?? {}),
       }
       capture = {

@@ -4,11 +4,8 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
   type NotificationEntry,
-  type QueryState,
   type ReadonlyStore,
   receivesToAccount,
-  type SavingsMoveTiming,
-  serviceStatus,
   type SwapExitReason,
   UNREAD,
   swapExitReasonFor,
@@ -67,8 +64,6 @@ import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 
-const PENDING: QueryState<SavingsMoveTiming> = { status: "pending", refreshing: false }
-
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
  * take the money — an account here, or a claim to an external Ethereum wallet the link itself pays
@@ -116,9 +111,9 @@ export function PaylinkVisitorScreen({
       session,
       sentHere: receivesToAccount(routeState),
       analytics: {
-        markTicket: () => analytics.landing.markTicket(),
+        markTicket: () => analytics.landing.markTicket(session.page.now()),
         ticketStarted: () => {
-          analytics.landing.markTicket()
+          analytics.landing.markTicket(session.page.now())
           analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
         },
         chose: (choice, ticket) => analytics.fireEvent("paylink_visitor_chose", { choice, ticket }),
@@ -136,16 +131,12 @@ export function PaylinkVisitorScreen({
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
   // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
   // once the burn is sent.
-  const [openedAt] = useState(Date.now)
+  const [openedAt] = useState(session.page.now)
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
   const now = useOptionalStore(burned ? wallClock : undefined, openedAt)
-  // The release estimate the Savings moves share, read once the burn is sent and the wallet is up.
-  const walletUp = useStore(session.wallet, serviceStatus) === "ready"
-  const timing = useOptionalStore(
-    burned && walletUp ? session.page.savingsMoveTiming() : undefined,
-    PENDING,
-  )
+  // The release estimate the Savings moves share, read once the burn is sent.
+  const timing = useStore(burned ? session.page.savingsMoveTiming() : UNREAD)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -387,6 +378,7 @@ export function PaylinkVisitorScreen({
       {receiptOpen && withdrawal && (
         <ClaimProgressModal
           record={withdrawal}
+          now={now}
           memo={link.memo}
           onClose={() => setReceiptOpen(false)}
         />

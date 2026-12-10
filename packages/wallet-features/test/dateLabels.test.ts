@@ -1,0 +1,26 @@
+/** Which day a date label reads as today comes from the caller's clock, never the device's. */
+import { describe, expect, it } from "vitest"
+import copy from "../src/dateLabels.copy"
+import { formatDateLabel, localDay } from "../src/dateLabels"
+
+const at = (day: number, hour: number, minute = 0) =>
+  new Date(2026, 11, day, hour, minute).getTime()
+
+describe("formatDateLabel", () => {
+  it("reads now's day as today and the day before as yesterday", () => {
+    const now = at(2, 0, 5)
+    expect(formatDateLabel(at(2, 23, 55), now)).toBe(copy.today)
+    expect(formatDateLabel(at(1, 23, 55), now)).toBe(copy.yesterday)
+    expect(formatDateLabel(at(2, 23, 55), at(3, 0, 5))).toBe(copy.yesterday)
+  })
+})
+
+describe("localDay", () => {
+  it("holds through a day, turns at midnight, and labels every date as the moment it narrows", () => {
+    expect(localDay(at(2, 0, 5))).toBe(localDay(at(2, 23, 55)))
+    expect(localDay(at(3, 0, 5))).not.toBe(localDay(at(2, 23, 55)))
+    for (const now of [at(2, 0, 5), at(2, 23, 55)])
+      for (const shown of [at(2, 12), at(1, 0, 5), at(1, 23, 55), new Date(2026, 10, 25).getTime()])
+        expect(formatDateLabel(shown, localDay(now))).toBe(formatDateLabel(shown, now))
+  })
+})

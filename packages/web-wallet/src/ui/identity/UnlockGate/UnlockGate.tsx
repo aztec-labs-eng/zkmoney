@@ -8,8 +8,8 @@ import {
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
-import { WalletError } from "@obsidion/core/errors"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
@@ -18,7 +18,6 @@ import {
   PHONE_STEPS_COPY,
   currentMacCopyMayBeWrong,
   inAppBrowserRefusal,
-  isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type SignInKeyChoice,
   signInKeyChoices,
@@ -34,7 +33,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
 import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
-import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
 import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { useSession } from "../../../session/session"
@@ -253,27 +251,30 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         // verdict that picks the copy.
         const verdict = mismatchVerdictOf(e)
         if (verdict) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
-            name: STORED_ADDRESS_MISMATCH,
-            message: "",
-            verdict,
+            code: "passkey.storedAddressMismatch",
+            data: { verdict },
             ...(mac ? { macUpdate: true } : {}),
             ...(mac && verdict === "wrong-key" ? { macPhone: true } : {}),
+            cause: e,
           })
           return
         }
-        // A backup record's envelope did not open, or the policy refused: the card by name.
-        if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
-          refuse({ name: e.name, message: errorMessage(e) })
+        // A backup record's envelope did not open, or the policy refused: the card by code.
+        if (
+          e instanceof WalletError &&
+          (isPasskeyRefusal(e.code) || e.code === "passkey.envelopeUnopened")
+        ) {
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
+          refuse({ code: e.code, data: e.data, cause: e })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           refuse({ ...unusable, cause: e })
           return
         }
@@ -359,7 +360,6 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       {refusal ? (
         <PasskeyRefusal
           error={refusal}
-          verdict={refusal.verdict}
           onRetry={() => unlock(phoneRef.current, refusal.asked)}
           busy={busy}
           // The certain wrong key: this copy would answer again, so the way on is another device.
@@ -370,7 +370,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
                   onClick: () => unlock(true, refusal.asked),
                   testId: "unlock-phone",
                 }
-              : refusal.verdict === "wrong-key"
+              : "code" in refusal && refusal.data?.verdict === "wrong-key"
               ? {
                   title: copy.showPasskeys,
                   onClick: () => chooseAnotherPasskey(failed),

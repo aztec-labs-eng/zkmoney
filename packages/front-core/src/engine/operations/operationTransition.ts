@@ -108,8 +108,6 @@ export interface OperationBase {
    */
   handedOffAt?: number
   txHash?: string
-  /** The message a flow failed with. */
-  error?: string
   /** The `WalletError` code a flow failed with: a reader tells a retryable failure from a final one. */
   failure?: Pick<Failure, "code">
   cause?: OperationFailureCause
@@ -144,7 +142,6 @@ export type OperationEvent =
   | {
       type: "failed"
       at: number
-      error?: string
       failure?: Pick<Failure, "code">
       cause?: OperationFailureCause
       quiet?: boolean
@@ -196,7 +193,6 @@ export function operationTransition(
       if (!ended(r) || !r.txHash || r.finalized) return undefined
       const next: OperationRecord = { ...r, state: "sent" }
       delete next.endedAt
-      delete next.error
       delete next.failure
       delete next.cause
       delete next.readAt
@@ -211,11 +207,10 @@ export function operationTransition(
         : undefined
     case "failed": {
       if (ended(r)) return undefined
-      const { error, failure, cause, at: endedAt, quiet } = e
+      const { failure, cause, at: endedAt, quiet } = e
       const read = quiet ? endedAt : undefined
       return {
         ...r,
-        error,
         failure,
         cause,
         state: "failed",

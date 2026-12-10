@@ -43,8 +43,7 @@ import {
   webAuthnAssertionCodec,
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
-import { logger } from "../../utils/logger"
-import { WalletError } from "../../engine/errors"
+import { bestEffort, WalletError } from "../../engine/errors"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -196,16 +195,19 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const gate = new ApprovalGate()
   // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {
-    if (!o.holdings) return true
-    try {
-      const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
-      const amount = await service.holdings()
-      if (amount !== undefined) await o.holdings(amount, anchor)
-      return true
-    } catch (error) {
-      logger.warn("[upgrade] holdings read failed:", error)
-      return false
-    }
+    const store = o.holdings
+    if (!store) return true
+    return (
+      (await bestEffort(
+        "balance.unread",
+        (async () => {
+          const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
+          const amount = await service.holdings()
+          if (amount !== undefined) await store(amount, anchor)
+          return true
+        })(),
+      )) ?? false
+    )
   }
   const source = await o.source(
     {

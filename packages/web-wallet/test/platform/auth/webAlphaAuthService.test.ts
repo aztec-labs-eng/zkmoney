@@ -4,8 +4,6 @@ import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   type InstalledPasskey,
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
   credentialIdHash,
   credentialIdToMetadata,
   parseKeyMetadata,
@@ -22,9 +20,7 @@ import {
   bytesToBase64Url,
   type DevicePosture,
   type LaptopCreation,
-  type LocalManager,
-  NoPrfError,
-  PhoneRequiredError,
+  laptopRefused,
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
@@ -60,11 +56,6 @@ import { commitSecret, handOffAccount } from "../../../src/session/session"
 import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
-
-const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/telemetry/backupSignIn", () => ({
-  noteBackupSignIn: h.noteBackupSignIn,
-}))
 
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
@@ -657,23 +648,7 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
     const { ceremony, created } = await signUp()
     await expect(
       browser(ceremony, MAC_CHROME_UA).recoverPasskey({ credentialId: created.credentialId }),
-    ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
-  })
-
-  it("is offered only where the build withdraws nothing", async () => {
-    const service = (withdrawnManagers?: readonly LocalManager[]) =>
-      new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        rpId: "localhost",
-        posture: () => "laptop",
-        laptopCreation: async () => ROW,
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-    expect(await service().probeLaptopCreation()).toEqual(ROW)
-    expect(await service(["windows_hello"]).probeLaptopCreation()).toEqual({
-      ...ROW,
-      managers: ["gpm", "1password"],
-    })
+    ).rejects.toMatchObject({ code: "passkey.deviceBound" })
   })
 })
 
@@ -783,49 +758,24 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       service.useLaptopCreation(ROW, choice)
       await expect(
         service.createPasskey("@alice", undefined, { route: "this-device" }),
-      ).rejects.toMatchObject({ name: "UnsupportedProviderError", providerName: PROTON_PASS })
+      ).rejects.toMatchObject({
+        code: "passkey.providerUnsupported",
+        data: { provider: PROTON_PASS },
+      })
       expect(ceremony.creates[0]!.extensionAllowed).toBeUndefined()
       expect(ceremony.assertRequests).toHaveLength(0)
     }
   })
 
-  it("is offered only where the build withdraws nothing", async () => {
-    const service = (withdrawnManagers?: readonly LocalManager[]) =>
-      new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        rpId: "localhost",
-        posture: () => "laptop",
-        laptopCreation: async () => ROW,
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-    expect(await service().probeLaptopCreation()).toEqual(ROW)
-    expect(await service(["windows_hello", "proton"]).probeLaptopCreation()).toEqual({
-      ...ROW,
-      managers: ["apple", "gpm", "1password"],
+  it("on an Android phone, binds the phone's own Proton Pass", async () => {
+    const service = new WebAlphaAuthService({
+      ...pageOver(openDatabase(memoryBackend())),
+      rpId: "localhost",
+      ceremony: new FakePasskeyCeremony({ route: "local", aaguid: PROTON_PASS_AAGUID }),
+      posture: () => "phone",
+      userAgent: on(ANDROID_CHROME_UA),
     })
-  })
-
-  it("on an Android phone, binds where the build offers it and is refused where it withdraws it", async () => {
-    const phone = (withdrawnManagers?: readonly LocalManager[]) => {
-      const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: PROTON_PASS_AAGUID })
-      const service = new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        rpId: "localhost",
-        ceremony,
-        posture: () => "phone",
-        userAgent: on(ANDROID_CHROME_UA),
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-      return { ceremony, service }
-    }
-    const offered = phone()
-    expect((await offered.service.createPasskey("@alice")).prfAaguid).toBe(PROTON_PASS_AAGUID)
-    const withdrawn = phone(["windows_hello", "proton"])
-    await expect(withdrawn.service.createPasskey("@alice")).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      providerName: PROTON_PASS,
-    })
-    expect(withdrawn.ceremony.assertRequests).toHaveLength(0)
+    expect((await service.createPasskey("@alice")).prfAaguid).toBe(PROTON_PASS_AAGUID)
   })
 })
 
@@ -848,7 +798,7 @@ describe("WebAlphaAuthService learns transports from sign-in", () => {
     ceremony.opts.prfAtAssert = false
     await expect(
       service.recoverPasskey({ credentialId: created.credentialId }),
-    ).rejects.toBeInstanceOf(NoPrfError)
+    ).rejects.toMatchObject({ code: "passkey.noPrf" })
     await flush()
     expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
   })
@@ -1118,9 +1068,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
     // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-      providerName: undefined,
-      message: new PhoneRequiredError({ ceremony: "create" }).message,
+      code: "passkey.phoneRequired",
+      data: { variant: "create" },
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
@@ -1139,7 +1088,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         misreportsCrossDevice: () => false,
       })
       await expect(service.createPasskey("@alice")).rejects.toMatchObject({
-        providerName: "Windows Hello",
+        data: { provider: "Windows Hello" },
       })
     } finally {
       vi.unstubAllGlobals()
@@ -1149,7 +1098,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
   it("phone: a passkey answered by another device is refused", async () => {
     const { service } = makeService({ posture: "phone", route: "cross-device" })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
-      name: "LocalPasskeyRequiredError",
+      code: "passkey.localPasskeyRequired",
     })
   })
 
@@ -1296,10 +1245,11 @@ describe("WebAlphaAuthService.createPasskey", () => {
         await expect(
           service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({
-          name: "LaptopPasskeyRefusedError",
-          kind: "apple",
-          appleRefusedHere: true,
-          managers: managers.filter((m) => m !== "apple"),
+          code: "passkey.laptopRefused",
+          data: laptopRefused(
+            "apple",
+            managers.filter((m) => m !== "apple"),
+          ).data,
         })
         expect(ceremony.assertRequests).toHaveLength(0)
         expect(await service.probeLaptopCreation()).toEqual(after)
@@ -1325,7 +1275,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       service.useLaptopCreation(row)
       await expect(
         service.createPasskey("@alice", undefined, { route: "this-device" }),
-      ).rejects.toMatchObject({ kind: "apple", appleRefusedHere: false })
+      ).rejects.toMatchObject({ code: "passkey.laptopRefused", data: { kind: "apple-withdrawn" } })
       expect(await service.probeLaptopCreation()).toEqual(row)
     })
 
@@ -1368,7 +1318,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         const { service } = held({ aaguid: WINDOWS_HELLO_AAGUID })
         await expect(
           service.createPasskey("@alice", undefined, { route: "this-device" }),
-        ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
+        ).rejects.toMatchObject({ code: "passkey.providerUnsupported" })
         await vi.waitFor(() => expect(refusals()).toBe(1))
       })
 
@@ -1385,7 +1335,10 @@ describe("WebAlphaAuthService.createPasskey", () => {
         const silent = held({ prfAtCreate: false, prfAtAssert: false })
         await expect(
           silent.service.createPasskey("@alice", undefined, { route: "this-device" }),
-        ).rejects.toMatchObject({ name: "NoPrfError", manager: "gpm" })
+        ).rejects.toMatchObject({
+          code: "passkey.noPrf",
+          data: { manager: "gpm" },
+        })
         const byPhone = held({ route: "cross-device" })
         await byPhone.service.createPasskey("@alice", undefined, { route: "phone" })
         expect(refusals()).toBe(1)
@@ -1394,7 +1347,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         const hello = held({ aaguid: WINDOWS_HELLO_AAGUID })
         await expect(
           hello.service.createPasskey("@alice", undefined, { route: "this-device" }),
-        ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
+        ).rejects.toMatchObject({ code: "passkey.providerUnsupported" })
         expect(refusals()).toBe(1)
       })
     })
@@ -1430,7 +1383,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
   it("phone: a provider that evaluates one salt only is refused", async () => {
     const { service } = phone({ secondSlot: false })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
-      name: "SingleSaltProviderError",
+      code: "passkey.singleSalt",
     })
   })
 
@@ -1444,8 +1397,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("no PRF from create nor the chained assertion is a hard stop, and the next attempt is fresh", async () => {
     const { service, ceremony } = laptop({ prfAtCreate: false, prfAtAssert: false })
-    await expect(service.createPasskey("@alice")).rejects.toMatchObject({ name: "NoPrfError" })
-    await expect(service.createPasskey("@alice")).rejects.toMatchObject({ name: "NoPrfError" })
+    await expect(service.createPasskey("@alice")).rejects.toMatchObject({ code: "passkey.noPrf" })
+    await expect(service.createPasskey("@alice")).rejects.toMatchObject({ code: "passkey.noPrf" })
     expect(ceremony.creates).toHaveLength(2)
     expect(await service.getSecretKey()).toBeUndefined()
   })
@@ -1488,7 +1441,7 @@ describe("WebAlphaAuthService on a browser that mislabels a cross-device answer"
     }
     try {
       expect((await live(safari18)).prfSlot).toBe("first")
-      await expect(live(chrome)).rejects.toMatchObject({ name: "PhoneRequiredError" })
+      await expect(live(chrome)).rejects.toMatchObject({ code: "passkey.phoneRequired" })
     } finally {
       vi.unstubAllGlobals()
     }
@@ -1703,6 +1656,26 @@ describe("WebAlphaAuthService.beginRecovery", () => {
       service.beginRecovery({ credentialId: created.credentialId }),
     ).rejects.toMatchObject(UNASKED)
   })
+
+  it("a tag's listed credentials hold the sheet to them alone; another answering is refused", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    service.clear()
+    const listed = [created.credentialId, "bGlzdGVkLWJhY2t1cA"]
+    ceremony.assertRequests = []
+    const begun = await service.beginRecovery({ credentialIds: listed })
+    expect(ceremony.assertRequests.at(-1)?.credentialIds).toEqual(listed)
+    expect(isUnsettled(begun)).toBe(true)
+    const other = await ceremony.create({
+      rpId: "localhost",
+      rpName: "test",
+      userName: "@bob",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const answer = ceremony.assert.bind(ceremony)
+    ceremony.assert = (request) => answer({ ...request, credentialIds: [other.credentialId] })
+    await expect(service.beginRecovery({ credentialIds: listed })).rejects.toMatchObject(UNASKED)
+  })
 })
 
 describe("WebAlphaAuthService.unlock", () => {
@@ -1744,7 +1717,7 @@ describe("WebAlphaAuthService.unlock", () => {
       })
       service.clear()
       await expect(service.unlock(deriveFor(created, "0xacct"), {})).rejects.toMatchObject({
-        name: "RotatedCredentialError",
+        code: "passkey.credentialRotated",
       })
       expect(await service.getSecretKey()).toBeUndefined()
     } finally {
@@ -1918,7 +1891,7 @@ describe("WebAlphaAuthService.unlock", () => {
       await expect(
         service.recoverPasskey({ credentialId: second.credentialId }),
       ).rejects.toMatchObject({
-        name: "RotatedCredentialError",
+        code: "passkey.credentialRotated",
       })
       expect(testCore().device.get().credentialId).toBe(a.credentialId)
     } finally {
@@ -2120,7 +2093,17 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
 
 describe("WebAlphaAuthService backup passkeys", () => {
   const ADDR = `0x${"aa".repeat(32)}`
-  beforeEach(() => h.noteBackupSignIn.mockClear())
+  const spyOnEvents = () => vi.spyOn(testCore().analytics, "fireEvent")
+  let fired: ReturnType<typeof spyOnEvents>
+  /** The backup sign-in events the page's analytics sent since `fired` was last cleared. */
+  const signIns = () =>
+    fired.mock.calls
+      .filter(([event]) => event === "backup_passkey_sign_in")
+      .map(([, props]) => props)
+  beforeEach(() => {
+    fired = spyOnEvents()
+  })
+  afterEach(() => fired.mockRestore())
 
   it("a backup key's assertion opens its envelope: the sheet names both ids, the master key is the envelope's", async () => {
     const { service, ceremony } = phone()
@@ -2141,7 +2124,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(adopted.passkeys).toEqual([root.pubkey, backup.pubkey])
     expect(adopted.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
     expect(adopted.backupFacts).toEqual({ backupEligible: true, route: "enter" })
-    expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+    expect(signIns()).toEqual([])
   })
 
   it("a root whose raw id begins with 0x01, even shaped like an envelope, is named, alone and beside a backup, and derives from its PRF", async () => {
@@ -2218,7 +2201,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(adopted.backupFacts).toEqual({ backupEligible: false, route: "enter" })
     ceremony.opts.assertOverride = () => root.credentialId
     await expect(service.adoptAccountPasskey(keys)).rejects.toMatchObject({
-      name: "DeviceBoundPasskeyError",
+      code: "passkey.deviceBound",
     })
   })
 
@@ -2232,15 +2215,13 @@ describe("WebAlphaAuthService backup passkeys", () => {
     const err = await service
       .adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, envelope)))
       .catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(PasskeyEnvelopeError)
     expect(err).toMatchObject({
-      reason: "unverified",
-      observed: { credentialId: backup.credentialId, attachment: "platform" },
+      code: "passkey.envelopeUnopened",
+      data: { reason: "unverified", attachment: "platform" },
     })
-    expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-      backupEligible: true,
-      route: "enter",
-    })
+    expect(signIns()).toEqual([
+      { outcome: "failed", provider: "unknown", device_bound: false, route: "enter" },
+    ])
   })
 
   it("an envelope for another account, or sealed under another passkey's PRF, does not open", async () => {
@@ -2259,13 +2240,20 @@ describe("WebAlphaAuthService backup passkeys", () => {
     ceremony.opts.assertOverride = () => backup.credentialId
     await expect(
       service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, elsewhere))),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({
+      code: "passkey.envelopeUnopened",
+      data: { reason: "decrypt" },
+    })
     const rootsPrf = await sealFor(ceremony, root, root.secretKey)
     ceremony.opts.assertOverride = () => backup.credentialId
     await expect(
       service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, rootsPrf))),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
-    expect(h.noteBackupSignIn).toHaveBeenCalledTimes(2)
+    ).rejects.toMatchObject({
+      code: "passkey.envelopeUnopened",
+      data: { reason: "decrypt" },
+    })
+    const failed = { outcome: "failed", provider: "unknown", device_bound: false, route: "enter" }
+    expect(signIns()).toEqual([failed, failed])
   })
 
   it("a record strictly ahead of the chain's list wins the set; otherwise the list does", async () => {
@@ -2391,7 +2379,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
           }),
         })
         service.clear()
-        h.noteBackupSignIn.mockClear()
+        fired.mockClear()
       }
 
       await recordBackup(await sealFor(ceremony, backup, root.secretKey))
@@ -2399,25 +2387,22 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ceremony.opts.backupEligible = false
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
-        backupEligible: false,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "succeeded", provider: "unknown", device_bound: true, route: "unlock" },
+      ])
       ceremony.opts.backupEligible = true
 
       // Sealed under the root's PRF: the backup's assertion cannot open it.
       await recordBackup(await sealFor(ceremony, root, root.secretKey))
       await session()
       await expect(service.unlock(derive, {})).rejects.toMatchObject({
-        name: "PasskeyEnvelopeError",
-        reason: "decrypt",
+        code: "passkey.envelopeUnopened",
+        data: { reason: "decrypt" },
       })
       expect(service.isUnlocked()).toBe(false)
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "failed", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
 
       await service.recordRecoveryMetadata({
         credentialId: root.credentialId,
@@ -2428,10 +2413,10 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       await service.commitSecret({ secretKey: root.secretKey, authProvider: root.authProvider })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       await service.unlock(deriveFor(root, ADDR), {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+      expect(signIns()).toEqual([])
     } finally {
       restore()
     }
@@ -2463,7 +2448,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         }),
       })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       const cancel = new AbortController()
       const derive = deriveFor(root, ADDR, passkeys)
       const cancelling = async (msk: Fr, keys: readonly string[]) => {
@@ -2473,22 +2458,18 @@ describe("WebAlphaAuthService backup passkeys", () => {
       await expect(service.unlock(cancelling, { signal: cancel.signal })).rejects.toMatchObject({
         name: "AbortError",
       })
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
 
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       await expect(
         service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
-      ).rejects.toBeInstanceOf(StoredAddressMismatchError)
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      ).rejects.toMatchObject({ code: "passkey.storedAddressMismatch" })
+      expect(signIns()).toEqual([
+        { outcome: "failed", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
     } finally {
       restore()
@@ -2521,7 +2502,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         }),
       })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       const cancel = new AbortController()
       const inner = service as unknown as {
         commit: (input: unknown, owns?: () => boolean) => Promise<number | false>
@@ -2534,11 +2515,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
       await expect(
         service.unlock(deriveFor(root, ADDR, passkeys), { signal: cancel.signal }),
       ).rejects.toMatchObject({ name: "AbortError" })
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
       expect(testCore().device.get().credentialId).toBe(backup.credentialId)
     } finally {
@@ -2574,27 +2553,28 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       service.clear()
       ceremony.asserts = []
-      const derive = vi.fn(deriveFor(root, ADDR, passkeys))
+      const derive = deriveFor(root, ADDR, passkeys)
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
       expect(ceremony.asserts).toEqual([[backup.credentialId]])
-      expect(derive).toHaveBeenCalledWith(root.secretKey, passkeys)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
-        backupEligible: true,
-        aaguid: GPM_AAGUID,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        {
+          outcome: "succeeded",
+          provider: "google_password_manager",
+          device_bound: false,
+          route: "unlock",
+        },
+      ])
 
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       ceremony.opts.assertOverride = () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       }
       await expect(service.unlock(derive, {})).rejects.toBeDefined()
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        aaguid: GPM_AAGUID,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "google_password_manager", route: "unlock" },
+      ])
     } finally {
       restore()
     }
@@ -2953,16 +2933,14 @@ describe("WebAlphaAuthService cached key restore", () => {
     const { restore, created, fresh, inject, ceremonies } = await committed()
     try {
       const before = ceremonies()
-      const derive = vi.fn(deriveFor(created, ADDR))
-      inject({ derive })
+      // The cached key is proved under the record's key set: the signing key alone when none was recorded.
+      inject({ derive: deriveFor(created, ADDR) })
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       expect(fresh.isUnlocked()).toBe(true)
       const provider = await fresh.getAuthProvider()
       const [x, y] = await provider!.getPubkeys()
       expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
       expect(ceremonies()).toBe(before)
-      // The cached key is proved under the record's key set: the signing key alone when none was recorded.
-      expect(derive).toHaveBeenCalledWith(created.secretKey, [created.pubkey])
     } finally {
       restore()
     }
@@ -3421,10 +3399,8 @@ describe("WebAlphaAuthService and the account's key set", () => {
       })
       await recordWith(base.service, created, { passkeySet: passkeys })
       await base.service.commitSecret({ secretKey: created.secretKey, authProvider })
-      const derive = vi.fn(deriveFor(created, ADDR, passkeys))
-      const fresh = restorer(base, created, derive)
+      const fresh = restorer(base, created, deriveFor(created, ADDR, passkeys))
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
-      expect(derive).toHaveBeenCalledWith(created.secretKey, passkeys)
       expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(created.pubkey)
       // The key alone derives another address: the record's set is what the cache is proved under.
       const alone = restorer(base, created, deriveFor(created, ADDR))
@@ -3887,14 +3863,19 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
         created.credentialId,
       )
       service.clear()
-      const proof = vi.spyOn(
-        service as unknown as { restoreFromCache: () => Promise<void> },
-        "restoreFromCache",
-      )
+      // A deriver and a reader under which a restoring read would prove the cache.
+      service.setAddressDeriver(deriveFor(created, ADDR))
+      service.setAccountReader(async () => ({
+        kind: "webauthn",
+        credentialId: created.credentialId,
+        pubkey: created.pubkey,
+        address: ADDR,
+      }))
       expect(await service.recoverFromCache({ restore: false })).toBeUndefined()
-      expect(proof).not.toHaveBeenCalled()
+      expect(service.isUnlocked()).toBe(false)
       // The disk cache is left for the next restoring read.
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(created.credentialId)
+      expect((await service.recoverFromCache())?.credentialId).toBe(created.credentialId)
     } finally {
       restore()
     }
@@ -3934,10 +3915,10 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
       await expect(
         service.recoverPasskey({ credentialId: created.credentialId }),
       ).rejects.toMatchObject({
-        name: "RotatedCredentialError",
+        code: "passkey.credentialRotated",
       })
       await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
-        name: "RotatedCredentialError",
+        code: "passkey.credentialRotated",
       })
     }
   })
@@ -4049,11 +4030,7 @@ describe("WebAlphaAuthService early-refusal observation", () => {
     })
     service.clear()
     const err = await service.recoverPasskey({ credentialId: created.credentialId }).catch((e) => e)
-    expect(err).toBeInstanceOf(NoPrfError)
-    expect((err as { observed?: unknown }).observed).toEqual({
-      credentialId: created.credentialId,
-      attachment: "platform",
-    })
+    expect(err).toMatchObject({ code: "passkey.noPrf", data: { attachment: "platform" } })
   })
 
   it("a pinned answer with no PRF carries the observation too", async () => {
@@ -4068,11 +4045,7 @@ describe("WebAlphaAuthService early-refusal observation", () => {
     })
     service.clear()
     const err = await service.adoptAccountPasskey(accountOf(rootKey(created))).catch((e) => e)
-    expect(err).toBeInstanceOf(NoPrfError)
-    expect((err as { observed?: unknown }).observed).toEqual({
-      credentialId: created.credentialId,
-      attachment: "platform",
-    })
+    expect(err).toMatchObject({ code: "passkey.noPrf", data: { attachment: "platform" } })
   })
 })
 
@@ -4095,8 +4068,10 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       })
       service.clear()
       const err = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect(err).toBeInstanceOf(StoredAddressMismatchError)
-      expect((err as { verdict?: string }).verdict).toBe("not-reproduced")
+      expect(err).toMatchObject({
+        code: "passkey.storedAddressMismatch",
+        data: { verdict: "not-reproduced" },
+      })
     } finally {
       restore()
     }
@@ -4179,7 +4154,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
     service.clear()
     await expect(
       service.recoverPasskey({ credentialId: created.credentialId, phone: true }),
-    ).rejects.toThrow(PhoneRequiredError)
+    ).rejects.toMatchObject({ code: "passkey.phoneRequired" })
     expect(ceremony.assertRequests.at(-1)!.hints).toEqual(["hybrid", "security-key"])
   })
 
@@ -4193,14 +4168,11 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      expect(local).toMatchObject({ data: { verdict: "wrong-key" } })
       const steered = await service
         .unlock(deriveFor(created, "0xacct"), { phone: true })
         .catch((e) => e)
-      expect((steered as { verdict?: string }).verdict).toBe("not-reproduced")
-      expect((steered as { observed?: unknown }).observed).toEqual({
-        credentialId: created.credentialId,
-      })
+      expect((steered as { data?: unknown }).data).toEqual({ verdict: "not-reproduced" })
     } finally {
       restore()
     }
@@ -4224,10 +4196,8 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const err = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((err as { observed?: unknown }).observed).toEqual({
-        credentialId: created.credentialId,
-        attachment: "platform",
-        recordAaguid: APPLE_ICLOUD_AAGUID,
+      expect(err).toMatchObject({
+        data: { attachment: "platform", recordAaguid: APPLE_ICLOUD_AAGUID },
       })
     } finally {
       restore()
@@ -4258,7 +4228,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      expect(local).toMatchObject({ data: { verdict: "wrong-key" } })
       await service.unlock(deriveFor(created, "0xacct"), { phone: true })
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
     } finally {

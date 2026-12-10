@@ -88,7 +88,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { quoteBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
+import { simulateBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,
@@ -136,6 +136,8 @@ const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED 
  * other sandbox files run against the same chain at the same time.
  */
 const QUOTE_GAS_PRICE = parseGwei("5")
+/** The subsidy's ETH/USD answer, 8 decimals. */
+const ETH_USD = 3000_00000000n
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -474,8 +476,8 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/** The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
-const quoteClient = () =>
+/** The chain as the sweep simulation sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
+const sweepClient = () =>
   ({
     ...publicClient,
     getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
@@ -492,14 +494,13 @@ const quoteClient = () =>
       } as never),
   } as unknown as PublicClient)
 
-const quote = (rotation: Rotation) =>
-  quoteBackupSweep(quoteClient(), {
+const simulate = (rotation: Rotation) =>
+  simulateBackupSweep(sweepClient(), {
     operation: rotation.operation,
     executor: operationExecutor,
     sender: relayer,
     sipa: rotation.prepared.rotation.sipa,
     token: l1.testToken,
-    depositSubsidy,
     funding: rotation.held,
   })
 
@@ -579,7 +580,7 @@ beforeAll(async () => {
 
   const feed = await deployL1Contract(extended, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
     8,
-    3000_00000000n,
+    ETH_USD,
   ])
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   depositSubsidy = (
@@ -678,7 +679,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "quotes the sweep unprofitable on the tip alone: an empty subsidy pays nothing",
+    "runs the sweep paying the tip alone: an empty subsidy pays nothing",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -688,12 +689,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      const tipOnly = await quote(one)
-      console.log(
-        `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
-      )
-      expect(tipOnly.payout).toBe(TIP)
-      expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
+      expect(await simulate(one)).toBe(TIP)
     },
     TIMEOUT,
   )
@@ -750,7 +746,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a funded subsidy quotes the sweep profitable and pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
+    "a funded subsidy pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
     async () => {
       const rotation = await rotationFor(await namedAccount())
       const { sipa } = rotation.prepared.rotation
@@ -776,12 +772,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited })
         expect(await reimbursement()).toBeGreaterThan(0n)
-        const subsidized = await quote(rotation)
-        console.log(
-          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-        )
-        expect(subsidized.payout).toBeGreaterThan(TIP)
-        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
+        expect(await simulate(rotation)).toBeGreaterThan(TIP)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)

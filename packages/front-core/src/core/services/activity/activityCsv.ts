@@ -398,10 +398,7 @@ function csvFile(rows: readonly ActivityCsvRow[]): string {
   return lines.map((line) => line.join(",")).join("\r\n") + "\r\n"
 }
 
-export function activityCsvFileName(
-  now: Date = new Date(),
-  account: "main" | "savings" = "main",
-): string {
+export function activityCsvFileName(now: Date, account: "main" | "savings" = "main"): string {
   const feed = account === "savings" ? "savings-activity" : "activity"
   return `zkmoney-${feed}-${now.toISOString().slice(0, 10)}.csv`
 }

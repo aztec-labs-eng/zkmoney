@@ -1,11 +1,14 @@
-import { accountRotations, type Session } from "@obsidion/front-core"
+import { accountRotations, sealMasterKey, type Session } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
   isPasskeyCancelled,
   runBackupPasskeyCreation,
+  runExistingBackupAssertion,
   type BackupAddChoice,
   type BackupPasskeyCreation,
+  type ExistingBackupPasskey,
 } from "@obsidion/passkey-web"
+import { backupPointerEntry } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -16,6 +19,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import type { ReadonlyStore } from "@obsidion/front-core"
@@ -24,6 +28,7 @@ import {
   type UpgradeStatus,
 } from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
+import { handOffAccount } from "../session/session"
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {
@@ -55,6 +60,8 @@ export const backupCreate =
   <T>(save: (creation: BackupPasskeyCreation) => Promise<T>, signal?: AbortSignal): Promise<T> =>
     trackBackupPasskeyAdd(
       session.page.analytics,
+      ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
       async (ceremony, observe) =>
         save(
           await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
@@ -66,6 +73,32 @@ export const backupCreate =
           }),
         ),
       { choice: input.choice ?? "none", attempt: input.attempt > 1 ? "2+" : "1" },
+    )
+
+/**
+ * Picks a backup passkey `tag`'s account already has, other than `signUpCredentialId`, through
+ * the auth service, hands it to `save` and reports the pick once `save` settles.
+ */
+export const existingBackupPick =
+  (
+    session: Pick<Session, "auth" | "page">,
+    input: { signUpCredentialId: string; tag: string; attempt: number },
+  ) =>
+  <T>(save: (picked: ExistingBackupPasskey) => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    trackBackupPasskeyAdd(
+      session.page.analytics,
+      ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
+      async (ceremony, observe) =>
+        save(
+          await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {
+            signUpCredentialId: input.signUpCredentialId,
+            tag: input.tag,
+            observe,
+            ...(signal ? { signal } : {}),
+          }),
+        ),
+      { choice: "existing", attempt: input.attempt > 1 ? "2+" : "1" },
     )
 
 /**
@@ -97,6 +130,8 @@ export async function buildBackupAddDeps(input: {
     }),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
+    seal: sealMasterKey,
+    sealPointer: backupPointerEntry,
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state
@@ -113,9 +148,17 @@ const FRONT: BackupFlowFront = {
   credentialIdBytes: base64UrlToBytes,
 }
 
-/** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
+/**
+ * The rotation flow's dependencies for the session and `owner`, over the web's pieces: the re-root
+ * hands the page the two-key account.
+ */
 export function buildBackupFlowDeps(
-  input: Omit<BackupFlowInput, "front">,
+  input: Omit<BackupFlowInput, "front" | "switchAccount">,
 ): Promise<BackupFlowDeps> {
-  return backupFlowDeps({ ...input, front: FRONT })
+  const { session } = input
+  return backupFlowDeps({
+    ...input,
+    switchAccount: (account) => handOffAccount(session, account),
+    front: FRONT,
+  })
 }

@@ -10,6 +10,7 @@ import {
   type UnitRecord,
   type UnitSpec,
   publishRevision,
+  readCurrent,
   readRecord,
   unchangedRevision,
 } from '../lib/unit_record.js';
@@ -36,8 +37,10 @@ export type BridgeBody = {
   workspace: string;
   sourceCommit: string;
   bridgesFile: { url: string; sha256: string; deploymentId: string };
-  // Oxide's deployment seed of the bridge, republished in this catalog.
-  seed: CatalogRef;
+  // Oxide's deployment seed of the bridge, which the first revision of some bridges republished in this catalog. It is
+  // one of their fixed values, so each later revision keeps it (bridgeRevision). Nothing reads it, and a bridge whose
+  // first revision has none never has one.
+  seed?: CatalogRef;
   l1ChainId: number;
   l1GenesisHash: string;
   rollupVersion: string;
@@ -67,23 +70,24 @@ export type BridgeBody = {
   plainWithdrawalExecutor: string;
   stablecoinWithdrawalExecutor: string;
   stablecoinWithdrawalSubsidy: string;
-  fpcFunder: string;
-  // The ClaimFPC that the FPC funder pays.
-  claimFpc: { beneficiary: string; classId: string; salt: string; passwordHash: string };
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
+  fpcFunder?: string;
+  claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
   gadgetDeployment: {
     plainWithdrawalExecutor: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof;
     stablecoinWithdrawalExecutor: DeploymentProof;
     stablecoinWithdrawalSubsidy: DeploymentProof;
-    fpcFunder: DeploymentProof;
+    fpcFunder?: DeploymentProof;
   };
 };
 
 type BridgeCandidate = Candidate<BridgeBody>;
 export type BridgeReceipt = UnitRecord<BridgeBody>;
 
-// A bridge's fixed values: its seed and chain, and everything that Oxide fixed for its Portal and token.
+// A bridge's fixed values: its chain, everything that Oxide fixed for its Portal and token, and the seed of a bridge
+// that has one. An anchor leaves out a field that a body does not have.
 const fixedFields = [
   'seed',
   'l1ChainId',
@@ -133,12 +137,18 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   const r = record(value, 'bridge record');
   const field = (name: string, pattern: RegExp) => stringField(r[name], name, pattern);
   const file = record(r.bridgesFile, 'bridgesFile');
-  const claim = record(r.claimFpc, 'claimFpc');
   const gadgets = record(r.gadgetDeployment, 'gadgetDeployment');
-  requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
-  const seed = parseCatalogRef(r.seed, environment, `deployments/seeds/bridges/${bridgeId}/`);
+  const funded = r.fpcFunder !== undefined;
   requireValue(
-    seed.path === catalogPath(environment, `deployments/seeds/bridges/${bridgeId}/${seed.sha256}.json`),
+    funded === (r.claimFpc !== undefined) && funded === (gadgets.fpcFunder !== undefined),
+    'a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them',
+  );
+  const claim = funded ? record(r.claimFpc, 'claimFpc') : {};
+  requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
+  const seed =
+    r.seed === undefined ? undefined : parseCatalogRef(r.seed, environment, `deployments/seeds/bridges/${bridgeId}/`);
+  requireValue(
+    !seed || seed.path === catalogPath(environment, `deployments/seeds/bridges/${bridgeId}/${seed.sha256}.json`),
     'invalid seed catalog path',
   );
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
@@ -153,7 +163,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
       sha256: stringField(file.sha256, 'bridgesFile.sha256', hex64),
       deploymentId: stringField(file.deploymentId, 'bridgesFile.deploymentId'),
     },
-    seed,
+    ...(seed ? { seed } : {}),
     l1ChainId: r.l1ChainId as number,
     l1GenesisHash: field('l1GenesisHash', bytes32),
     rollupVersion: field('rollupVersion', decimal),
@@ -182,19 +192,23 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     plainWithdrawalExecutor: field('plainWithdrawalExecutor', address),
     stablecoinWithdrawalExecutor: field('stablecoinWithdrawalExecutor', address),
     stablecoinWithdrawalSubsidy: field('stablecoinWithdrawalSubsidy', address),
-    fpcFunder: field('fpcFunder', address),
-    claimFpc: {
-      beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
-      classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
-      salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
-      passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32),
-    },
+    ...(funded
+      ? {
+          fpcFunder: field('fpcFunder', address),
+          claimFpc: {
+            beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
+            classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
+            salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
+            passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32),
+          },
+        }
+      : {}),
     gadgetDeployment: {
       plainWithdrawalExecutor: proof('plainWithdrawalExecutor'),
       withdrawalSubsidy: proof('withdrawalSubsidy'),
       stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
       stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      fpcFunder: proof('fpcFunder'),
+      ...(funded ? { fpcFunder: proof('fpcFunder') } : {}),
     },
   };
 }
@@ -233,9 +247,7 @@ export function bridgeFacts(input: {
   bridgesFile: { url: string; sha256: string };
   oxide: { deployment: OxideDeployment; bridge: OxideBridge };
   evidence: Record<string, unknown>;
-  txAmountCap: string;
   unit: UnitResult;
-  seed: CatalogRef;
   rpc: string;
   proofOf: (contract: StateResource, name: string) => DeploymentProof;
 }): BridgeBody {
@@ -255,13 +267,12 @@ export function bridgeFacts(input: {
     unitResource(unit, 'external', 'portal').address.toLowerCase() === bridge.portal.toLowerCase(),
     `the root result has another Portal for ${bridge.key} than the bridges file`,
   );
-  const claimFpc = record(evidence.claimFpc, 'ClaimFPC evidence');
+  const claimFpc = evidence.claimFpc === null ? null : record(evidence.claimFpc, 'ClaimFPC evidence');
   return {
     workspace: common.environment,
     sourceCommit: common.sourceCommit,
     ownerCalls: settledOwnerCalls(unit, input.rpc, common.owner),
     bridgesFile: { ...input.bridgesFile, deploymentId: deployment.deploymentId },
-    seed: input.seed,
     l1ChainId: common.l1ChainId,
     l1GenesisHash: common.l1GenesisHash,
     rollupVersion: common.rollupVersion,
@@ -271,7 +282,7 @@ export function bridgeFacts(input: {
     token: bridge.l2Token,
     underlying: bridge.underlying,
     underlyingCodeHash: bridge.underlyingCodeHash,
-    txAmountCap: input.txAmountCap,
+    txAmountCap: bridge.txAmountCap,
     deployedAtBlock: bridge.deployedAtBlock,
     l2TokenImmutables: bridge.l2TokenImmutables,
     teeRegistry: deployment.teeRegistry,
@@ -290,32 +301,38 @@ export function bridgeFacts(input: {
     plainWithdrawalExecutor: executor.address,
     stablecoinWithdrawalExecutor: contract('stablecoinWithdrawalExecutor').address,
     stablecoinWithdrawalSubsidy: contract('stablecoinWithdrawalSubsidy').address,
-    fpcFunder: contract('fpcFunder').address,
-    claimFpc: {
-      beneficiary: String(record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary),
-      classId: String(claimFpc.classId),
-      salt: String(claimFpc.salt),
-      passwordHash: String(claimFpc.passwordHash),
-    },
+    ...(claimFpc
+      ? {
+          fpcFunder: contract('fpcFunder').address,
+          claimFpc: {
+            beneficiary: String(record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary),
+            classId: String(claimFpc.classId),
+            salt: String(claimFpc.salt),
+            passwordHash: String(claimFpc.passwordHash),
+          },
+        }
+      : {}),
     gadgetDeployment: {
       plainWithdrawalExecutor: executorProof,
       withdrawalSubsidy: { ...executorProof, codeHash: subsidy[0]!.codeHash },
       stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
       stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      fpcFunder: proof('fpcFunder'),
+      ...(claimFpc ? { fpcFunder: proof('fpcFunder') } : {}),
     },
   };
 }
 
 // The revision that these facts give: the candidate and what a later revision keeps from the current one. A later
-// revision keeps the fixed values, and takes the gadgets and the bridges file of the new run.
-function bridgeRevision(body: BridgeBody, sourceCommit: string) {
-  const candidate: BridgeCandidate = { ...body, stage: 'verified', requires: {} };
+// revision keeps the fixed values, and takes the gadgets and the bridges file of the new run. The facts of a run never
+// have a seed, so the candidate takes the seed of the current revision, if it has one, before its anchor is checked.
+function bridgeRevision(store: Store, bridgeId: string, body: BridgeBody) {
+  const seed = readCurrent(store, bridgeUnit, bridgeId)?.record.seed;
+  const candidate: BridgeCandidate = { ...body, ...(seed ? { seed } : {}), stage: 'verified', requires: {} };
   const options: RevisionOptions<BridgeBody> = {
     carry: (current, next) => ({
       ...current.record,
       ...pick(next, gadgetFields),
-      sourceCommit,
+      sourceCommit: body.sourceCommit,
       stage: 'verified',
       requires: next.requires,
     }),
@@ -326,12 +343,12 @@ function bridgeRevision(body: BridgeBody, sourceCommit: string) {
 // Publishes the bridge's first revision, or a new one when only its gadgets changed. A rerun that verifies the
 // current facts again publishes nothing and returns the current reference.
 export function publishBridgeFacts(store: Store, bridgeId: string, body: BridgeBody): CatalogRef {
-  const { candidate, options } = bridgeRevision(body, body.sourceCommit);
+  const { candidate, options } = bridgeRevision(store, bridgeId, body);
   return publishRevision(store, bridgeUnit, bridgeId, candidate, options).ref;
 }
 
 // The current revision of the bridge when these facts would publish nothing.
 export function unchangedBridge(store: Store, bridgeId: string, body: BridgeBody): CatalogRef | undefined {
-  const { candidate, options } = bridgeRevision(body, body.sourceCommit);
+  const { candidate, options } = bridgeRevision(store, bridgeId, body);
   return unchangedRevision(store, bridgeUnit, bridgeId, candidate, options);
 }

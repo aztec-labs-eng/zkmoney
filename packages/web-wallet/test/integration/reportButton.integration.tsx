@@ -9,7 +9,7 @@ import {
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
-vi.mock("../../src/ui/parts/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../../src/ui/parts/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick, isDisabled }: any) => (
     <button disabled={isDisabled} onClick={onClick}>
@@ -24,7 +24,7 @@ const IPHONE =
 const iphoneEnv = {
   device_class: "phone",
   os: "ios",
-  os_major: 18,
+  os_major: 26,
   browser: "safari",
   browser_major: 26,
   provider: "unknown",
@@ -96,11 +96,12 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
   const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const errors = await import("../../src/errors/errorModal")
+  const { createErrorModal, ErrorModalContext } = await import("../../src/errors/errorModal")
   const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
   const demo = createDemoMode()
-  const analytics = createAnalytics(captureLanding(), demo)
+  const analytics = createAnalytics(captureLanding(Date.now()), demo)
   analytics.bindConsent(() => consent)
+  const errors = createErrorModal(analytics.passkeys.tracker)
   // Its own root, from the same module registry as the host, so the host sees the root's layers.
   const page = (await import("../support/uiRoot")).uiRoot(container)
   root = page
@@ -108,7 +109,12 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
     page.render(
       <DemoModeContext.Provider value={demo}>
         <AnalyticsContext.Provider value={analytics}>
-          <Host network={Network.SANDBOX} />
+          <ErrorModalContext.Provider value={errors}>
+            <Host
+              network={Network.SANDBOX}
+              clock={{ now: () => 0, seconds: { get: () => 0, subscribe: () => () => {} } }}
+            />
+          </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>
       </DemoModeContext.Provider>,
     ),
@@ -154,12 +160,7 @@ describe("Report button through real ingest and Postgres", () => {
     const { analytics, errors } = await wallet(environment, consent)
     expect(analytics.enabled()).toBe(consent)
     const before = await backend.rows(environment)
-    act(() =>
-      errors.showReportableError(
-        new TypeError("Failed to fetch alice@private.example"),
-        "deposit:send",
-      ),
-    )
+    act(() => errors.report(new TypeError("Failed to fetch alice@private.example"), "deposit:send"))
     expect(container.textContent).toContain(
       "The report includes your device type, OS, browser and passkey provider.",
     )
@@ -221,7 +222,7 @@ describe("Report button through real ingest and Postgres", () => {
     window.history.replaceState({}, "", "/?demo=activity")
     const { errors } = await wallet("staging", true)
     const before = await backend.rows("staging")
-    act(() => errors.showReportableError(new Error("demo fixture"), "deposit:send"))
+    act(() => errors.report(new Error("demo fixture"), "deposit:send"))
     expect(await clickReport()).toBe(0)
     expect(await backend.rows("staging")).toEqual(before)
   })

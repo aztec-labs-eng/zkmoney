@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
 import type { SipaDeposits } from "../deposits/sipaDeposits"
 import type { KeyedSession, OnboardingKeys } from "./onboardingKeys"
@@ -46,10 +47,24 @@ export async function registrationBroadcastSeen(
   if (!salt || !intentHash)
     throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
   const tuple = await chain.oxideTuple.read()
+  return sipaEventSeen(wallet, tuple, record.l2Address, { salt, intentHash }, sinceBlock)
+}
+
+/**
+ * Whether `recipient`'s PXE holds the `SIPA` event a broadcast sent it for the address committed to
+ * `intentHash` under `salt`, from `sinceBlock` on when given.
+ */
+export async function sipaEventSeen(
+  wallet: Pick<ObsidionWallet, "getPrivateEvents">,
+  tuple: OxideEnvTuple,
+  recipient: string,
+  { salt, intentHash }: { salt: string; intentHash: string },
+  sinceBlock?: number,
+): Promise<boolean> {
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-    AztecAddress.fromStringUnsafe(record.l2Address),
+    AztecAddress.fromStringUnsafe(recipient),
     sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
   )
   return events.some(

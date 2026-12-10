@@ -10,7 +10,8 @@
  * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { storedTransfers, type Transfers } from "../../engine/transfers/transfers"
+import { storedTransfers, untagged, type Transfers } from "../../engine/transfers/transfers"
+import { isValidContact, storedContacts, tagVouched } from "../../engine/contacts/contacts"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
@@ -200,7 +201,7 @@ export async function importHistoricActivity(
 
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
-  const rows = storedTransfers(db) as Transaction[]
+  const rows = withoutClaimedTags(storedTransfers(db) as Transaction[], storedContacts(db))
   const deposits = storedSipaDeposits(db)
   const withdrawals = storedWithdrawals(db)
   const savingsMoves = retiredSavingsMoves(db)
@@ -221,6 +222,21 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
     savingsMoves,
     partial: db.partial,
   }
+}
+
+/**
+ * `rows` without the tags their database's book took from codes the Registry never confirmed: the
+ * book that could name them may lose that address before or after they land.
+ */
+function withoutClaimedTags(rows: Transaction[], book: unknown[]): Transaction[] {
+  const claimed = book
+    .filter(isValidContact)
+    .flatMap((e) =>
+      e.tag && (e.addressKind ?? "aztec-l2") === "aztec-l2" && !tagVouched(e)
+        ? [e.address, ...(e.retiredAddresses ?? [])].map((address) => ({ tag: e.tag!, address }))
+        : [],
+    )
+  return rows.map((row) => claimed.reduce((r, e) => untagged(r, e.tag, e.address) ?? r, row))
 }
 
 /**

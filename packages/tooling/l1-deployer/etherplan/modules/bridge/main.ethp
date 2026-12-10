@@ -21,9 +21,11 @@ resource "external" "portal" {
   code_hash = var.portalCodeHash
 }
 
-# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.
+# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it. A bridge without a ClaimFPC
+# has no funder.
 
 resource "contract" "fpcFunder" {
+  enabled = var.fpcBeneficiary != null
   artifact = var.chainId == 1 ? "../../../../../l1-contracts/solidity/out/FPCFunderDAI.sol/FPCFunderDAI.json" : "../../../../../l1-contracts/solidity/out/fpc_funder/FPCFunderTestnet.sol/FPCFunderTestnet.json"
   source = var.chainId == 1 ? "src/periphery/fpc_funder/FPCFunderDAI.sol" : "src/periphery/fpc_funder/FPCFunderTestnet.sol"
   name = var.chainId == 1 ? "FPCFunderDAI" : "FPCFunderTestnet"
@@ -67,7 +69,7 @@ resource "contract" "plainWithdrawalExecutor" {
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"
   created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
+  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary, var.owner, externals.withdrawalPriceFeed.address]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
@@ -79,7 +81,7 @@ resource "check" "plainWithdrawalExecutorState" {
 resource "check" "plainWithdrawalExecutorFee" {
   target = contracts.plainWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
+  BENEFICIARY = var.withdrawalFeeBeneficiary
 }
 
 # Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
@@ -91,7 +93,7 @@ resource "contract" "stablecoinWithdrawalExecutor" {
   source = "src/periphery/StablecoinWithdrawalExecutor.sol"
   name = "StablecoinWithdrawalExecutor"
   salt = derive
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
+  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary, externals.withdrawalPriceFeed.address]
 }
 
 resource "check" "stablecoinWithdrawalExecutorState" {
@@ -104,13 +106,13 @@ resource "check" "stablecoinWithdrawalExecutorState" {
 resource "check" "stablecoinWithdrawalExecutorFee" {
   target = contracts.stablecoinWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
+  BENEFICIARY = var.withdrawalFeeBeneficiary
 }
 
 # Outputs
 
 output "fpcFunder" {
-  value = contracts.fpcFunder.address
+  value = var.fpcBeneficiary != null ? contracts.fpcFunder.address : null
 }
 
 output "portal" {
@@ -120,18 +122,6 @@ output "portal" {
 # Each constructor below stores the address and does not call it.
 
 execution_assumptions = [
-  {
-    consumer = contracts.plainWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
-  {
-    consumer = contracts.stablecoinWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
   {
     consumer = contracts.stablecoinWithdrawalSubsidy
     location = "args[3]"

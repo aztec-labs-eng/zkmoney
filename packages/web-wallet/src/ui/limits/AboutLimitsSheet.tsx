@@ -19,7 +19,7 @@ import type {
   SponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
-import { SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
+import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The About limits sheet, drawn from the facts it is given. */
@@ -151,7 +151,7 @@ export function PendingLimitsLink({
   return (
     <LimitsInfoButton
       topic="capacity"
-      label="About this wait"
+      label={ABOUT_THIS_WAIT}
       capacity={capacity}
       settlementSymbol={settlementSymbol}
       details={{ capacity: detail }}

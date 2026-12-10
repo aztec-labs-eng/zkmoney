@@ -18,7 +18,7 @@ import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
-import { useDialogLayers, type DialogLayer, type DialogLayers } from "./dialogLayers"
+import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -57,7 +57,7 @@ export function ModalSuspension({
 
 /** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
 function present(dialog: HTMLDialogElement, layers: DialogLayers) {
-  const nonModal = layers.nonModal()
+  const nonModal = layers.nonModal.get()
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
@@ -240,19 +240,17 @@ function useDialogFocus() {
         returnFocus = null
       },
     }
-    // Reopens an open sheet in the current mode; the close it queues is not a dismissal.
-    const layer: DialogLayer = {
-      reopen() {
-        if (!dialog.open) return
-        const focused = document.activeElement
-        cleanupCloseEvents.current += 1
-        dialog.close()
-        inPlace(dialog, () => present(dialog, layers))
-        if (focused instanceof HTMLElement && dialog.contains(focused))
-          focused.focus({ preventScroll: true })
-      },
-    }
-    const remove = layers.add(layer)
+    // Reopens an open sheet in the current mode; the close it queues is not a dismissal. Sheets
+    // subscribe in show order and are told in that order, so reopened modals stack as they did.
+    const remove = layers.nonModal.subscribe(() => {
+      if (!dialog.open) return
+      const focused = document.activeElement
+      cleanupCloseEvents.current += 1
+      dialog.close()
+      inPlace(dialog, () => present(dialog, layers))
+      if (focused instanceof HTMLElement && dialog.contains(focused))
+        focused.focus({ preventScroll: true })
+    })
     const unregister = register?.(lifecycle)
     if (!register) lifecycle.resume()
     return () => {
@@ -468,19 +466,29 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       el.style.transition = HEIGHT_TRANSITION
       el.style.height = `${next}px`
       let cancelEnd = () => {}
+      // Content replaced mid-ease turns the card to its new height from where it is. Landing on
+      // the old height first would clip the new content, then move it under a press.
+      const turn = new MutationObserver(() => {
+        const at = layoutSize(el)
+        clear()
+        size.current = at.h ? at : null
+        animate(el)
+      })
       const clear = () => {
         cancelEnd()
+        turn.disconnect()
         el.style.transition = ""
         el.style.height = ""
         el.style.overflow = ""
         stop.current = null
       }
-      // Content that changed mid-transition is caught up from where the card landed.
+      // A change the observer does not see is caught up from where the card landed.
       const done = () => {
         clear()
         if (el === card.current) animate(el)
       }
       cancelEnd = afterAnimations(el, own(el), done)
+      turn.observe(el, { childList: true, subtree: true, characterData: true })
       stop.current = clear
     }
     /**

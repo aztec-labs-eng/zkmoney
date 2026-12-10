@@ -120,7 +120,7 @@
     },
     {
       "action": "goto",
-      "path": "/claim?demo=onboarding&mock=deposit&handle=demo"
+      "path": "/claim?demo=onboarding&mock=terms&handle=demo"
     },
     {
       "action": "waitFor",
@@ -129,7 +129,7 @@
     {
       "action": "screenshot",
       "file": "registration.png",
-      "state": "Registration deposit top"
+      "state": "Registration terms top"
     },
     {
       "action": "scroll",
@@ -139,7 +139,7 @@
     {
       "action": "screenshot",
       "file": "registration-bottom.png",
-      "state": "Registration deposit controls"
+      "state": "Registration terms controls"
     }
   ],
   "finalScreenshot": false

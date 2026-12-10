@@ -41,7 +41,9 @@ function circuitError(circuit: NoirCircuit, err: unknown): unknown {
   if (!payload) return err
   try {
     const message: unknown = abiDecodeError(circuit.abi as never, payload)
-    return typeof message === "string" ? new Error(message, { cause: err }) : err
+    return typeof message === "string"
+      ? new WalletError("prover.assertionFailed", message, { cause: err })
+      : err
   } catch {
     return err
   }

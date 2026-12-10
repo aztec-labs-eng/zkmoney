@@ -1,6 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
-import { describe, expect, it } from "vitest"
-import { failureCode } from "../src/failureCode"
+import { envelopeUnopened } from "@obsidion/front-core/headless"
+import { describe, expect, it, vi } from "vitest"
+import { actionFailed, failureCode } from "../src/failureCode"
 
 describe("failureCode", () => {
   // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
@@ -15,7 +16,36 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("wallet not ready")).toBe("wallet_not_ready")
+    expect(failureCode("Contract not found on-chain at 0xbeef")).toBe("contract_missing")
+  })
+
+  it.each([
+    ["name.reserved", "tag_taken"],
+    ["name.blocked", "tag_taken"],
+    ["registration.fundingExpired", "reservation_lapsed"],
+  ] as const)("names %s by its code", (code, label) => {
+    expect(failureCode(new WalletError(code))).toBe(label)
+  })
+
+  it.each([
+    "aborted",
+    "passkey.gateCancelled",
+    "account.creationCancelled",
+    "wallet.promptOpen",
+    "contact.notUpgraded",
+    "account.sessionChanged",
+    "account.noPasskeySession",
+  ] as const)("counts nothing for %s, where the person stopped or chose", (code) => {
+    expect(failureCode(new WalletError(code))).toBeNull()
+  })
+
+  it("keeps an outside contract miss's label when a code carries its text", () => {
+    const err = new WalletError("move.routeUnread", "user account instance not registered in PXE")
+    expect(failureCode(err)).toBe("contract_missing")
+  })
+
+  it("counts the node's gas-limit refusal as unknown, not as a deposit below the minimum", () => {
+    expect(failureCode(new Error("Gas limit is below the minimum fixed cost"))).toBe("unknown")
   })
 
   it("names a tag the Resolver holds no wallet for by its code", () => {
@@ -32,16 +62,15 @@ describe("failureCode", () => {
     expect(failureCode(err)).toBe("tag_mismatch")
   })
 
-  it("maps a backup passkey whose envelope did not open by the error's name", () => {
-    const err = new Error("passkey envelope: decrypt")
-    err.name = "PasskeyEnvelopeError"
-    expect(failureCode(err)).toBe("backup_envelope_failed")
+  it("maps a backup passkey whose envelope did not open by its code", () => {
+    expect(failureCode(envelopeUnopened("decrypt"))).toBe("backup_envelope_failed")
   })
 
   it("gives a creation the browser mislabelled and left incomplete its own code", () => {
     // Its own bucket, so the Safari cohort is not folded into the provider refusals.
-    const err = new Error("This browser didn't return everything the wallet needs from your phone.")
-    err.name = "IncompleteCreationError"
+    const err = new WalletError("passkey.creationIncomplete", undefined, {
+      data: { kind: "mislabelled" },
+    })
     expect(failureCode(err)).toBe("passkey_incomplete_creation")
   })
 
@@ -57,5 +86,21 @@ describe("failureCode", () => {
     )
     expect(failureCode(unsupported)).toBe("unknown")
     expect(failureCode(closed)).toBe("unknown")
+  })
+})
+
+describe("actionFailed", () => {
+  it("sends one action_failed under the error's label", () => {
+    const send = vi.fn()
+    actionFailed(send, "deposit:send", new WalletError("account.locked"))
+    expect(send.mock.calls).toEqual([
+      ["action_failed", { action: "deposit:send", code: "wallet_locked" }],
+    ])
+  })
+
+  it("sends nothing when the person stopped", () => {
+    const send = vi.fn()
+    actionFailed(send, "deposit:send", new WalletError("aborted"))
+    expect(send).not.toHaveBeenCalled()
   })
 })

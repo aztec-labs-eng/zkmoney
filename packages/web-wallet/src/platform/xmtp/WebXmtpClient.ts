@@ -86,21 +86,54 @@ export interface WebXmtpClientOptions {
   signal?: AbortSignal
 }
 
-/** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
-export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): {
+/** An EOA as an XMTP signer: the wallet's bootstrap EOA, or a throwaway key nobody keeps. */
+export function eoaXmtpSigner(eoa: PrivateKeyAccount): {
   signer: Signer
   identifier: Identifier
 } {
   const identifier: Identifier = {
-    identifier: bootstrap.address,
+    identifier: eoa.address,
     identifierKind: IdentifierKind.Ethereum,
   }
   const signer: Signer = {
     type: "EOA",
     getIdentifier: () => identifier,
-    signMessage: async (message: string) => hexToBytes(await bootstrap.signMessage({ message })),
+    signMessage: async (message: string) => hexToBytes(await eoa.signMessage({ message })),
   }
   return { signer, identifier }
+}
+
+/** Which of `addresses` `client` can message, keyed as the SDK returns them. */
+export async function canMessageOn(
+  client: NativeClient,
+  addresses: string[],
+): Promise<Record<string, boolean>> {
+  const identifiers: Identifier[] = addresses.map((address) => ({
+    identifier: address,
+    identifierKind: IdentifierKind.Ethereum,
+  }))
+  return Object.fromEntries(await client.canMessage(identifiers))
+}
+
+/**
+ * Opens (or finds) `client`'s DM with `peerAddress` and sends `content` encoded by `codec`;
+ * resolves to the XMTP message id. browser-sdk v7 sends pre-encoded content: the shared codec
+ * produces the wire bytes.
+ */
+export async function sendEncoded<T>(
+  client: NativeClient,
+  peerAddress: string,
+  codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
+  content: T,
+): Promise<string> {
+  const dm = await client.conversations.createDmWithIdentifier({
+    identifier: peerAddress,
+    identifierKind: IdentifierKind.Ethereum,
+  })
+  const encoded = codec.encode(content)
+  return dm.send(encoded as Parameters<typeof dm.send>[0], {
+    shouldPush: codec.shouldPush(content),
+  })
 }
 
 /**
@@ -221,18 +254,13 @@ async function coldStart(
 ): Promise<NativeClient> {
   for (let attempt = 1; ; attempt++) {
     if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
-    try {
-      await freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal)
-      break
-    } catch (err) {
-      if (signal?.aborted) throw err
-      if (attempt === XMTP_CAP_CHECK_ATTEMPTS) {
-        // A failed check does not block construction.
-        console.warn("[xmtp] installation cap check failed", err)
-        break
-      }
-      await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
-    }
+    const checked = await bestEffort(
+      "messaging.failed",
+      freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal).then(() => true),
+    )
+    // A failed check does not block construction.
+    if (checked || signal?.aborted || attempt === XMTP_CAP_CHECK_ATTEMPTS) break
+    await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
   }
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const client = (await Client.create(signer, {
@@ -283,7 +311,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       )
     }
     const bootstrap = deriveBootstrapKey(options.msk)
-    const { signer, identifier } = bootstrapXmtpSigner(bootstrap)
+    const { signer, identifier } = eoaXmtpSigner(bootstrap)
     const clientOptions = {
       env: options.env,
       dbEncryptionKey: options.dbEncryptionKey,
@@ -388,32 +416,25 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    const read = async () => {
-      const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      if (typeof native.peerInboxId !== "function") return []
-      const peerInboxId = await native.peerInboxId()
-      if (!peerInboxId) return []
-      // Sender verification must see identities linked or revoked since the inbox was cached.
-      const states = await this.client.preferences.fetchInboxStates([peerInboxId])
-      return (states?.[0]?.accountIdentifiers ?? [])
-        .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
-        .map((identity) => identity.identifier)
-    }
-    return (await bestEffort("messaging.failed", read())) ?? []
+    const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
+    if (typeof native.peerInboxId !== "function") return []
+    const peerInboxId = await native.peerInboxId()
+    if (!peerInboxId) return []
+    // Sender verification must see identities linked or revoked since the inbox was cached.
+    const states = await this.client.preferences.fetchInboxStates([peerInboxId])
+    return (states?.[0]?.accountIdentifiers ?? [])
+      .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
+      .map((identity) => identity.identifier)
   }
 
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─
 
   async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
-    const identifiers: Identifier[] = addresses.map((address) => ({
-      identifier: address,
-      identifierKind: IdentifierKind.Ethereum,
-    }))
-    return Object.fromEntries(await this.client.canMessage(identifiers))
+    return canMessageOn(this.client, addresses)
   }
 
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
-    return this.sendEncoded(peerAddress, webPaymentRequestCodec, content)
+    return sendEncoded(this.client, peerAddress, webPaymentRequestCodec, content)
   }
 
   async sendConnectBack(
@@ -424,29 +445,13 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     if (!(reachability[peerXmtp.toLowerCase()] === true || reachability[peerXmtp] === true)) {
       return { ok: false, reason: "recipient-not-reachable" }
     }
-    await this.sendEncoded(
+    await sendEncoded(
+      this.client,
       peerXmtp,
       webConnectBackCodec,
       buildConnectBack({ version: content.version, uuid: content.uuid, tag: content.tag }),
     )
     return { ok: true }
-  }
-
-  /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.
-   *  browser-sdk v7 sends pre-encoded content — the shared codec produces the wire bytes. */
-  private async sendEncoded<T>(
-    peerAddress: string,
-    codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
-    content: T,
-  ): Promise<string> {
-    const dm = await this.client.conversations.createDmWithIdentifier({
-      identifier: peerAddress,
-      identifierKind: IdentifierKind.Ethereum,
-    })
-    const encoded = codec.encode(content)
-    return dm.send(encoded as Parameters<typeof dm.send>[0], {
-      shouldPush: codec.shouldPush(content),
-    })
   }
 
   // ── Device sync (front-core `DeviceSyncPort`) ─────────────────────────────

@@ -59,6 +59,8 @@ export { MockCatchingOperationAbi, MockCatchingOperationBytecode } from './abis/
 export { MockOncePerBlockOperationAbi, MockOncePerBlockOperationBytecode } from './abis/MockOncePerBlockOperation.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
+export { FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode } from './abis/FPCFunderFeePool.js';
+export { FeePoolAbi, FeePoolBytecode } from './abis/FeePool.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 export { EscrowBaseAbi } from './abis/EscrowBase.js';
 // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).

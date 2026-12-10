@@ -116,6 +116,37 @@ export async function afterApprovingAgain(
   await expect(landed).toBeVisible({ timeout })
 }
 
+/**
+ * Every one of `testIds` the page shows from now on, across navigations, collected as each first
+ * renders: the proof that a screen never appeared on the way somewhere, which a visibility read once
+ * the page has landed cannot give. An element outside the open modal dialog is not shown: the
+ * dialog makes it inert, as the onboarding screen's own page is under each of its sheets.
+ */
+export async function recordShown(page: Page, testIds: readonly string[]): Promise<Set<string>> {
+  const shown = new Set<string>()
+  await page.exposeBinding("__e2eShown", (_source, testId: string) => void shown.add(testId))
+  await page.addInitScript((ids: readonly string[]) => {
+    const reported = new Set<string>()
+    const check = () => {
+      for (const id of ids) {
+        if (reported.has(id)) continue
+        const element = document.querySelector(`[data-testid="${id}"]`)
+        if (!element || element.getClientRects().length === 0) continue
+        const modal = document.querySelector("dialog:modal")
+        if (modal && !modal.contains(element)) continue
+        reported.add(id)
+        void window.__e2eShown?.(id)
+      }
+    }
+    new MutationObserver(check).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    })
+  }, testIds)
+  return shown
+}
+
 type JsonRpcRequest = { id: number | string; method: string; params?: unknown[] }
 type JsonRpcResponse = { id: number | string } & Record<string, unknown>
 
@@ -354,6 +385,8 @@ declare global {
     __zkmWalletStorage?: WalletStorageHook
     /** Written into the wallet database as it opens, before any read; `null` removes a key. */
     __zkmWalletSeed?: Record<string, string | null>
+    /** {@link recordShown}'s report of a test id the page showed. */
+    __e2eShown?: (testId: string) => Promise<void>
   }
 }
 

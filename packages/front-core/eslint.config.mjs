@@ -7,12 +7,8 @@ const lint = migrated({
   // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
   allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
-  pageTime: [
-    "src/engine/**/*.ts",
-    "src/core/services/holdings/*.ts",
-    "src/core/services/moves/**/*.ts",
-  ],
-  timerFree: ["src/engine/**/*.ts"],
+  pageTime: ["src/**/*.ts", "src/**/*.tsx"],
+  timerFree: ["src/**/*.ts", "src/**/*.tsx"],
   // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
   // engine's timers.
   timerOwners: [
@@ -65,7 +61,7 @@ const lint = migrated({
     "test/services/moves/**/*.ts",
     "test/sponsorship/allowanceStore.test.ts",
     "test/utils/transferFixture.ts",
-    "test/services/pendingPaylinkMigration.test.ts",
+    "test/migration/pendingPaylinkMigration.test.ts",
     "test/services/crossChain/acrossFill.test.ts",
     "test/oxide/pipeline/*.ts",
     "test/oxide/registrationRecovery.test.ts",

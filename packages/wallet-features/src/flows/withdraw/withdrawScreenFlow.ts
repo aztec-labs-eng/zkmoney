@@ -21,7 +21,7 @@ import {
   ETHERFI_PROVIDER,
   lapTimer,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -163,7 +163,11 @@ export function sendPlan(session: WithdrawScreenSession) {
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session }
     const { route } = plan
-    const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
+    const recipient = {
+      recipient: plan.recipient,
+      recipientAlias: plan.name,
+      recipientProvenance: plan.provenance,
+    }
     if (route.kind === "bridge")
       return submitBridgeOut(
         deps,
@@ -192,6 +196,7 @@ export function sendPlan(session: WithdrawScreenSession) {
       plan.coin,
       route.kind === "swap" ? route.quote : undefined,
       plan.proverTip,
+      plan.provenance,
     )
   }
 }
@@ -452,6 +457,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<BridgeOutAnswer>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: BridgeOutAnswer | undefined
           const check = () => {
@@ -478,6 +484,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<SwapQuote>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: SwapQuote | undefined
           const check = () => {
@@ -639,7 +646,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        telemetry.event("action_failed", { action: context, code: failureCode(e) })
+        actionFailed(telemetry.event, context, e)
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })

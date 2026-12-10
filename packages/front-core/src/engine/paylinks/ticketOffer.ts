@@ -42,6 +42,7 @@ export function pageTicketOffer(
   return query<[], GoldenTicketOffer | null>("goldenTicketOffer", {
     load: () => fetchGoldenTicketOffer(accountServiceUrl),
     stale: 0,
+    retry: { baseMs: 1_000, maxMs: 30_000 },
   })()
 }
 

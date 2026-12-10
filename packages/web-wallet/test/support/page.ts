@@ -1,4 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@obsidion/passkey-web"
+import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
 import { http } from "viem"
@@ -6,6 +8,7 @@ import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
+  createFpcRefuelCursors,
   createPageWallet,
   createProver,
   createTurn,
@@ -22,6 +25,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   queries,
+  screenerOf,
   screenings,
   service,
   type AddressScreener,
@@ -84,20 +88,22 @@ import { sessionLock, type SessionLock } from "../../src/platform/storage/active
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
 import { testPageChain } from "./pageChain"
+import { recoveryLogsHolding } from "./recoveryLogs"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { chainClock } from "@obsidion/front-core"
+import { chainClock, checkpointedTip } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
 import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
-import { uiRoot } from "./uiRoot"
+import { testDialogs, uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
+import { testErrors } from "./errors"
 import { testDemo } from "./demo"
 import type { Analytics } from "../../src/lib/analytics"
 import { installNodeWebStorage } from "./nodeWebStorage"
@@ -187,7 +193,24 @@ export const committed = () => testCore().device.get()
 
 /** An auth service over this test's page, `options` in place of its defaults. */
 export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
-  new WebAlphaAuthService({ ...testCore(), rpId: "localhost", ...options })
+  new WebAlphaAuthService({
+    ...testCore(),
+    rpId: "localhost",
+    ceremony: testCeremony(),
+    ...options,
+  })
+
+/**
+ * The browser's ceremony on a clock like the page's, reporting to the suite's dialog layers, as the
+ * page's auth service builds one.
+ */
+export const testCeremony = () =>
+  new BrowserPasskeyCeremony(
+    ceremonyClock(testClock),
+    DEFAULT_CEREMONY_TIMING,
+    undefined,
+    testDialogs().passkeyRequest,
+  )
 
 /** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
@@ -214,7 +237,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current, testCore().analytics),
+  ...browserHost(testCore().current, testCore().analytics, testErrors().report),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -239,26 +262,29 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(
     noirWasm,
-    browserHost(testCore().current, testCore().analytics).telemetry,
+    browserHost(testCore().current, testCore().analytics, testErrors().report).telemetry,
     () => page,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
+  const contractService = never("contractService")
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const screening = screenings(query, passThroughScreener)
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const leaving = memoryStore<Leaving>("no")
+  const claims = createClaims()
   const page: Page = {
     ...testCore(),
     config,
     chain,
     demo: testDemo(),
+    dialogs: testDialogs(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
-    liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
     pace,
@@ -279,6 +305,7 @@ export function testPage(
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -290,9 +317,12 @@ export function testPage(
       },
       pageAuth,
       config,
+      now,
       { isRejection: isWalletRejection },
+      claims,
+      screenerOf(screening),
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
@@ -308,6 +338,7 @@ export function testPage(
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryLogs: recoveryLogsHolding(),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
@@ -317,7 +348,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current, testCore().analytics),
+      ...browserHost(testCore().current, testCore().analytics, testErrors().report),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
@@ -337,18 +368,23 @@ export function testPage(
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
-    // A suite's page reaches no fleet signer and builds no contract service.
-    teeSignerSource: { label: "test", load: async () => undefined },
+    // A suite's page reaches no fleet signer: a connect waits until the service drops it.
+    teeSignerSource: {
+      label: "test",
+      load: (signal) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    },
     wagmi: testWagmi,
-    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
+    l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,
-    contractService: never("contractService"),
+    contractService,
     manifestGate: never("manifestGate"),
     capacity: depositCapacityRegistry(
       {
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet.wallet,
       query,
@@ -360,6 +396,7 @@ export function testPage(
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet, now),
+    checkpointedTip: checkpointedTip(query, wallet.wallet),
     // A suite's page reads no slot grid.
     slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
     depositTokens: depositTokenReads(query, { config, chain }),
@@ -370,16 +407,20 @@ export function testPage(
       query,
       { network: config.network, publicClient: () => l1PublicClient(config) },
       wallet.wallet,
+      contractService,
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
-    screening: screenings(query, passThroughScreener),
+    screening,
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
+    payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
+    fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
   }
   return page
 }

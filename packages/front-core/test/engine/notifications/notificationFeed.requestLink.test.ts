@@ -34,7 +34,8 @@ const targetOf = (record: OperationRecord) => {
     moves: [],
     processing: new Map(),
     registrations: [],
-    operations: { ended: [record], running: [] },
+    requests: [],
+    operations: { ended: [record], running: [], records: [] },
     loaded: true,
   }
   const [entry] = selectNotifications(sources, new Map(), new Map(), NOW)

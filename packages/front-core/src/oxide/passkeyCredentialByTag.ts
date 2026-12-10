@@ -60,6 +60,13 @@ export function authKeyPubkeyHex(entry: AuthKeyEntry): string | undefined {
   return pubkeyHex.length === 128 ? pubkeyHex : undefined
 }
 
+/** An L1 key entry as a sign-in reads it, or undefined when its key is not 64 bytes. */
+export function installedPasskeyOf(entry: AuthKeyEntry): InstalledPasskey | undefined {
+  const pubkeyHex = authKeyPubkeyHex(entry)
+  if (!pubkeyHex) return undefined
+  return { pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) }
+}
+
 /**
  * The entry the assertion's credential answers for, and how it names it: `raw` when the metadata
  * is the id's own bytes (a root key), `hash` when oxide's prefix carries its hash (a backup key).
@@ -134,12 +141,10 @@ export async function readPasskeyCredentialsByTag(
   // The read covered every key only when the account holds no more than are listed below.
   const complete = authKeyCount <= Math.min(entries.length, MAX_PASSKEY_CANDIDATES)
 
-  const keys: InstalledPasskey[] = []
-  for (const entry of entries.slice(0, MAX_PASSKEY_CANDIDATES)) {
-    const pubkeyHex = authKeyPubkeyHex(entry)
-    if (pubkeyHex)
-      keys.push({ pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) })
-  }
+  const keys = entries
+    .slice(0, MAX_PASSKEY_CANDIDATES)
+    .map(installedPasskeyOf)
+    .filter((key): key is InstalledPasskey => key !== undefined)
   if (!keys.some((k) => k.parsed.kind !== "unknown")) {
     return { kind: "unreadable", account, complete }
   }

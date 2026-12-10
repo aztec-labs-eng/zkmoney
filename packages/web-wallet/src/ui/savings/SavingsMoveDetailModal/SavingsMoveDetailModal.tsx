@@ -10,6 +10,7 @@ import {
 import { savingsMoveLabel, shortHex } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../parts/detailRows"
@@ -122,7 +123,8 @@ export function SavingsMoveDetailModal({
   onWithdraw?: () => void
   onClose: () => void
 }) {
-  const { config, demo } = useSession().page
+  const { config, demo, wallClock } = useSession().page
+  const today = useStore(wallClock, localDay)
   const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   const vaultSwapped = move.intoHoldingId !== undefined
   const into = move.direction === "in"
@@ -188,7 +190,7 @@ export function SavingsMoveDetailModal({
         <GradientText size={32} weight={700}>
           {moved === undefined ? copy.noFigure : usdAtomicFloor(moved)}
         </GradientText>
-        <small>{fmt(copy.subtitle, { from, to, when: whenLabel(move.startTime) })}</small>
+        <small>{fmt(copy.subtitle, { from, to, when: whenLabel(move.startTime, today) })}</small>
       </div>
 
       <div className="ww-sheet__facts">
@@ -205,7 +207,7 @@ export function SavingsMoveDetailModal({
         )}
         {claimed && move.endTime !== undefined && (
           <DepositFact label={copy.fact.completed}>
-            <b>{whenLabel(move.endTime)}</b>
+            <b>{whenLabel(move.endTime, today)}</b>
           </DepositFact>
         )}
         <DepositFact label={copy.fact.from}>

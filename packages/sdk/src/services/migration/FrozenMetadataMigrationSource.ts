@@ -14,6 +14,7 @@ import type {
   MigrationSavedOperation,
   OxideEnvTuple,
 } from "@obsidion/core/types"
+import type { ErrorCode } from "@obsidion/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
@@ -110,14 +111,6 @@ export interface MigrationExecutorRoute {
  */
 export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 
-/** A refund to an L1 address, sent in a sponsored broadcast. `txHash` is the L2 transaction. */
-export interface FrozenAddressRefund {
-  ids: string[]
-  deposits: RefundedDeposit[]
-  amount: bigint
-  txHash: string
-}
-
 /** A deposit a refund returns, by its Inbox leaf index and its amount. */
 export interface RefundedDeposit {
   leafIndex: string
@@ -137,28 +130,27 @@ export function refundedDeposits(
   )
 }
 
-/** A short user-facing message for one of oxide's `canMigrate` reasons. It names no amounts. */
-export function migrationSubsidyMessage(reason: string): string {
-  if (reason.includes("not frozen")) return "The old version is not closed yet."
-  if (reason.includes("below the subsidy minimum")) return "This amount is too small to move."
-  if (reason.includes("price feed")) return "Price data is out of date. Try again later."
-  if (reason.includes("balance")) return "The fund that pays for moves is low. Try again later."
-  if (reason.includes("pays nothing")) return "Moves are paused. Try again later."
-  return "Moves are not available now. Try again later."
+/** The code for one of oxide's `canMigrate` reasons; the wallet's catalog words it. */
+export function migrationSubsidyCode(reason: string): ErrorCode {
+  if (reason.includes("not frozen")) return "migration.sourceOpen"
+  if (reason.includes("below the subsidy minimum")) return "migration.amountBelowMinimum"
+  if (reason.includes("price feed")) return "migration.priceStale"
+  if (reason.includes("balance")) return "migration.subsidyLow"
+  if (reason.includes("pays nothing")) return "migration.subsidyPaused"
+  return "migration.subsidyUnavailable"
 }
 
 /**
  * The migration subsidy would not pay the relayer of this refund now, so no relayer is expected to
- * run it. `reasons` are oxide's raw `canMigrate` reasons; `messages` and the error message are
- * their short user-facing forms. It can clear by itself, for example when the price feed updates.
+ * run it. `reasons` are oxide's raw `canMigrate` reasons, which the error message joins; `codes`
+ * are their codes. It can clear by itself, for example when the price feed updates.
  */
 export class MigrationSubsidyNotReadyError extends Error {
-  readonly messages: string[]
+  readonly codes: ErrorCode[]
 
   constructor(readonly reasons: string[]) {
-    const messages = [...new Set(reasons.map(migrationSubsidyMessage))]
-    super(messages.join(" "))
-    this.messages = messages
+    super(reasons.join("; "))
+    this.codes = [...new Set(reasons.map(migrationSubsidyCode))]
     this.name = "MigrationSubsidyNotReadyError"
   }
 }
@@ -591,83 +583,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     }
     const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
     return { movable, stranded, waiting, batches, approvals }
-  }
-
-  /** The refund runtime, for a withdrawal the user submits on L1 in place of the upgrade. */
-  get runtime(): FrozenMigrationRuntime {
-    return this.o.runtime
-  }
-
-  /**
-   * Withdraw in place of the upgrade, with no ETH: refund every batch to the L1 address `to`, each
-   * in a broadcast that the account's recurring sponsorship pays. The relayer that runs a refund
-   * takes `relayerTip` from it. Each send waits for L2 inclusion, not for the refund on L1. A batch
-   * never takes an id in `skip`, such as one sent earlier whose refund has not run yet. `onSent`
-   * runs once a refund is submitted, before its inclusion, and must save it: a send whose receipt
-   * read fails may still land.
-   */
-  async refundTo(
-    to: Address,
-    relayerTip: bigint,
-    {
-      skip = new Set<string>(),
-      onSent,
-      signal,
-      gate = (step) => step(),
-    }: {
-      skip?: ReadonlySet<string>
-      onSent?: (batch: FrozenAddressRefund) => Promise<void> | void
-      signal?: AbortSignal
-      gate?: MigrationSendGate
-    } = {},
-  ) {
-    const o = this.o
-    await o.runtime.validate(o.destinationAsset)
-    const sent: FrozenAddressRefund[] = []
-    const taken = new Set(skip)
-    for (let fresh = true; ; fresh = false) {
-      signal?.throwIfAborted()
-      const { candidates, waiting = 0n, ...limits } = await o.runtime.candidates({ fresh })
-      const left = candidates.filter((c) => !taken.has(c.id))
-      const batch = selectFrozenBatch({
-        ...limits,
-        candidates: left,
-        minimumAmount: relayerTip + 1n,
-      })
-      if (!batch)
-        return { sent, stranded: left.reduce((sum, c) => sum + BigInt(c.amount), 0n), waiting }
-      const { amount, operation } = await o.runtime.build(batch, to, relayerTip)
-      // A refund that would revert on L1 must not spend a sponsored send.
-      await o.client.call({
-        account: o.owner,
-        to: operation.target.toString() as Address,
-        data: `0x${operation.calldata.toString("hex")}`,
-      })
-      const innerCalls = (await broadcastL1Operation(o.broadcaster, operation).request()).calls
-      const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-      await gate(async (operationId, opSent) => {
-        signal?.throwIfAborted()
-        await o.wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: o.registered.user,
-          additionalScopes: [o.registered.user],
-          fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-          operationId,
-          onTxHash: async (txHash) => {
-            batch.ids.forEach((id) => taken.add(id))
-            const refund = {
-              ids: batch.ids,
-              deposits: refundedDeposits(candidates, batch.ids),
-              amount,
-              txHash,
-            }
-            sent.push(refund)
-            await onSent?.(refund)
-            await opSent?.(txHash)
-          },
-        })
-      })
-    }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */

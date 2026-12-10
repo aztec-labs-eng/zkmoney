@@ -80,6 +80,7 @@ export function fakeCapacityStore(capacity: FakeCapacity): CapacityFake {
             }
           },
           policy: { maxHeadAgeMs: Infinity },
+          now: () => Date.now(),
           query: testQuery(),
         })
         stores.set(storeId, store)

@@ -1,20 +1,67 @@
 # Deploys zk.money's Oxide periphery for one deploy target (packages/tooling/l1-deployer/README.md): the Etherplan root,
 # its records, the resolver's bring-up and operator, and the app deployment and its manifest. The preflight resolves
-# the target's Oxide environment (targets/<target>.json). Every job runs in the target's GitHub environment
-# oxide-periphery-<target>, whose required reviewers hold each run until that target's switch-over
-# (iac/oxide-periphery/README.md). One concurrency group per target, so no two runs that apply iac/oxide-periphery or
-# the Etherplan root of a target overlap.
+# the target's Oxide environment (targets/<target>.json). Prod deploys from an approved release tag.
+# Apply jobs share one concurrency group per target, so no two runs that apply iac/oxide-periphery or
+# the Etherplan root of a target overlap. nightly-dev.yml calls it with the unit IDs that plan_nightly_ids chooses.
 name: Deploy Oxide periphery
 run-name: Deploy Oxide periphery / ${{ inputs.target }} / ${{ inputs.unit_tag }}
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      unit_tag:
+        type: string
+      oxide_deployment:
+        type: string
+      validation_sha:
+        type: string
+      periphery_inputs:
+        type: string
+      bridge_ids:
+        required: false
+        type: string
+      forwarding_table_id:
+        required: false
+        type: string
+      deployment_id:
+        required: false
+        type: string
+      channel_id:
+        required: false
+        type: string
+      accounts_id:
+        required: false
+        type: string
+      name_core_id:
+        required: false
+        type: string
+      operator_id:
+        required: false
+        type: string
+      fees_id:
+        required: false
+        type: string
+      features:
+        required: false
+        type: string
+      publication:
+        required: false
+        default: plan
+        type: string
+      version_bump:
+        required: false
+        default: patch
+        type: string
   workflow_dispatch:
     inputs:
       target:
         description: Deploy target (targets/<target>.json)
         required: true
         type: choice
-        options: [dev, devnext, staging, prod]
+        options: [dev, devnext, staging]
       unit_tag:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example v6
         required: true
@@ -22,10 +69,6 @@ on:
       oxide_deployment:
         description: ID of the Oxide deployment in the environment's bridges file whose bridges this deployment serves
         required: true
-        type: string
-      bridge_factory_id:
-        description: Bridge factory that Oxide's bridge seeds name; defaults to bfc-<unit_tag>
-        required: false
         type: string
       bridge_ids:
         description: Optional row bridge overrides as key=bridge-id, separated by commas; each row of the name-core seed defaults to brg-<key>-<unit_tag>
@@ -55,6 +98,10 @@ on:
         description: Optional resolver operator ID override; defaults to rop-<unit_tag>
         required: false
         type: string
+      fees_id:
+        description: Optional fees ID override; defaults to fee-<unit_tag>. Every run deploys fees, and the forwarding table pays their jar.
+        required: false
+        type: string
       features:
         description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>
         required: false
@@ -77,7 +124,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: oxide-periphery-${{ inputs.target }}
+  group: oxide-periphery-${{ inputs.target }}${{ inputs.validation_sha && '-validate' || '' }}
   cancel-in-progress: false
 
 env:
@@ -89,21 +136,26 @@ env:
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
   DEPLOYER: packages/tooling/l1-deployer
-  DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-  OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
 
 jobs:
   preflight:
     name: Resolve the target and validate the deployment request
     runs-on: ubuntu-24.04
-    environment: oxide-periphery-${{ inputs.target }}
+    permissions:
+      contents: read
     timeout-minutes: 5
     outputs:
       oxide_environment: ${{ steps.target.outputs.oxide_environment }}
       selection: ${{ steps.request.outputs.selection }}
       rollup_version: ${{ steps.request.outputs.rollup_version }}
+      deployment_id: ${{ steps.request.outputs.deployment_id }}
+      operator_id: ${{ steps.request.outputs.operator_id }}
+      publication: ${{ steps.request.outputs.publication }}
+      version_bump: ${{ steps.request.outputs.version_bump }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.validation_sha || github.sha }}
       - name: Resolve the deploy target
         id: target
         run: |
@@ -112,37 +164,73 @@ jobs:
           oxide=$(oxide_environment "$DEPLOY_TARGET")
           echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
           echo "TARGET_ENVIRONMENT=$oxide" >> "$GITHUB_ENV"
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
       - name: Check the deployment request
         id: request
         env:
           UNIT_TAG: ${{ inputs.unit_tag }}
           OXIDE_DEPLOYMENT: ${{ inputs.oxide_deployment }}
-          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-          BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
-          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-          ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
-          NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
-          FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
+          BRIDGE_IDS: ${{ inputs.bridge_ids }}
+          CHANNEL_ID: ${{ inputs.channel_id }}
+          ACCOUNTS_ID: ${{ inputs.accounts_id }}
+          NAME_CORE_ID: ${{ inputs.name_core_id }}
+          FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id }}
+          FEES_ID: ${{ inputs.fees_id }}
           FEATURES: ${{ inputs.features }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          OPERATOR_ID: ${{ inputs.operator_id }}
+          PUBLICATION: ${{ inputs.publication }}
+          VERSION_BUMP: ${{ inputs.version_bump }}
+          VALIDATION_SHA: ${{ inputs.validation_sha }}
+          RELEASE_REQUEST: ${{ inputs.periphery_inputs }}
         run: |
           set -euo pipefail
+          if [[ $DEPLOY_TARGET == prod ]]; then
+            if [[ -n $VALIDATION_SHA ]]; then
+              [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/main ]]
+            else
+              [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF =~ ^refs/tags/periphery-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              jq -e '.created and (.deleted | not)' "$GITHUB_EVENT_PATH" >/dev/null
+              git fetch --no-tags origin "$GITHUB_REF:$GITHUB_REF"
+              [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$(git rev-parse HEAD)" ]]
+              RELEASE_REQUEST=$(git cat-file tag "$GITHUB_REF" | sed '1,/^$/d')
+            fi
+            fields=$(jq -ers '
+              if length == 1 and (.[0] | type == "object" and has("unit_tag") and has("oxide_deployment")
+                and (keys - ["unit_tag", "oxide_deployment", "bridge_ids", "forwarding_table_id",
+                  "deployment_id", "channel_id", "accounts_id", "name_core_id", "operator_id", "fees_id",
+                  "features", "publication", "version_bump"] | length == 0)
+                and all(.[]; type == "string" and length > 0 and (test("[^a-z0-9,=-]") | not)))
+              then .[0] | to_entries[] | "\(.key | ascii_upcase)=\(.value)"
+              else error("Invalid periphery release inputs") end
+            ' <<< "$RELEASE_REQUEST")
+            while IFS='=' read -r key value; do printf -v "$key" '%s' "$value"; done <<< "$fields"
+          fi
+          DEPLOYMENT_ID=${DEPLOYMENT_ID:-dep-$UNIT_TAG}
+          OPERATOR_ID=${OPERATOR_ID:-rop-$UNIT_TAG}
+          CHANNEL_ID=${CHANNEL_ID:-chn-$UNIT_TAG}
+          ACCOUNTS_ID=${ACCOUNTS_ID:-acc-$UNIT_TAG}
+          NAME_CORE_ID=${NAME_CORE_ID:-nc-$UNIT_TAG}
+          FORWARDING_TABLE_ID=${FORWARDING_TABLE_ID:-ftb-$UNIT_TAG}
+          FEES_ID=${FEES_ID:-fee-$UNIT_TAG}
+          [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
+          [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
           [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
           shared_seeds=$(jq -er '.oxidePeriphery.sharedSeeds | if type == "boolean" then tostring else error("sharedSeeds must be true or false") end' "targets/$DEPLOY_TARGET.json")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
-          # zk.money holds the app seeds; Oxide keeps the bridge and bridge factory seeds.
+          # zk.money holds the app seeds and the gadget settings of each bridge. Oxide's bridges file lists the bridges
+          # of each of its deployments and their L2.
           app_seeds="$DEPLOYER/environments/deployments/seeds/$TARGET_ENVIRONMENT"
-          oxide_seeds="vendor/oxide/environments/deployments/seeds/$TARGET_ENVIRONMENT"
-          factory_seed="$oxide_seeds/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
+          bridges_file="$(jq -er .oxidePeriphery.bridgeSite "targets/$DEPLOY_TARGET.json")bridges/releases.json"
+          rollup_version=$(curl -fsSL --max-time 60 "$bridges_file" | jq -er --arg id "$OXIDE_DEPLOYMENT" \
+            '[.deployments[] | select(.deploymentId == $id)] | if length == 1 then .[0].rollupVersion
+              else error("the bridges file does not list \($id) once") end')
           table_seed="$app_seeds/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
           core_seed="$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json"
-          [[ -f $factory_seed && -f $table_seed && -f $core_seed ]]
-          unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
+          fees_seed="$app_seeds/fees/$(seed_of "$FEES_ID").json"
+          [[ -f $table_seed && -f $core_seed && -f $fees_seed ]]
+          unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID" "$FEES_ID")
           declare -A overrides=()
-          IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
+          IFS=',' read -ra pairs <<< "$BRIDGE_IDS"
           for pair in "${pairs[@]}"; do
             [[ -n $pair ]] || continue
             [[ $pair =~ ^([a-z][a-z0-9]{0,11})=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$ ]] || {
@@ -156,7 +244,7 @@ jobs:
           for key in $(jq -er '[.deployment.sweepFees[] | keys[]] | unique[]' "$core_seed"); do
             id=${overrides[$key]:-brg-$key-$UNIT_TAG}
             unset "overrides[$key]"
-            [[ -f "$oxide_seeds/bridges/$(seed_of "$id").json" ]]
+            [[ -f "$app_seeds/bridge-gadgets/$(seed_of "$id").json" ]]
             bridge_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
@@ -185,29 +273,34 @@ jobs:
           done
           pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
           selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg oxide "$OXIDE_DEPLOYMENT" \
-            --arg factory "$BRIDGE_FACTORY_ID" --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
-            --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" \
+            --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
+            --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" --arg fees "$FEES_ID" \
             --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" --argjson features "$(pairs_json "${feature_pairs[@]}")" \
-            '{environment: $environment, oxideDeployment: $oxide, bridgeFactory: $factory, bridges: $bridges,
-              channel: $channel, accounts: $accounts, forwardingTables: {main: $table},
-              nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
+            '{environment: $environment, oxideDeployment: $oxide, bridges: $bridges,
+              channel: $channel, accounts: $accounts, fees: $fees,
+              forwardingTables: {main: $table}, nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
           {
             echo "selection=$selection"
-            echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
+            echo "rollup_version=$rollup_version"
+            printf 'deployment_id=%s\noperator_id=%s\npublication=%s\nversion_bump=%s\n' \
+              "$DEPLOYMENT_ID" "$OPERATOR_ID" "$PUBLICATION" "$VERSION_BUMP"
           } >> "$GITHUB_OUTPUT"
-          echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Deployment: %s\n\nCommit: %s\n\nOperator: %s\n\nPublication: %s (%s)\n\nSelection: %s\n' \
+            "$DEPLOYMENT_ID" "$(git rev-parse HEAD)" "$OPERATOR_ID" "$PUBLICATION" "$VERSION_BUMP" "$selection" >> "$GITHUB_STEP_SUMMARY"
 
   root:
     name: Deploy the Etherplan root
     needs: preflight
+    if: ${{ !inputs.validation_sha }}
     runs-on: ubuntu-24.04
-    environment: oxide-periphery-${{ inputs.target }}
+    environment: ${{ inputs.target == 'prod' && 'periphery-production' || format('oxide-periphery-{0}', inputs.target) }}
     timeout-minutes: 120
     outputs:
       bridge_refs: ${{ steps.records.outputs.bridge_refs }}
       feature_refs: ${{ steps.records.outputs.feature_refs }}
       channel_ref: ${{ steps.records.outputs.channel_ref }}
       accounts_ref: ${{ steps.records.outputs.accounts_ref }}
+      fees_ref: ${{ steps.records.outputs.fees_ref }}
       name_core_ref: ${{ steps.records.outputs.name_core_ref }}
       forwarding_table_ref: ${{ steps.records.outputs.forwarding_table_ref }}
     env:
@@ -239,7 +332,7 @@ jobs:
           target="targets/$DEPLOY_TARGET.json"
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
           [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
-          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+          [[ $DEPLOY_TARGET == prod ]] || bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
@@ -297,13 +390,15 @@ jobs:
   resolver_foundation:
     name: Bring up the resolver foundation
     needs: preflight
+    if: ${{ !inputs.validation_sha }}
     runs-on: ubuntu-24.04
-    environment: oxide-periphery-${{ inputs.target }}
+    environment: ${{ inputs.target == 'prod' && 'periphery-production' || format('oxide-periphery-{0}', inputs.target) }}
     timeout-minutes: 120
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     env:
       TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      OPERATOR_ID: ${{ needs.preflight.outputs.operator_id }}
       NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -333,7 +428,7 @@ jobs:
           target="targets/$DEPLOY_TARGET.json"
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
           [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
-          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+          [[ $DEPLOY_TARGET == prod ]] || bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
@@ -373,14 +468,16 @@ jobs:
   resolver_image:
     name: Build and publish the resolver image
     needs: preflight
+    if: ${{ !inputs.validation_sha }}
     # A gantry runner: the image build runs out of disk on a hosted one.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    environment: oxide-periphery-${{ inputs.target }}
+    environment: ${{ inputs.target == 'prod' && 'periphery-production' || format('oxide-periphery-{0}', inputs.target) }}
     timeout-minutes: 60
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     env:
       TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      OPERATOR_ID: ${{ needs.preflight.outputs.operator_id }}
       NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -403,7 +500,7 @@ jobs:
           target="targets/$DEPLOY_TARGET.json"
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
           [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
-          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+          [[ $DEPLOY_TARGET == prod ]] || bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
@@ -441,12 +538,13 @@ jobs:
     name: Deploy the resolver operator
     needs: [preflight, root, resolver_foundation, resolver_image]
     runs-on: ubuntu-24.04
-    environment: oxide-periphery-${{ inputs.target }}
+    environment: ${{ inputs.target == 'prod' && 'periphery-production' || format('oxide-periphery-{0}', inputs.target) }}
     timeout-minutes: 120
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     env:
       TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      OPERATOR_ID: ${{ needs.preflight.outputs.operator_id }}
       NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
       ACCOUNTS_REFERENCE: ${{ needs.root.outputs.accounts_ref }}
       NAME_CORE_REFERENCE: ${{ needs.root.outputs.name_core_ref }}
@@ -481,7 +579,7 @@ jobs:
           target="targets/$DEPLOY_TARGET.json"
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
           [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
-          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+          [[ $DEPLOY_TARGET == prod ]] || bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
@@ -561,20 +659,22 @@ jobs:
   compose:
     name: Compose the app deployment
     needs: [preflight, root, operator]
-    if: ${{ inputs.publication != 'plan' }}
+    if: ${{ needs.preflight.outputs.publication != 'plan' }}
     runs-on: ubuntu-24.04
-    environment: oxide-periphery-${{ inputs.target }}
+    environment: ${{ inputs.target == 'prod' && 'periphery-production' || format('oxide-periphery-{0}', inputs.target) }}
     timeout-minutes: 60
     env:
       TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
       COMPOSE_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/compose
       MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '6' }}
-      VERSION_BUMP: ${{ inputs.version_bump }}
-      PUBLICATION: ${{ inputs.publication }}
+      DEPLOYMENT_ID: ${{ needs.preflight.outputs.deployment_id }}
+      VERSION_BUMP: ${{ needs.preflight.outputs.version_bump }}
+      PUBLICATION: ${{ needs.preflight.outputs.publication }}
       BRIDGE_REFS: ${{ needs.root.outputs.bridge_refs }}
       FEATURE_REFS: ${{ needs.root.outputs.feature_refs }}
       CHANNEL_REF: ${{ needs.root.outputs.channel_ref }}
       ACCOUNTS_REF: ${{ needs.root.outputs.accounts_ref }}
+      FEES_REF: ${{ needs.root.outputs.fees_ref }}
       NAME_CORE_REF: ${{ needs.root.outputs.name_core_ref }}
       FORWARDING_TABLE_REF: ${{ needs.root.outputs.forwarding_table_ref }}
       OPERATOR_REF: ${{ needs.operator.outputs.ref }}
@@ -602,7 +702,7 @@ jobs:
           target="targets/$DEPLOY_TARGET.json"
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
           [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
-          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+          [[ $DEPLOY_TARGET == prod ]] || bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
@@ -639,13 +739,14 @@ jobs:
           write name-core "$NAME_CORE_REF"
           write forwarding-table "$FORWARDING_TABLE_REF"
           write operator "$OPERATOR_REF"
+          write fees "$FEES_REF"
           node dist/cli.js compose_deployment publish "$DEPLOYMENT_ID" oxide-app "$COMPOSE_DIR/out" "$RELEASE_BUCKET" \
             --bridges "$COMPOSE_DIR/refs/bridges.json" --channel "$COMPOSE_DIR/refs/channel.json" \
             --accounts "$COMPOSE_DIR/refs/accounts.json" --name-core "$COMPOSE_DIR/refs/name-core.json" \
             --forwarding-table "$COMPOSE_DIR/refs/forwarding-table.json" --operator "$COMPOSE_DIR/refs/operator.json" \
-            --features "$COMPOSE_DIR/refs/features.json" --run-smoke "$COMPOSE_DIR/smoke"
+            --features "$COMPOSE_DIR/refs/features.json" --fees "$COMPOSE_DIR/refs/fees.json" --run-smoke "$COMPOSE_DIR/smoke"
       - name: Publish the app manifest
-        if: ${{ inputs.publication == 'manifest' }}
+        if: ${{ needs.preflight.outputs.publication == 'manifest' }}
         run: |
           set -euo pipefail
           cd "$DEPLOYER"

@@ -187,11 +187,17 @@ export function openPageChain(
     query,
     database,
     client,
-  }: { query: QueryFactory; database: Database; client: () => PublicClient },
+    liveProfilePortal,
+  }: {
+    query: QueryFactory
+    database: Database
+    client: () => PublicClient
+    liveProfilePortal: () => Promise<string>
+  },
   resolve?: ContractServiceOptions["resolveClassArtifact"],
   primed?: PrimedReads,
 ): PageChainCore {
-  const facts = createChainFacts(config, { query, client }, primed)
+  const facts = createChainFacts(config, { query, client, liveProfilePortal }, primed)
   const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   return {
     ...facts,

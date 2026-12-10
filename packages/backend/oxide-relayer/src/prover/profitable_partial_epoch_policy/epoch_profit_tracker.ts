@@ -12,7 +12,7 @@ import {
 } from '@obsidion/app-client/partial_epoch_proof_profit.js';
 
 import { isAboveMaxFeePerGas } from '../../l1/l1_tx_queue.js';
-import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price_oracle.js';
+import { type PriceOracle, tokenToUsd, weiToUsd } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { selectProfitableBatch } from '../batch_selection.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../types.js';

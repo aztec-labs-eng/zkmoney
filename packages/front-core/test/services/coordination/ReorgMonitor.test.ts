@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
@@ -16,17 +16,10 @@ import {
 } from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../../__test-helpers__/resetSingleton"
-
-vi.mock("@aztec-labs/aztec.js/node", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec-labs/aztec.js/node")>()
-  return { ...actual, createAztecNodeClient: vi.fn() }
-})
+import type { TokenTransaction } from "../../../src/types/transactions"
 
 const TX = "0x" + "ab".repeat(32)
 const TX2 = "0x" + "cd".repeat(32)
-const TX3 = "0x" + "ef".repeat(32)
 const NET = "net-A"
 /** The monitor's settle window for a withdrawal burn that reads dropped. */
 const BURN_SETTLE_MS = 5 * 60_000
@@ -41,8 +34,6 @@ const sampleToken = (): TokenInTxService => ({
   amount: 1,
   hasUnknownAmount: false,
 })
-
-const resetSingletons = () => {}
 
 let transfers: Transfers
 
@@ -106,18 +97,17 @@ const setTier = async (txHash: string, tier: TxStatus) =>
   transfers.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
-  resetSingletons()
-  const adapter = new InMemoryStorageAdapter()
   transfers = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
+    now: () => Date.now(),
     node: chain.node,
     networkId: NET,
     transactionStorage: transfers,
     onOutcome: (o) => outcomes.push(o),
   }
-  return { adapter, chain, outcomes, deps }
+  return { chain, outcomes, deps }
 }
 
 type Deps = ReorgMonitorDeps & ReorgChain
@@ -131,7 +121,6 @@ function monitorOver(deps: Deps) {
 const runPass = (deps: Deps) => monitorOver(deps).runPass()
 
 describe("ReorgMonitor.runPass", () => {
-  beforeEach(() => resetSingletons())
   afterEach(() => vi.restoreAllMocks())
 
   it("confirmed payment dropped while app closed → failed on open, alert outcome", async () => {
@@ -170,6 +159,73 @@ describe("ReorgMonitor.runPass", () => {
 
     expect((await rowByHash(TX)).status).toBe("failed")
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+  })
+
+  /** One of `TX`'s transfers to this account, as the scan files it. */
+  const received = (amountAtomic: bigint) =>
+    scannedRow({
+      amountAtomic,
+      txHash: TX,
+      from: "@alice",
+      senderL2Address: "0xa11ce",
+      to: "0xme",
+      token: sampleToken(),
+      timestamp: Date.now(),
+      blockNumber: 42,
+      networkId: NET,
+    })
+
+  it("moves a transaction's transfers together, reading its receipt once", async () => {
+    const { chain, outcomes, deps } = setup()
+    await transfers.record(received(1n))
+    await transfers.record(received(2n), { event: 1 })
+    const read = async () =>
+      (await transfers.allByHash(TX)).map((row) => {
+        const { amountAtomic, status, reorgEpoch, blockNumber, tier } = row as TokenTransaction
+        return [amountAtomic, status, reorgEpoch, blockNumber, tier]
+      })
+    chain.script(TX, { status: "dropped" })
+
+    const summary = await runPass(deps)
+
+    expect(summary.checked).toBe(1)
+    expect(await read()).toEqual([
+      [1n, "failed", 1, 42, undefined],
+      [2n, "failed", 1, 42, undefined],
+    ])
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+
+    // A transfer a registry outage held back files only now, as a success beside the failed rows.
+    await transfers.record(received(3n), { event: 2 })
+    chain.script(TX, {
+      status: "proposed",
+      blockNumber: 50,
+      blockHash: "0xb50",
+      executionResult: "success",
+    })
+    await runPass(deps)
+
+    expect(await read()).toEqual([
+      [1n, "success", 1, 50, "proposed"],
+      [2n, "success", 1, 50, "proposed"],
+      [3n, "success", undefined, 50, "proposed"],
+    ])
+  })
+
+  it.each([
+    ["dropped", { status: "dropped" }],
+    ["a reverted inclusion", { status: "proposed", blockNumber: 50, executionResult: "reverted" }],
+  ] as const)("fails a transfer filed late beside a failed one on %s", async (_, receipt) => {
+    const { chain, deps } = setup()
+    await transfers.record(received(1n))
+    chain.script(TX, { status: "dropped" })
+    await runPass(deps)
+    await transfers.record(received(2n), { event: 1 })
+    chain.script(TX, receipt)
+
+    await runPass(deps)
+
+    expect((await transfers.allByHash(TX)).map((row) => row.status)).toEqual(["failed", "failed"])
   })
 
   it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
@@ -475,7 +531,6 @@ describe("ReorgMonitor.runPass", () => {
 })
 
 describe("ReorgMonitor withdrawal burns", () => {
-  beforeEach(() => resetSingletons())
   afterEach(() => {
     vi.restoreAllMocks()
   })

@@ -3,7 +3,10 @@
  * in. They name an action, never its words.
  */
 import { formatUnits, type Hex } from "viem"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
@@ -28,6 +31,7 @@ import {
   type SipaDeposit,
 } from "../deposits/sipaDeposits"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
+import type { OperationIndex } from "../operations/operations"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import { recoveryState, type RecoveryState } from "../../core/rotation/backupRotationFlow"
 import type { BackupFundingSplit } from "../backup/backupAddQuote"
@@ -410,6 +414,7 @@ export function fundingRecovery(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): FundingRecovery | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
   const rotation = attemptOf(record, rotations)
@@ -425,7 +430,7 @@ export function fundingRecovery(
         ...(recovered ? { recoveryTxHash: recovered.txHash } : {}),
       }
     }
-    const state = recoveryState(rotation)
+    const state = recoveryState(rotation, ops)
     if (!state) return undefined
     // An attempt that ended without `recovered` kept its recovery in `recovery`.
     const tx = state === "recovered" ? recovered ?? recovery : recovery
@@ -510,9 +515,10 @@ export function backupFee(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): BackupFee | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return undefined
-  if (fundingRecovery(record, rotations, deposit)) return undefined
+  if (fundingRecovery(record, rotations, deposit, ops)) return undefined
   const released = withdrawalAmounts(record)
   const sent = released.grossAtomic
   // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
@@ -540,6 +546,35 @@ export function backupFee(
 }
 
 /**
+ * What a registration's burn costs: its gross less what the deposit address sends back, the signed
+ * minimum above the sweep fee, on a deposit the feed hides behind the burn. The record keeps the
+ * return it planned; a burn rebuilt from chain reads it off the claimed sweep. A return of at most
+ * the bridge remainder counts as fee, as the signup review counts it, and a deposit recovered to L1
+ * returns nothing to the account. Undefined for any other burn, a failed one, and while the return
+ * is unknown. Base units.
+ */
+export function registrationCost(
+  record: WithdrawalRecord,
+  deposit: SipaDeposit | undefined,
+): bigint | undefined {
+  if (record.phase === "failed") return undefined
+  if (record.intent !== "registration" && deposit?.intent !== "registration") return undefined
+  const released = withdrawalAmounts(record)
+  const less = (returned: bigint) =>
+    returned <= GOLDEN_TICKET_BRIDGE_REMAINDER
+      ? released.grossAtomic
+      : released.grossAtomic - returned
+  if (deposit && neverCreditsL2(deposit.phase)) return released.grossAtomic
+  if (record.returned !== undefined) return less(BigInt(record.returned))
+  const sweep = record.phase === "done" ? deposit?.sweeps?.[0] : undefined
+  if (sweep?.fee == null || !released.feeKnown) return undefined
+  const returned = BigInt(sweep.netAmount)
+  // Other money paid to the address before the sweep would read as returned.
+  if (returned + BigInt(sweep.fee) !== released.netAtomic) return undefined
+  return less(returned)
+}
+
+/**
  * Whether the attempt a backup passkey funding paid is still running, so the Passkeys sheet shows
  * its progress. A stopped one's funding reads its recovery instead.
  */
@@ -547,10 +582,11 @@ export function backupAddRunning(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): boolean {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return false
   const rotation = attemptOf(record, rotations)
-  if (!rotation || fundingRecovery(record, rotations, deposit)) return false
+  if (!rotation || fundingRecovery(record, rotations, deposit, ops)) return false
   const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
   return phase !== "done" && phase !== "recovered"
 }

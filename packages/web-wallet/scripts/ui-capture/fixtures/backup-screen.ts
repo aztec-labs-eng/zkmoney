@@ -18,5 +18,5 @@ export const selectBackupScreen: typeof actual.selectBackupScreen = (input) => {
 }
 
 /** How the Passkeys sheet closes under the open fixture: with its driver, as its screen reads it. */
-export const selectSheetClose: typeof actual.selectSheetClose = (saved, drive) =>
-  actual.selectSheetClose(saved, backupFixture()?.input.drive ?? drive)
+export const selectSheetClose: typeof actual.selectSheetClose = (saved, operations, drive) =>
+  actual.selectSheetClose(saved, operations, backupFixture()?.input.drive ?? drive)

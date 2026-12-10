@@ -4,6 +4,7 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
+import type { ErrorCode } from "@obsidion/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
@@ -30,6 +31,7 @@ import type {
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
+import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
 import {
   contractServiceFactory,
   manifestGate,
@@ -58,9 +60,12 @@ import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import { recoveryLogs, type RecoveryLogs } from "../recovery/recoveryLogs"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
+import type { IXmtpSender } from "../../xmtp/types"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
+  CHAIN_READS_PREFIX,
   l1PublicClient,
   openPageChain,
   type PageChainConfig,
@@ -90,8 +95,11 @@ export interface PasskeyAttempt<P extends PasskeyTypes = PasskeyTypes> {
     fn: (own: unknown) => Promise<T>,
     classify?: (result: T) => PasskeyAttemptReading | undefined,
   ): Promise<T>
-  /** What a laptop's phone-route check answered: every later event of the attempt carries it. */
-  notePhoneReach(reach: P["reach"]): void
+  /**
+   * What a laptop's sheet decided: its phone-route check's answer and the option it ran. Every later
+   * event of the attempt carries them.
+   */
+  noteSheet(sheet: { reach: P["reach"]; choice?: P["choice"] }): void
   /** The user cancelled in the app. */
   userCancelled(): void
   /** A newer attempt replaced this one. */
@@ -107,13 +115,6 @@ export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
 
 /** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
 export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
-
-/** A backup passkey the device refused, in the front's words. */
-export interface BackupPasskeyRefusal {
-  words: string
-  /** The words say where to delete the passkey the attempt left on the device. */
-  removalAdvice: boolean
-}
 
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
@@ -144,20 +145,12 @@ export interface PasskeyPolicy<
   }
   /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
   isCancelled(error: unknown): boolean
-  /** The passkey policy refused the ceremony, in words the screen shows: nothing was signed. */
-  isRefusal(error: unknown): error is Error
   /** The front's passkey telemetry, which each passkey attempt begins with. */
   passkeyTelemetry: T
   /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
   backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
   /** A passkey was saved on the device before the error: the account never lists it. */
   written(error: unknown): boolean
-  /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
-  backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
-  /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
-  securityKeyWithoutPrf(error: unknown): boolean
-  /** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
-  sameManagerRefused(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
   /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
@@ -181,16 +174,8 @@ export interface PasskeyPolicy<
   inAppRefusal(error: unknown): PasskeyRefusalState | undefined
   /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
   blockedPrompt(error: unknown): boolean
-  /** The laptop manager a creation refused for want of key material named; undefined otherwise. */
-  noPrfManager(error: unknown): string | undefined
-  /** The laptop refusal is Apple Passwords refusing on this computer, not a row withdrawn. */
-  appleRefusedHere(error: unknown): boolean
   /** The keys a sign-in asks the user to choose between before any prompt; none for one key. */
   keyChoices(keys: readonly SignInKey[]): SignInKeyChoice[] | undefined
-  /** The refusal when more than one candidate key was anchored: nothing was written. */
-  ambiguousPasskey(): Error
-  /** The refusal when no anchor named either candidate key: nothing was written. */
-  noWalletForPasskey(): Error
   /** The device holds no passkey the request named, so it offered none: nothing was signed. */
   noCredential(error: unknown): boolean
   /** This device signs up as a phone: its own passkey manager makes the passkey. */
@@ -359,16 +344,22 @@ export interface PlatformErrors {
   logoutFailed(error: unknown, retry?: () => void): void
   /** The asserted passkey derives a different account than the one the claim was started with. */
   passkeyMismatch(): Error
-  /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
+  /** Shows a failure the user can report; `context` names the step, as in "onboarding:identity". */
   report(
     error: unknown,
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Shows a known failure in the front's own words, with nothing to report. */
-  notice(notice: { title: string; message: string }): void
-  /** Sends a bug report with the device's details; whether the reports took it. */
-  send(report: { title: string; message: string; context: string }): Promise<boolean>
+  /**
+   * Sends a bug report with the device's details; whether the reports took it. With `passkeyError`,
+   * the error a passkey attempt ended with, it also sends that attempt's passkey snapshot.
+   */
+  send(report: {
+    title: string
+    message: string
+    context: string
+    passkeyError?: unknown
+  }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
@@ -447,16 +438,30 @@ export type SignInKeyChoice = {
   lastUsed?: true
 }
 
-/** A passkey refusal as a card shows it: the error's name and the words for it. */
-export type PasskeyRefusalState = { name: string; message: string }
+/** A refusal card for an error the wallet names by code: the catalog words it from its data. */
+export type CodedCard = {
+  readonly code: ErrorCode
+  readonly data?: Readonly<Record<string, string>>
+}
+
+/** A card a flow writes: its name keys the row, and `words` is its body where the row has none. */
+export type WrittenCard = { readonly name: string; readonly words?: string }
+
+/** A passkey refusal as a card keeps it. */
+export type PasskeyRefusalState = CodedCard | WrittenCard
+
+/** What a card's row and its `data-reason` go by: the code, or the name a flow wrote. */
+export const cardKey = (card: PasskeyRefusalState): string =>
+  "code" in card ? card.code : card.name
 
 /** The 1Password advice a refusal adds on Windows: use its browser extension, or install it. */
 export type ExtensionAdvice = "use" | "install"
 
-/** A refusal whose verdict picks the copy for a record mismatch. */
-export type RouteRefusal = PasskeyRefusalState & {
-  /** A record mismatch's verdict, so the card picks the copy and whether "try again" is offered. */
-  verdict?: MismatchVerdict
+/** A refusal card and what the screen adds beside it. */
+export type RouteRefusal = PasskeyRefusalState & RefusalExtras
+
+/** What a screen adds beside a refusal card. */
+export type RefusalExtras = {
   /** The browser's own error, sent when the user reports the refusal. */
   cause?: unknown
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
@@ -466,8 +471,6 @@ export type RouteRefusal = PasskeyRefusalState & {
    * adds the way to 1Password's browser extension, in the wording named.
    */
   extensionAdvice?: ExtensionAdvice
-  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
-  appleRefusedHere?: boolean
   /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
   chromeAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
@@ -496,12 +499,20 @@ export type StoredRecoveryMetadata = RecoveryMetadata & {
   userHandle?: string
   securityKey?: true
   backupEligible?: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /** What the device recorded of the authenticator holding a passkey, and when it last opened a session. */
 export type AuthenticatorRecord = Pick<
   StoredRecoveryMetadata,
-  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+  | "prfAaguid"
+  | "authenticatorType"
+  | "securityKey"
+  | "backupEligible"
+  | "transports"
+  | "inferredTransports"
+  | "nonDiscoverable"
 > & { usedAt?: number }
 
 /**
@@ -531,7 +542,15 @@ export interface IdentityMap<K = unknown> {
     map: string | null,
     rpId: string,
     l2Address: string,
-  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
+  ):
+    | {
+        pubkeyHex: string
+        credentialId: Hex
+        envelope: Hex
+        pointer?: Hex
+        nonDiscoverable?: true
+      }
+    | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
@@ -694,8 +713,8 @@ export interface SignupAuth extends AlphaAuthService {
 export interface AuthErrors {
   /** A stored-address mismatch's verdict. */
   mismatchVerdict(error: unknown): MismatchVerdict | undefined
-  /** The observation a recovery's error carries. */
-  observed(error: unknown): Observation | undefined
+  /** How the passkey behind a stored-address mismatch was reached. */
+  observed(error: unknown): Pick<Observation, "attachment" | "recordAaguid"> | undefined
 }
 
 /** A signing client over the front's connected L1 wallet, on the chain a call asked for. */
@@ -838,6 +857,11 @@ export interface WalletPlatform {
   l1: L1Exits
   /** What this build asks a registration to deposit, and the quote and admission rules over it. */
   registrationAsks: ReturnType<typeof frontAskRules>
+  /**
+   * Builds a messaging client under a fresh key nobody keeps, so a payer with no account can tell a
+   * requester how they paid. Absent where the front sends no such report.
+   */
+  throwawayMessenger?: () => Promise<IXmtpSender & { close(): void | Promise<void> }>
 }
 
 /** What the page's sign-in and signup read of the resolved config, beside its chain's. */
@@ -854,6 +878,8 @@ export interface PageIdentityConfig extends PageChainConfig {
 export interface PageConfig extends PageIdentityConfig {
   /** What the page's contract service is built from. */
   contractServiceOptions: ContractServiceOptions
+  /** The portal the live profile pins now. */
+  liveProfilePortal: () => Promise<string>
 }
 
 /**
@@ -889,7 +915,7 @@ export interface Page extends PageWallet {
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
   prover: Prover
   contractService: Service<ContractService>
-  /** Fails on a mainnet manifest the contract service refused. */
+  /** Fails on a mainnet manifest the pinned policy refuses. */
   manifestGate: Service<true>
   /** Every registration session and tick of the page's sessions, one at a time. */
   registrationTurn: Turn
@@ -897,6 +923,8 @@ export interface Page extends PageWallet {
   config: PageIdentityConfig
   /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
   chain: PageChainCore
+  /** Where each FPC's next refuel scan starts. */
+  fpcRefuelCursors: FpcRefuelCursors
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
@@ -912,6 +940,8 @@ export interface Page extends PageWallet {
     pubkeyCandidates: readonly string[],
     deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
   ): Promise<InstalledKeyOutcome>
+  /** The sealed recovery entries under each entry's tag, which a sign-in reads before the sweep. */
+  recoveryLogs: RecoveryLogs
 }
 
 /**
@@ -922,23 +952,29 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const { pace, visible, now } = platform
   const database = openDatabase(platform.databaseBackend)
   const query = queries({ pace, visible, now })
+  const chain = openPageChain(
+    config,
+    {
+      query,
+      database,
+      client: () => l1PublicClient(config),
+      liveProfilePortal: config.liveProfilePortal,
+    },
+    config.contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
   const wallet = createPageWallet({
     contractService: contractServiceFactory({
       network: config.network,
       storage: platform.contractStorage,
-      options: config.contractServiceOptions,
+      // The page's tuple Query is the contract service's only source of the tuple.
+      options: { ...config.contractServiceOptions, oxideTuple: () => chain.oxideTuple.read() },
     }),
   })
   const contractService = openContractService({
     wallet: wallet.wallet,
     options: config.contractServiceOptions,
   })
-  const chain = openPageChain(
-    config,
-    { query, database, client: () => l1PublicClient(config) },
-    config.contractServiceOptions.resolveClassArtifact,
-    primed,
-  )
   const leaving = memoryStore<Leaving>("no")
   return {
     platform,
@@ -964,10 +1000,11 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     prover: createProver({ now }),
     ...wallet,
     contractService,
-    manifestGate: manifestGate(contractService),
+    manifestGate: manifestGate(config.network, chain.oxideTuple),
     registrationTurn: createTurn(),
     config,
     chain,
+    fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
     sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
@@ -978,5 +1015,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryLogs: recoveryLogs(query, wallet.wallet, contractService),
   }
 }

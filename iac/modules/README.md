@@ -56,7 +56,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `lambda-function` | Lambda with role and log group; ignores code changes after creation | `zip_path`, `handler`, `runtime`, `runtime_secret_arns`, VPC settings | app-tier (svc proxy) |
 | `observability` | Alarms, log metric filters, RDS event subscriptions, dashboard, its own SNS topic | `alarms`, `actions_enabled`, `notification_topic_arn` | app-tier |
 | `service-secret` | Nothing; outputs a service's SSM path and IAM patterns (`path_prefix`, `arn_pattern`, `path_arn`) | `env`, `service` | app-tier |
-| [`static-site`](lib/static-site/README.md) | Private versioned S3 + CloudFront with OAC and origin-controlled caching | `bucket_name`, `aliases`, `acm_certificate_arn`, `tags` | `static-sites` |
+| [`static-site`](lib/static-site/README.md) | Private versioned S3 + CloudFront with OAC and origin-controlled caching | `bucket_name`, `aliases`, `acm_certificate_arn`, `tags` | `websites` |
 | `waf-managed` | WAFv2 ACL with AWS managed rules, geo rules, rate rules and redacted logging | `scope`, `count_mode`, `rate_limit_*`, `geo_*` | app-tier |
 
 Check consumers before changing a lib module:

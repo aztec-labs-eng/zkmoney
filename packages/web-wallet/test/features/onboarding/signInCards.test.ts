@@ -1,7 +1,9 @@
 // @vitest-environment node
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
-import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
+import { noPrf } from "@obsidion/passkey-web"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
@@ -35,7 +37,7 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
 }
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 const classify = (e: unknown, kind: SignInKind = "enter") =>
@@ -45,9 +47,9 @@ const unsupported = () =>
   new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
 
 describe("a Windows sign-in refused for want of key material", () => {
-  const noPrf = (attachment?: string) => {
-    const e = new NoPrfError()
-    return attachment ? Object.assign(e, { observed: { credentialId: "id", attachment } }) : e
+  const refused = (attachment?: string) => {
+    const e = noPrf()
+    return attachment ? new WalletError(e.code, e.detail, { data: { ...e.data, attachment } }) : e
   }
   const install = (value: unknown) =>
     Object.defineProperty(navigator, "credentials", { value, configurable: true })
@@ -63,8 +65,8 @@ describe("a Windows sign-in refused for want of key material", () => {
   ] as const)("where this computer answered, %s", (_l, create, advice) => {
     asBrowser(UA.windows)
     install({ create: create() })
-    expect(classify(noPrf("platform")).refusal).toMatchObject({
-      name: "NoPrfError",
+    expect(classify(refused("platform")).refusal).toMatchObject({
+      code: "passkey.noPrf",
       extensionAdvice: advice,
     })
   })
@@ -72,19 +74,19 @@ describe("a Windows sign-in refused for want of key material", () => {
   it("gets no advice when another device answered, when nothing says what answered, or for another refusal", () => {
     asBrowser(UA.windows)
     install({ get: async () => null })
-    expect(classify(noPrf("cross-platform")).refusal?.extensionAdvice).toBeUndefined()
-    expect(classify(noPrf()).refusal?.extensionAdvice).toBeUndefined()
-    const bound = Object.assign(new DeviceBoundPasskeyError(), {
-      observed: { credentialId: "id", attachment: "platform" },
+    expect(classify(refused("cross-platform")).refusal?.extensionAdvice).toBeUndefined()
+    expect(classify(refused()).refusal?.extensionAdvice).toBeUndefined()
+    const bound = new WalletError("passkey.deviceBound", undefined, {
+      data: { attachment: "platform" },
     })
-    expect(classify(bound).refusal).toMatchObject({ name: "DeviceBoundPasskeyError" })
+    expect(classify(bound).refusal).toMatchObject({ code: "passkey.deviceBound" })
     expect(classify(bound).refusal?.extensionAdvice).toBeUndefined()
   })
 
   it("gets no advice on Linux, which has no Windows passkey window", () => {
     asBrowser(UA.linux)
     install({ get: async () => null })
-    expect(classify(noPrf("platform")).refusal?.extensionAdvice).toBeUndefined()
+    expect(classify(refused("platform")).refusal?.extensionAdvice).toBeUndefined()
   })
 })
 
@@ -171,7 +173,7 @@ describe("an app's built-in browser", () => {
     const failed = classify(new Error("boom"))
     expect(failed).toMatchObject({
       reported: true,
-      refusal: { name: "error", message: copy.network },
+      refusal: { name: "error", words: copy.network },
     })
   })
 })

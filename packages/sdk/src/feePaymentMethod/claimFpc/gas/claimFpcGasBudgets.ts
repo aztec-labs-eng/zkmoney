@@ -22,6 +22,7 @@ import {
   firstDepositTxGas,
   giftVoucherEffects,
   linkAnnounceEffects,
+  noticeboardPostEffects,
   mergeEffects,
   operationAvmExecutionGas,
   operationBroadcastMarginal,
@@ -156,6 +157,14 @@ export function deriveClaimFpcGasBudgets(
     privateSideEffectGas(linkAnnounceEffects()),
     gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
   )
+  // Measured at the contract's MAX_POSTS, the most posts one call takes, behind the registration
+  // gate, which costs nothing.
+  const postRow = "subscribe[registration,noticeboard.post]"
+  assertModelExact(
+    "noticeboard.post",
+    privateSideEffectGas(mergeEffects(noticeboardPostEffects(8), registrationGateEffects())),
+    gasSub(measuredTx(postRow), base, "noticeboard.post"),
+  )
   // The broadcast's execution gas, read off the lone broadcast, has to reproduce the first
   // deposit, which is the check that the public-call pricing is right.
   const bareOperation = measuredTx(`sponsor[${RELEASE}]`)
@@ -172,17 +181,20 @@ export function deriveClaimFpcGasBudgets(
   const mGift = worstGiftVoucherMarginal()
   const mSipaNotify = publicSideEffectGas(sipaNotifyEffects())
   const mLinkAnnounce = publicSideEffectGas(linkAnnounceEffects())
-  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
+  // A post emits only logs, which cost the same in a tx with public calls, so the measured full
+  // post holds in any batch.
+  const mNoticeboardPost = gasSub(measuredTx(postRow), base, "noticeboard.post")
+  // What an L1 operation adds to a batch that already broadcasts one: the pair less the lone one.
+  const pairOperation = measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]")
+  const operationDa = gasSub(pairOperation, bareOperation, "a second L1 operation").daGas
+  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base, operationDa)
   const mL1Operation4k = operationBroadcastMarginal(
     measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
     1,
     base,
+    operationDa,
   )
-  const mL1OperationPair = operationBroadcastMarginal(
-    measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]"),
-    2,
-    base,
-  )
+  const mL1OperationPair = operationBroadcastMarginal(pairOperation, 2, base, operationDa)
   const mPublishDa = worstPublishDaMarginal()
   const mTransfer = worstTransferMarginal()
   const mWithdraw = worstWithdrawMarginal(MAX_WITHDRAWAL_RECOVERY_CHUNKS)
@@ -252,6 +264,7 @@ export function deriveClaimFpcGasBudgets(
     mGift,
     mSipaNotify,
     mLinkAnnounce,
+    mNoticeboardPost,
     mL1Operation,
     mL1Operation4k,
     mL1OperationPair,

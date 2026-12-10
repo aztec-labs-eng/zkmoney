@@ -40,10 +40,10 @@ const MAC: LaptopCreation = {
 }
 /** Picks as the ticket sheet hands them over, with the managers behind each. */
 const PICKS = {
-  macComputer: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
+  macComputer: { choice: "computer", supported: ["Apple Passwords", "Google Password Manager"] },
   phone: {
     choice: "phone",
-    supported: ["iCloud Keychain", "Google Password Manager", "1Password"],
+    supported: ["Apple Passwords", "Google Password Manager", "1Password"],
   },
   key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },
@@ -289,7 +289,7 @@ describe("the ceremony gate a screen builds", () => {
         withdrawn: [],
       })
       await mount("laptop")
-      const { state } = await heldFor({ choice: "computer", supported: ["iCloud Keychain"] })
+      const { state } = await heldFor({ choice: "computer", supported: ["Apple Passwords"] })
       expect(state.openOn).toBe(openOn)
       await act(async () => handle.cancel())
     },
@@ -371,7 +371,7 @@ describe("the ceremony gate a screen builds", () => {
           (e) => (error = e),
         ),
       )
-      expect(error).toMatchObject({ name: "PhoneUnreachableError" })
+      expect(error).toMatchObject({ code: "passkey.phoneUnreachable" })
       expect(result).toBeUndefined()
     }
   })

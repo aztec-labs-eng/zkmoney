@@ -30,7 +30,7 @@ export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- 
 export test_cmds_file=/tmp/test_cmds
 # The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
-# On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
+# On CI the guard stands in front of the toolchain: CI compiles no Noir (internal-docs/conventions/pinned-contracts.md).
 if [ "${CI:-0}" -eq 1 ]; then
   export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
   "$root/.github/scripts/install-noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR"
@@ -263,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -314,7 +316,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-faucet)
+app_dirs=(packages/auth-web packages/docs packages/marketing-web)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"

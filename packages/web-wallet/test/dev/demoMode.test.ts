@@ -25,6 +25,7 @@ import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { closeSession } from "../../src/session/currentSession"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { closeTestSession } from "../support/page"
+import { testErrors } from "../support/errors"
 const pace = createPace()
 
 // Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
@@ -87,7 +88,7 @@ async function bootConfig() {
 async function seed(scenario: string, now?: () => number): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const page = await seedDemo(scenario as never, boot, demo, { now })
+  const page = await seedDemo(scenario as never, boot, demo, testErrors(), { now })
   if (page) pages.push((seeded = page))
   return page !== null
 }
@@ -463,9 +464,17 @@ describe("recovery scenario", () => {
   })
 
   it("routes recovery through the injected wallet rather than the desktop bridge", async () => {
-    await seed("recovery")
-    const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
-    expect(isDesktopL1SubmitActive()).toBe(false)
+    const bridged = globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }
+    delete window.ethereum
+    bridged.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/l1-submit" }
+    try {
+      const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
+      expect(isDesktopL1SubmitActive()).toBe(true)
+      await seed("recovery")
+      expect(isDesktopL1SubmitActive()).toBe(false)
+    } finally {
+      delete bridged.__ZKMONEY_DESKTOP_BRIDGE__
+    }
   })
 })
 
@@ -499,8 +508,9 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
-    // Settled requests (fulfilled + declined), which the pending filter drops from the list.
-    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(2)
+    // Settled requests (fulfilled, declined, a paid split share and a link its payer paid another
+    // way), which the pending filter drops from the list.
+    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(4)
     // The announce carries the token trio and the network with every row, so no row lacks them.
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
@@ -682,7 +692,8 @@ describe("activity scenario", () => {
     const records = (await withdrawalStore()).list.get().records
 
     // wdraw_demo_7 alone: proven on L2, past the delay threshold, nothing submitted for it.
-    expect(records.filter((r) => canSelfFinalizeWithdrawal(r)).map((r) => r.localId)).toEqual([
+    const now = Date.now()
+    expect(records.filter((r) => canSelfFinalizeWithdrawal(r, now)).map((r) => r.localId)).toEqual([
       "wdraw_demo_7",
     ])
     // Check-again-only carriers: wdraw_demo_3's L2 leg is still unfinished, wdraw_demo_8 already
@@ -690,7 +701,7 @@ describe("activity scenario", () => {
     expect(
       new Set(
         records
-          .filter((r) => isWithdrawalDelayed(r) && !canSelfFinalizeWithdrawal(r))
+          .filter((r) => isWithdrawalDelayed(r, now) && !canSelfFinalizeWithdrawal(r, now))
           .map((r) => r.localId),
       ),
     ).toEqual(new Set(["wdraw_demo_3", "wdraw_demo_8"]))
@@ -993,11 +1004,6 @@ describe("fake L1", () => {
     })
     expect((await code.json()).result).toBe("0x")
   })
-
-  it("passes every other request through to the real fetch", async () => {
-    await seed("fresh")
-    await expect(fetch("http://demo.invalid/elsewhere")).rejects.toThrow()
-  })
 })
 
 /**
@@ -1103,7 +1109,7 @@ describe("withdrawal self-finalize", () => {
     expect(patched.phase).toBe("finalizing_l1")
     // The affordance withdraws the moment the finalization is in flight.
     const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
-    expect(canSelfFinalizeWithdrawal(patched)).toBe(false)
+    expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
 })
 

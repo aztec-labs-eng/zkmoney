@@ -53,6 +53,7 @@ describe("targetEligibility", () => {
   it("is checking until the bucket has a state", () => {
     const store = createPortalCapacityStore(KEY, {
       read: async () => snapshot(0n),
+      now: () => Date.now(),
       query: testQuery(),
     })
     expect(targetEligibility(capacity({}), known(1n), Date.now())).toEqual({ kind: "checking" })
@@ -64,10 +65,10 @@ describe("targetEligibility", () => {
   it("evaluates the amount against the bucket's state", async () => {
     const store = createPortalCapacityStore(KEY, {
       read: async () => snapshot(500n * 10n ** 18n),
+      now: () => Date.now(),
       query: testQuery(),
     })
-    await store.refresh()
-    const target = capacity({ store, state: store.getState() })
+    const target = capacity({ store, state: await store.refreshForSubmit() })
 
     expect(targetEligibility(target, known(10n), Date.now()).kind).toBe("fits")
     expect(targetEligibility(target, known(2_000n), Date.now()).kind).toBe("exceeds-available")

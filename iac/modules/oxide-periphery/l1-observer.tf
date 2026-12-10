@@ -35,6 +35,7 @@ module "l1_observer" {
   aztec_node_api_key_secret_arn = aws_secretsmanager_secret.shared["AZTEC_NODE_API_KEY"].arn
   check_failure_minutes         = 30
   check_failure_count           = 2
+  permissions_boundary_arn      = var.permissions_boundary_arn
 }
 
 locals {
@@ -58,5 +59,4 @@ module "observer" {
   image                     = var.l1_observer == null ? null : "${aws_ecr_repository.l1_observer.repository_url}@${var.l1_observer.image_digest}"
   handles                   = local.l1_observer_handles
   otel_metrics_endpoint_url = module.otel_collector.metrics_endpoint_url
-  schedule_enabled          = var.l1_observer_schedule_enabled
 }

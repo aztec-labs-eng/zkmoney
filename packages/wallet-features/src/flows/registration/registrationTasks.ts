@@ -4,12 +4,18 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import { erc20Abi, TransactionReceiptNotFoundError, type Address, type PublicClient } from "viem"
 import {
   currentRegistration,
+  derived,
+  isNativeEth,
   isRegistrationEscalated,
+  L1_RECEIPT_POLL_MS,
   loadRecords,
+  registrationPayment,
   selectPendingEntry,
   selectSipaDeposit,
+  submissionGone,
   task,
   valueOf,
   within,
@@ -24,6 +30,7 @@ import {
   type Session,
   type SipaDeposit,
   type SipaDeposits,
+  type SubmittedTx,
   type Task,
   type TransferScanDeps,
   type WalletIdentity,
@@ -172,6 +179,81 @@ export function registrationRefunds(own: {
         loadRecords(own.sipaDeposits.view),
       ]).then(([records]) => Promise.all(records.map((r) => own.recovery.reconcile(r))))
       await within(reconciled, "registrationRefunds", { signal })
+    },
+  })
+}
+
+/** A funding transfer the record saved and still checks: not yet funded, swept or refunded. */
+const savedFunding = (record: PendingRegistrationRecord) =>
+  registrationPayment(record.sipaAddress, record, { status: "none" }) === "check"
+
+type SavedFundingClient = Pick<
+  PublicClient,
+  "getTransaction" | "getTransactionCount" | "getTransactionReceipt" | "getBalance" | "readContract"
+>
+
+/** What the registration address holds of its deposit token on L1, read now. */
+const heldOnL1 = (client: SavedFundingClient, record: PendingRegistrationRecord) => {
+  const address = record.sipaAddress as Address
+  if (isNativeEth(record.depositToken)) return client.getBalance({ address })
+  return client.readContract({
+    address: record.depositToken as Address,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [address],
+  })
+}
+
+/**
+ * Clears each funding transfer an earlier build saved once the chain shows it never lands (replaced,
+ * dropped or reverted) and the address holds nothing, or once it or a replacement landed and the
+ * rail sees funds at the address, so a short one asks for the rest. A sped-up transfer leaves the
+ * saved hash with no receipt, so funds at the address on L1 keep it until the rail reads them, or
+ * Home would ask to pay again. That build's pay block saved the hash and dropped its send hold
+ * before the receipt, so Home's sheet holds new funding while one is saved. It reads L1 only while
+ * one is. The rail's balance carries no block: an address that already held funds releases on the
+ * receipt, so until the rail reads the transfer the sheet may ask for more than is left.
+ */
+export function registrationSavedFunding(own: {
+  registrations: Pick<RegistrationStore, "view" | "apply">
+  sipaDeposits: Pick<SipaDeposits, "view">
+  l1Client(): SavedFundingClient
+  now(): number
+}): Task {
+  const { registrations } = own
+  const settle = async (record: PendingRegistrationRecord, tx: SubmittedTx) => {
+    const client = own.l1Client()
+    const learned = (known: SubmittedTx) =>
+      registrations.apply(record.sipaAddress, { type: "fundingSubmitted", tx: known })
+    const failed = { type: "submissionFailed", txHash: tx.txHash } as const
+    const landedOnceSeen = async () => {
+      const deposit = selectSipaDeposit(own.sipaDeposits.view.get(), record.sipaAddress)
+      if (BigInt(deposit?.heldBalance ?? 0) > 0n)
+        await registrations.apply(record.sipaAddress, { type: "fundingLanded", txHash: tx.txHash })
+    }
+    if (await submissionGone(client, tx, learned, own.now())) {
+      if ((await heldOnL1(client, record)) > 0n) return void (await landedOnceSeen())
+      return void (await registrations.apply(record.sipaAddress, failed))
+    }
+    const receipt = await client.getTransactionReceipt({ hash: tx.txHash }).catch((e: unknown) => {
+      if (e instanceof TransactionReceiptNotFoundError) return undefined
+      throw e
+    })
+    if (!receipt) return
+    if (receipt.status !== "success")
+      return void (await registrations.apply(record.sipaAddress, failed))
+    await landedOnceSeen()
+  }
+  return task("registrationSavedFunding", {
+    needs: {},
+    when: derived([registrations.view], ({ records }) => records.some(savedFunding)),
+    every: L1_RECEIPT_POLL_MS,
+    whenHidden: "pause",
+    backoff: { baseMs: L1_RECEIPT_POLL_MS, maxMs: 300_000 },
+    async run({ signal }) {
+      const saved = registrations.view.get().records.filter(savedFunding)
+      const settled = Promise.all(saved.map((r) => settle(r, r.submittedFunding!)))
+      await within(settled, "registrationSavedFunding", { signal })
     },
   })
 }

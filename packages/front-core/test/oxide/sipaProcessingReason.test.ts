@@ -190,7 +190,6 @@ describe("sipaProcessingReason", () => {
       status: "unavailable",
       key: KEY,
       error: new Error("rpc"),
-      failedAt: T,
     }
     expect(reason(failed, known(E18))).toEqual({ kind: "unavailable", cause: "capacity-unread" })
     const unsupported: PortalCapacityState = {

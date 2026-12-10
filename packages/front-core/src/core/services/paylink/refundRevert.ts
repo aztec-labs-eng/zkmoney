@@ -1,10 +1,9 @@
 // A claim, refund and cancel spend the same nullifier, so a refund of a link another device claimed
-// or refunded before the sweep saw it reverts with a nullifier-already-spent error. Map only that
-// revert to a friendly message; fee and network errors fall through to generic handling.
+// or refunded before the sweep saw it reverts with a nullifier-already-spent error. Match only that
+// revert, which shows as `paylink.alreadySpent`; fee and network errors fall through to generic
+// handling.
 
 import { WalletError } from "../../../engine/errors"
-
-export const PAYLINK_ALREADY_SPENT_MESSAGE = "This paylink has already been claimed or refunded."
 
 const ALREADY_SPENT_PATTERNS = [
   "existing nullifier",

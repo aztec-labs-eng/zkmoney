@@ -103,7 +103,7 @@ describe("activity: rows by hash", () => {
     expect(await transfers.backfillMemo("0xpay", "again")).toBe(false)
   })
 
-  it("upgrades a scanned receive to a payout in place, and keeps a scanned send", async () => {
+  it("upgrades a scanned receive to a payout in place, keeps a scanned send, and files a later transfer only beside a transfer", async () => {
     const transfers = open()
     await transfers.record(scanned({ action: "send", txHash: "0x01" }))
     await transfers.record(scanned({ txHash: "0x02" }))
@@ -123,6 +123,10 @@ describe("activity: rows by hash", () => {
     expect((await transfers.record(payout("0x01"), replaces)).inserted).toBe(false)
     const rows = await transfers.all()
     expect(rows.map((r) => r.action).sort()).toEqual([PaylinkActionEnum.CLAIM, "send"])
+    // A claim row stands for every transfer its transaction carries.
+    expect((await transfers.record(payout("0x02"), { ...replaces, event: 1 })).inserted).toBe(false)
+    expect((await transfers.record(scanned({ txHash: "0x01" }), { event: 1 })).inserted).toBe(true)
+    expect(await ids(transfers)).toEqual(["0x01", "0x01:1", "0x02"])
   })
 })
 
@@ -185,6 +189,47 @@ describe("activity: indexes", () => {
   })
 })
 
+describe("activity: a tag that never belonged to its address", () => {
+  const send = (txHash: string, to: string) =>
+    ({ ...scanned({ txHash }), action: "send", to, toTag: "alice" } as OnNetwork<TokenTransaction>)
+
+  it("names the tag's transfers with that address by address, and keeps every other row", async () => {
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xBAD" }))
+    await transfers.record(scanned({ txHash: "0x02", from: "alice", senderL2Address: "0xA1" }))
+    await transfers.record(scanned({ txHash: "0x03", from: "carol", senderL2Address: "0xbad" }))
+    await transfers.record(send("0x04", "0xbad"))
+    await transfers.record(send("0x05", "0xA1"))
+    const later = scanned({ txHash: "0x01", from: "alice", senderL2Address: "0xbad" })
+    await transfers.record(later, { event: 1 })
+    expect(await transfers.untag("alice", "0xbad")).toBe(3)
+    const row = async (id: string) => (await transfers.get(id)) as TokenTransaction
+    expect((await row("0x01")).from).toBe("0xBAD")
+    expect((await row("0x01:1")).from).toBe("0xbad")
+    expect((await row("0x02")).from).toBe("alice")
+    expect((await row("0x03")).from).toBe("carol")
+    expect(await row("0x04")).not.toHaveProperty("toTag")
+    expect((await row("0x05")).toTag).toBe("alice")
+    const peer = async (value: string) =>
+      (await loadRecords(transfers.where("peer", value))).map((r) => r.id).sort()
+    expect(await peer("alice")).toEqual(["0x02", "0x05"])
+    expect(await transfers.untag("alice", "0xbad")).toBe(0)
+  })
+
+  it("commits with the write it joins, and not without it", async () => {
+    const db = openDatabase(memoryBackend())
+    const transfers = createTransfers({ db, now: () => 0 })
+    await transfers.record(send("0x04", "0xbad"))
+    await expect(
+      db.write(async (w) => {
+        await transfers.untag("alice", "0xbad", w)
+        throw new Error("the rest of the write failed")
+      }),
+    ).rejects.toThrow()
+    expect(((await transfers.get("0x04")) as TokenTransaction).toTag).toBe("alice")
+  })
+})
+
 describe("activity: pages", () => {
   it("reads one more page at a time, and keeps the last shown while the next loads", async () => {
     const transfers = open()
@@ -203,6 +248,24 @@ describe("activity: pages", () => {
     expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4, 3, 2, 1])
     expect(seen.slice(seen.indexOf(2))).not.toContain(0)
     stop()
+  })
+
+  it("follows its page only while subscribed, and reads it afresh on the next subscribe", async () => {
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x1", timestamp: 1 }))
+    const pages = transferPages(transfers, 2)
+    const timestamps = () => pages.rows.get().records.map((r) => r.timestamp)
+    const stop = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([1])
+    stop()
+    await transfers.record(scanned({ txHash: "0x2", timestamp: 2 }))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([1])
+    const again = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([2, 1])
+    again()
   })
 })
 
@@ -404,6 +467,17 @@ describe("activity: migration", () => {
     expect(await transfers.importHistoricRows(legacy)).toBe(1)
     expect(await transfers.importHistoricRows(legacy)).toBe(0)
     expect((await transfers.byHash("0xd"))?.status).toBe("success")
+  })
+
+  it.each([
+    ["0xe", "0xe:1"],
+    ["0xe:1", "0xe"],
+  ])("adds each transfer of a retired rollup's transaction once, %s first", async (...order) => {
+    const transfers = open()
+    const rows = order.map((id) => ({ ...scanned({ txHash: "0xE" }), id }))
+    expect(await transfers.importHistoricRows(rows)).toBe(2)
+    expect(await transfers.importHistoricRows(rows)).toBe(0)
+    expect(await ids(transfers)).toEqual(["0xe", "0xe:1"])
   })
 
   it("moves a saved row's link out on open, and a retired rollup's on import", async () => {

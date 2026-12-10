@@ -45,4 +45,11 @@ describe("the account's passkeys on Home", () => {
     expect(passkeys.backup?.securityKey).toBe(true)
     expect(passkeys.staleFor).toBe(staleFor)
   })
+
+  it("list the sign-up passkey first when the backup signed in", () => {
+    const signedIn = { ...device(undefined), credentialId: "AQ" } as DeviceState
+    const { root, backup } = selectAccountPasskeys(signedIn, RP, "kept")
+    expect(root?.securityKey).toBe(false)
+    expect(backup?.securityKey).toBe(true)
+  })
 })

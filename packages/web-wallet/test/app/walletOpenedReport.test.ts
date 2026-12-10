@@ -20,10 +20,12 @@ const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys
 /** The page's demo switch, which the demo case turns on. */
 const demo = { on: false }
 const pageDemo = { active: () => demo.on }
-const analytics = createAnalytics(captureLanding(), pageDemo)
+const analytics = createAnalytics(captureLanding(Date.now()), pageDemo)
+const { testErrors } = await import("../support/errors")
 const { telemetry } = (await import("../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
+  testErrors().report,
 )
 const ends: (() => void)[] = []
 beforeEach(() => {

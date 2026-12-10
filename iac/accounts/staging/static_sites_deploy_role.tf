@@ -12,19 +12,35 @@ module "static_sites" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = ["arn:aws:s3:::obsidion-staging-auth-web"]
+        Effect = "Allow"
+        Action = ["s3:ListBucket"]
+        Resource = [
+          "arn:aws:s3:::staging-zk-money-apex-site",
+          "arn:aws:s3:::obsidion-staging-desktop-download-web",
+        ]
       },
       {
-        Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:DeleteObject"]
-        Resource = ["arn:aws:s3:::obsidion-staging-auth-web/*"]
+        Effect = "Allow"
+        Action = ["s3:PutObject"]
+        Resource = [
+          "arn:aws:s3:::staging-zk-money-apex-site/*",
+          "arn:aws:s3:::obsidion-staging-desktop-download-web/*",
+        ]
       },
       {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameter"]
-        Resource = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/facts/static-sites/*"]
+        Effect = "Allow"
+        Action = ["s3:DeleteObject"]
+        Resource = [
+          "arn:aws:s3:::obsidion-staging-desktop-download-web/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["ssm:GetParameter"]
+        Resource = [
+          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/facts/static-sites/*",
+          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/facts/apex/*",
+        ]
       },
       {
         Effect   = "Allow"

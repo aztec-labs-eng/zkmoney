@@ -2,7 +2,7 @@
 # AdministratorAccess like the app deploy role: the pipeline also applies the periphery Terraform root.
 module "oxide_periphery_deploy" {
   source   = "../../modules/lib/github-oidc-role"
-  for_each = toset(["dev", "devnext"])
+  for_each = toset(["dev", "devnext", "zkpassport"])
 
   env              = "oxide-periphery-${each.key}"
   role_name        = "github-actions-oxide-periphery-${each.key}"

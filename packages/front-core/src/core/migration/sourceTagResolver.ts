@@ -2,6 +2,7 @@
  * Checks a tag a source rollup's transfer claims for its counterparty. The account's record now names
  * the rollup it moved to, so the address it held on the source is read as of the source portal's freeze.
  */
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readPortalFreezeBlock } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
@@ -36,12 +37,14 @@ export function sourceTagResolver(
       snapshot ??= deploymentScanRange(client, tuple, head)
         .then((range) => readPortalFreezeBlock(client, tuple.portal as Address, range))
         .then((frozenAt) => frozenAt ?? head)
-      run = snapshot
-        .then((block) => resolver.resolveTagAt(tag, rollupVersion, block))
-        .catch((error) => {
-          console.warn(`[migration] tag check failed for ${tag}; keeping the address:`, error)
-          return null
-        })
+      run = bestEffort(
+        "contact.unavailable",
+        snapshot
+          .then((block) => resolver.resolveTagAt(tag, rollupVersion, block))
+          .catch((error: unknown) => {
+            throw new WalletError("contact.unavailable", tag, { cause: error })
+          }),
+      ).then((address) => address ?? null)
       resolved.set(tag, run)
     }
     return run

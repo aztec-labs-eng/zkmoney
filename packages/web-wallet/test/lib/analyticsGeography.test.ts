@@ -14,7 +14,7 @@ const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 /** The page's demo switch, which the demo case turns on. */
 const demo = { on: false }
-const analytics = createAnalytics(captureLanding(), { active: () => demo.on })
+const analytics = createAnalytics(captureLanding(Date.now()), { active: () => demo.on })
 
 const proxySource = readFileSync(
   join(__dirname, "../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs"),

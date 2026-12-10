@@ -19,6 +19,24 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-registration-restore",
+    "runner": "playwright",
+    "path": "onboarding/registration-restore.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-registration-entry",
+    "runner": "playwright",
+    "path": "onboarding/registration-entry.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-registration-restart",
+    "runner": "playwright",
+    "path": "onboarding/registration-restart.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",

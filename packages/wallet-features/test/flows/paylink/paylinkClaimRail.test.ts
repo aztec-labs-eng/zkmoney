@@ -5,6 +5,8 @@
  * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
+import { registrationPendingError } from "@obsidion/front-core/headless"
 import { claimRail as railOf } from "../../../src/flows/paylink/sponsoredPaylink"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
@@ -23,7 +25,7 @@ const deps = {
   session: { page: { sponsors: { rail: claimSponsorRail, context: claimSponsorContext } } },
 } as never
 const params = {} as never
-const noRegisteredRail = new Error("not subscribed on the registered rail")
+const noRegisteredRail = registrationPendingError({ pending: "message" })
 const unreadable = new Error("PXE is busy")
 
 describe("claimRail — an ordinary claim", () => {
@@ -47,6 +49,24 @@ describe("claimRail — an ordinary claim", () => {
     const failure = await claimRail(deps, params, false).catch((err: unknown) => err)
     expect(failure).toMatchObject({ code: "paylink.voucherUnread" })
     expect((failure as Error).cause).toBe(unreadable)
+  })
+
+  it("fails with the rail read's own error and never reads the voucher", async () => {
+    const offline = new Error("fetch failed")
+    const voucherUses = vi.fn(async () => 1)
+    claimSponsorContext.mockRejectedValueOnce(offline)
+    await expect(railOf(deps, params, false, voucherUses)).rejects.toBe(offline)
+    expect(claimSponsorRail).not.toHaveBeenCalled()
+    expect(voucherUses).not.toHaveBeenCalled()
+  })
+
+  it("fails with a coded rail error other than a pending registration and never reads the voucher", async () => {
+    const timedOut = new WalletError("timeout", "rail read")
+    const voucherUses = vi.fn(async () => 1)
+    claimSponsorContext.mockRejectedValueOnce(timedOut)
+    await expect(railOf(deps, params, false, voucherUses)).rejects.toBe(timedOut)
+    expect(claimSponsorRail).not.toHaveBeenCalled()
+    expect(voucherUses).not.toHaveBeenCalled()
   })
 
   it("treats a voucher rail that cannot be resolved as an unreadable voucher", async () => {
