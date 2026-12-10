@@ -763,6 +763,6 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       additionalScopes: [user.getAddress()],
       fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
     })
-    expect((await service.observe(controller.getSnapshot()!)).recurringSponsorship).toBe(true)
+    expect(await service.observeSubmitted(controller.getSnapshot()!)).toEqual({ kind: "complete" })
   })
 })
