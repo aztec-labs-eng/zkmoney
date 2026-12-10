@@ -5,6 +5,7 @@ import {
   DropdownMenuPopup,
   Host,
   RNHostView,
+  SelectableDropdownMenuItem,
   Text,
   useMaterialColors,
 } from "@expo/ui/jetpack-compose"
@@ -15,6 +16,7 @@ import { pressable } from "./pressable"
 
 /**
  * The menu on Android: Material's dropdown menu under its button. Back and a tap outside close it.
+ * A choice's current action has Material's selected row.
  */
 export function Menu({ label, actions, children }: MenuProps) {
   const { error } = useMaterialColors()
@@ -41,21 +43,46 @@ export function Menu({ label, actions, children }: MenuProps) {
           properties={{ clippingEnabled: false }}
         >
           <DropdownMenuGroup>
-            {actions.map((action, index) => (
-              <DropdownMenuItem
-                key={action.label}
-                shape={{ index, count: actions.length }}
-                elementColors={action.destructive ? { textColor: error } : undefined}
-                onClick={() => {
-                  setOpen(false)
-                  action.onPress()
-                }}
-              >
-                <DropdownMenuItem.Text>
-                  <Text>{action.label}</Text>
-                </DropdownMenuItem.Text>
-              </DropdownMenuItem>
-            ))}
+            {actions.map((action, index) => {
+              const shape = { index, count: actions.length }
+              const onClick = () => {
+                setOpen(false)
+                if (!action.selected) action.onPress()
+              }
+              return action.selected === undefined ? (
+                <DropdownMenuItem
+                  key={index}
+                  shape={shape}
+                  elementColors={action.destructive ? { textColor: error } : undefined}
+                  onClick={onClick}
+                >
+                  <DropdownMenuItem.Text>
+                    <Text>{action.label}</Text>
+                  </DropdownMenuItem.Text>
+                  {action.detail !== undefined && (
+                    <DropdownMenuItem.SupportingText>
+                      <Text>{action.detail}</Text>
+                    </DropdownMenuItem.SupportingText>
+                  )}
+                </DropdownMenuItem>
+              ) : (
+                <SelectableDropdownMenuItem
+                  key={index}
+                  shapes={shape}
+                  selected={action.selected}
+                  onClick={onClick}
+                >
+                  <SelectableDropdownMenuItem.Text>
+                    <Text>{action.label}</Text>
+                  </SelectableDropdownMenuItem.Text>
+                  {action.detail !== undefined && (
+                    <SelectableDropdownMenuItem.SupportingText>
+                      <Text>{action.detail}</Text>
+                    </SelectableDropdownMenuItem.SupportingText>
+                  )}
+                </SelectableDropdownMenuItem>
+              )
+            })}
           </DropdownMenuGroup>
         </DropdownMenuPopup>
       </Box>

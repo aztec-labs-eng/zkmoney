@@ -35,6 +35,8 @@ import {
   doneRows,
   doneWords,
   feeNote,
+  heldFigure,
+  maxOffered,
   maxText,
   moveAsk,
   moveFailure,
@@ -49,6 +51,7 @@ import {
   reviewProblems,
   reviewRows,
   shownQuote,
+  sourceQuote,
   vaultChoices,
   type MoveDirection,
   type MoveForm,
@@ -273,8 +276,11 @@ export function SavingsMoveSheet({
   }
   const [problem] = quote?.problems ?? []
   const head = amountHead(direction, shown, lines)
-  const available = availableText(direction, shown)
-  const max = maxText(shown)
+  // What the source holds stays in view while a change of vault is priced: only the price waits.
+  const source = sourceQuote(direction, holding, quote, quoted.last)
+  const held = heldFigure(direction, holding, source, lines)
+  const available = availableText(direction, held)
+  const max = maxText(source)
   const note = feeNote(direction, form.max)
   return (
     <Sheet onClose={onClose}>
@@ -293,7 +299,9 @@ export function SavingsMoveSheet({
             : undefined,
         }}
         action={
-          max ? { label: copy.max, onPress: () => setForm({ amount: max, max: true }) } : undefined
+          maxOffered(source, held)
+            ? { label: copy.max, onPress: () => setForm({ amount: max ?? form.amount, max: true }) }
+            : undefined
         }
         limit={
           closed

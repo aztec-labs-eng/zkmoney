@@ -27,7 +27,7 @@ import {
 } from "react-native"
 import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
-import { SheetEnd, SheetScroll, useScrollToEnd } from "./sheetScroll"
+import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
@@ -52,10 +52,9 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
  * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
  * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
- * button is, as the keyboard comes up, and its head's back stays at its top. What it holds can
- * scroll it to its end with `useSheetEnd`. With `onClose`, a swipe down, a tap on the dimmed page
- * and VoiceOver's escape close it. Show it inside `Sheet.Presence`, which keeps it on screen until
- * iOS has dismissed it.
+ * button is, as the keyboard comes up, and its head's back stays at its top. With `onClose`, a swipe
+ * down, a tap on the dimmed page and VoiceOver's escape close it. Show it inside `Sheet.Presence`,
+ * which keeps it on screen until iOS has dismissed it.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
@@ -69,7 +68,6 @@ export function Sheet({ children, onClose }: SheetProps) {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
     return () => shown.remove()
   }, [])
-  const toEnd = useScrollToEnd(scroll)
   const presence = useContext(PresenceContext)
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
@@ -109,9 +107,7 @@ export function Sheet({ children, onClose }: SheetProps) {
               scrollEventThrottle={16}
               contentContainerStyle={styles.body}
             >
-              <SheetEnd.Provider value={toEnd}>
-                <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
-              </SheetEnd.Provider>
+              <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
             </Animated.ScrollView>
           </RNHostView>
         </Group>

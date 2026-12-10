@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-native"
 import { action } from "storybook/actions"
 import { Avatar } from "./Avatar"
 import { Menu } from "./Menu"
+import { TextButton } from "./TextButton"
 
 const meta = {
   title: "Rows & Lists/Menu",
@@ -40,5 +41,26 @@ export const Demo: Story = {
         onPress: action("Leave the demo"),
       },
     ],
+  },
+}
+
+export const Choice: Story = {
+  args: {
+    label: "Change",
+    actions: [
+      {
+        label: "Sky Savings Rate",
+        detail: "3.8% a year",
+        selected: true,
+        onPress: action("Sky Savings Rate"),
+      },
+      {
+        label: "Steakhouse Prime on Morpho",
+        detail: "2.9% a year",
+        selected: false,
+        onPress: action("Steakhouse Prime on Morpho"),
+      },
+    ],
+    children: <TextButton label="Change" icon="chevron-down" />,
   },
 }

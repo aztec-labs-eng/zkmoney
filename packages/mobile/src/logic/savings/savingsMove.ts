@@ -77,6 +77,42 @@ export const shownQuote = (
   last: SavingsMoveQuote | undefined,
 ) => quote ?? (holding === undefined || last?.vault?.id === holding ? last : undefined)
 
+/**
+ * The quote whose source figures, `available` and `max`, hold for the move as picked: the page's
+ * reply to this ask, else its last while that read the same source. Moving in, the source is the
+ * Wallet, whatever the vault, so a change of vault keeps them; moving out, it is the vault picked.
+ * A reply the page turned the other way, as for a vault closed to money in, reads the other source.
+ */
+export function sourceQuote(
+  direction: MoveDirection,
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+  last: SavingsMoveQuote | undefined,
+) {
+  if (quote) return quote.direction === direction ? quote : undefined
+  if (last?.direction !== direction) return undefined
+  return direction === "in" || holding === undefined || last.vault?.id === holding
+    ? last
+    : undefined
+}
+
+/**
+ * What the source holds: the source quote's, else, moving out of a vault the page has not quoted
+ * yet, Savings' line for it, which the engine works out from the same shares as the quote's. A swap
+ * the web started out of that vault counts in the line until it lands, and in no quote.
+ */
+export const heldFigure = (
+  direction: MoveDirection,
+  holding: string | undefined,
+  source: SavingsMoveQuote | undefined,
+  lines: readonly EngineSavingsLine[] | undefined,
+) =>
+  source
+    ? source.available
+    : direction === "out" && holding !== undefined
+    ? lines?.find(({ id }) => id === holding)?.balance
+    : undefined
+
 /** A debit or a fee, rounded up to the cent, so it never reads as less than it is. */
 const debit = (figure: EngineDollars) => feeDollars(figure.atomic, figure.decimals)
 /** A credit, floored to the cent, so it never reads as more than lands. */
@@ -107,12 +143,19 @@ export function amountHead(
 }
 
 /** What the source holds, under the figure. */
-export const availableText = (direction: MoveDirection, quote: SavingsMoveQuote | undefined) =>
-  quote?.available && fill(copy.available[direction], { amount: credit(quote.available) })
+export const availableText = (direction: MoveDirection, held: EngineDollars | undefined) =>
+  held && fill(copy.available[direction], { amount: credit(held) })
 
 /** The figure MAX puts in the field, once the page says what MAX moves. */
 export const maxText = (quote: SavingsMoveQuote | undefined) =>
   quote?.max && maxAmount(quote.max.atomic, quote.max.decimals)
+
+/**
+ * Max is offered once the page says what it moves, and while a vault the page has not quoted yet
+ * holds money, whose figure comes with its quote.
+ */
+export const maxOffered = (source: SavingsMoveQuote | undefined, held: EngineDollars | undefined) =>
+  !!maxText(source) || (!source && !!held && BigInt(held.atomic) > 0n)
 
 /**
  * Where the network fee comes from, when it comes off what lands: on a move out, and on MAX in. A
