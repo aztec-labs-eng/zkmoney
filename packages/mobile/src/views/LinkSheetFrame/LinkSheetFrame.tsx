@@ -42,14 +42,18 @@ interface Props {
   children: ReactNode
 }
 
-/** A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its step. */
+/**
+ * A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its
+ * step. Only its close button closes it: a stray tap beside it while the link loads keeps it.
+ */
 export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Props) {
   return (
-    <Sheet onClose={onClose}>
+    <Sheet>
       <SheetHead
         title={title}
         subtitle={subtitle}
         mark={<Disc icon="link" size={size.optionMark} />}
+        onClose={onClose}
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
