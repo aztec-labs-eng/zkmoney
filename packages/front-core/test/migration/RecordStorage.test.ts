@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WalletError } from "@obsidion/core/errors"
-import { DeferredSetItemAdapter } from "../../__test-helpers__/DeferredSetItemAdapter"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
-import { RecordStorage } from "../../../src/core/services/bridge/RecordStorage"
-import { OldVersionWithdrawalStorage } from "../../../src/core/migration/OldVersionWithdrawalStorage"
+import { DeferredSetItemAdapter } from "../__test-helpers__/DeferredSetItemAdapter"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { RecordStorage } from "../../src/core/migration/RecordStorage"
+import { OldVersionWithdrawalStorage } from "../../src/core/migration/OldVersionWithdrawalStorage"
 
 type TRec = { id: string; value: number }
 

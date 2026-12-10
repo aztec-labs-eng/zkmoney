@@ -4,8 +4,8 @@
  */
 import type { Address, Hex, PublicClient } from "viem"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
-import { observeSipas } from "../../../oxide/sipaObservation"
-import { WalletError } from "../../../engine/errors"
+import { observeSipas } from "../../oxide/sipaObservation"
+import { WalletError } from "../../engine/errors"
 
 /** The minimum secret-bearing identity needed to find refundable value on L1. */
 export interface RefundableSipaSource {

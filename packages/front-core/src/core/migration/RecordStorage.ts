@@ -17,9 +17,9 @@
  * the `keyOf` function caller supplies.
  */
 
-import type { IStorageAdapter } from "../../storages/adapter"
-import { logger } from "../../../utils/logger"
-import { bestEffort, bestEffortSync, WalletError } from "../../../engine/errors"
+import type { IStorageAdapter } from "../storages/adapter"
+import { logger } from "../../utils/logger"
+import { bestEffort, bestEffortSync, WalletError } from "../../engine/errors"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter

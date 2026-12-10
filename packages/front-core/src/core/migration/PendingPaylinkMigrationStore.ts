@@ -5,10 +5,10 @@
  * `paylinks` stays the source of truth: every field here re-derives from it on reconcile.
  */
 
-import type { IStorageAdapter } from "../../storages/adapter"
-import type { PaylinkTransaction } from "../../../types/transactions"
-import { RecordStorage } from "../bridge/RecordStorage"
-import { WalletError } from "../../../engine/errors"
+import type { IStorageAdapter } from "../storages/adapter"
+import type { PaylinkTransaction } from "../../types/transactions"
+import { RecordStorage } from "./RecordStorage"
+import { WalletError } from "../../engine/errors"
 
 export type PendingPaylinkMigrationStatus = "waiting" | "claimable" | "resolved"
 
