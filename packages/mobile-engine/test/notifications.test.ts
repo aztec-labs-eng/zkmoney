@@ -222,12 +222,12 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("leaves out a contact's split share, which it lists as a request notice", async () => {
+  it("leaves out a contact's split share", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
     await Promise.all([notifications.ready, operations.ready])
-    const share = {
+    const share: PaymentRequest = {
       id: `0x${"12".repeat(32)}`,
       contactTag: "ada",
       amount: 10,
@@ -235,10 +235,10 @@ describe("openNotifications", () => {
       direction: "incoming",
       status: "pending",
       createdAt: NOW - 1_000,
-      amountAtomic: 10_000_000n,
+      amountAtomic: "10000000",
       tokenDecimals: 6,
       splitShare: true,
-    } as unknown as PaymentRequest
+    }
     const send: OperationRecord = {
       operationId: "send-3",
       flow: "send",
