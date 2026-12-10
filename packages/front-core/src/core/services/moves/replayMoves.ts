@@ -17,7 +17,7 @@ import {
   type ReplayedMove,
 } from "../../../engine/moves/moveTransition"
 import { loadRecords } from "../../../engine/store/persistentStore"
-import { derived, type ReadonlyStore } from "../../../engine/store/store"
+import { derived, memoryStore, type ReadonlyStore } from "../../../engine/store/store"
 import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import { logger } from "../../../utils/logger"
 import { task, within, type Task } from "../../../engine/runtime/runtime"
@@ -27,6 +27,7 @@ import { boundRails } from "./openMoves"
 import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
 import {
   railHoldings,
+  type BoundRail,
   type MoveBurn,
   type MovePorts,
   type MoveRoute,
@@ -313,14 +314,24 @@ function landedBurns(deps: {
   })
 }
 
+export interface MovesReplay {
+  task: Task
+  /**
+   * Whether a pass read every burn on each rail bound now, the landed burns of ended moves included.
+   * False until the first such pass, after a pass that met a burn the node has not indexed, and from
+   * a rail's binding or a landed burn's sighting until a pass reads it.
+   */
+  replayed: ReadonlyStore<boolean>
+}
+
 /**
  * Rebuilds the account's moves once per session, after the first balance and the deposits' replay.
  * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
  * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
  * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
- * waiting on it. A rail bound later, such as a vault the account is found to hold, replays again,
- * and so does a burn of a move ended failed or dropped that this device sees land, as an older
- * build's can, so the move is reopened without a reload.
+ * waiting on it, so only `replayed` says the moves are all in. A rail bound later, such as a vault
+ * the account is found to hold, replays again, and so does a burn of a move ended failed or dropped
+ * that this device sees land, as an older build's can, so the move is reopened without a reload.
  */
 export function replayMoves(
   deps: MovesDeps & {
@@ -329,19 +340,32 @@ export function replayMoves(
     milestones: Pick<Milestones, "mark">
     settle: Task
   },
-): Task {
-  return task("replayMoves", {
+): MovesReplay {
+  const rails = boundRails(deps.ports)
+  const landed = landedBurns(deps)
+  const cleanPass = memoryStore<{ rails: readonly BoundRail[]; landed: string } | undefined>(
+    undefined,
+  )
+  const replay = task("replayMoves", {
     needs: { ports: deps.ports },
-    on: { rails: boundRails(deps.ports), landed: landedBurns(deps) },
+    on: { rails, landed },
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     backoff: REPLAY_BACKOFF,
-    async run({ ports, signal, wake }) {
+    async run({ ports, rails: passRails, landed: passLanded, signal, wake }) {
       const { unread } = await replayPass(deps, ports, signal)
       await within(wake(deps.settle), "replayMoves", { signal })
       if (signal.aborted) return
       deps.milestones.mark("movesReplayed")
       if (unread) throw new WalletError("scan.incomplete", "a move's burn is not indexed yet")
+      cleanPass.set({ rails: passRails, landed: passLanded })
     },
   })
+  return {
+    task: replay,
+    replayed: derived(
+      [cleanPass.readonly, rails, landed],
+      (pass, bound, seen) => pass !== undefined && pass.rails === bound && pass.landed === seen,
+    ),
+  }
 }

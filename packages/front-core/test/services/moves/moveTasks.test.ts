@@ -48,7 +48,7 @@ function run(world: MoveWorld, marked: Milestone[]) {
   const milestones = { mark: (m: Milestone) => void marked.push(m) }
   const settle = settleTask(world)
   const replay = replayMoves({ ...world.deps, ports, milestones, settle })
-  return { runtime: start([replay, settle]), settle }
+  return { runtime: start([replay.task, settle]), settle, replayed: replay.replayed }
 }
 
 describe("the moves' tasks", () => {
@@ -78,11 +78,14 @@ describe("the moves' tasks", () => {
     })
     const marked: Milestone[] = []
 
-    run(fresh, marked)
+    const { replayed } = run(fresh, marked)
     await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
     expect((await fresh.moves.view.get()).records).toEqual([])
+    expect(replayed.get()).toBe(true)
     fresh.bind()
+    expect(replayed.get()).toBe(false)
     await vi.waitFor(() => expect(marked).toEqual(["movesReplayed", "movesReplayed"]))
+    expect(replayed.get()).toBe(true)
     const [move] = (await fresh.moves.view.get()).records
     if (!move) throw new Error("the move is not rebuilt")
     expect(move).toMatchObject({ nonce: made.nonce, phase: "burned" })
@@ -102,13 +105,15 @@ describe("the moves' tasks", () => {
       const fresh = await moveWorld({ l1: first.l1, account: first.account })
       const marked: Milestone[] = []
 
-      run(fresh, marked)
+      const { replayed } = run(fresh, marked)
       await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
       expect((await fresh.moves.view.get()).records).toEqual([])
+      expect(replayed.get()).toBe(false)
       first.l1.unread.delete(hash)
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       const [move] = (await fresh.moves.view.get()).records
       expect(move?.nonce).toBe(made.nonce)
+      expect(replayed.get()).toBe(true)
     } finally {
       vi.useRealTimers()
     }
@@ -126,9 +131,10 @@ describe("the moves' tasks", () => {
       await endAsOlderBuild(world, move, ended)
       const marked: Milestone[] = []
 
-      const { runtime, settle } = run(world, marked)
+      const { runtime, settle, replayed } = run(world, marked)
       await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
       expect((await world.read(move.id)).phase).toBe(ended)
+      await vi.waitFor(() => expect(replayed.get()).toBe(true))
 
       world.l1.pending.clear()
       const localId = move.withdrawalLocalId ?? ""
@@ -136,7 +142,9 @@ describe("the moves' tasks", () => {
       // A later burn of the same notes is refused for the failed one, which a node still holds.
       if (ended === "failed") await revivePendingWithdrawal(world.withdrawals, l2TxHash)
       await world.withdrawals.apply(localId, { type: "mined", l2TxHash, blockNumber: 7 })
+      expect(replayed.get()).toBe(false)
       await vi.waitFor(async () => expect((await world.read(move.id)).phase).toBe("burned"))
+      await vi.waitFor(() => expect(replayed.get()).toBe(true))
       await runRoute(world, await world.read(move.id), { assets: 97n, deposit: 90n })
       await runtime.wake(settle)
       expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
