@@ -189,6 +189,47 @@ describe("activity: indexes", () => {
   })
 })
 
+describe("activity: a tag that never belonged to its address", () => {
+  const send = (txHash: string, to: string) =>
+    ({ ...scanned({ txHash }), action: "send", to, toTag: "alice" } as OnNetwork<TokenTransaction>)
+
+  it("names the tag's transfers with that address by address, and keeps every other row", async () => {
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xBAD" }))
+    await transfers.record(scanned({ txHash: "0x02", from: "alice", senderL2Address: "0xA1" }))
+    await transfers.record(scanned({ txHash: "0x03", from: "carol", senderL2Address: "0xbad" }))
+    await transfers.record(send("0x04", "0xbad"))
+    await transfers.record(send("0x05", "0xA1"))
+    const later = scanned({ txHash: "0x01", from: "alice", senderL2Address: "0xbad" })
+    await transfers.record(later, { event: 1 })
+    expect(await transfers.untag("alice", "0xbad")).toBe(3)
+    const row = async (id: string) => (await transfers.get(id)) as TokenTransaction
+    expect((await row("0x01")).from).toBe("0xBAD")
+    expect((await row("0x01:1")).from).toBe("0xbad")
+    expect((await row("0x02")).from).toBe("alice")
+    expect((await row("0x03")).from).toBe("carol")
+    expect(await row("0x04")).not.toHaveProperty("toTag")
+    expect((await row("0x05")).toTag).toBe("alice")
+    const peer = async (value: string) =>
+      (await loadRecords(transfers.where("peer", value))).map((r) => r.id).sort()
+    expect(await peer("alice")).toEqual(["0x02", "0x05"])
+    expect(await transfers.untag("alice", "0xbad")).toBe(0)
+  })
+
+  it("commits with the write it joins, and not without it", async () => {
+    const db = openDatabase(memoryBackend())
+    const transfers = createTransfers({ db, now: () => 0 })
+    await transfers.record(send("0x04", "0xbad"))
+    await expect(
+      db.write(async (w) => {
+        await transfers.untag("alice", "0xbad", w)
+        throw new Error("the rest of the write failed")
+      }),
+    ).rejects.toThrow()
+    expect(((await transfers.get("0x04")) as TokenTransaction).toTag).toBe("alice")
+  })
+})
+
 describe("activity: pages", () => {
   it("reads one more page at a time, and keeps the last shown while the next loads", async () => {
     const transfers = open()

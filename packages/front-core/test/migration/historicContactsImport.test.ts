@@ -94,6 +94,14 @@ describe("importHistoricContacts", () => {
     expect(await entries(contacts)).toEqual([{ ...upgraded, retiredAddresses: [V5_ALICE] }])
   })
 
+  it("keeps out the address of a held tag's row that only a scanned code claimed", async () => {
+    const upgraded = { ...alice, address: V6_ALICE }
+    await contacts.addEntry(upgraded)
+    const claimed = { ...alice, address: "0x" + "ba".repeat(32), provenance: "qr-scan" as const }
+    expect(await run([book("5", [{ ...claimed, verified: false }])])).toBe(0)
+    expect(await entries(contacts)).toEqual([upgraded])
+  })
+
   it("keeps every retired address of a tag held in several books", async () => {
     const V4_ALICE = "0x" + "a4".repeat(32)
     await run([book("4", [{ ...alice, address: V4_ALICE }]), book("5", [alice])])
@@ -160,10 +168,32 @@ describe("Contacts.updateL2Address", () => {
 
   it("points the tag's contact at its new address", async () => {
     await contacts.addEntry(alice)
-    await contacts.updateL2Address("ALICE", V6_ALICE)
+    expect(await contacts.updateL2Address("ALICE", V6_ALICE)).toEqual([])
     expect(await entries(contacts)).toEqual([
       { ...alice, address: V6_ALICE, retiredAddresses: [V5_ALICE] },
     ])
+  })
+
+  it("drops, rather than retires, an address only a scanned code claimed", async () => {
+    const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
+    await contacts.addEntry(scanned)
+    expect(await contacts.updateL2Address("alice", V6_ALICE)).toEqual([V5_ALICE])
+    expect(await entries(contacts)).toEqual([{ ...scanned, address: V6_ALICE, verified: true }])
+  })
+
+  it("verifies a scanned contact the Registry finds at the address it holds", async () => {
+    const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
+    await contacts.addEntry(scanned)
+    expect(await contacts.updateL2Address("alice", V5_ALICE)).toEqual([])
+    expect(await entries(contacts)).toEqual([{ ...scanned, verified: true }])
+  })
+
+  it("drops the addresses an older build retired for a scanned contact the Registry confirms", async () => {
+    const claimed = "0x" + "c1".repeat(32)
+    const scanned: Contact = { ...alice, provenance: "qr-scan", verified: false }
+    await contacts.addEntry({ ...scanned, address: V6_ALICE, retiredAddresses: [claimed] })
+    expect(await contacts.updateL2Address("alice", V6_ALICE)).toEqual([claimed])
+    expect(await entries(contacts)).toEqual([{ ...scanned, address: V6_ALICE, verified: true }])
   })
 
   it("leaves it when another contact holds the address", async () => {

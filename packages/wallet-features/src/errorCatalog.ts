@@ -160,6 +160,11 @@ export const errorCatalog = {
   "connect.invalid": { ...failure, words: copy["connect.invalid"] },
   "connect.tagMismatch": { ...failure, words: copy["connect.tagMismatch"] },
   "connect.unreadable": { ...failure, words: copy["connect.unreadable"] },
+  "connect.unchecked": {
+    ...failure,
+    title: titles["connect.unchecked"],
+    words: copy["connect.unchecked"],
+  },
   "request.undelivered": { ...failure, words: copy["request.undelivered"] },
   "request.undeclined": { ...failure, words: copy["request.undeclined"] },
   "request.unread": { ...failure, words: copy["request.unread"] },

@@ -23,6 +23,7 @@ import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import { KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
 import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
+import { CONTACT_STORAGE_KEY } from "../../src/storageMigrations/contacts"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
 
 const ACTIVE = "0xactive"
@@ -603,6 +604,66 @@ describe("importHistoricActivity from a source generation", () => {
     })
 
     expect((await transactions.all())[0]).toMatchObject({ from: "alice" })
+  })
+
+  it("names by address the transfers a tag only a scanned code claimed was on", async () => {
+    const { transactions, deps } = setup()
+    const forger = "0x" + "ba".repeat(32)
+    const bob = "0x" + "b0".repeat(32)
+    const book = [
+      { name: "alice", tag: "alice", address: forger, provenance: "qr-scan", verified: false },
+      { name: "bob", tag: "bob", address: bob, provenance: "qr-scan", verified: true },
+    ]
+    const receive = { action: "receive", senderL2Address: forger, to: ACCOUNT } as const
+    const db = database("7", {
+      scanned: [OLD],
+      rows: [
+        row({ ...receive, txHash: "0xA1", from: "alice" }),
+        row({ txHash: "0xA2", to: forger, toTag: "alice" }),
+        row({ ...receive, txHash: "0xA3", from: "bob", senderL2Address: bob }),
+      ],
+      extra: { [CONTACT_STORAGE_KEY]: JSON.stringify(book) },
+    })
+
+    await importHistoricActivity(deps([db]))
+
+    const rows = await transactions.all()
+    expect(rows.find((r) => r.txHash === "0xA1")).toMatchObject({ from: forger })
+    expect(rows.find((r) => r.txHash === "0xA2")).not.toHaveProperty("toTag")
+    expect(rows.find((r) => r.txHash === "0xA3")).toMatchObject({ from: "bob" })
+  })
+
+  it("names by address the transfers of an address an older build retired for a scanned code", async () => {
+    const { transactions, deps } = setup()
+    const forger = "0x" + "ba".repeat(32)
+    const owner = "0x" + "a0".repeat(32)
+    const book = [
+      {
+        name: "alice",
+        tag: "alice",
+        address: owner,
+        retiredAddresses: [forger],
+        provenance: "qr-scan",
+        verified: false,
+      },
+    ]
+    const db = database("7", {
+      scanned: [OLD],
+      rows: [
+        row({
+          action: "receive",
+          senderL2Address: forger,
+          to: ACCOUNT,
+          txHash: "0xA1",
+          from: "alice",
+        }),
+      ],
+      extra: { [CONTACT_STORAGE_KEY]: JSON.stringify(book) },
+    })
+
+    await importHistoricActivity(deps([db]))
+
+    expect((await transactions.all())[0]).toMatchObject({ from: forger })
   })
 })
 

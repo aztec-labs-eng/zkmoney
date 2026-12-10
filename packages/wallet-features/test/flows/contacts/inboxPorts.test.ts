@@ -168,6 +168,20 @@ describe("createContactsByL2", () => {
     expect(await contacts.findByL2Address(SENDER_L2)).toEqual({ tag: "alice" })
     expect(await contacts.findByL2Address(ACCOUNT_L2)).toBeNull()
   })
+
+  it("names no sender from a scanned code the Registry never confirmed", async () => {
+    const scanned: Contact = {
+      name: "alice",
+      address: SENDER_L2,
+      tag: "alice",
+      addressKind: "aztec-l2",
+      provenance: "qr-scan",
+    }
+    const unconfirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: false }]))
+    expect(await unconfirmed.findByL2Address(SENDER_L2)).toBeNull()
+    const confirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: true }]))
+    expect(await confirmed.findByL2Address(SENDER_L2)).toEqual({ tag: "alice" })
+  })
 })
 
 describe("createRequestStoreWrites", () => {

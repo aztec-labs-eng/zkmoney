@@ -584,8 +584,9 @@ export class TransferEventScanner {
   }
 
   /**
-   * Display attribution: a saved contact's tag wins; else the claimed tag, only when the registry
-   * resolves it to the on-chain sender (then auto-added as a contact); else the raw address.
+   * Display attribution: a saved contact's tag wins, when the Registry vouched for it; else the
+   * claimed tag, only when the registry resolves it to the on-chain sender (then auto-added as a
+   * contact); else the raw address.
    * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
    * registry entirely and settles for the raw address after repeated deferrals.
    */
