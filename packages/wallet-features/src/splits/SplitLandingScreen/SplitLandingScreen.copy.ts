@@ -12,13 +12,6 @@ export default {
   notOnList: "I’m not on the list",
   /** Over the open places' amounts, when they differ, for a payer not on the list. */
   pickAmount: "Pick the amount you're paying.",
-  /** An open place on that list. */
-  openPlace: "Anyone else",
-  /** Who paid through an open place, with no name to list. */
-  paid: {
-    onePerson: "1 person has already paid.",
-    people: "{count} people have already paid.",
-  },
   askToAdd: "Not on the list? Ask {tag} to add you.",
   continue: "Continue",
   pay: "Pay",

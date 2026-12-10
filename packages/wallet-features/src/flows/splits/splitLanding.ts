@@ -47,6 +47,13 @@ export interface PaidRow {
   detail?: string
 }
 
+/** An open place by its amount: one to pay, or one someone paid already. */
+export interface OpenPlace {
+  share: number
+  amount: string
+  paid: boolean
+}
+
 export interface SplitPicker {
   /** Nobody owes anything: every share is paid, or the requester stopped asking. */
   settled: boolean
@@ -69,9 +76,9 @@ export interface SplitPicker {
   open?: number
   /**
    * The open places a payer not on the list picks from, one per amount, when the owed ones differ in
-   * amount; unset when every one asks the same.
+   * amount, then each open place already paid; unset when every owed one asks the same.
    */
-  places?: readonly ShareChoice[]
+  places?: readonly OpenPlace[]
   /**
    * The open place a payer takes without being asked who they are: the list names nobody, as the
    * split names nobody or everyone it names has paid.
@@ -84,8 +91,6 @@ export interface SplitPicker {
    * or the payer's pick while the list still offers it.
    */
   chosen?: number
-  /** How many paid through an open place, who have no name to list. */
-  paidCount?: string
   /** Where nobody can take an open place, who to ask. */
   ask?: string
 }
@@ -97,13 +102,6 @@ export const payerName = (payer: SplitPayer): string | undefined =>
 /** A share's amount in dollars, its cents rounded up so the payer never sends short. */
 export const shareAmount = (split: Pick<Split, "token">, amountAtomic: bigint): string =>
   payAmount(split.token.decimals, amountAtomic)
-
-/** How many paid with no name to show: they paid through an open place. */
-function paidCount(split: Split): string | undefined {
-  const count = split.shares.filter((s) => s.state !== "owed" && "open" in s.payer).length
-  if (count === 0) return undefined
-  return count === 1 ? copy.paid.onePerson : fmt(copy.paid.people, { count })
-}
 
 /** The requester on the list, paid by holding their own part; none when they kept nothing. */
 function requesterRow({ requester, mineAtomic }: Split): PaidRow[] {
@@ -140,13 +138,21 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
   const amounts = new Map<bigint, number>()
   for (const { s, share } of openOwed)
     if (!amounts.has(s.amountAtomic)) amounts.set(s.amountAtomic, share)
+  const paidPlaces = split.shares.flatMap((s, share) =>
+    s.state !== "owed" && "open" in s.payer
+      ? [{ share, amount: shareAmount(split, s.amountAtomic), paid: true }]
+      : [],
+  )
   const places =
     amounts.size > 1
-      ? [...amounts].map(([atomic, share]) => ({
-          share,
-          name: copy.openPlace,
-          amount: shareAmount(split, atomic),
-        }))
+      ? [
+          ...[...amounts].map(([atomic, share]) => ({
+            share,
+            amount: shareAmount(split, atomic),
+            paid: false,
+          })),
+          ...paidPlaces,
+        ]
       : undefined
   const place = open !== undefined && choices.length === 0 ? open : undefined
   const pickable =
@@ -154,7 +160,6 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
   const chosen = place ?? own?.share ?? pickable.find((share) => share === picked)
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)
   const people = split.shares.length + 1
-  const count = paidCount(split)
   return {
     settled: choices.length === 0 && open === undefined,
     cancelled: split.cancelled,
@@ -168,7 +173,6 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
     ...(place !== undefined && { place }),
     own: !!own,
     ...(chosen !== undefined && { chosen }),
-    ...(count && { paidCount: count }),
     ...(open === undefined && !own && { ask: fmt(copy.askToAdd, { tag: split.requester.tag }) }),
   }
 }

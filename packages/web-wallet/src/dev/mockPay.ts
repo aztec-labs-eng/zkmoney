@@ -88,7 +88,8 @@ const SHARE = parseUnits("31", 18)
 /**
  * The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open.
  * The demo account's split names it in Sam's place. A nameless split's three places are all open,
- * and one is paid. A split of places names Bo and leaves two places open at different amounts.
+ * and one is paid. A split of places names Bo, leaves two places open at different amounts and
+ * has one more paid.
  */
 function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   if (kind === "nameless")
@@ -102,6 +103,7 @@ function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
       { payer: { name: "Bo" }, amountAtomic: SHARE, state: "owed" },
       { payer: { open: true }, amountAtomic: parseUnits("24", 18), state: "owed" },
       { payer: { open: true }, amountAtomic: parseUnits("40", 18), state: "owed" },
+      { payer: { open: true }, amountAtomic: parseUnits("24", 18), state: "paid" },
     ]
   if (kind === "own")
     return [

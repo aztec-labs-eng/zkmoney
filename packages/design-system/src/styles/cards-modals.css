@@ -4276,6 +4276,17 @@
   border-radius: var(--radius-full);
   background: var(--surface-sheet);
 }
+.zkm-pick-row__action {
+  display: flex;
+  flex: none;
+}
+/* The row's own button, as Pay: the brand pill, roomier than a toolbar's. */
+.zkm-pick-row__action .zkm-shell-pill {
+  padding: var(--space-6) var(--space-16);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
 .zkm-pick-row:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;

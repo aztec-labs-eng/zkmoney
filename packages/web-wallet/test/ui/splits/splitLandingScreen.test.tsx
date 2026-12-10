@@ -192,7 +192,6 @@ it("shows a visitor the bill, who still owes, who paid, and the open place as a 
   expect(text).toContain("Dinner")
   expect(text).toContain(fmt(copy.caption, { total: "$25.00", count: 5 }))
   expect(text).toContain(copy.paidRow)
-  expect(text).toContain(copy.paid.onePerson)
   expect(text).toContain(fmt(copy.requesterTag, { tag: "honk" }))
   expect(document.querySelectorAll('[role="radio"]')).toHaveLength(1)
   expect(button(copy.continue)?.disabled).toBe(true)

@@ -549,7 +549,7 @@ function AccountlessRequest({
               )}
               <PayOptionRow
                 testId="request-pay-with-wallet"
-                icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
+                icon={<Icon name="crypto-wallet" size={20} color="var(--text-primary)" />}
                 title={copy.payWithWallet}
                 subtitle={externalCaption()}
                 trailing={

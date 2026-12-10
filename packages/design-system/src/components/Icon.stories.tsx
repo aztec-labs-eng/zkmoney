@@ -35,6 +35,7 @@ const NAMES = [
   "alert-triangle",
   "clock",
   "copy",
+  "copy-simple",
   "share",
   "trash",
 ]

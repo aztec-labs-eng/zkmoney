@@ -74,13 +74,14 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(splitOf({ mineAtomic: 0n })).paid).toEqual([{ name: "Ada" }])
   })
 
-  it("offers a payer not on the list the open places by amount, once each, when the amounts differ", () => {
-    const place = (dollars: bigint) =>
-      ({ payer: { open: true }, amountAtomic: dollars * DOLLAR, state: "owed" } as const)
-    const shares = [place(20n), place(20n), place(40n)]
+  it("offers a payer not on the list the open places by amount, once each, then the paid ones, when the amounts differ", () => {
+    const place = (dollars: bigint, state: "owed" | "paid" = "owed") =>
+      ({ payer: { open: true }, amountAtomic: dollars * DOLLAR, state } as const)
+    const shares = [place(20n), place(20n), place(30n, "paid"), place(40n)]
     expect(splitPicker(splitOf({ shares })).places).toEqual([
-      { share: 0, name: copy.openPlace, amount: "$20.00" },
-      { share: 2, name: copy.openPlace, amount: "$40.00" },
+      { share: 0, amount: "$20.00", paid: false },
+      { share: 3, amount: "$40.00", paid: false },
+      { share: 2, amount: "$30.00", paid: true },
     ])
     expect(splitPicker(splitOf()).places).toBeUndefined()
   })
@@ -95,17 +96,6 @@ describe("the list a payer picks from", () => {
   it("lets the payer take the open place by its link, and Continue pays it", () => {
     expect(splitPicker(splitOf(), undefined, 4).chosen).toBe(4)
     expect(splitPicker(splitOf(), undefined, 0).chosen).toBeUndefined()
-  })
-
-  it("counts only those who paid through an open place, who have no name to list", () => {
-    expect(splitPicker(splitOf()).paidCount).toBe(copy.paid.onePerson)
-    const shares = splitOf().shares.map((s) => ({ ...s, state: "owed" as const }))
-    expect(splitPicker(splitOf({ shares, mineAtomic: 0n }))).toMatchObject({ paid: [] })
-    expect(splitPicker(splitOf({ shares })).paidCount).toBeUndefined()
-    const two = [...splitOf().shares, { ...splitOf().shares[3]! }]
-    expect(splitPicker(splitOf({ shares: two })).paidCount).toBe(
-      fmt(copy.paid.people, { count: 2 }),
-    )
   })
 
   it("asks nobody who they are when the list names nobody, but always when it names someone who owes", () => {

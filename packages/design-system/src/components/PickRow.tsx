@@ -12,13 +12,15 @@ export interface PickRowProps {
   checked?: boolean
   /** Picks the row. Unset, the row is done: dimmed, no radio, nothing to press. */
   onPick?: () => void
+  /** A button at the end in place of the radio, as Pay; the row itself is then not pressed. */
+  action?: ReactNode
   disabled?: boolean
 }
 
 /**
  * One row of a list to pick one from, as the names on a split: an initial avatar, the name, the
  * value at the end and a radio after it. The picked row takes the indigo edge and avatar. A row with
- * no `onPick` is done, as a share already paid.
+ * no `onPick` is done, as a share already paid. A row with an `action` offers that button instead.
  */
 export function PickRow({
   name,
@@ -27,6 +29,7 @@ export function PickRow({
   detail,
   checked = false,
   onPick,
+  action,
   disabled,
 }: PickRowProps) {
   const body = (
@@ -41,6 +44,13 @@ export function PickRow({
       {value !== undefined && <span className="zkm-pick-row__value">{value}</span>}
     </>
   )
+  if (action)
+    return (
+      <div className="zkm-pick-row">
+        {body}
+        <span className="zkm-pick-row__action">{action}</span>
+      </div>
+    )
   if (!onPick) return <div className="zkm-pick-row zkm-pick-row--done">{body}</div>
   return (
     <button

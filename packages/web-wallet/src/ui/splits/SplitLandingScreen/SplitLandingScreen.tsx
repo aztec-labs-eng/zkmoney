@@ -9,7 +9,7 @@
  * The split and the requester's pay details are read from the chain by the link's seed, so a
  * visitor with no account reads them before any PXE boots.
  */
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -22,6 +22,7 @@ import {
   Icon,
   PayOptionRow,
   PickRow,
+  PillButton,
   PrimaryGradientButton,
   PrivacyFlipCard,
   PrivatePaymentCard,
@@ -39,6 +40,7 @@ import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { CreateWalletStep } from "../../onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { PaidPill } from "../../parts/PaidPill/PaidPill"
+import { useDomLayoutEffect } from "../../parts/useDomEffect"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { ExternalWalletPayModal } from "../../requests/ExternalWalletPayModal"
 import { OtherWays } from "../../requests/OtherWays/OtherWays"
@@ -152,6 +154,65 @@ function useStepDirection(view: string): "fwd" | "back" | undefined {
   const dir = (STEP_ORDER[view] ?? 0) >= (STEP_ORDER[shown.view] ?? 0) ? "fwd" : "back"
   setShown({ view, dir })
   return dir
+}
+
+const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+
+/**
+ * Swaps the views as a modal swaps its steps: the old view, put back as an inert ghost, leaves
+ * sideways, then the card eases to the new view's height as the new view enters. Returns the ref
+ * for the view's own element, a child of the card.
+ */
+function useViewSwap(view: string, dir: "fwd" | "back" | undefined) {
+  const step = useRef<HTMLDivElement | null>(null)
+  const shown = useRef<{ view: string; node: HTMLDivElement | null }>({ view, node: null })
+  useDomLayoutEffect(() => {
+    const next = step.current
+    const prev = shown.current.node
+    const changed = shown.current.view !== view
+    shown.current = { view, node: next }
+    const card = next?.parentElement
+    if (!changed || !dir || !next || !prev || !card || prev.isConnected) return
+    if (reducedMotion() || typeof next.getAnimations !== "function") return
+    let live = true
+    const settle = (els: readonly Element[], then: () => void) =>
+      void Promise.allSettled(els.flatMap((el) => el.getAnimations().map((a) => a.finished))).then(
+        () => live && then(),
+      )
+    const unsize = () => {
+      card.style.transition = ""
+      card.style.height = ""
+      card.style.overflow = ""
+      card.style.boxSizing = ""
+    }
+    prev.setAttribute("inert", "")
+    prev.setAttribute("aria-hidden", "true")
+    prev.dataset.slide = `out-${dir}`
+    next.style.display = "none"
+    next.before(prev)
+    const from = card.getBoundingClientRect().height
+    settle([prev], () => {
+      prev.remove()
+      next.style.display = ""
+      const to = card.getBoundingClientRect().height
+      if (Math.abs(to - from) > 1) {
+        card.style.boxSizing = "border-box"
+        card.style.overflow = "hidden"
+        card.style.height = `${from}px`
+        void card.offsetHeight
+        card.style.transition = "height 264ms cubic-bezier(0.16, 1, 0.3, 1)"
+        card.style.height = `${to}px`
+      }
+      settle([next, card], unsize)
+    })
+    return () => {
+      live = false
+      prev.remove()
+      next.style.display = ""
+      unsize()
+    }
+  }, [view, dir])
+  return step
 }
 
 /** A link that shows no split: unreadable, or not read yet. */
@@ -274,6 +335,7 @@ function SplitLanding({
   )
   const view = state.step === "pick" && placing ? "places" : state.step
   const dir = useStepDirection(view)
+  const stepRef = useViewSwap(view, dir)
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
   // Signup comes back here, and the new account goes on to pay its share.
@@ -315,7 +377,6 @@ function SplitLanding({
         return placing ? (
           <Places
             split={split}
-            picked={state.picked}
             checking={!!state.checking}
             flow={flow}
             back={
@@ -416,7 +477,7 @@ function SplitLanding({
         data-testid="split-landing"
         data-step={state.step}
       >
-        <div key={view} className={styles.step} data-dir={dir}>
+        <div key={view} ref={stepRef} className={styles.step} data-slide={dir}>
           {body()}
         </div>
       </div>
@@ -506,7 +567,6 @@ function Picker({
           <PickRow key={`paid-${i}`} name={name} detail={detail} value={copy.paidRow} />
         ))}
       </div>
-      {picker.paidCount && <p className="ww-invite-modal-foot">{picker.paidCount}</p>}
       <PrimaryGradientButton
         title={copy.continue}
         isDisabled={picker.chosen === undefined || checking}
@@ -542,43 +602,48 @@ function BillHeading({ title, caption }: { title: string; caption: string }) {
   )
 }
 
-/** For a payer not on the list: the open places by amount, when they differ, to take one. */
+/** For a payer not on the list: the open places by amount, when they differ, each paid by its own button. */
 function Places({
   split,
-  picked,
   checking,
   flow,
   back,
 }: {
   split: Split
-  picked?: number
   checking: boolean
   flow: SplitLandingFlow
   back: ReactNode
 }) {
   const places = splitPicker(split).places ?? []
-  const chosen = places.find((p) => p.share === picked)?.share
+  const link = <Icon name="link" size={16} color="currentColor" />
   return (
     <>
       {back}
       <BillHeading title={split.note || copy.title} caption={copy.pickAmount} />
-      <div className={styles.rows} role="radiogroup" aria-label={copy.pickAmount}>
-        {places.map((place) => (
-          <PickRow
-            key={place.share}
-            name={place.name}
-            leading={<Icon name="link" size={16} color="currentColor" />}
-            value={place.amount}
-            checked={chosen === place.share}
-            onPick={() => flow.pick(place.share)}
-          />
-        ))}
+      <div className={styles.rows}>
+        {places.map((place) =>
+          place.paid ? (
+            <PickRow key={place.share} name={place.amount} leading={link} value={copy.paidRow} />
+          ) : (
+            <PickRow
+              key={place.share}
+              name={place.amount}
+              leading={link}
+              action={
+                <PillButton
+                  label={copy.pay}
+                  tone="brand"
+                  disabled={checking}
+                  onClick={() => {
+                    flow.pick(place.share)
+                    flow.next()
+                  }}
+                />
+              }
+            />
+          ),
+        )}
       </div>
-      <PrimaryGradientButton
-        title={copy.continue}
-        isDisabled={chosen === undefined || checking}
-        onClick={flow.next}
-      />
     </>
   )
 }
@@ -618,7 +683,7 @@ function Ways({
         first={
           <>
             <PayOptionRow
-              icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
+              icon={<Icon name="crypto-wallet" size={20} color="var(--text-primary)" />}
               title={copy.cryptoWallet}
               subtitle={line()}
               trailing={preparing ? <Spinner size={16} /> : undefined}

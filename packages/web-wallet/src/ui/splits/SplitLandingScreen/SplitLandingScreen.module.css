@@ -30,11 +30,30 @@
 .step > * {
   width: 100%;
 }
-.step[data-dir="fwd"] {
+.step[data-slide="fwd"] {
   animation: step-fwd 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.step[data-dir="back"] {
+.step[data-slide="back"] {
   animation: step-back 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* The view leaving, put back while it goes: forward to the left, Back to the right. */
+.step[data-slide="out-fwd"] {
+  animation: step-out-left 198ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.step[data-slide="out-back"] {
+  animation: step-out-right 198ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes step-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@keyframes step-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(36px);
+  }
 }
 @keyframes step-fwd {
   from {
@@ -49,7 +68,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .step[data-dir] {
+  .step[data-slide] {
     animation: none;
   }
 }
