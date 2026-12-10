@@ -6,7 +6,6 @@ import {
   Avatar,
   Button,
   Card,
-  Disc,
   ListRow,
   MoreButton,
   opacity,
@@ -17,24 +16,26 @@ import {
   StatusBadge,
   Text,
 } from "@obsidion/mobile-ds"
-import { filterContacts, recentOf, rowWords, typedTag } from "../../logic/contacts/contacts"
+import {
+  filterContacts,
+  RECENT_PEOPLE,
+  recentOf,
+  rowWords,
+  typedTag,
+} from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 import { copy } from "./SendScreen.copy"
 
-/** How many people Send offers, as the web's. */
-const RECENT = 4
-
 /**
- * The Send page: a paylink for someone not on zk.money, or a zk.money user, picked from the recent
- * ones or found by their @tag. A tap on whoever the search shows pays them, as Send does.
+ * Send to a zk.money user: picked from the recent ones or found by their @tag. A tap on whoever the
+ * search shows pays them. Send's sheet offers a paylink beside this page.
  */
 export function SendScreen({
   engine,
   account,
   onBack,
-  onPaylink,
   onPick,
   onAll,
   initialQuery = "",
@@ -42,7 +43,6 @@ export function SendScreen({
   engine: EngineClient
   account: WalletAccount
   onBack(): void
-  onPaylink(): void
   /** Pays someone by their tag. */
   onPick(tag: string): void
   onAll(): void
@@ -55,7 +55,7 @@ export function SendScreen({
   const all = contacts?.all ?? []
   const lookup = useTagLookup(engine, all, query, account.tag)
   const typed = typedTag(query)
-  const recent = recentOf(contacts, RECENT)
+  const recent = recentOf(contacts, RECENT_PEOPLE)
   // The list and View all show once the page has read the book, so neither moves under a finger.
   const ready = !!contacts?.complete
   // Whom Send pays: the contact the tag names, or whoever the registry found for it.
@@ -74,21 +74,6 @@ export function SendScreen({
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
-      {!typed && (
-        <View style={styles.section}>
-          <Text variant="section" accessibilityRole="header">
-            {copy.notOn}
-          </Text>
-          <ListRow
-            leading={<Disc icon="link" size={size.optionMark} shape="tile" />}
-            title={copy.paylink}
-            subtitle={copy.paylinkLine}
-            accessibilityLabel={copy.paylink}
-            accessibilityHint={copy.paylinkLine}
-            onPress={onPaylink}
-          />
-        </View>
-      )}
       {/* One field in one place, so typing the first letter keeps it and the keyboard. */}
       <View style={typed ? styles.found : styles.section}>
         {!typed && (

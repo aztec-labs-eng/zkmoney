@@ -20,6 +20,8 @@ export interface ListRowProps {
   subtitle?: string
   /** `regular` is an option on a page, on its own tile; `large` is a person in a list or what a search found. */
   size?: "regular" | "large"
+  /** A `regular` row set apart from the options above it: a dashed rim in place of its tile. */
+  dashed?: boolean
   /** VoiceOver reads the title out as it appears, such as a search result's. */
   announce?: boolean
   /** Before the chevron: what the row's person is to the user, such as Not a contact. */
@@ -46,6 +48,7 @@ export function ListRow({
   title,
   subtitle,
   size: rowSize = "regular",
+  dashed,
   announce,
   aside,
   onPress,
@@ -95,7 +98,11 @@ export function ListRow({
       {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
     </>
   )
-  const style = [styles.row, rowSize === "large" ? styles.large : styles.regular]
+  const style = [
+    styles.row,
+    rowSize === "large" ? styles.large : styles.regular,
+    dashed && styles.dashed,
+  ]
   if (!onPress) {
     return (
       <View
@@ -125,6 +132,12 @@ export function ListRow({
 const useStyles = themedStyles(({ color }) => ({
   row: { flexDirection: "row", alignItems: "center", gap: space[16] },
   regular: { padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
+  dashed: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: color.hintRim,
+  },
   large: {
     minHeight: size.row,
     paddingVertical: space[12],
