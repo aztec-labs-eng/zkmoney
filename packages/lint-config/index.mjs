@@ -925,7 +925,7 @@ const local = {
       },
     },
     // Each direct navigation or reload: `location.assign`, `.replace` or `.reload`, and a write to
-    // `location.href`, on `location` or any `x.location`.
+    // `location.href`, on `location` or any `x.location`, or to `window.location` itself.
     "page-exit": {
       meta: { type: "problem", schema: [], messages: { exit: PAGE_EXIT } },
       create: (context) => {
@@ -938,7 +938,11 @@ const local = {
             if (/^(assign|replace|reload)$/.test(memberKey(node) ?? "") && isLocation(node.object)) report(node)
           },
           AssignmentExpression(node) {
-            if (node.left.type === "MemberExpression" && memberKey(node.left) === "href" && isLocation(node.left.object))
+            const { left } = node
+            if (left.type !== "MemberExpression") return
+            // A write to `window.location` navigates the way a write to its `href` does.
+            const page = /^(window|document|globalThis|self)$/.test(left.object.name ?? "")
+            if (memberKey(left) === "href" ? isLocation(left.object) : memberKey(left) === "location" && page)
               report(node)
           },
         }
@@ -1155,7 +1159,6 @@ export function migrated({
       rules: {
         // A test patches a fake onto a real object; production code keeps its types.
         "@typescript-eslint/no-explicit-any": "off",
-        "local/source-read": "error",
         "no-restricted-syntax": [
           "error",
           ...NO_SWALLOW,
@@ -1165,6 +1168,8 @@ export function migrated({
         ],
       },
     },
+    // The wallet's tests never read its source, listed or not.
+    debt && { files: TESTS, plugins: { local }, rules: { "local/source-read": "error" } },
     pageTime.length > 0 && { files: pageTime, plugins: { local }, rules: { "local/wall-clock": "error" } },
     // The wrappers call React's effect hooks with their callers' deps, which the callers check.
     domEffects.length > 0 && {

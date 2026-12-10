@@ -1,5 +1,7 @@
 import { migrated } from "@obsidion/lint-config"
 
+const LOCAL_STORAGE = "Read and write localStorage through rollupStorage."
+
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
@@ -171,5 +173,19 @@ export default [
       "src/platform/moduleDownload.ts",
     ],
     rules: { "local/page-exit": "error" },
+  },
+  // Platform storage and dev code reach localStorage only through rollupStorage, the site reset or
+  // a storage migration, on any receiver.
+  {
+    files: ["src/platform/storage/**", "src/dev/**"],
+    ignores: [
+      "src/platform/storage/rollupStorage.ts",
+      "src/platform/storage/clearSiteData.ts",
+      "src/platform/storage/storageMigrations/**",
+    ],
+    rules: {
+      "no-restricted-globals": ["error", { name: "localStorage", message: LOCAL_STORAGE }],
+      "no-restricted-properties": ["error", { property: "localStorage", message: LOCAL_STORAGE }],
+    },
   },
 ]

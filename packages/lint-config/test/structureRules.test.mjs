@@ -213,8 +213,7 @@ test("framework-free code imports React only where hooks lists it, which keeps t
 })
 
 test("a test that reads its own package's source is reported once, however it builds the path", async () => {
-  const eslint = linter(import.meta.dirname, { tests: ["test/**/*.ts"] })
-  const count = async (code, file = "test/probe.test.ts") => {
+  const count = async (code, file = "test/probe.test.ts", eslint = linter(import.meta.dirname)) => {
     const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
     return result.messages.filter((m) => m.ruleId === "local/source-read").length
   }
@@ -249,6 +248,9 @@ test("a test that reads its own package's source is reported once, however it bu
     assert.equal(await count(code), 0, code)
   // Source files may read their own folder; the rule covers only tests.
   assert.equal(await count('readFileSync("src/a.ts")\n', "src/probe.ts"), 0)
+  // Only the wallet's packages, the ones with debt rules, hold their tests to it.
+  const backend = linter(import.meta.dirname, { debt: false, tests: ["test/**/*.ts"] })
+  assert.equal(await count('readFileSync("src/db/schema.sql")\n', "test/probe.test.ts", backend), 0)
 })
 
 test("a direct navigation or reload is reported where the page-exit rule is on", async () => {
@@ -269,6 +271,7 @@ test("a direct navigation or reload is reported where the page-exit rule is on",
     'window.location.replace("/x")\n',
     "location.reload()\n",
     'window.location.href = "/x"\n',
+    'window.location = "/x"\n',
     "export const reload = () => location.reload()\n",
   ])
     assert.equal(await count(code), 1, code)
@@ -276,6 +279,7 @@ test("a direct navigation or reload is reported where the page-exit rule is on",
     "export const url = location.href\n",
     'history.replace("/x")\n',
     'router.replace("/x")\n',
+    'state.location = "/x"\n',
   ])
     assert.equal(await count(code), 0, code)
 })
