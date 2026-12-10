@@ -3,7 +3,7 @@
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
 import {
-  WalletSyncCoordinator,
+  accountScanner,
   balanceScope,
   createTagForwardResolver,
   createWalletSyncSource,
@@ -11,8 +11,8 @@ import {
   type RegistryTagResolution,
   type SessionCore,
   type SessionFeatures,
+  type TransferEventsDeps,
   type TransferScan,
-  type WalletSyncCoordinatorOptions,
 } from "@obsidion/front-core/headless"
 import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
 import {
@@ -37,7 +37,7 @@ export interface AccountReads
   /** What a tag names, read from a fresh manifest: the contact cache never vouches for a sender. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contacts, by the L2 address a sender pays from. */
-  contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
+  contactsByL2(): TransferEventsDeps["contacts"]
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -110,8 +110,8 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     tag: () => core.identity.get().value?.handle,
     endpointScope: reads.endpointScope,
     visible: deps.visible,
-    coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-      new WalletSyncCoordinator({
+    scanner: ({ wallet, account, token, contractService }, readBalances) =>
+      accountScanner({
         source: createWalletSyncSource({
           readBalances,
           prepareToken: async () => void (await token.getTokenContract()),

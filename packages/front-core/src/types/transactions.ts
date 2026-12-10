@@ -48,7 +48,7 @@ export type BaseTransaction = {
 // For `action: "send"`, `to` holds the recipient and `from` is the local user.
 // For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
 // `to` is the local user. The fields below `memo` are populated by the
-// chain-native ingest (see core/services/transactions/TransferEventScanner.ts).
+// chain-native ingest (see engine/transfers/transferEvents.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService

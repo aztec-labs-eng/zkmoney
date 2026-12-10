@@ -7,7 +7,7 @@ import type {
   TokenService,
   WalletBalanceRead,
 } from "@obsidion/sdk"
-import type { TransferScanContext } from "../../../src/core/services/transactions/TransferEventScanner"
+import type { TransferScanContext } from "../../../src/engine/transfers/transferEvents"
 import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { WalletError } from "../../../src/engine/errors"
 import { createMilestones } from "../../../src/engine/runtime/milestones"
@@ -21,6 +21,7 @@ import {
   savingsLookup,
   transferScan,
   SAVINGS_LOOKUP_RETRY_MS,
+  TRANSFER_SCAN_FULL_PASS_MS,
 } from "../../../src/engine/transfers/transferScan"
 import { later, onceSteps, periodicSteps, sessions, table } from "../taskTable"
 
@@ -54,7 +55,7 @@ describe("transferScan task", () => {
     let { lookupFails = Infinity, vaultFails } = opts
     const shares = vi.fn(async () => 7n)
     const lookups = vi.fn()
-    const readBalanceCoalesced = vi.fn(async () => true)
+    const readBalance = vi.fn(async () => true)
     const token = later<TokenService>("token")
     const account = later<ObsidionAccount>("account")
     const wallet = fixed("wallet", { networkId: "net" } as ObsidionWallet)
@@ -67,16 +68,18 @@ describe("transferScan task", () => {
       tag: () => opts.tag,
       endpointScope: () => "edge",
       visible: h.visible.readonly,
-      coordinator: (_ready, read) => {
+      scanner: (_ready, read) => {
         events.push("built")
         readBalances = read
         return {
-          pass: async (context, { full }) => {
+          pass: async (context, pass) => {
             contexts.push(context)
-            events.push(full ? "full" : "pass")
-            return !opts.incomplete
+            const full = pass?.idleAt === undefined
+            events.push(full ? "full" : "idle")
+            // Head stands at 100: an idle pass reads no events and reports no head.
+            return { complete: !opts.incomplete, atHead: full ? 100 : undefined, filed: [] }
           },
-          readBalanceCoalesced,
+          readBalance,
         }
       },
       now: () => Date.now(),
@@ -108,7 +111,7 @@ describe("transferScan task", () => {
       contexts,
       shares,
       lookups,
-      readBalanceCoalesced,
+      readBalance,
       read,
     }
   }
@@ -121,7 +124,7 @@ describe("transferScan task", () => {
       () => t.events.filter((e) => e !== "built").length,
     )
     // Started, given its token, shown and restarted: full passes.
-    expect(t.events).toEqual(["built", "full", "pass", "full", "full"])
+    expect(t.events).toEqual(["built", "full", "idle", "full", "full"])
     expect(t.contexts[0]).toEqual({
       accountAddress: "0xme",
       accountTag: "0xme",
@@ -130,7 +133,7 @@ describe("transferScan task", () => {
     })
   })
 
-  it("builds a coordinator per value of Main's token, and names the account by its tag", async () => {
+  it("builds a scanner per value of Main's token, and names the account by its tag", async () => {
     const t = start({ tag: "me" })
     t.account.ready(ME)
     t.h.start()
@@ -142,7 +145,7 @@ describe("transferScan task", () => {
     expect(t.contexts[0]?.accountTag).toBe("me")
   })
 
-  it("backs off from 10 s while passes stay incomplete", async () => {
+  it("backs off from 10 s while passes stay incomplete, each pass reading events again", async () => {
     const t = start({ incomplete: true })
     t.account.ready(ME)
     t.token.ready(mainToken())
@@ -150,7 +153,20 @@ describe("transferScan task", () => {
     await vi.advanceTimersByTimeAsync(9_999)
     expect(t.events).toEqual(["built", "full"])
     await vi.advanceTimersByTimeAsync(20_001)
-    expect(t.events).toEqual(["built", "full", "pass", "pass"])
+    expect(t.events).toEqual(["built", "full", "full", "full"])
+  })
+
+  it("reads events while head is static only once the last full pass is a minute old", async () => {
+    const t = start()
+    t.account.ready(ME)
+    t.token.ready(mainToken())
+    t.h.start()
+    await flush()
+    await vi.advanceTimersByTimeAsync(TRANSFER_SCAN_FULL_PASS_MS - 1)
+    expect(t.events.filter((e) => e === "full")).toHaveLength(1)
+    expect(t.events.filter((e) => e === "idle").length).toBeGreaterThan(0)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(t.events.filter((e) => e === "full")).toHaveLength(2)
   })
 
   it("looks Savings up once per session, after the first balance, once the account is ready", async () => {
@@ -171,8 +187,8 @@ describe("transferScan task", () => {
     await flush()
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
     await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
-    // The balances alone, through the scan's coordinator.
-    expect(t.readBalanceCoalesced).toHaveBeenCalledTimes(1)
+    // The balances alone, through the scan's scanner.
+    expect(t.readBalance).toHaveBeenCalledTimes(1)
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
     t.shares.mockRejectedValueOnce(new Error("unreadable"))
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
@@ -221,7 +237,7 @@ describe("transferScan task", () => {
     await flush()
     expect(t.events).toEqual(["built", "full"])
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    t.readBalanceCoalesced.mockRejectedValueOnce(new Error("node down"))
+    t.readBalance.mockRejectedValueOnce(new Error("node down"))
     await t.scan.refreshBalance()
     await flush()
     expect(t.events).toEqual(["built", "full", "full"])
@@ -278,7 +294,7 @@ describe("previousAccountScan task", () => {
     previous: () => string | undefined | Promise<string | undefined>,
     milestones?: Parameters<typeof sessions>[1],
   ) {
-    const passes: [string, string | undefined, boolean | undefined][] = []
+    const passes: [string, string | undefined][] = []
     const built: string[] = []
     const links: string[] = []
     const steps: string[] = []
@@ -296,10 +312,10 @@ describe("previousAccountScan task", () => {
         scanner: (_ready, address) => {
           built.push(address)
           return {
-            pass: async (context: TransferScanContext, opts) => {
-              passes.push([context.accountAddress, context.ownAccount, opts?.full])
+            pass: async (context: TransferScanContext) => {
+              passes.push([context.accountAddress, context.ownAccount])
               steps.push(`transfers:${context.accountAddress}`)
-              return complete.next
+              return { complete: complete.next, filed: [] }
             },
           }
         },
@@ -361,8 +377,8 @@ describe("previousAccountScan task", () => {
     await vi.advanceTimersByTimeAsync(2 * PREVIOUS_ACCOUNT_SCAN_MS)
     expect(built).toEqual(["0xprev"])
     expect(passes).toEqual([
-      ["0xprev", "0xme", false],
-      ["0xprev", "0xme", false],
+      ["0xprev", "0xme"],
+      ["0xprev", "0xme"],
     ])
   })
 
@@ -375,8 +391,8 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(1)
     await away(PREVIOUS_ACCOUNT_SCAN_MS)
     expect(passes).toEqual([
-      ["0xprev", "0xme", true],
-      ["0xprev", "0xme", true],
+      ["0xprev", "0xme"],
+      ["0xprev", "0xme"],
     ])
 
     complete.next = false

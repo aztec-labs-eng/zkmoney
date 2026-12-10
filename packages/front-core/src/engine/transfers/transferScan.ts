@@ -6,12 +6,14 @@ import type {
   WalletBalanceRead,
   WalletBalances,
 } from "@obsidion/sdk"
-import type { WalletSyncCoordinator } from "../../core/services/transactions/WalletSyncCoordinator"
 import {
   TRANSFER_SCAN_POLL_INTERVAL_MS,
-  type TransferEventScanner,
+  TRANSFER_SCAN_SOURCE_TIMEOUT_MS,
+  type AccountScanner,
+  type TransferEvents,
   type TransferScanPass,
-} from "../../core/services/transactions/TransferEventScanner"
+  type TransferScanResult,
+} from "./transferEvents"
 import { bestEffort, WalletError } from "../errors"
 import { BOOT_WAIT_MS, type After } from "../runtime/milestones"
 import type { Service } from "../runtime/service"
@@ -20,6 +22,9 @@ import type { ReadonlyStore } from "../store/store"
 
 /** How long a failed Savings lookup waits before it tries again. */
 export const SAVINGS_LOOKUP_RETRY_MS = 30_000
+
+/** Longest a static head goes without a full pass, so a reorg that rebuilt at the same height lands. */
+export const TRANSFER_SCAN_FULL_PASS_MS = 60_000
 
 /** Longest a `refresh()` issued while no pass can run waits for one. */
 const REFRESH_WAIT_MS = 60_000
@@ -30,24 +35,31 @@ export interface BalanceReader {
 
 /**
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
- * backing off to a minute while passes fail. A wake runs a full pass.
+ * backing off to a minute while passes fail. A pass reads no events while head stands where the
+ * last full pass left it, until that pass is a minute old. A wake runs a full pass.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
-  pass: (opts: TransferScanPass, ctx: RunCtx<N>) => Promise<boolean>,
+  now: () => number,
+  pass: (opts: TransferScanPass, ctx: RunCtx<N>) => Promise<TransferScanResult>,
 ): Task {
+  let last: { head: number; at: number } | undefined
   return task("transferScan", {
     needs,
     every: TRANSFER_SCAN_POLL_INTERVAL_MS,
     backoff: { baseMs: 2 * TRANSFER_SCAN_POLL_INTERVAL_MS, maxMs: 60_000 },
     async run(ctx) {
-      if (!(await pass({ full: ctx.woken, signal: ctx.signal }, ctx)))
-        throw new WalletError("scan.incomplete")
+      const at = now()
+      const held = last
+      const fresh = !ctx.woken && held !== undefined && at - held.at < TRANSFER_SCAN_FULL_PASS_MS
+      // A pass that throws or reads short leaves no full pass behind: the next one reads again.
+      last = undefined
+      const result = await pass({ signal: ctx.signal, idleAt: fresh ? held.head : undefined }, ctx)
+      if (!result.complete) throw new WalletError("scan.incomplete")
+      last = result.atHead === undefined ? held : { head: result.atHead, at }
     },
   })
 }
-
-type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "readBalanceCoalesced">
 
 type Ready = {
   wallet: ObsidionWallet
@@ -63,8 +75,8 @@ export type TransferScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   endpointScope?(): string | undefined
   /** Refreshes run passes only while it holds. */
   visible: ReadonlyStore<boolean>
-  /** The coordinator over Main's token, reading every balance through `readBalances`. */
-  coordinator(ready: Ready, readBalances: () => Promise<WalletBalanceRead>): SyncCoordinator
+  /** The scanner over Main's token, reading every balance through `readBalances`. */
+  scanner(ready: Ready, readBalances: () => Promise<WalletBalanceRead>): AccountScanner
 }
 
 export interface TransferScan {
@@ -77,16 +89,44 @@ export interface TransferScan {
    * never comes.
    */
   refresh(): Promise<void>
-  /** The balances alone at a fresh anchor; a full pass while the coordinator is not live. */
+  /** The balances alone at a fresh anchor; a full pass while the scan is not live. */
   refreshBalance(): Promise<void>
   dispose(): void
 }
 
-/** The wallet's chain sync: a coordinator per value of Main's token. */
+/**
+ * One read in flight plus one trailing, so a burst of claims costs at most two reads. A caller
+ * joins only a read that has not started, so its read always begins after the call.
+ */
+function coalesced(read: () => Promise<boolean>): () => Promise<boolean> {
+  let running: Promise<boolean> | null = null
+  let queued: Promise<boolean> | null = null
+  const run = () =>
+    (running = read().finally(() => {
+      running = null
+    }))
+  return () => {
+    if (queued) return queued
+    if (!running) return run()
+    return (queued = running.then(noop, noop).then(() => {
+      queued = null
+      return run()
+    }))
+  }
+}
+
+const noop = () => {}
+
+/** The wallet's chain sync: a scanner per value of Main's token. */
 export function transferScan(deps: TransferScanDeps): TransferScan {
   const others = new Map<string, BalanceReader>()
   let built:
-    | { token: TokenService; coordinator: SyncCoordinator; wake(): Promise<void> }
+    | {
+        token: TokenService
+        scanner: AccountScanner
+        readBalance(): Promise<boolean>
+        wake(): Promise<void>
+      }
     | undefined
   let disposed = false
   /**
@@ -111,7 +151,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
 
   const build = (ready: Ready, wake: () => Promise<void>) => {
     const { account, token } = ready
-    const coordinator = deps.coordinator(ready, async () => {
+    const scanner = deps.scanner(ready, async () => {
       const balances: WalletBalances = {}
       const readAt: Record<string, number> = {}
       // Each token is stamped when its read resolves: a Savings claim stored after it is missing.
@@ -127,14 +167,18 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       }
       return { balances, readAt }
     })
-    return (built = { token, coordinator, wake })
+    const readBalance = coalesced(() =>
+      within(scanner.readBalance(), "readBalance", { ms: TRANSFER_SCAN_SOURCE_TIMEOUT_MS }),
+    )
+    return (built = { token, scanner, readBalance, wake })
   }
 
   const { wallet, account, token, contractService } = deps
   const scan: Task = transferScanTask(
     { wallet, account, token, contractService },
+    deps.now,
     async (opts, ctx) => {
-      const { coordinator } = built?.token === ctx.token ? built : build(ctx, () => ctx.wake(scan))
+      const { scanner } = built?.token === ctx.token ? built : build(ctx, () => ctx.wake(scan))
       const address = ctx.account.getAddress().toString()
       const context = {
         accountAddress: address,
@@ -147,7 +191,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       const release = () => taken?.settle()
       opts.signal?.addEventListener("abort", release)
       try {
-        return await coordinator.pass(context, opts)
+        return await scanner.pass(context, opts)
       } finally {
         opts.signal?.removeEventListener("abort", release)
         release()
@@ -165,7 +209,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
     async refreshBalance() {
       if (!built) return
       if (!live()) return built.wake()
-      const read = await bestEffort("balance.unread", built.coordinator.readBalanceCoalesced())
+      const read = await bestEffort("balance.unread", built.readBalance())
       if (read === undefined) await built.wake()
     },
     dispose() {
@@ -226,7 +270,7 @@ const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
   historyAtHead: true,
 }
 
-type Scanner = Pick<TransferEventScanner, "pass">
+type Scanner = Pick<TransferEvents, "pass">
 
 export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   now: () => number
@@ -289,7 +333,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
       await within(deps.burns(ctx, previous), "previousAccountBurns", { signal })
       if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
         throw new WalletError("scan.incomplete")
-      if (!(await built.scanner.pass(context, { full: woken, signal })))
+      if (!(await built.scanner.pass(context, { signal })).complete)
         throw new WalletError("scan.incomplete")
       passedAt = deps.now()
     },

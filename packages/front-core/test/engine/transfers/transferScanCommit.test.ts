@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
+import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/transferFixture"
-import { harness } from "./transferScannerHarness"
+import { harness } from "./transferEventsHarness"
 
 const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
@@ -21,7 +21,7 @@ describe("transfer scan: rows and cursor save together", () => {
       amount: "5",
       blockNumber: 10,
     }
-    const scanner = new TransferEventScanner({
+    const scanner = transferEvents({
       now: () => Date.now(),
       source: {
         headBlock: async () => 100,
@@ -37,13 +37,13 @@ describe("transfer scan: rows and cursor save together", () => {
     const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
 
     backend.failing.commits = true
-    await expect(scanner.pass(ctx, { full: true })).rejects.toMatchObject({ code: "unknown" })
+    await expect(scanner.pass(ctx)).rejects.toMatchObject({ code: "unknown" })
     expect(await transfers.hasTxHash(HASH)).toBe(false)
     expect(backend.entries.get(CURSOR)).toBeUndefined()
     expect([...backend.entries.keys()].filter((k) => k.startsWith("acct/transfers/"))).toEqual([])
 
     backend.failing.commits = false
-    await scanner.pass(ctx, { full: true })
+    await scanner.pass(ctx)
     expect(await transfers.hasTxHash(HASH)).toBe(true)
     expect(backend.entries.get(CURSOR)).toBe("100")
     expect(backend.entries.get(`acct/transfers/${HASH}`)).toBeDefined()

@@ -3,8 +3,10 @@ import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "../../../src/engine/store/store"
-import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
-import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
+import {
+  accountScanner,
+  TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS,
+} from "../../../src/engine/transfers/transferEvents"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
 import type {
   ContractService,
@@ -70,7 +72,7 @@ function harness(
   }
   const milestones = { mark: vi.fn() }
   const transfers = seededActivity()
-  const coordinator = new WalletSyncCoordinator({
+  const scanner = accountScanner({
     now: () => Date.now(),
     source,
     db: transfers.db,
@@ -94,7 +96,7 @@ function harness(
     token: fixed("token", {} as TokenService),
     tag: () => "me",
     visible,
-    coordinator: () => coordinator,
+    scanner: () => scanner,
     now: () => Date.now(),
   })
   const runtime = startRuntime([scan.task], {
@@ -119,7 +121,7 @@ function harness(
     refreshBalance: () => scan.refreshBalance(),
     stop,
     milestones,
-    coordinator,
+    scanner,
     ctx,
     writes,
     listIncoming,
@@ -141,7 +143,7 @@ function storedBalances(h: ReturnType<typeof harness>) {
   return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
-describe("WalletSyncCoordinator", () => {
+describe("the account's scan: balances and boot milestones", () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
     for (const stop of stops.splice(0)) stop()
@@ -268,7 +270,7 @@ describe("WalletSyncCoordinator", () => {
     h.milestones.mark.mockImplementation(() => {
       throw new Error("mark failed")
     })
-    expect(await h.coordinator.pass(h.ctx, { full: true })).toBe(false)
+    expect((await h.scanner.pass(h.ctx)).complete).toBe(false)
     h.stop()
   })
 

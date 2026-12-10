@@ -7,7 +7,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
-  TransferEventScanner,
+  transferEvents,
   bestEffort,
   bridgeInRebuild,
   oneKeyBalances,
@@ -804,7 +804,7 @@ export function sessionFront(
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
-              new TransferEventScanner({
+              transferEvents({
                 source: createTransferEventSource({
                   wallet,
                   tokenAddress: token.metadata.address,

@@ -17,17 +17,11 @@ import { operationRow, type TransferOperation } from "../../../src/engine/operat
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
-import type { ScannedTransferEvent } from "../../../src/core/services/transactions/TransferEventScanner"
+import type { ScannedTransferEvent } from "../../../src/engine/transfers/transferEvents"
 import { RequestReceiver } from "../../../src/xmtp/RequestReceiver"
 import { incomingRequestToRow } from "../../../src/xmtp/incomingRequestRow"
 import type { Transaction } from "../../../src/types/transactions"
-import {
-  ALICE,
-  event,
-  harness,
-  ME,
-  TOKEN,
-} from "../../services/transactions/transferScannerHarness"
+import { ALICE, event, harness, ME, TOKEN } from "../transfers/transferEventsHarness"
 
 const CANONICAL = `0x0${"f".repeat(63)}`
 const CASE_ONLY = `0x0${"F".repeat(63)}`
