@@ -1,6 +1,7 @@
 # zkmoney CLI
 
-`zkmoney` is the command-line client for zk.money: private DAI on Aztec, with exits to Ethereum and other chains. It is experimental and moves real funds on mainnet. The installer and releases live in [`aztec-labs-eng/zkmoney-cli`](https://github.com/aztec-labs-eng/zkmoney-cli).
+`zkmoney` is the command-line client for zk.money. It is experimental but it moves real funds on mainnet.
+The installer and releases live in [`aztec-labs-eng/zkmoney-cli`](https://github.com/aztec-labs-eng/zkmoney-cli).
 
 ```shell
 gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh

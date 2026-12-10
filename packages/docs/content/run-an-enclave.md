@@ -1,20 +1,11 @@
 # How to run an enclave
 
-Every send and withdraw transaction on zk.money needs a signature from an
-[Oxide enclave](/docs/trust). No operator can move your funds, and no privileged admin role exists
-in the system. **However, an operator like an Oxide enclave or a
-[relayer](/docs/glossary#oxide-relayer) can go offline, so this page tells you how to run the
-enclave software yourself if need be.**
+Every send and withdraw transaction on zk.money needs a signature from some
+[Oxide enclave](/docs/trust). In this section we describe how to host your own enclave that protects
+you from all the enclaves going offline.
 
-**This is an advanced operation, and you do not need to do this to use zk.money on web or on
-desktop.** It is written for developers (or their agents) and assumes you already know something
-about AWS, Ethereum, and the Aztec Network. Running your own enclave enables you to
-[exit zk.money](/docs/exit) in the event that every enclave operator stops running. Running an
-enclave costs you AWS fees, and registering it costs network fees on Ethereum.
-
-An enclave must be registered on the `TeeRegistry` contract of its deployment on Ethereum (steps 5
-to 7 below). Every bridge of the deployment trusts that one registry, so one registration covers
-them all, and nothing needs to be sent on the Aztec Network.
+**This is an advanced operation written for developers, and you do not need to do this to use
+zk.money on web or on desktop in normal conditions.**
 
 ## What you need
 
@@ -44,8 +35,7 @@ bytes. Every request is sealed to the enclave's own key, so the proxy cannot rea
 
 `nitro-cli` is the AWS Nitro Enclaves command-line tool. It reads an enclave image file (EIF) and
 shows its measurements, and it starts, lists and stops enclaves on the instance. Install it before
-step 1, together with `socat`, Node.js 24 and git for the proxy, and `jq` for reading a
-measurement:
+step 1, together with `socat`, Node.js 24 and git for the proxy, and `jq` for reading a measurement:
 
 ```text
 sudo dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel socat \
@@ -77,8 +67,8 @@ nitro-cli describe-eif --eif-path oxide-tee.eif | jq -r .Measurements.PCR0
 
 The PCR0 that `describe-eif` shows must equal the PCR0 in the table and in `measurements.json`. The
 PCR0 is the measurement of the enclave software. The deployment's `TeeRegistry` registers only
-enclaves that run the PCR0 it was deployed with, so you do not have to trust this page or the download. A changed image has a
-different PCR0 and cannot register.
+enclaves that run the PCR0 it was deployed with, so you do not have to trust this page or the
+download. A changed image has a different PCR0 and cannot register.
 
 ## 2. Start the enclave
 
@@ -123,6 +113,9 @@ curl http://127.0.0.1:8080/health    # prints OK
 
 ## 5. Get the registration data
 
+An enclave must be registered on the `TeeRegistry` contract of its deployment on Ethereum for the
+enclave's signatures to be accepted.
+
 Registration needs the enclave's attestation: a document from AWS Nitro, signed by the AWS root
 certificate, that holds the enclave's PCR0 and a hash of its two public keys. The enclave answers
 one request without encryption, `getAttestation`. Every request to `/rpc` is one frame: a 4-byte
@@ -153,15 +146,14 @@ The reply is `{ "ok": true, "result": { "attestation": …, "userData": { … } 
   are sealed to). The enclave's Ethereum address is derived from the secp256k1 key.
 
 The enclave takes its attestation once, when it starts, and the `TeeRegistry` refuses an attestation
-that is more than one hour old. Send the `registerTee` transaction of step 6 within one hour of starting
-the enclave. If you miss it, restart the enclave and begin again.
+that is more than one hour old. Send the `registerTee` transaction of step 6 within one hour of
+starting the enclave. If you miss it, restart the enclave and begin again.
 
 ## 6. Register on Ethereum
 
-Send these transactions to the deployment's `TeeRegistry` contract, at the `teeRegistry` address in
-the deployment's entry in Oxide's manifest. A portal does not take them. Anyone can send them, and
-you pay the network fees. Verifying the attestation is too large for one transaction, so the
-registry verifies it in stages and caches each result:
+Send these transactions to the `TeeRegistry` contract whose address in defined in the deployment's
+entry in Oxide's manifest. Verifying the attestation is too large for one transaction, so this is
+done in multiple steps.
 
 1. `verifyTeeCACert(cert, parentCertHash)` for each certificate in `cabundle` after the first one,
    which is the AWS root, in order. `parentCertHash` is the keccak256 of the certificate before it.
@@ -171,20 +163,10 @@ registry verifies it in stages and caches each result:
 4. `verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash)`.
 5. `registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY)`.
 
-The registry caches the staging steps in its `TEE_CERT_MANAGER` and `TEE_NITRO_VALIDATOR` contracts,
-so you can skip a step a previous attempt already did. `TeeRegistryContract` in Oxide's
-`yarn-project/l1-contracts` checks each step with `isTeeCertStaged`, `isTeeAttestationHashStaged`
-and `isTeeAttestationSigStaged`. `registerTee` fails unless the keccak256 of the image's PCR0 equals
-the registry's `PCR0_HASH`. Each registry accepts one PCR0: the `pcr0` of its deployment in the
-manifest. On success it emits `TEEAdded` with a `messageKey` and an `index`.
-
 ## 7. Wait for the message on Aztec
 
-`registerTee` also sends a message from Ethereum to Aztec. You send nothing on Aztec, because no
-contract consumes that message: when a token contract checks a note your enclave signed, it proves
-that the message is in Aztec's L1-to-L2 message tree. Wait until the message is in a checkpointed
-block before you use the enclave. A block that is only proposed can still be dropped, together with
-the message.
+`registerTee` also sends a message from Ethereum to Aztec.Wait until the message is in a
+checkpointed block before you use the enclave.
 
 The helpers that split the attestation into the values above, `getCertStagingEntries` and
 `decodeAttestationTbs`, are in
@@ -193,9 +175,9 @@ The helpers that split the attestation into the values above, `getCertStagingEnt
 ## 8. Point zk.money Desktop at it
 
 Open the endpoint settings page of zk.money Desktop, and set **Enclave URL** to the address of your
-proxy without `/rpc`. The wallet adds `/rpc` itself and refuses an address that ends in it. The
-wallet runs on an HTTPS page, so the address must be HTTPS or a local one. The simplest way is an
-SSH tunnel from your computer, which keeps the proxy off the internet:
+proxy (drop `/rpc` from the URL if present). The wallet runs on an HTTPS page, so the address must
+be HTTPS or a local one. The simplest way is an SSH tunnel from your computer, which keeps the proxy
+off the internet:
 
 ```text
 ssh -N -L 8080:127.0.0.1:8080 ec2-user@<your instance>
