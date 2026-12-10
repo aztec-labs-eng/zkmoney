@@ -556,10 +556,11 @@ export function ClaimToL1Modal({
       {phase === "recipient" && !choosingChain && (
         <>
           <div className="ww-fund__fields">
-            <label className="ww-withdraw__field">
+            <div className="ww-withdraw__field">
               <span>{claimCopy.claimManually}</span>
-              <span className="ww-withdraw__box zkm-field-focus">
+              <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  aria-label={claimCopy.claimManually}
                   placeholder={claimCopy.pasteAddress}
                   spellCheck={false}
                   value={recipient}
@@ -586,8 +587,8 @@ export function ClaimToL1Modal({
                     {claimCopy.paste} <Icon name="copy" size={12} />
                   </button>
                 )}
-              </span>
-            </label>
+              </label>
+            </div>
             {saved.length > 0 && (
               <div className="ww-withdraw__saved">
                 <span className="ww-withdraw__saved-title">{claimCopy.savedWallets}</span>

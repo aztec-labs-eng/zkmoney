@@ -64,13 +64,14 @@ export function TextField({
       style={style}
     >
       {label && (
-        <label className="zkm-field__label" htmlFor={id}>
+        <span className="zkm-field__label" id={`${id}-label`}>
           {label}
-        </label>
+        </span>
       )}
-      <div className="zkm-field__box">
+      <label className="zkm-field__box" htmlFor={id}>
         <input
           id={id}
+          aria-labelledby={label ? `${id}-label` : undefined}
           className="zkm-field__input"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -89,7 +90,7 @@ export function TextField({
           <ClearButton label={clearLabel} size={14} onClick={onClear} />
         )}
         {trailing}
-      </div>
+      </label>
       {error && <span className="zkm-field__error">{error}</span>}
     </div>
   )

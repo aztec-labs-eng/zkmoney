@@ -17,6 +17,8 @@ export default {
   whoPaysCustom: "Who’s paying, and how much?",
   splitEvenly: "Split evenly",
   you: "You",
+  /** The You row's name field: the name the requester goes by on the split's list. */
+  yourName: "Your name",
   yourShare: "Your share",
   tag: "@{tag}.zk.money",
   nameOnly: "Name only",
@@ -27,8 +29,6 @@ export default {
   nameFor: "Name for {name}",
   addPlaceholder: "Add a name or @tag",
   yourContacts: "Your contacts",
-  /** Under the contacts that match what was typed, when none is that exact tag. */
-  fullTag: "Type the full @tag to find someone new.",
   add: "Add",
   footnote:
     "zk.money users get the request in their wallet. Everyone else picks their name from the link.",
@@ -42,7 +42,7 @@ export default {
     self: "That's you. You're on the list already",
     already: "They're on the list already",
     long: "Use a shorter name.",
-    unregistered: "@{tag} isn't registered",
+    unregistered: "@{tag} is not registered",
   },
   howTheyPay: "How can they pay?",
   createLink: "Create link",

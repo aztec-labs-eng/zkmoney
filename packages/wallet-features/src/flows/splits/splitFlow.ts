@@ -49,13 +49,18 @@ export interface SplitFlow {
   remove(place: number): void
   /** Gives a named or open place a typed name; an empty one opens it to anyone. */
   rename(place: number, name: string): void
-  /** The entry being typed changed. */
-  typing(): void
+  /**
+   * The entry being typed changed. A typed @tag is checked against the registry, and one it doesn't
+   * hold is refused before Add; only the latest entry's answer counts.
+   */
+  typing(typed: string): void
   /** Custom amounts, each starting at its even share. */
   custom(): void
   /** Sets every custom amount back to its even share. */
   even(): void
   setAmount(place: number, value: string): void
+  /** The name the requester goes by on the split's list; an empty one lists their tag. */
+  setMyName(name: string): void
   setMine(value: string): void
   /** Gives the place what is left of the bill. */
   fill(place: number): void
@@ -79,6 +84,8 @@ export function openSplitFlow(
      * checks every tag again.
      */
     registered: (tag: string) => Promise<boolean>
+    /** {@link registered} while typing: a read that skips refreshing what the registry holds. */
+    typeAhead: (tag: string) => Promise<boolean>
     /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
   },
@@ -86,6 +93,7 @@ export function openSplitFlow(
 ): SplitFlow {
   const state = memoryStore(splitScreenStart(deps.from?.total, deps.from?.note))
   const dispatch = (event: SplitScreenEvent) => state.set(splitScreenTransition(state.get(), event))
+  let typedCheck = 0
   const evenAmounts = () => {
     const s = state.get()
     const view = splitFormView({ ...s, custom: false })
@@ -100,6 +108,7 @@ export function openSplitFlow(
     fewer: () => dispatch({ type: "fewer" }),
     async add(typed) {
       if (state.get().checking || listFull(state.get())) return false
+      typedCheck++
       const first = payerOf(typed, state.get(), latest().ownTag)
       if (typeof first !== "string" && "tag" in first) {
         dispatch({ type: "checking", tag: first.tag })
@@ -118,11 +127,21 @@ export function openSplitFlow(
     },
     remove: (place) => dispatch({ type: "remove", place }),
     rename: (place, name) => dispatch({ type: "rename", place, name }),
-    typing: () => dispatch({ type: "typing" }),
+    typing(typed) {
+      dispatch({ type: "typing" })
+      const check = ++typedCheck
+      const entry = payerOf(typed, state.get(), latest().ownTag)
+      if (typeof entry === "string" || !("tag" in entry)) return
+      void bestEffort("contact.unavailable", deps.typeAhead(entry.tag)).then((known) => {
+        if (check === typedCheck && known === false && !state.get().checking)
+          dispatch({ type: "refused", refusal: "unregistered", tag: entry.tag })
+      })
+    },
     custom: evenAmounts,
     even: evenAmounts,
     setAmount: (place, value) => dispatch({ type: "amount", place, value }),
     setMine: (value) => dispatch({ type: "mine", value }),
+    setMyName: (name) => dispatch({ type: "myName", name }),
     fill(place) {
       const s = state.get()
       const { left } = splitFormView(s)
@@ -140,6 +159,7 @@ export function openSplitFlow(
       if (s.creating || !view.ready || view.mine === undefined) return
       const split: NewSplit = {
         note: s.note,
+        ...(s.myName && { myName: s.myName }),
         mineAtomic: view.mine,
         shares: s.places.map((place, i) => ({
           payer: place.payer,

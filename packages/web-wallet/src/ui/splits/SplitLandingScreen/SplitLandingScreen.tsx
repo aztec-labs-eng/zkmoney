@@ -455,11 +455,18 @@ function Picker({
             <b>{choice.amount}</b>
           </button>
         ))}
-        {picker.paid.map((name, i) => (
+        {picker.paid.map(({ name, detail }, i) => (
           <div key={`paid-${i}`} className={styles.paidRow}>
             <span className={`ww-choose-name__dot ${styles.noDot}`} />
             <GradientInitialAvatar name={name} size={28} />
-            <span>{name}</span>
+            {detail ? (
+              <span className={styles.paidWho}>
+                <span>{name}</span>
+                <small>{detail}</small>
+              </span>
+            ) : (
+              <span>{name}</span>
+            )}
             <b className={styles.paidLabel}>{copy.paidRow}</b>
           </div>
         ))}

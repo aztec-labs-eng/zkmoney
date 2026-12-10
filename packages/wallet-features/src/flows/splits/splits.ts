@@ -59,6 +59,8 @@ type SignerKit = Awaited<ReturnType<typeof signerKitOf>>
 /** A new split as its screen settles it: every amount in the account token's base units. */
 export interface NewSplit {
   note: string
+  /** The name the requester goes by on the split's list; unset lists their tag. */
+  myName?: string
   mineAtomic: bigint
   shares: readonly { payer: SplitPayer; amountAtomic: bigint }[]
   /** The pay methods the split shows; none shows no other ways to pay. */
@@ -213,7 +215,11 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
     createdAt: Math.floor(session.page.now() / 1000) * 1000,
     note: input.note.trim(),
     token: { address: info.address, decimals: info.decimals, symbol: info.symbol },
-    requester: { tag: identity.handle, ...(identity.address && { address: identity.address }) },
+    requester: {
+      tag: identity.handle,
+      ...(identity.address && { address: identity.address }),
+      ...(input.myName && { name: input.myName }),
+    },
     mineAtomic: input.mineAtomic,
     shares: input.shares.map(({ payer, amountAtomic }) => ({ payer, amountAtomic, state: "owed" })),
     ...(payDetails && { payDetails }),

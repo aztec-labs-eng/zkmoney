@@ -15,7 +15,10 @@ import { normalizeTag, type SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import {
+  resolveTagViaRegistry,
+  verifyTag,
+} from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
@@ -71,6 +74,8 @@ export function SplitFormScreen() {
           create: (split) => createSplit(session, split),
           decimals: (signal) => tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
+          typeAhead: async (tag) =>
+            (await resolveTagViaRegistry(session.page, tag)).status === "resolved",
           from,
         },
         latest,
@@ -89,7 +94,7 @@ export function SplitFormScreen() {
     onEnter: () => void add(typed),
     onClear: () => {
       setTyped("")
-      flow.typing()
+      flow.typing("")
     },
   })
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: s.decimals ?? 0 })
@@ -239,6 +244,8 @@ export function SplitFormScreen() {
           )
           .slice(0, 4)
       : []
+  const unregistered =
+    s.refusal === "unregistered" && s.refusedTag === normalizeTag(query) ? s.refusedTag : undefined
   const addRow = (
     <>
       <div className={styles.add} data-full={full || undefined}>
@@ -251,15 +258,17 @@ export function SplitFormScreen() {
           value={typed}
           onChange={(e) => {
             setTyped(e.target.value)
-            flow.typing()
+            flow.typing(e.target.value)
           }}
           onKeyDown={addKeys}
         />
         {query && !full && addButton(typed)}
       </div>
-      {suggestions.length > 0 && (
+      {(suggestions.length > 0 || unregistered) && (
         <div className={styles.suggestions} ref={suggestionList}>
-          <span className="ww-contacts__label">{copy.yourContacts}</span>
+          {suggestions.length > 0 && (
+            <span className="ww-contacts__label">{copy.yourContacts}</span>
+          )}
           {suggestions.map((tag) => {
             const title = taggedPayerName(tag, contacts)
             return (
@@ -279,18 +288,22 @@ export function SplitFormScreen() {
               </button>
             )
           })}
-          {!suggestions.includes(normalizeTag(query) ?? "") && (
-            <span className={styles.hint}>{copy.fullTag}</span>
+          {unregistered && (
+            <div className={styles.unregistered}>
+              <IconCircle name="user-unfollow" size={32} glyphSize={16} />
+              <span className={styles.who}>
+                <b>{fmt(copy.refusals.unregistered, { tag: unregistered })}</b>
+              </span>
+            </div>
           )}
         </div>
       )}
       {full ? (
         <span className={styles.note}>{fmt(copy.full, { count: s.places.length + 1 })}</span>
       ) : (
-        s.refusal && (
-          <span className="ww-receive__error">
-            {fmt(copy.refusals[s.refusal], { tag: s.refusedTag ?? "" })}
-          </span>
+        s.refusal &&
+        s.refusal !== "unregistered" && (
+          <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>
         )
       )}
     </>
@@ -311,8 +324,13 @@ export function SplitFormScreen() {
         </div>
         <div className={`ww-contacts__group ${styles.payees}`}>
           {payeeRow(
-            avatar(ownTag ?? copy.you, ownTag),
-            copy.you,
+            avatar(s.myName || ownTag || copy.you, ownTag),
+            <PayeeName
+              value={s.myName}
+              placeholder={copy.you}
+              label={copy.yourName}
+              onCommit={flow.setMyName}
+            />,
             copy.yourShare,
             <>
               {amountField(s.mine, copy.yourShare, flow.setMine)}
@@ -344,7 +362,13 @@ export function SplitFormScreen() {
           <span className={styles.count}>
             {fmt(copy.peopleCount, { count: s.places.length + 1 })}
           </span>
-          <StepButton icon="minus" size="sm" label={copy.fewer} onClick={flow.fewer} />
+          <StepButton
+            icon="minus"
+            size="sm"
+            label={copy.fewer}
+            onClick={flow.fewer}
+            disabled={s.places.length < 2}
+          />
           <StepButton
             icon="plus"
             size="sm"
@@ -365,7 +389,6 @@ export function SplitFormScreen() {
           <button
             type="button"
             className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-            disabled={!view.ready}
             onClick={flow.custom}
           >
             {copy.setCustom}
@@ -388,9 +411,9 @@ export function SplitFormScreen() {
     leave,
     <>
       <section className="ww-request-form">
-        <label className="zkm-field">
+        <div className="zkm-field">
           <span className="zkm-field__label">{copy.total}</span>
-          <span className="zkm-field__box ww-request-form__amount">
+          <label className="zkm-field__box ww-request-form__amount">
             <span className="ww-request-form__currency">$</span>
             <input
               className="zkm-field__input"
@@ -401,11 +424,11 @@ export function SplitFormScreen() {
               onChange={(e) => flow.setTotal(e.target.value)}
             />
             <span className="ww-request-form__unit">{copy.unit}</span>
-          </span>
-        </label>
-        <label className="zkm-field">
+          </label>
+        </div>
+        <div className="zkm-field">
           <span className="zkm-field__label">{copy.note}</span>
-          <span className="zkm-field__box">
+          <label className="zkm-field__box">
             <input
               className="zkm-field__input"
               aria-label={copy.note}
@@ -414,8 +437,8 @@ export function SplitFormScreen() {
               value={s.note}
               onChange={(e) => flow.setNote(e.target.value)}
             />
-          </span>
-        </label>
+          </label>
+        </div>
       </section>
       {custom}
       {failure && <span className="ww-receive__error">{failure}</span>}

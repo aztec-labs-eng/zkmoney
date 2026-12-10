@@ -40,6 +40,13 @@ export interface ShareChoice {
   amount: string
 }
 
+/** Someone on the list who has paid: the requester, by the part they kept, or a paid share. */
+export interface PaidRow {
+  name: string
+  /** The requester's zk.money name, under the name they go by. */
+  detail?: string
+}
+
 export interface SplitPicker {
   /** Nobody owes anything: every share is paid, or the requester stopped asking. */
   settled: boolean
@@ -53,8 +60,11 @@ export interface SplitPicker {
   caption: string
   /** The owed shares on the list. */
   choices: readonly ShareChoice[]
-  /** The people on the list who paid already, by name, after the owed shares. */
-  paid: readonly string[]
+  /**
+   * The people on the list who paid already, after the owed shares: the requester first, when they
+   * kept a part of the bill, then each paid share by name.
+   */
+  paid: readonly PaidRow[]
   /** The open place a payer not on the list takes, when one is owed. */
   open?: number
   /**
@@ -90,6 +100,13 @@ function paidCount(split: Split): string | undefined {
   return count === 1 ? copy.paid.onePerson : fmt(copy.paid.people, { count })
 }
 
+/** The requester on the list, paid by holding their own part; none when they kept nothing. */
+function requesterRow({ requester, mineAtomic }: Split): PaidRow[] {
+  if (mineAtomic === 0n) return []
+  const tag = fmt(copy.requesterTag, { tag: requester.tag })
+  return [requester.name ? { name: requester.name, detail: tag } : { name: tag }]
+}
+
 /**
  * The split's list as a payer picks from it, with `picked` their pick. A signed-in payer pays only
  * for themselves: where `payer`, their tag, owes a share, the list offers that share alone.
@@ -103,10 +120,16 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
     const name = payerName(s.payer)
     return name === undefined ? [] : [{ share, name, amount: shareAmount(split, s.amountAtomic) }]
   })
-  const paid =
+  const paid: PaidRow[] =
     own || split.cancelled
       ? []
-      : split.shares.flatMap((s) => (s.state === "owed" ? [] : payerName(s.payer) ?? []))
+      : [
+          ...requesterRow(split),
+          ...split.shares.flatMap((s) => {
+            const name = s.state === "owed" ? undefined : payerName(s.payer)
+            return name === undefined ? [] : [{ name }]
+          }),
+        ]
   const open = own ? undefined : owed.find(({ s }) => "open" in s.payer)?.share
   const place = open !== undefined && choices.length === 0 ? open : undefined
   const pickable =

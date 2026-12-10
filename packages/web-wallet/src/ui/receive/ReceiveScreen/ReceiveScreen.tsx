@@ -220,11 +220,11 @@ export function ReceiveScreen() {
   ) : (
     <>
       <section className="ww-request-form">
-        <label className={`zkm-field${amountProblem ? " zkm-field--error" : ""}`}>
+        <div className={`zkm-field${amountProblem ? " zkm-field--error" : ""}`}>
           <span className="zkm-field__label">
             {who === "anyone" ? copy.amountOptional : copy.amount}
           </span>
-          <span
+          <label
             className="zkm-field__box ww-request-form__amount"
             data-shake={shake || undefined}
             onAnimationEnd={() => setShake(false)}
@@ -240,9 +240,9 @@ export function ReceiveScreen() {
               onChange={(e) => flow.setAmount(e.target.value.replace(/^\$/, ""))}
             />
             <span className="ww-request-form__unit">{copy.unit}</span>
-          </span>
+          </label>
           {amountProblem && <span className="zkm-field__error">{amountProblem}</span>}
-        </label>
+        </div>
         {session.splits && (
           <button
             type="button"
@@ -259,9 +259,9 @@ export function ReceiveScreen() {
             {copy.split}
           </button>
         )}
-        <label className="zkm-field">
+        <div className="zkm-field">
           <span className="zkm-field__label">{copy.noteOptional}</span>
-          <span className="zkm-field__box">
+          <label className="zkm-field__box">
             <input
               className="zkm-field__input"
               aria-label={copy.note}
@@ -270,8 +270,8 @@ export function ReceiveScreen() {
               value={form.note}
               onChange={(e) => flow.setNote(e.target.value)}
             />
-          </span>
-        </label>
+          </label>
+        </div>
         {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
       {session.payDetails && (

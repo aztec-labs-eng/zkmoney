@@ -86,9 +86,9 @@ export function InvitationStep({
         onSubmit={submit}
       >
         {header}
-        <label className="ww-invite-field">
+        <div className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.tagLabel}</span>
-          <span className="ww-invite-field__input zkm-field-focus">
+          <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
               data-testid="invite-tag-field"
@@ -100,8 +100,8 @@ export function InvitationStep({
               disabled={busy}
             />
             <span>{copy.domain}</span>
-          </span>
-        </label>
+          </label>
+        </div>
         {checking && (
           <p className="ww-invite__checking">
             <Spinner size={14} />

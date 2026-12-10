@@ -14,7 +14,13 @@ function flowWith(
   const opened: CreatedSplit[] = []
   const inputs: SplitInputs = { ownTag: "joe", saved, opened: (c) => opened.push(c) }
   const flow = openSplitFlow(
-    { create, decimals: async () => 6, registered, from: { total: "186", note: "Dinner" } },
+    {
+      create,
+      decimals: async () => 6,
+      registered,
+      typeAhead: registered,
+      from: { total: "186", note: "Dinner" },
+    },
     () => inputs,
   )
   flow.start(new AbortController().signal)
@@ -96,6 +102,18 @@ it("keeps a refused entry off the list with the reason", async () => {
   await settled()
   expect(await flow.add("@joe")).toBe(false)
   expect(flow.state.get()).toMatchObject({ refusal: "self", places: [{ payer: { open: true } }] })
+})
+
+it("refuses a typed tag the registry doesn't hold before Add, by the latest entry's answer", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.typing("@noor")
+  flow.typing("@noo")
+  await settled()
+  expect(flow.state.get().refusal).toBeUndefined()
+  flow.typing("@noor")
+  await settled()
+  expect(flow.state.get()).toMatchObject({ refusal: "unregistered", refusedTag: "noor" })
 })
 
 it("refuses a tag the registry doesn't hold at Add, before the next page", async () => {

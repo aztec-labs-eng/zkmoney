@@ -5,6 +5,8 @@ export default {
   loadFailed: "Couldn't open this split. Check your connection and try again.",
   /** The bill and how many people split it, the requester included. */
   caption: "{total} split {count} ways. Pick your name.",
+  /** The requester on the list, by their zk.money name. */
+  requesterTag: "{tag}.zk.money",
   /** Where a listed share's amount sits, once its payer paid. */
   paidRow: "Paid",
   notOnList: "I’m not on the list",

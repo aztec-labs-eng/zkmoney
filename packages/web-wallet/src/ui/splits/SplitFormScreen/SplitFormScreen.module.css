@@ -144,11 +144,12 @@
   margin: -6px 0 var(--space-8);
   padding-right: 28px;
 }
-.hint {
-  padding: 4px 8px 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-secondary);
+/* A typed @tag the registry doesn't hold, in the menu where its contact would be. */
+.unregistered {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8);
 }
 /* Your share has no remove, so this keeps its amount in line with the others. */
 .clearSpace {

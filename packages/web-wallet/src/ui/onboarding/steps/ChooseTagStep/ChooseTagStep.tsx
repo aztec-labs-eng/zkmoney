@@ -93,9 +93,9 @@ export function ChooseTagStep({
         <div className="ww-ticket-step__main">
           <SignupStepper current={0} />
           <GoldenTicketHead {...ticket} />
-          <label className="ww-invite-field">
+          <div className="ww-invite-field">
             <span className="ww-invite-field__label">{copy.tagLabel}</span>
-            <span className="ww-invite-field__input zkm-field-focus">
+            <label className="ww-invite-field__input zkm-field-focus">
               <span>{copy.at}</span>
               <input
                 data-testid="choose-tag-field"
@@ -113,8 +113,8 @@ export function ChooseTagStep({
                 disabled={busy}
               />
               <span>{copy.domain}</span>
-            </span>
-          </label>
+            </label>
+          </div>
           <TagAvailabilityNotes
             typed={typed}
             valid={valid}

@@ -362,9 +362,9 @@ export function ConfirmTagModal({
             </ul>
           </div>
         )}
-        <label className="ww-invite-field">
+        <div className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.yourTag}</span>
-          <span className="ww-invite-field__input zkm-field-focus">
+          <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
               aria-label={copy.yourTag}
@@ -381,8 +381,8 @@ export function ConfirmTagModal({
               onBlur={start?.onTagBlur}
             />
             <span>{copy.domain}</span>
-          </span>
-        </label>
+          </label>
+        </div>
         {start && typed && !valid && !start.notice && (
           <p className="ww-invite__error" role="alert">
             {tagError(typed, normalised)}

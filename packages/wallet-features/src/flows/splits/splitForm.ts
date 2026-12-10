@@ -39,6 +39,8 @@ export interface SplitScreenState {
   custom: boolean
   /** The requester's own part as typed, with custom amounts. */
   mine: string
+  /** The name the requester goes by on the split's list; empty lists their tag. */
+  myName: string
   /** The account token's decimals, once read. */
   decimals?: number
   /** The saved ways the split shows; unset shows every one. */
@@ -70,6 +72,8 @@ export type SplitScreenEvent =
   | { type: "custom"; each: string; mine: string }
   | { type: "amount"; place: number; value: string }
   | { type: "mine"; value: string }
+  /** The requester's own name; an empty one lists their tag. */
+  | { type: "myName"; name: string }
   | { type: "token"; decimals: number }
   | { type: "step"; step: SplitStep }
   | { type: "way"; id: number; on: boolean; saved: readonly number[] }
@@ -95,6 +99,7 @@ export const splitScreenStart = (total = "", note = ""): SplitScreenState => ({
   places: [OPEN],
   custom: false,
   mine: "",
+  myName: "",
   creating: false,
 })
 
@@ -156,6 +161,10 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       }
     case "mine":
       return { ...s, mine: e.value }
+    case "myName": {
+      const name = e.name.trim()
+      return name && !isSplitName(name) ? s : { ...s, myName: name }
+    }
     case "token":
       return { ...s, decimals: e.decimals }
     case "step":

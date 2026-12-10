@@ -280,9 +280,9 @@ export function NewLinkScreen() {
 
             {phase === "options" && (
               <div className="ww-pay__form">
-                <label className="zkm-field">
+                <div className="zkm-field">
                   <span className="zkm-field__label">{copy.expiryLabel}</span>
-                  <span className={`zkm-field__box ${styles.select}`}>
+                  <label className={`zkm-field__box ${styles.select}`}>
                     <select
                       value={expiryDays}
                       onChange={(e) => setExpiryDays(Number(e.target.value))}
@@ -294,8 +294,8 @@ export function NewLinkScreen() {
                       ))}
                     </select>
                     <Icon name="chevron-down" size={16} color="var(--text-primary)" />
-                  </span>
-                </label>
+                  </label>
+                </div>
                 {handle && (
                   <div className="ww-pay__summary">
                     <div className={styles.payProtect}>

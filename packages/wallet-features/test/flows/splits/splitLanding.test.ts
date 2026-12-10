@@ -65,7 +65,13 @@ describe("the list a payer picks from", () => {
       { share: 1, name: "Bo", amount: "$31.00" },
       { share: 2, name: "sam", amount: "$31.00" },
     ])
-    expect(picker.paid).toEqual(["Ada"])
+    expect(picker.paid).toEqual([{ name: "honktheg00se.zk.money" }, { name: "Ada" }])
+  })
+
+  it("lists the requester as paid by the name they go by, over their zk.money name, unless they kept nothing", () => {
+    const named = splitOf({ requester: { tag: "honktheg00se", name: "Honk" } })
+    expect(splitPicker(named).paid[0]).toEqual({ name: "Honk", detail: "honktheg00se.zk.money" })
+    expect(splitPicker(splitOf({ mineAtomic: 0n })).paid).toEqual([{ name: "Ada" }])
   })
 
   it("rounds a share's cents up, so the payer never sends short", () => {
@@ -83,7 +89,7 @@ describe("the list a payer picks from", () => {
   it("counts only those who paid through an open place, who have no name to list", () => {
     expect(splitPicker(splitOf()).paidCount).toBe(copy.paid.onePerson)
     const shares = splitOf().shares.map((s) => ({ ...s, state: "owed" as const }))
-    expect(splitPicker(splitOf({ shares }))).toMatchObject({ paid: [] })
+    expect(splitPicker(splitOf({ shares, mineAtomic: 0n }))).toMatchObject({ paid: [] })
     expect(splitPicker(splitOf({ shares })).paidCount).toBeUndefined()
     const two = [...splitOf().shares, { ...splitOf().shares[3]! }]
     expect(splitPicker(splitOf({ shares: two })).paidCount).toBe(
@@ -104,7 +110,13 @@ describe("the list a payer picks from", () => {
       "open" in s.payer ? s : { ...s, state: "paid" as const },
     )
     const picker = splitPicker(splitOf({ shares: allPaid }))
-    expect(picker).toMatchObject({ place: 4, chosen: 4, paid: ["Ada", "Bo", "sam"] })
+    expect(picker).toMatchObject({ place: 4, chosen: 4 })
+    expect(picker.paid.map((row) => row.name)).toEqual([
+      "honktheg00se.zk.money",
+      "Ada",
+      "Bo",
+      "sam",
+    ])
     expect(splitPicker(splitOf()).place).toBeUndefined()
   })
 

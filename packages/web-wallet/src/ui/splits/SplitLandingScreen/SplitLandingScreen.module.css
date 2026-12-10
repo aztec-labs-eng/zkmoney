@@ -38,6 +38,19 @@
 .noDot {
   visibility: hidden;
 }
+/* The requester's name, over their zk.money name. */
+.paidWho {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.paidWho small {
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
 .paidLabel {
   margin-left: auto;
   font-size: 14px;

@@ -732,16 +732,17 @@ export function WithdrawFlow({
             </div>
           )}
           {typed && (
-            <label className="ww-withdraw__field">
+            <div className="ww-withdraw__field">
               <span>{copy.address.name}</span>
-              <span className="ww-withdraw__box zkm-field-focus">
+              <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  aria-label={copy.address.name}
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
                   onChange={(e) => setTypedName(e.target.value)}
                 />
-              </span>
-            </label>
+              </label>
+            </div>
           )}
         </div>
         <PrimaryGradientButton

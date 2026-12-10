@@ -50,9 +50,9 @@ export function PayWayForm({
     value: string,
     set: (value: string) => void,
   ) => (
-    <label key={key} className={`zkm-field${problem(key) ? " zkm-field--error" : ""}`}>
+    <div key={key} className={`zkm-field${problem(key) ? " zkm-field--error" : ""}`}>
       <span className="zkm-field__label">{label}</span>
-      <span className="zkm-field__box" {...box(key)}>
+      <label className="zkm-field__box" {...box(key)}>
         <input
           ref={shake === key ? focus : undefined}
           className="zkm-field__input"
@@ -60,9 +60,9 @@ export function PayWayForm({
           value={value}
           onChange={(e) => set(e.target.value)}
         />
-      </span>
+      </label>
       {problem(key) && <span className="zkm-field__error">{problem(key)}</span>}
-    </label>
+    </div>
   )
 
   const select = (
@@ -72,9 +72,9 @@ export function PayWayForm({
     options: ReactNode,
     key?: PayMethodField,
   ) => (
-    <label className="zkm-field">
+    <div className="zkm-field">
       <span className="zkm-field__label">{label}</span>
-      <span className={`zkm-field__box ${styles.select}`} {...(key && box(key))}>
+      <label className={`zkm-field__box ${styles.select}`} {...(key && box(key))}>
         <select
           ref={key && shake === key ? focus : undefined}
           aria-label={label}
@@ -84,8 +84,8 @@ export function PayWayForm({
           {options}
         </select>
         <Icon name="chevron-down" size={16} color="var(--text-primary)" />
-      </span>
-    </label>
+      </label>
+    </div>
   )
 
   if (draft.kind === "app")
