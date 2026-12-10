@@ -309,6 +309,12 @@ export interface WithdrawalRecord {
   rawAmount?: string
 
   /**
+   * What the burn's deposit address sends back to this wallet once swept, raw token units: a
+   * registration's signed minimum above its sweep fee. Absent where nothing comes back.
+   */
+  returned?: string
+
+  /**
    * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
    * pays it out of what the portal releases after the prover tip. Stamped with
    * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
