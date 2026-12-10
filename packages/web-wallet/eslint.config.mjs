@@ -161,4 +161,15 @@ export default [
   // noEventWait waits for what the wallet cannot wait on, such as kv-store's OPFS pool, whose lock
   // name kv-store keeps private, so its wait stays a timer. Every caller says what it waits for.
   { files: ["src/platform/noEventWait.ts"], rules: { "local/timer-in-view": "off" } },
+  // A page exit waits for the wallet database's queued writes. ResetScreen runs before boot with no
+  // wallet store, and moduleDownload reloads when the boot chunk, which loads the store, fails.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/platform/storage/pageExit.ts",
+      "src/ui/shell/ResetScreen.tsx",
+      "src/platform/moduleDownload.ts",
+    ],
+    rules: { "local/page-exit": "error" },
+  },
 ]

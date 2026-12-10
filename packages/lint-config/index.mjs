@@ -363,6 +363,70 @@ function reactBindings(context, node, pick) {
   }
   return found
 }
+const SOURCE_READ = "Test the module through what it exports, instead of reading the package's source files."
+const PAGE_EXIT = "Leave or reload the page through the page-exit helpers, which wait for queued writes."
+// Calls that read a file or list a directory, by name or as a member: `fs.promises.readFile`, `import.meta.glob`.
+const READS = /^(readFileSync|readFile|readdirSync|readdir|opendirSync|opendir|createReadStream|glob|globSync)$/
+// Calls that build a path from their arguments.
+const PATH_BUILDERS = /^(join|resolve|dirname|fileURLToPath)$/
+const calleeName = (callee) =>
+  callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? memberKey(callee) : undefined
+// The initializer of the `const` an identifier names, if any.
+function constInit(context, id) {
+  let variable
+  for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
+    variable = scope.references.find((r) => r.identifier === id)?.resolved
+  const def = variable?.defs[0]
+  return def?.type === "Variable" && def.parent.kind === "const" ? def.node.init : undefined
+}
+// A string's text, a template's with `_` for each expression, or `_` for any other path segment.
+function segment(context, node) {
+  const at = unwrap(node)
+  if (at.type === "Literal" && typeof at.value === "string") return at.value
+  if (at.type === "TemplateLiteral") return at.quasis.map((q, i) => (i === 0 ? "" : "_") + q.value.cooked).join("")
+  const init = at.type === "Identifier" && constInit(context, at)
+  return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? segment(context, init) : "_"
+}
+/**
+ * The absolute path an expression names, or undefined. A path starts at the test's own location
+ * (`__dirname`, `__filename`, `import.meta.dirname`, `.filename` or `.url`, or `process.cwd()`) and
+ * goes through `join`, `resolve`, `dirname`, `fileURLToPath` and `new URL(path, import.meta.url)`. A
+ * bare string, or a `const` bound to one, starts nowhere unless `bare` places it.
+ */
+function pathOf(context, node, bare = () => undefined) {
+  const at = unwrap(node)
+  const file = context.filename
+  const meta = at.type === "MemberExpression" && at.object.type === "MetaProperty" && memberKey(at)
+  if (meta === "dirname" || (at.type === "Identifier" && at.name === "__dirname")) return path.dirname(file)
+  if (meta === "filename" || meta === "url" || (at.type === "Identifier" && at.name === "__filename")) return file
+  if (at.type === "Literal") return typeof at.value === "string" ? bare(at.value) : undefined
+  if (at.type === "Identifier") {
+    const init = constInit(context, at)
+    return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? pathOf(context, init, bare) : undefined
+  }
+  if (at.type === "TemplateLiteral") {
+    if (at.expressions.length === 0 || at.quasis[0].value.cooked !== "") return bare(segment(context, at))
+    // A leading expression is where the path starts.
+    const start = pathOf(context, at.expressions[0], bare)
+    const rest = at.quasis.slice(1).map((q, i) => (i === 0 ? "" : "_") + q.value.cooked)
+    return start && path.join(start, rest.join(""))
+  }
+  if (at.type === "NewExpression" && at.callee.name === "URL" && at.arguments.length === 2) {
+    const base = unwrap(at.arguments[1])
+    if (base.type !== "MemberExpression" || base.object.type !== "MetaProperty" || memberKey(base) !== "url") return undefined
+    return pathOf(context, at.arguments[0], (text) => path.resolve(path.dirname(file), text))
+  }
+  if (at.type !== "CallExpression") return undefined
+  const name = calleeName(at.callee)
+  if (name === "cwd" && at.callee.object?.name === "process") return context.cwd
+  if (!PATH_BUILDERS.test(name ?? "") || at.arguments.length === 0) return undefined
+  const [first, ...more] = at.arguments
+  const start = pathOf(context, first, bare)
+  if (start === undefined) return undefined
+  if (name === "dirname") return path.dirname(start)
+  if (name === "fileURLToPath") return start
+  return path[name](start, ...more.map((arg) => segment(context, arg)))
+}
 const RANGE = "Disable one line at a time, with eslint-disable-next-line."
 const UNTAGGED = "End the disable with `-- ZKM-<n>`, the issue that removes it."
 const RULELESS = "List the rules this disable turns off."
@@ -819,6 +883,67 @@ const local = {
         }
       },
     },
+    /**
+     * Each read of a path in the package's own `src/`: a read call (see READS) of a path into it, or
+     * a path into it that the test builds from its own location (see pathOf), read or not. Another
+     * package's files, fixtures and build output pass. A bare string counts as a read's path from
+     * the package root, where fs resolves it as the tests run. It is a heuristic, so it misses a
+     * path that reaches the read through a function's parameter, another module or a computed
+     * value, and it takes a template's expression for one path segment. An import passes, `?raw`
+     * included.
+     */
+    "source-read": {
+      meta: { type: "problem", schema: [], messages: { read: SOURCE_READ } },
+      create: (context) => {
+        const src = path.join(context.cwd, "src")
+        const inSrc = (at) => at !== undefined && (at === src || at.startsWith(src + path.sep))
+        const dir = path.dirname(context.filename)
+        // `import.meta.glob` reads `/…` from the package root, and `./…` from the test's folder.
+        const globbed = (text) => (text.startsWith("/") ? path.join(context.cwd, text) : path.resolve(dir, text))
+        const fromRoot = (text) => path.resolve(context.cwd, text)
+        // The path a read or a path builder names; undefined for any other node.
+        const target = (node) => {
+          if (node.type === "NewExpression") return pathOf(context, node)
+          if (node.type !== "CallExpression") return undefined
+          const name = calleeName(node.callee) ?? ""
+          if (PATH_BUILDERS.test(name)) return pathOf(context, node)
+          if (!READS.test(name)) return undefined
+          const bare = node.callee.object?.type === "MetaProperty" ? globbed : fromRoot
+          const [arg] = node.arguments
+          const paths = arg?.type === "ArrayExpression" ? arg.elements.filter(Boolean) : arg ? [arg] : []
+          return paths.map((p) => pathOf(context, p, bare)).find(inSrc)
+        }
+        const check = (node) => {
+          if (!inSrc(target(node))) return
+          // The read or the builder that takes this path reports it.
+          const outer = node.parent
+          if (/^(CallExpression|NewExpression)$/.test(outer.type) && outer.arguments.includes(node) && inSrc(target(outer)))
+            return
+          context.report({ node, messageId: "read" })
+        }
+        return { CallExpression: check, NewExpression: check }
+      },
+    },
+    // Each direct navigation or reload: `location.assign`, `.replace` or `.reload`, and a write to
+    // `location.href`, on `location` or any `x.location`.
+    "page-exit": {
+      meta: { type: "problem", schema: [], messages: { exit: PAGE_EXIT } },
+      create: (context) => {
+        const isLocation = (node) =>
+          (node.type === "Identifier" && node.name === "location") ||
+          (node.type === "MemberExpression" && memberKey(node) === "location")
+        const report = (node) => context.report({ node, messageId: "exit" })
+        return {
+          MemberExpression(node) {
+            if (/^(assign|replace|reload)$/.test(memberKey(node) ?? "") && isLocation(node.object)) report(node)
+          },
+          AssignmentExpression(node) {
+            if (node.left.type === "MemberExpression" && memberKey(node.left) === "href" && isLocation(node.left.object))
+              report(node)
+          },
+        }
+      },
+    },
     // User-facing text written into a component's JSX instead of its copy file.
     "view-copy": {
       meta: { type: "problem", schema: [], messages: { copy: VIEW_COPY } },
@@ -837,7 +962,7 @@ const local = {
  * @param {string[]} [migrated.hooks] framework-free code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
- * @param {string[]} [migrated.tests] tests: no module mocks
+ * @param {string[]} [migrated.tests] tests: no module mocks, and no reads of the package's source files
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
@@ -1030,6 +1155,7 @@ export function migrated({
       rules: {
         // A test patches a fake onto a real object; production code keeps its types.
         "@typescript-eslint/no-explicit-any": "off",
+        "local/source-read": "error",
         "no-restricted-syntax": [
           "error",
           ...NO_SWALLOW,
