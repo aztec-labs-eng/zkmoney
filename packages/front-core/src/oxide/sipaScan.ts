@@ -1358,9 +1358,9 @@ async function planEvent(
       addPasskeyCandidates.push(found)
     }
   }
-  // An event's address under each earlier SIPA set is read too, until it has a record of its own,
-  // whatever the event's own address holds: a device may have handed the earlier one out before the
-  // set was replaced, and another device reused its slot under the current set.
+  // An event's address under each earlier SIPA set is read too, whatever the event's own address
+  // holds: a device may have handed the earlier one out before the set was replaced, and another
+  // device reused its slot under the current set. Once it has a record, that record's plan reads it.
   const generationCandidates: GenerationCandidate[] = []
   if (fromEvent && guess !== "add-passkey") {
     for (const generation of prior) {
