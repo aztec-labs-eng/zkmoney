@@ -18,7 +18,7 @@ import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/u
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
-import { useOpenDeposit } from "../useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
 

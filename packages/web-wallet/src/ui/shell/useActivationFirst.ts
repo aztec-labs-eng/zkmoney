@@ -1,7 +1,7 @@
 import { useCallback } from "react"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useSession } from "../../session/session"
-import { useOpenDeposit } from "../deposit/useOpenDeposit"
+import { useOpenDeposit } from "../registration/useOpenDeposit"
 
 /**
  * Runs an action only an activated account can take, such as a request or a new contact. Until the

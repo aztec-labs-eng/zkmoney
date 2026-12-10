@@ -42,7 +42,7 @@ import { useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an

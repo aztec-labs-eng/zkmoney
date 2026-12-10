@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import {
   Icon,
   PrimaryGradientButton,

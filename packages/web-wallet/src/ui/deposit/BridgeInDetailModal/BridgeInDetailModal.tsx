@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { useOpenDeposit } from "../useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"

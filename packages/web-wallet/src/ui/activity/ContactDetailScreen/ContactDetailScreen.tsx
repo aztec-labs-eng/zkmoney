@@ -1,7 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
 import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"

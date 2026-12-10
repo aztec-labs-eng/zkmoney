@@ -66,7 +66,7 @@ const { setIdentity } = await import("../../support/identity")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
-const { useOpenDeposit } = await import("../../../src/ui/deposit/useOpenDeposit")
+const { useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { default: walletModalCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
