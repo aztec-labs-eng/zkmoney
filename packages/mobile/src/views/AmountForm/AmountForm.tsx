@@ -21,9 +21,12 @@ interface Props {
   action?: { label: string; onPress(): void }
   /** Why a well-typed amount can't go, such as one over the balance. A mistyped one says why itself. */
   limit?: string
-  /** The message that goes with the money, when the sheet carries one. */
-  message?: { value: string; onChange(text: string): void }
-  /** What went wrong, between the fields and the button. */
+  /**
+   * The message that goes with the money, when the sheet carries one. With `label`, the label shows
+   * over the field, and `placeholder` stands in for the form's own.
+   */
+  message?: { value: string; onChange(text: string): void; label?: string; placeholder?: string }
+  /** What shows between the fields and the button, such as what went wrong. */
   children?: ReactNode
   submit: string
   /** Off until the form holds something that can go. */
@@ -34,9 +37,9 @@ interface Props {
 }
 
 /**
- * A sheet's amount step: its head, the amount on its tile, the message pill, what went wrong, and the
- * button that goes on. Send's pay sheet and the request to a contact are both this step, so they read
- * and work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
+ * A sheet's amount step: its head, the amount on its tile, the message, what went wrong, and the
+ * button that goes on. Send's pay sheet and the request to a contact are both this step, so they
+ * read and work alike. It goes inside the sheet's `Sheet`, which spaces what it returns.
  */
 export function AmountForm({
   title,
@@ -73,9 +76,9 @@ export function AmountForm({
       />
       {message && (
         <Field
-          pill
-          label={copy.note}
-          placeholder={copy.notePlaceholder}
+          pill={!message.label}
+          label={message.label ?? copy.note}
+          placeholder={message.placeholder ?? copy.notePlaceholder}
           value={message.value}
           onChangeText={message.onChange}
           autoCorrect

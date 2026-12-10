@@ -33,7 +33,7 @@ export function CoinPicker({
   const others = coins.filter((c) => c !== coin)
   return (
     <>
-      <GroupLabel>{copy.receiveAs}</GroupLabel>
+      <GroupLabel>{copy.arrivesAs}</GroupLabel>
       <ListRow
         leading={<CoinIcon symbol={coin} chain="ethereum" size={40} />}
         accessibilityLabel={coin}

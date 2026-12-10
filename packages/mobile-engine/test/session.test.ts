@@ -3,12 +3,23 @@
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import { memoryStore, queries, type BalanceEntry, type Page } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  queries,
+  type BalanceEntry,
+  type Page,
+  type TicketDeviceKeys,
+} from "@obsidion/front-core/headless"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { describe, expect, it } from "vitest"
 import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
 
 const DAI = { symbol: "DAI", decimals: 18 }
+const NO_TICKETS = memoryStore<TicketDeviceKeys>({
+  ticketSignups: new Map(),
+  ticketSpent: null,
+  loaded: true,
+}).readonly
 const read = (readAt?: number): BalanceEntry => ({ scope: "s", token: "t", atomic: 5n, readAt })
 
 describe("shownBalance", () => {
@@ -107,7 +118,7 @@ describe("mobilePage", () => {
       features: {},
       featuresUnread: false,
     }
-    const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
+    const { chain } = mobilePage(page, profile, "1", {} as never, {} as never, NO_TICKETS)
     const { holdings } = await chain.holdings.read()
     expect(holdings.map(({ id }) => id)).toEqual(["steakusdc"])
   })
@@ -135,6 +146,7 @@ describe("mobilePage", () => {
         "1",
         {} as never,
         {} as never,
+        NO_TICKETS,
       ).config
     expect(readsBridgeFills(configOf({ across: { spokePool: address("5c") } }))).toBe(true)
     expect(readsBridgeFills(configOf({}))).toBe(false)

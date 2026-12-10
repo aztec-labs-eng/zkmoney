@@ -34,6 +34,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     ["Activity", at({ tab: "activity" }), ["wallet", "activity"]],
     ["Receive", at({ tab: "request" }), ["wallet", "request"]],
     ["Send", at({ tab: "send" }), ["wallet", "send"]],
+    ["Request money", at({ tab: "ask" }), ["wallet", "ask"]],
     ["Add money", at({ tab: "addFunds" }), ["wallet", "addFunds"]],
     ["a deposit address", at({ tab: "deposit" }), ["wallet", "addFunds", "deposit"]],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
@@ -59,6 +60,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
       at({ tab: "contacts", contactsFrom: "send", person: true }),
       ["wallet", "send", "contacts", "person"],
     ],
+    ["someone over Request money", at({ tab: "ask", person: true }), ["wallet", "ask", "person"]],
   ]
   for (const [what, where, pages] of cases) assert.deepEqual(stackOf(where), pages, what)
 })
@@ -69,6 +71,7 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ["Activity", at({ tab: "activity" }), at({})],
     ["Receive", at({ tab: "request" }), at({})],
     ["Send", at({ tab: "send" }), at({})],
+    ["Request money", at({ tab: "ask" }), at({})],
     ["Add money", at({ tab: "addFunds" }), at({})],
     ["a deposit address", at({ tab: "deposit" }), at({ tab: "addFunds" })],
     ["Settings", at({ tab: "settings" }), at({})],
@@ -84,6 +87,7 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ],
     ["someone over Activity", at({ tab: "activity", person: true }), at({ tab: "activity" })],
     ["someone over Contacts", at({ tab: "contacts", person: true }), at({ tab: "contacts" })],
+    ["someone over Request money", at({ tab: "ask", person: true }), at({ tab: "ask" })],
   ]
   for (const [what, where, to] of cases) assert.deepEqual(back(where), to, what)
 })

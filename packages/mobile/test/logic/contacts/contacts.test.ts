@@ -78,13 +78,13 @@ test("search asks the registry only for a tag nobody in the book has, and says w
     ["cleo", { status: "checking" }, { kind: "looking-up" }],
     ["cleo", found("cleo"), { kind: "add-offer", tag: "cleo", address: "0xc1" }],
     ["cleop", found("cleo"), { kind: "looking-up" }],
-    ["dan", { status: "unknown", tag: "dan", typed: "dan" }, { kind: "not-found" }],
+    ["dan", { status: "unknown", tag: "dan", typed: "dan" }, { kind: "not-found", tag: "dan" }],
     [
       "eve",
       { status: "notUpgraded", tag: "eve", typed: "eve" },
       { kind: "not-upgraded", tag: "eve" },
     ],
-    ["!!", { status: "invalid" }, { kind: "not-found" }],
+    ["!!", { status: "invalid" }, { kind: "not-found", tag: "!!" }],
     [
       "dan",
       { status: "failed", failure: { code: "wallet.notReady" } },

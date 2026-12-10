@@ -16,9 +16,9 @@ export const copy = {
   beat: {
     /** While the page holds the payment until the last one is in a block. */
     landing: "Waiting for your last payment to land…",
-    preparing: "Preparing transaction…",
+    preparing: "Getting your payment ready…",
     passkey: "Confirm with your passkey",
-    proving: "Proving privately…",
+    proving: "Making your payment private…",
     sending: "Sending to the network…",
   },
   /**
