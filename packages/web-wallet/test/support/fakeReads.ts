@@ -32,6 +32,7 @@ const PLAIN = new Set([
   "ensName",
   "teeSignerOfToken",
   "resolveTag",
+  "multiStepExecutor",
 ])
 
 /** Members that are services: each ask builds one over its fake. */
