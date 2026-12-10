@@ -29,14 +29,14 @@ const copy = (): Plugin => ({
 export default defineConfig({
   plugins: [copy(), seo()],
   // The donation card X frames (/xcard/donate/), the past-user offer (/welcome-back/) and the app
-  // waitlist (/waitlist/) are their own pages beside the site.
+  // waitlist (/mobile-waitlist/) are their own pages beside the site.
   build: {
     rollupOptions: {
       input: {
         main: join(__dirname, "index.html"),
         xcard: join(__dirname, "xcard/donate/index.html"),
         pastUsers: join(__dirname, "welcome-back/index.html"),
-        waitlist: join(__dirname, "waitlist/index.html"),
+        waitlist: join(__dirname, "mobile-waitlist/index.html"),
       },
     },
   },

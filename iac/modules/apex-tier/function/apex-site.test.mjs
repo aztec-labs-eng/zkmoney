@@ -94,7 +94,7 @@ test("passes on what is not a short link", () => {
 })
 
 test("serves the folder pages under their folders, their query kept", () => {
-  for (const page of ["welcome-back", "waitlist"]) {
+  for (const page of ["welcome-back", "mobile-waitlist"]) {
     for (const uri of [`/${page}`, `/${page}/`]) {
       const querystring = { utm_source: { value: "x" } }
       const request = context.handler({ request: { method: "GET", uri, querystring, headers: {} } })

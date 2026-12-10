@@ -42,7 +42,7 @@ const globalLimiter = rateLimit({
 })
 
 /**
- * The app waitlist on marketing-web's /waitlist/ page. Public and ungated, like the minimum
+ * The app waitlist on marketing-web's /mobile-waitlist/ page. Public and ungated, like the minimum
  * version. It answers 204 for a new email and a listed one alike, so it never says who is on the
  * list.
  */

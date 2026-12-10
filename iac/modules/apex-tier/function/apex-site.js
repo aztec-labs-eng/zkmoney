@@ -11,8 +11,8 @@ const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const FOLDER_PAGES = {
   '/welcome-back': '/welcome-back/index.html',
   '/welcome-back/': '/welcome-back/index.html',
-  '/waitlist': '/waitlist/index.html',
-  '/waitlist/': '/waitlist/index.html',
+  '/mobile-waitlist': '/mobile-waitlist/index.html',
+  '/mobile-waitlist/': '/mobile-waitlist/index.html',
 };
 
 // utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.

@@ -9,7 +9,7 @@ import { join, joinUrl, type JoinResult, looksLikeEmail } from "../../src/waitli
 import copy from "../../src/waitlist/waitlist.copy"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
-const html = fillCopy(readFileSync(joinPath(root, "waitlist/index.html"), "utf-8"))
+const html = fillCopy(readFileSync(joinPath(root, "mobile-waitlist/index.html"), "utf-8"))
 const page = () => new JSDOM(html).window.document as unknown as Document
 
 describe("joinUrl", () => {
@@ -211,10 +211,10 @@ describe("the page", () => {
     for (const img of screens) expect(img.alt, img.src).not.toBe("")
   })
 
-  it("has one h1 and canonical metadata for /waitlist/", () => {
+  it("has one h1 and canonical metadata for /mobile-waitlist/", () => {
     expect(document.querySelectorAll("h1")).toHaveLength(1)
     expect(document.querySelector("link[rel=canonical]")?.getAttribute("href")).toBe(
-      "https://zk.money/waitlist/",
+      "https://zk.money/mobile-waitlist/",
     )
     expect(document.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBe(
       document.title,

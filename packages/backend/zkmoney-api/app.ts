@@ -12,7 +12,7 @@
  * Postgres stays authoritative for everything else. One read sits beside the ingest: GET
  * /v1/app/minimum-version tells the mobile app the oldest build each platform may still run, from
  * SSM (src/routes/minimumVersion.ts). POST /v1/waitlist stores an email for the app waitlist on
- * marketing-web's /waitlist/ page (src/routes/waitlist.ts).
+ * marketing-web's /mobile-waitlist/ page (src/routes/waitlist.ts).
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -95,7 +95,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // The mobile app's oldest allowed build per platform, which it reads at launch. Public and ungated.
   app.use("/v1/app/minimum-version", createMinimumVersionRouter(resolveMinimumVersions()))
 
-  // The app waitlist, which marketing-web's /waitlist/ page posts from the browser. Public and ungated.
+  // The app waitlist, which marketing-web's /mobile-waitlist/ page posts from the browser. Public and ungated.
   app.use("/v1/waitlist", createWaitlistRouter(pool))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.

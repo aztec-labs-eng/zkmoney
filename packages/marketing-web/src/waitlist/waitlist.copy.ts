@@ -1,4 +1,4 @@
-/** The app waitlist page (/waitlist/). `copy.ts` serves it to the page's `{{waitlist.*}}`. */
+/** The app waitlist page (/mobile-waitlist/). `copy.ts` serves it to the page's `{{waitlist.*}}`. */
 export default {
   title: "Join the zk.money app waitlist",
   description:
