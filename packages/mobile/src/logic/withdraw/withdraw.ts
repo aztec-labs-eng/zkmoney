@@ -14,7 +14,7 @@ export const withdrawCoin = (
 ): WithdrawCoin | undefined =>
   !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
 
-/** `0x7a3F…e21C`, as the Paper design's Send to yourself names an address. */
+/** `0x7a3F…e21C`, as the Paper design's Send to a wallet address names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
 
 /** What the app calls a wallet: its name, else its short address. */

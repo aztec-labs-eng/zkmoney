@@ -15,6 +15,8 @@ export const copy = {
   empty: { title: "No transactions yet", body: "Send or request money" },
   /** Under a disabled Request, as Receive says it. */
   noTag: "Requests need a @tag, and this passkey carries none.",
+  /** Over the chat once a request reached them. `{tag}` is their tag, and `{amount}` dollars. */
+  requested: "Requested {amount} from @{tag}",
   deleteConfirm: {
     title: "Delete {name}?",
     body: "This only removes them from your device.",

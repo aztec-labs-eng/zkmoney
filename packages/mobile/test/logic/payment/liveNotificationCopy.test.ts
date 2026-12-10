@@ -28,7 +28,7 @@ const failed = (during: string, about: object = SEND) =>
 
 test("the Live Activity names a send's or a withdrawal's amount and payee, other work alone, and the step", () => {
   const cases: [EnginePayment, string, string, number][] = [
-    [at("preparing"), "Sending $25.00 to @leo", "Preparing transaction…", 0],
+    [at("preparing"), "Sending $25.00 to @leo", "Getting your payment ready…", 0],
     [
       at("preparing", { waitsForLast: true }),
       "Sending $25.00 to @leo",
@@ -36,9 +36,9 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
       0,
     ],
     [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 0],
-    [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 0],
+    [at("proving"), "Sending $25.00 to @leo", "Making your payment private…", 0],
     [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 1],
-    [at("proving", {}, LINK), "Creating a $25.00 paylink", "Proving privately…", 0],
+    [at("proving", {}, LINK), "Creating a $25.00 paylink", "Making your payment private…", 0],
     [
       at("sending", {}, WITHDRAW),
       "Withdrawing $25.00 to 0x1234…5678",
@@ -60,13 +60,13 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     [
       at("proving", {}, { ...SEND, kind: "cancelPaylink" }),
       "Canceling a paylink",
-      "Proving privately…",
+      "Making your payment private…",
       0,
     ],
     [
       at("proving", {}, { kind: "moveSavings", amount: "25.00", move: "in", since: NOW }),
       "Adding to Savings",
-      "Proving privately…",
+      "Making your payment private…",
       0,
     ],
     [
@@ -144,9 +144,9 @@ test("the Live Activity hears each new step once, the outcome once, and null onc
   stop()
   payment.set(at("preparing"))
   assert.deepEqual(told, [
-    "Preparing transaction…",
+    "Getting your payment ready…",
     "Confirm with your passkey",
-    "Proving privately…",
+    "Making your payment private…",
     "sent",
     null,
   ])

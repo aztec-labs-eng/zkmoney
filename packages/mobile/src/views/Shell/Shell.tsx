@@ -50,9 +50,9 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Receive, Add money, Send, Contacts,
- * Requests, Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26
- * the head of a page that scrolls is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
+ * money, Contacts, Requests, Settings and Notifications have, so the top bar and the tab bar step
+ * aside. From iOS 26 the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
@@ -62,6 +62,7 @@ const bare = (page: Page) =>
   page === "addFunds" ||
   page === "deposit" ||
   page === "send" ||
+  page === "ask" ||
   page === "withdraw" ||
   page === "contacts" ||
   page === "requests" ||
@@ -99,8 +100,11 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
-  /** Opens the request sheet to a person the search offered. */
-  onAsk(tag: string, amount?: string): void
+  /**
+   * Opens the chat with a person the search offered and the request sheet over it, with the
+   * account the search found.
+   */
+  onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token typed into the search. */
   onDeposit(token: DepositToken): void
   /** Opens Add to Savings or Move to Wallet for a move typed into the search. */
