@@ -9,7 +9,12 @@ import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { chooseCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import {
+  chooseCopy,
+  moveFundsCopy,
+  upgradeDoneCopy,
+  upgradingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { testAnalytics } from "../../support/analytics"
@@ -790,7 +795,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
 
     h.railPending = false
     await render({ request: false })
-    expect(detectedModal()?.textContent).toContain("Upgrade complete")
+    expect(detectedModal()?.textContent).toContain(upgradeDoneCopy.title)
     expect(upgradeStatus().state).toBe("none")
     expect(upgradeLock(lockSession(), "0xabc").state).toBe("released")
   })
@@ -969,7 +974,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       expect(portals((opts) => !!opts.promptless)).toEqual([old.portal])
       expect(upgradeStatus().state).toBe("stopped")
       expect(button("Withdraw funds instead")).toBeUndefined()
-      expect(detectedModal()?.textContent).toContain("Update your account")
+      expect(detectedModal()?.textContent).toContain(moveFundsCopy.update.title)
       await startUpgrade()
       expect(portals((opts) => !opts.promptless && !opts.observeOnly)).toEqual([current.portal])
       expect(detectedModal()?.textContent).toContain("Upgrading…")
@@ -987,7 +992,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await render()
       expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
       await act(async () => button("Start again")!.click())
-      expect(detectedModal()?.textContent).toContain("Check remaining steps")
+      expect(detectedModal()?.textContent).toContain(moveFundsCopy.steps()[0]![0])
       expect(button("Restart upgrade")).toBeDefined()
       expect(detectedModal()?.textContent).not.toContain(passkeyTimes(2))
     })
@@ -2223,7 +2228,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(line()).toBeUndefined()
-    expect(detectedModal()?.textContent).toContain("Moving your money")
+    expect(detectedModal()?.textContent).toContain(upgradingCopy.body)
     await act(async () => shellRoot.unmount())
   })
 
@@ -2635,7 +2640,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     probe(source)
     await render({ request: false })
     await act(async () => button("Upgrade now")!.click())
-    expect(detectedModal()?.textContent).toContain("Move your money")
+    expect(detectedModal()?.textContent).toContain(moveFundsCopy.title)
     await closeSheet()
     expect(upgradeSheet()).toBeNull()
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
@@ -2649,7 +2654,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeButton()).toBeDefined()
     await act(async () => button("Maybe later")!.click())
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Move your money")
+    expect(detectedModal()?.textContent).toContain(moveFundsCopy.title)
   })
 
   it("stops an action's upgrade from Back, without the action's sheet", async () => {
