@@ -28,7 +28,7 @@ export type ContactsByL2 = {
 }
 
 /** The activity reads and writes the ingest needs; its writes join the scan's transaction. */
-export type TransactionStoreWrites = Pick<Transfers, "hasTxHash" | "backfillMemo" | "record">
+export type TransactionStoreWrites = Pick<Transfers, "allByHash" | "backfillMemo" | "record">
 
 /** Payload for `payoutRow`. */
 export type NewPaylinkPayoutTx = {

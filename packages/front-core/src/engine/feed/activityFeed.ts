@@ -97,6 +97,7 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
+import { rowKey } from "../transfers/transfers"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -413,7 +414,7 @@ export interface PaidLinkPayer {
 
 /** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
   contacts: readonly ContactRow[],
 ): PaidLinkPayer | undefined {
@@ -560,7 +561,7 @@ function txItems(
       }
       return {
         kind: "tx",
-        id: tx.txHash || tx.id,
+        id: rowKey(tx),
         ts: tx.timestamp,
         direction: tx.action === "send" || create ? "out" : "in",
         pending: tx.status === "pending",
