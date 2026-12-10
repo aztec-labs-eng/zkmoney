@@ -77,7 +77,7 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "connect.unreadable": "Couldn't read this code",
   // Proposed copy, pending review.
-  "connect.unchecked": "We couldn't check this code right now, so no contact was added.",
+  "connect.unchecked": "We couldn't check this code right now.",
   "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.unread": "We couldn't open this request, so no funds were sent.",
@@ -390,6 +390,8 @@ export const titles = {
   "backupPasskey.linkWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
   "passkey.tabWedged": "Passkey request still open",
+  // Proposed copy, pending review.
+  "connect.unchecked": "Contact not added",
 } as const
 
 /** A docs link's label, for a code whose docs page explains it. */
