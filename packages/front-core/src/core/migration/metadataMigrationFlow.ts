@@ -5,6 +5,7 @@ import {
   StalePlanError,
   type MigrationHalt,
   type MigrationSendGate,
+  type MigrationSetupExpiry,
   type MetadataMigrationService,
 } from "@obsidion/sdk"
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
@@ -49,8 +50,10 @@ export interface MetadataMigrationRecord {
   /** Coordinates held while this controller prepares the plan. */
   draft?: string
   bootstrapTx?: string
+  bootstrapExpiry?: MigrationSetupExpiry
   bootstrapStatus?: MigrationTxState
   subscriptionTx?: string
+  subscriptionExpiry?: MigrationSetupExpiry
   subscriptionStatus?: MigrationTxState
   allowance: "unspent" | "unknown" | "spent" | "registered"
   /** Why the run stopped: a code, and the cause as `detail`. */
@@ -134,12 +137,12 @@ export interface MetadataMigrationSteps
    */
   broadcast(
     plan: string,
-    onTxHash: (txHash: string) => Promise<void>,
+    onTxHash: (txHash: string, expiry?: MigrationSetupExpiry) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   subscribe(
     plan: string,
-    onTxHash: (txHash: string) => Promise<void>,
+    onTxHash: (txHash: string, expiry?: MigrationSetupExpiry) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   /** Send the source's batches, only after recurring sponsorship is established. It sends each transaction inside `gate`. */
@@ -272,9 +275,13 @@ export async function advanceMetadataMigration(
     })
   const sendSubscription = (subscribe: MetadataMigrationSteps["subscribeSubmitted"]) =>
     send((operationId, sent) =>
-      subscribe(async (hash) => {
+      subscribe(async (hash, expiry) => {
         signal?.throwIfAborted()
-        await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
+        await save({
+          subscriptionTx: hash,
+          subscriptionExpiry: expiry,
+          subscriptionStatus: "unknown",
+        })
         await sent?.(hash)
       }, operationId),
     )
@@ -399,8 +406,7 @@ export async function advanceMetadataMigration(
         : "unspent",
     })
 
-    // A dropped bootstrap whose allowance is unspent is sent again from the same plan, which still
-    // observes the dropped one should it land after all.
+    // The finalized chain passed the dropped transaction's kernel expiry.
     const resend =
       !!record.bootstrapTx &&
       observed.bootstrapStatus === "dropped" &&
@@ -475,8 +481,7 @@ export async function advanceMetadataMigration(
       if (resend && record.stale) {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         if (!start) throw new ApprovalNeededError()
-        // The stale plan and its dropped hash stay until a replacement is saved: a late landing is
-        // still observed through them, and a replacement its spent allowance refuses changes nothing.
+        // Keep the old checkpoint if preparing its replacement fails.
         await save({ phase: "preparing", error: undefined })
         replacing = true
         const replacement = await steps.prepare(
@@ -490,6 +495,7 @@ export async function advanceMetadataMigration(
           plan: replacement,
           draft: undefined,
           bootstrapTx: undefined,
+          bootstrapExpiry: undefined,
           bootstrapStatus: undefined,
           stale: undefined,
         })
@@ -501,10 +507,11 @@ export async function advanceMetadataMigration(
       await send((operationId, sent) =>
         steps.broadcast(
           record.plan!,
-          async (txHash) => {
+          async (txHash, expiry) => {
             signal?.throwIfAborted()
             await save({
               bootstrapTx: txHash,
+              bootstrapExpiry: expiry,
               bootstrapStatus: "unknown",
               allowance: observed.recurringSponsorship ? "registered" : "unknown",
             })

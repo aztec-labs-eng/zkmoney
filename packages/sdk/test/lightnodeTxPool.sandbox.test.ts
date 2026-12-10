@@ -41,17 +41,25 @@ describe.skipIf(!lightWorld())("light node tx pool", () => {
     "serves a tx by hash once its block is visible, before its send returns",
     async () => {
       let sent: string | undefined
+      let expirationTimestamp: bigint | undefined
       let served: Promise<Tx | undefined> | undefined
       const off = node().onBlock(() => {
         if (sent && !served) served = node().getTxByHash(TxHash.fromString(sent))
       })
       try {
-        await deploy({ onTxHash: (hash: string) => void (sent = hash) })
+        await deploy({
+          onTxHash: (hash: string, proof: { expirationTimestamp?: bigint }) => {
+            sent = hash
+            expirationTimestamp = proof.expirationTimestamp
+          },
+        })
       } finally {
         off()
       }
       expect(served).toBeDefined()
-      expect(await served).toBeDefined()
+      const tx = await served
+      expect(tx).toBeDefined()
+      expect(expirationTimestamp).toBe(tx!.data.expirationTimestamp)
     },
     TIMEOUT,
   )

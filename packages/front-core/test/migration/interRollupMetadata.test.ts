@@ -100,6 +100,10 @@ function fixture() {
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
     nonce: 0n,
+    expiry: 200n as bigint | undefined,
+    finalized: 100n,
+    rollup: addr(90),
+    interruptBeforePublish: false,
   }
   const readContract = vi.fn(
     async ({
@@ -145,6 +149,8 @@ function fixture() {
           ]
         case "TX_AMOUNT_CAP":
           return 10n ** 30n
+        case "$sweepGasCeilings":
+          return [100_000n, 100_000n]
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
@@ -166,15 +172,23 @@ function fixture() {
     readContract,
     getCode: async () => "0x",
     getLogs: vi.fn(async () => []),
+    getContractEvents: vi.fn(async () => []),
     call: vi.fn(async () => ({})),
   }
   const sends: any[] = []
+  let proven = 0
   const wallet = {
     node: {
+      getBlockData: async (block: string) => {
+        if (block !== "finalized") throw new Error("Expected the finalized tip")
+        return { header: { globalVariables: { timestamp: state.finalized } } }
+      },
+      getL1Constants: async () => ({ l1StartBlock: 1n }),
       getNodeInfo: vi.fn(async () => ({
+        l1ChainId: 31337,
         rollupVersion: 60001,
         l1ContractAddresses: {
-          rollupAddress: EthAddress.fromString(addr(90)),
+          rollupAddress: EthAddress.fromString(state.rollup),
           inboxAddress: EthAddress.fromString(addr(91)),
         },
       })),
@@ -186,9 +200,11 @@ function fixture() {
       }),
     },
     sendTx: vi.fn(async (payload, options) => {
-      await options.onTxHash(field(80 + sends.length))
+      const txHash = field(80 + proven++)
+      await options.onTxHash(txHash, { expirationTimestamp: state.expiry, expiresAtMs: 1000 })
+      if (state.interruptBeforePublish) throw new Error("Stopped before submission")
       sends.push(payload)
-      return { txHash: field(79 + sends.length) }
+      return { txHash }
     }),
   }
   const calls = {
@@ -289,7 +305,7 @@ function fixture() {
     bootstrap: { ...registered, railId: 1 },
     registered,
     nameClaim: async () => ({ kind: "nameClaim" }),
-    registrationKeyProof: () => ({} as never),
+    registrationKeyProof: () => ({ keyWitness: new Uint8Array(32) } as never),
     recordPasskey: passkey,
     signRecordUpdate,
   }
@@ -317,7 +333,9 @@ function fixture() {
     return {
       source,
       service,
-      controller: new MetadataMigrationController(storage, service, "future-rollup"),
+      controller: new MetadataMigrationController(storage, service, "future-rollup", (fn) =>
+        navigator.locks.request("future-rollup", fn),
+      ),
     }
   }
   return {
@@ -432,12 +450,71 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     })
   })
 
+  it.each(["bootstrap", "subscription"] as const)(
+    "replaces an expired %s once across two reopened controllers",
+    async (setup) => {
+      const f = fixture()
+      const reopen = () => f.make({ external: true }).controller
+      f.state.interruptBeforePublish = setup === "bootstrap"
+      expect(await reopen().advance(true)).toMatchObject({ bootstrapTx: field(80) })
+      f.state.interruptBeforePublish = false
+      if (setup === "subscription") {
+        f.state.hash = userRecordStateHash(f.options.record)
+        chain.attestationBlock = 1n
+        expect(await reopen().advance(true)).toMatchObject({ subscriptionTx: field(81) })
+      }
+      const before = setup === "bootstrap" ? 0 : 2
+      expect(f.sends).toHaveLength(before)
+      Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status: TxStatus.DROPPED }) })
+      const observe = () => reopen().advance(false, undefined, { observeOnly: true })
+      const advance = () => (setup === "bootstrap" ? reopen().advance(true) : observe())
+      f.state.finalized = f.state.expiry!
+      expect((await observe())?.phase).toBe("waiting")
+      expect(f.sends).toHaveLength(before)
+      f.state.finalized++
+      f.state.expiry = 500n
+      await Promise.all([advance(), advance()])
+      expect(f.sends).toHaveLength(before + 1)
+      const saved = JSON.parse((await f.storage.getItem())!)
+      expect(saved[`${setup}Tx`]).toBe(field(setup === "bootstrap" ? 81 : 82))
+      expect(saved[`${setup}Expiry`].timestamp).toBe(500)
+    },
+  )
+
+  it.each([
+    [undefined, 90, false, undefined],
+    [200n, 91, false, undefined],
+    [200n, 90, true, undefined],
+    [200n, 90, false, TxExecutionResult.SUCCESS],
+    [200n, 90, false, TxExecutionResult.REVERTED],
+  ] as const)(
+    "keeps a dropped bootstrap with expiry=%s, rollup=%d, spent=%s, reread=%s",
+    async (expiry, rollup, spent, landed) => {
+      const f = fixture()
+      f.state.expiry = expiry
+      const reopen = () => f.make({ external: true }).controller
+      const live = reopen()
+      await live.advance(true)
+      Object.assign(f.state, { finalized: 201n, rollup: addr(rollup), bootstrapSpent: spent })
+      let reads = 0
+      Object.assign(f.wallet.node, {
+        getTxReceipt: async () =>
+          landed && reads++ % 2 === 1
+            ? { status: TxStatus.PROVEN, executionResult: landed }
+            : { status: TxStatus.DROPPED },
+      })
+      expect((await live.advance())?.halt).toBeUndefined()
+      const phase = landed ? "waiting" : "needsAttention"
+      expect(await reopen().advance(true)).toMatchObject({ phase, bootstrapTx: field(80) })
+      expect(f.sends).toHaveLength(1)
+    },
+  )
+
   it("finds an attestation at rollup genesis and does not subscribe again if another device subscribes first", async () => {
     const f = fixture()
     f.state.hash = userRecordStateHash(f.options.record)
     chain.attestationBlock = 170n
     f.options.client.getBlockNumber = async () => 190n
-    f.options.registrationKeyProof = () => ({ keyWitness: new Uint8Array(32) } as never)
     Object.assign(f.wallet.node, { getL1Constants: async () => ({ l1StartBlock: 170n }) })
     Object.assign(f.wallet, {
       getSnapshot: async (read: () => Promise<unknown>) => ({ value: await read() }),

@@ -18,6 +18,7 @@ import {
 } from "@obsidion/l1-contracts/account.js"
 import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
 import { keccak256, toHex, type Address, type Hex } from "viem"
+import type { TxHashCallback } from "../../obsidion/ObsidionWallet.js"
 import {
   checkRecordUpdate,
   MigrationHaltedError,
@@ -64,6 +65,21 @@ export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" |
 
 /** `unknown` preserves the journal for recovery. Only `replan` releases the run for fresh approval. */
 export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "subscribe" }
+
+/** The proven kernel expiry in seconds, on the L1 chain and rollup that received the hash. */
+export interface MigrationSetupExpiry {
+  timestamp: number
+  network: string
+}
+
+type SaveSetupHash = (hash: string, expiry?: MigrationSetupExpiry) => Promise<void>
+
+interface SubmittedSetup {
+  bootstrapTx?: string
+  bootstrapExpiry?: MigrationSetupExpiry
+  subscriptionTx?: string
+  subscriptionExpiry?: MigrationSetupExpiry
+}
 
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
 export interface MetadataMigrationSource {
@@ -470,11 +486,7 @@ export class MetadataMigrationService {
     })
   }
 
-  async broadcast(
-    raw: string,
-    onTxHash: (txHash: string) => Promise<void>,
-    operationId?: string,
-  ): Promise<void> {
+  async broadcast(raw: string, onTxHash: SaveSetupHash, operationId?: string): Promise<void> {
     const o = this.options
     const plan = await this.restore(raw)
     if (plan.recoveryOnly) throw new Error("Asset recovery cannot broadcast a record update")
@@ -488,11 +500,28 @@ export class MetadataMigrationService {
     await o.wallet.sendTx(prepared.payload, {
       ...prepared.sendOptions,
       operationId,
-      onTxHash: async (hash) => {
+      onTxHash: this.setupHash(async (hash, expiry) => {
         await checkRecordUpdate(o.client, o.destination, signed)
-        await onTxHash(hash)
-      },
+        await onTxHash(hash, expiry)
+      }),
     })
+  }
+
+  private async setupNetwork(): Promise<string> {
+    const { l1ChainId, l1ContractAddresses } = await this.options.wallet.node.getNodeInfo()
+    return `${l1ChainId}:${l1ContractAddresses.rollupAddress}`
+  }
+
+  private setupHash(save: SaveSetupHash): TxHashCallback {
+    return async (hash, tx) => {
+      const timestamp = Number(tx?.expirationTimestamp)
+      return save(
+        hash,
+        Number.isSafeInteger(timestamp) && timestamp > 0
+          ? { timestamp, network: await this.setupNetwork() }
+          : undefined,
+      )
+    }
   }
 
   private async attestation(fromBlock?: bigint) {
@@ -548,7 +577,7 @@ export class MetadataMigrationService {
     )
   }
 
-  async observe(record: { plan?: string; bootstrapTx?: string; subscriptionTx?: string }) {
+  async observe(record: SubmittedSetup & { plan?: string }) {
     const o = this.options
     if (!record.plan) throw new Error("Migration has no prepared plan")
     const plan = await this.restore(record.plan)
@@ -573,8 +602,9 @@ export class MetadataMigrationService {
       ? { message: undefined }
       : await this.attestation(BigInt(plan.fromBlock))
     return {
-      bootstrapStatus: await this.txState(record.bootstrapTx),
-      subscriptionStatus: await this.txState(record.subscriptionTx),
+      bootstrapStatus: (await this.setupState(record.bootstrapTx, record.bootstrapExpiry))?.state,
+      subscriptionStatus: (await this.setupState(record.subscriptionTx, record.subscriptionExpiry))
+        ?.state,
       bootstrapSpent: await claimFpcIdentitySubscribed(
         o.wallet.node,
         o.bootstrap.fpcAddress,
@@ -590,19 +620,13 @@ export class MetadataMigrationService {
   }
 
   /** Observe durable submissions against today's destination. This never restores a plan, proves or sends. */
-  async observeSubmitted(record: {
-    bootstrapTx?: string
-    subscriptionTx?: string
-    fundsSent?: boolean
-  }): Promise<SubmittedMigrationObservation> {
+  async observeSubmitted(
+    record: SubmittedSetup & { fundsSent?: boolean },
+  ): Promise<SubmittedMigrationObservation> {
     const o = this.options
-    const receipt = (hash?: string) =>
-      hash ? o.wallet.node.getTxReceipt(TxHash.fromString(hash)) : undefined
-    const [metadata, recurring, bootstrap, subscription] = await Promise.all([
+    const [metadata, recurring] = await Promise.all([
       readMetadataDestinationState(o.client, o.destination, o.owner),
       this.recurring(),
-      receipt(record.bootstrapTx),
-      receipt(record.subscriptionTx),
     ])
     const current = metadata === userRecordStateHash(o.record)
     const funds = await o.source.observeSubmitted?.(!!record.fundsSent)
@@ -613,17 +637,14 @@ export class MetadataMigrationService {
     if (funds === "unknown") return { kind: "unknown" }
     if (this.fundsOnly || this.separateAsset()) return { kind: "waiting" }
 
-    const finallyReverted = (tx: typeof bootstrap) =>
-      tx?.status === TxStatus.FINALIZED && tx.executionResult === TxExecutionResult.REVERTED
-    if (record.subscriptionTx && !recurring && !finallyReverted(subscription)) {
-      return {
-        kind:
-          !subscription ||
-          subscription.status === TxStatus.DROPPED ||
-          subscription.status === TxStatus.FINALIZED
-            ? "unknown"
-            : "waiting",
-      }
+    const unsettled = async (hash?: string, expiry?: MigrationSetupExpiry) => {
+      const tx = await this.setupState(hash, expiry)
+      if (!tx || tx.state === "dropped" || (tx.final && tx.state === "reverted")) return
+      return tx.final || tx.state === "unknown" ? "unknown" : "waiting"
+    }
+    if (!recurring) {
+      const wait = await unsettled(record.subscriptionTx, record.subscriptionExpiry)
+      if (wait) return { kind: wait }
     }
     if (current && !recurring) {
       const { message, nameHash } = await this.attestation()
@@ -631,17 +652,8 @@ export class MetadataMigrationService {
         return { kind: await this.registrationStep(o.registrationKeyProof(nameHash).keyWitness) }
       if (message) return { kind: "waiting" }
     }
-    // An included carrier can still be waiting for its L1 record update. A dropped one can land later.
-    if (record.bootstrapTx && !finallyReverted(bootstrap)) {
-      return {
-        kind:
-          !bootstrap ||
-          bootstrap.status === TxStatus.DROPPED ||
-          bootstrap.status === TxStatus.FINALIZED
-            ? "unknown"
-            : "waiting",
-      }
-    }
+    const bootstrapWait = await unsettled(record.bootstrapTx, record.bootstrapExpiry)
+    if (bootstrapWait) return { kind: bootstrapWait }
     const spent = await claimFpcIdentitySubscribed(
       o.wallet.node,
       o.bootstrap.fpcAddress,
@@ -660,16 +672,38 @@ export class MetadataMigrationService {
     if (await this.bootstrapSkipped()) await this.options.source.repairSubmitted?.(signal, gate)
   }
 
-  private async txState(
+  private async setupState(
     hash?: string,
-  ): Promise<"unknown" | "pending" | "included" | "reverted" | "dropped" | undefined> {
+    expiry?: MigrationSetupExpiry,
+  ): Promise<
+    | { state: "unknown" | "pending" | "included" | "reverted" | "dropped"; final?: boolean }
+    | undefined
+  > {
     if (!hash) return undefined
-    const receipt = await this.options.wallet.node.getTxReceipt(TxHash.fromString(hash))
-    if (receipt.status === TxStatus.DROPPED) return "dropped"
-    if (receipt.status === TxStatus.PENDING) return "pending"
-    if (receipt.executionResult === TxExecutionResult.REVERTED) return "reverted"
-    if (receipt.executionResult === TxExecutionResult.SUCCESS) return "included"
-    return "unknown"
+    const node = this.options.wallet.node
+    const tx = TxHash.fromString(hash)
+    let receipt = await node.getTxReceipt(tx)
+    if (receipt?.status === TxStatus.DROPPED) {
+      if (
+        !expiry ||
+        !Number.isSafeInteger(expiry.timestamp) ||
+        expiry.timestamp <= 0 ||
+        expiry.network !== (await this.setupNetwork())
+      )
+        return { state: "unknown" }
+      const tip = await node.getBlockData("finalized")
+      if (!tip || !(tip.header.globalVariables.timestamp > BigInt(expiry.timestamp)))
+        return { state: "pending" }
+      // The hash may have landed between the first read and finality passing the kernel expiry.
+      receipt = await node.getTxReceipt(tx)
+      if (receipt?.status === TxStatus.DROPPED) return { state: "dropped" }
+    }
+    if (receipt?.status === TxStatus.PENDING) return { state: "pending" }
+    const final = receipt?.status === TxStatus.FINALIZED
+    if (receipt?.executionResult === TxExecutionResult.REVERTED)
+      return { state: final ? "reverted" : "pending", final }
+    if (receipt?.executionResult === TxExecutionResult.SUCCESS) return { state: "included", final }
+    return { state: "unknown" }
   }
 
   /**
@@ -677,17 +711,13 @@ export class MetadataMigrationService {
    * account first: the run then sends nothing. The rail admits one subscription per key, so a key that subscribed
    * with no note this wallet holds for the account, once it has synced past that subscription, stops the run instead.
    */
-  async subscribe(
-    raw: string,
-    onTxHash: (txHash: string) => Promise<void>,
-    operationId?: string,
-  ): Promise<void> {
+  async subscribe(raw: string, onTxHash: SaveSetupHash, operationId?: string): Promise<void> {
     const plan = await this.restore(raw)
     await this.sendSubscription(plan, BigInt(plan.fromBlock), onTxHash, operationId)
   }
 
   /** Subscribe after observing a landed setup, without reusing its payload or coordinates. */
-  async subscribeSubmitted(onTxHash: (txHash: string) => Promise<void>, operationId?: string) {
+  async subscribeSubmitted(onTxHash: SaveSetupHash, operationId?: string) {
     const coordinates = migrationSipaCoordinates(
       Date.now(),
       await this.options.reservedCoordinates?.(),
@@ -724,7 +754,7 @@ export class MetadataMigrationService {
   private async sendSubscription(
     { day, nonce }: Draft,
     fromBlock: bigint | undefined,
-    onTxHash: (txHash: string) => Promise<void>,
+    onTxHash: SaveSetupHash,
     operationId?: string,
   ) {
     const o = this.options
@@ -761,7 +791,7 @@ export class MetadataMigrationService {
       additionalScopes: [o.registered.user],
       fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
       operationId,
-      onTxHash,
+      onTxHash: this.setupHash(onTxHash),
     })
   }
 
