@@ -323,6 +323,7 @@ export function acrossBridgeOut(
     tupleOf: (token: string) => Promise<OxideEnvTuple>
     client: (chainId: number) => Pick<PublicClient, "getTransactionReceipt">
     price?: typeof quoteAcrossBridgeOnWithdraw
+    priceOnExecutor?: typeof quoteExecutorBridgeOut
   },
 ): WebBridgeOut {
   const { config, chain } = facts
@@ -332,7 +333,8 @@ export function acrossBridgeOut(
       const tuple = await deps.tupleOf(token)
       return bridgeOutChains(config, await bridgeOutRail(chain, tuple), tuple)
     },
-    quote: async (ask) => quoteBridgeOut(facts, await deps.tupleOf(ask.l2Token), ask, deps.price),
+    quote: async (ask) =>
+      quoteBridgeOut(facts, await deps.tupleOf(ask.l2Token), ask, deps.price, deps.priceOnExecutor),
     async status(executeTxHash) {
       const status = await fetchAcrossDepositStatus(executeTxHash, {
         baseUrl: acrossApiUrl(config),

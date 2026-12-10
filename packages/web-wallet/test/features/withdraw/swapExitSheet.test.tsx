@@ -21,7 +21,7 @@ import {
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
-import { moveRecord } from "../../support/moves"
+import { escrowMoveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const pace = createPace()
 
@@ -273,7 +273,7 @@ describe("SwapExitModal", () => {
   })
 
   describe("a Savings move whose escrow nobody ran", () => {
-    const move = moveRecord({
+    const move = escrowMoveRecord({
       direction: "out",
       amount: 10n,
       quote: { expectedOut: 105n * 10n ** 18n } as MoveQuote,

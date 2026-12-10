@@ -97,8 +97,10 @@ import { linkDeposit, type LinkDeposit } from "../../paylink/linkDeposit"
 import { VOUCHER_ANSWER_MS } from "../../paylink/linkVoucher"
 import {
   commitTicketSpeed as commitSpeed,
+  dropTicketWaiver,
   ticketActivation,
   ticketSignupRegistration,
+  ticketSignupRoute,
 } from "../paylink/ticketContinuation"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
@@ -412,6 +414,8 @@ export function openSignupFlow<P extends CreateTypes>(
   const ticketFragment = fromPaylink
     ? peekTicketSignup(platform.storage.tabStash)?.fragment
     : undefined
+  /** A paylink signup's route, off its marker as the claim reads it: a refusal can reprice it. */
+  const ticketRoute = () => ticketSignupRoute(peekTicketSignup(platform.storage.tabStash))
   const readTicketAttempt = () =>
     ticketFragment
       ? loadTicketSignupAttempt(session, config.rpId, linkIdentity(ticketFragment))
@@ -625,7 +629,8 @@ export function openSignupFlow<P extends CreateTypes>(
       terms?.earnedExpected === true ||
       (rec !== null && hasDepositAdmission(front.admissionRules, session.sipaDeposits, rec)) ||
       route === "random" ||
-      route === "past_user"
+      route === "past_user" ||
+      (fromPaylink && ticketRoute() === "past_user")
     )
   }
 
@@ -973,7 +978,7 @@ export function openSignupFlow<P extends CreateTypes>(
       if (ran !== op) return
       fastRefusals = 0
       const { handle, route } = s()
-      const claimRoute = handle ? (fromPaylink ? "ticket" : route) : undefined
+      const claimRoute = handle ? (fromPaylink ? ticketRoute() : route) : undefined
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
       // A restarted signup's account was created by its first run, and its sign-in was reported.
       if (!restarted)
@@ -1541,7 +1546,7 @@ export function openSignupFlow<P extends CreateTypes>(
       const keys = await withBackup(held)
       if ((await resumeTicketWithKeys(keys)) || ran !== op || ran.signal.aborted) return
       const { handle, route } = s()
-      await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
+      await claimAndApply(keys, handle ? (fromPaylink ? ticketRoute() : route) : undefined)
       await settleClaim(route)
       // The passkey may have been made under a tag that was then refused.
       if (handle) await labelSessionPasskey(session, handle)
@@ -1601,8 +1606,10 @@ export function openSignupFlow<P extends CreateTypes>(
   const steerAfterNameRefusal = (err: unknown): boolean => {
     if (front.pastUserUsed(err)) {
       markAttempts("superseded")
-      // The proof was spent before: the pick stays at the paid price, and the check says why.
+      // The proof was spent before: the pick stays at the paid price, and the check says why. A
+      // paylink signup's link pays that price, and its retry claims on the ticket route.
       choose({ tag: s().handle, route: "paid" })
+      if (fromPaylink) dropTicketWaiver(platform.storage.tabStash)
       pastUser.claimedAtGrant()
       steerToInvite()
       return true

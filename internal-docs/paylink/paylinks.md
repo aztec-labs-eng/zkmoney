@@ -280,6 +280,8 @@ Email refunds similarly take `(sender, authwit_nonce)` under
 refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard,
 so both flavors ride the registered rail.
 
+**The note's token.** The link's creator writes the escrow note, its token included, so its amount counts only in the token of the active deployment or a historic one. `viewLink` and the account claim (`claimSponsoredLinkFlow`) check the note's token through the page's `paylinkTuple` query, the rule the cash-out applies. A note in any other token marks the link `unrecognized`: the link page and the claim prompt show it closed, with no amount and nothing to claim. An account claim that reads such a note refuses it with `paylink.deploymentUnavailable` before its row names an amount. A check that can't answer fails the claim on a retryable `paylink.tokenUnread` rather than a refusal. The check compares addresses, so another instance of the token's own contract class is refused too.
+
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or
 refund.

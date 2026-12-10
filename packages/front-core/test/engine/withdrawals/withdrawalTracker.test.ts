@@ -8,6 +8,7 @@
 
 import { createProver } from "../../../src/engine/runtime/prover"
 import { createPace } from "@obsidion/core/cadence"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -667,6 +668,84 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "failed",
         failure: { code: "withdrawal.dropped" },
       })
+    })
+
+    const SKY_MOVE = {
+      skyMove: {
+        direction: "in",
+        factory: RECIPIENT,
+        recipientCommitment: WID_1,
+        recoveryCommitment: WID_1,
+        relayerTip: "0",
+        nonce: L2TX_2,
+      },
+    } as const
+    const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: L2TX_2 } }
+    const HOUR = 3_600_000
+    const DAY = MAX_TX_LIFETIME_MS
+    const dropped = { status: TxStatus.DROPPED }
+    const reverted = { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED }
+
+    it.each([
+      [
+        "a Sky move's, dropped before its expiry, stays in flight",
+        SKY_MOVE,
+        HOUR,
+        60_000,
+        dropped,
+        "submitting",
+      ],
+      [
+        "a vault move's, dropped before its expiry, stays in flight",
+        VAULT_MOVE,
+        HOUR,
+        60_000,
+        dropped,
+        "submitting",
+      ],
+      [
+        "a move's, dropped past its expiry, fails",
+        SKY_MOVE,
+        HOUR,
+        HOUR + CLOCK_SKEW_MARGIN_MS + 1,
+        dropped,
+        "failed",
+      ],
+      [
+        "a move's saved with no expiry, dropped within a day, stays in flight",
+        SKY_MOVE,
+        undefined,
+        DAY + CLOCK_SKEW_MARGIN_MS,
+        dropped,
+        "submitting",
+      ],
+      [
+        "a move's saved with no expiry, dropped past a day, fails",
+        SKY_MOVE,
+        undefined,
+        DAY + CLOCK_SKEW_MARGIN_MS + 1,
+        dropped,
+        "failed",
+      ],
+      [
+        "a move's whose inclusion reverted fails at once",
+        SKY_MOVE,
+        HOUR,
+        60_000,
+        reverted,
+        "failed",
+      ],
+    ] as const)("a sent burn, %s", async (_case, move, expiresIn, after, receipt, phase) => {
+      const store = await seedStore()
+      const sent = submittingRecord("w1")
+      const expiresAtMs = expiresIn === undefined ? undefined : sent.startTime + expiresIn
+      await store.create({ ...sent, ...move, l2TxHash: L2TX_1, expiresAtMs })
+      const node = makeNode()
+      vi.mocked(node.getTxReceipt).mockResolvedValue(receipt as never)
+      const now = () => sent.startTime + after
+      await stepper({ store, node, finalizationReader: makeReader(), now }).syncOnce()
+
+      expect((await store.get("w1"))?.phase).toBe(phase)
     })
 
     it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {

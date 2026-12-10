@@ -141,10 +141,14 @@ describe("a link with no ticket for this signup, which pays the name's own depos
       }),
     )
   })
-  /** A random tag's claim with the link's note and committed tip handed in. */
+  /**
+   * A random tag's claim with the link's note and committed tip handed in. The past-user check's
+   * link claims on the earned grant's route.
+   */
   const register = (amount: bigint, proverTip = 0n, pastUser = false) =>
     claim({
       requireEarnedQuote: true,
+      ...(pastUser ? { route: "past_user" as const } : {}),
       linkDeposit: {
         fragment: PAYLINK_FRAGMENT,
         amount,
@@ -158,7 +162,10 @@ describe("a link with no ticket for this signup, which pays the name's own depos
 
   it.each([
     ["any link", false],
-    ["the link the past-user check handed out, marked so a tab without it reopens the check", true],
+    [
+      "the link the past-user check handed out on its route, marked so a tab without it reopens the check",
+      true,
+    ],
   ])(
     "binds the registration to %s, with its tip, when the note covers the signed deposit",
     async (_, pastUser) => {
@@ -178,6 +185,7 @@ describe("a link with no ticket for this signup, which pays the name's own depos
       expect(loadRegistrationTerms(session.registrations, OWNER, "demo")?.paylinkPastUser).toBe(
         pastUser || undefined,
       )
+      expect(accountRecords.get(OWNER)?.route).toBe(pastUser ? "past_user" : undefined)
       // Home's claim of the link pays the registration.
       expect(ticketSignupContinuation(session, PAYLINK_FRAGMENT, L2, [])?.activation.state).toBe(
         "ready",

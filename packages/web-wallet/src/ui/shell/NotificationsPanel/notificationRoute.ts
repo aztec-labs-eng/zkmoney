@@ -30,6 +30,7 @@ export function notificationRoute(
     type: string
     run?: string
     txHash?: string
+    row?: string
     bridgeKind?: string
     sourceId?: string
     contactId?: string
@@ -78,6 +79,7 @@ export function notificationRoute(
     }
   }
   if (!t.txHash) return null
-  const route = { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
+  const row: Record<string, string> = t.row ? { openTxRow: t.row } : {}
+  const route = { to: "/activity", state: { openTxHash: t.txHash, ...row, notice, ...noticeStale } }
   return t.type.startsWith("paylink.") ? { ...route, recheckLinks: true } : route
 }

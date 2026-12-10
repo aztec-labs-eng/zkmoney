@@ -121,8 +121,6 @@ folder ui/onboarding/InvitationChrome.tsx no-folder  # ZKM-1668
 folder ui/onboarding/OnboardingCard.tsx no-css  # ZKM-1668
 folder ui/onboarding/OnboardingCard.tsx no-folder  # ZKM-1668
 folder ui/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css  # ZKM-1881
-folder ui/onboarding/steps/ClaimReviewStep.tsx no-css  # ZKM-1668
-folder ui/onboarding/steps/ClaimReviewStep.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/ClaimTagModal.tsx no-css  # ZKM-1668
 folder ui/onboarding/steps/ClaimTagModal.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/GoldenTicketHead.tsx no-css  # ZKM-1668
@@ -312,7 +310,7 @@ rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packag
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881
 rank ui/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
 rank ui/operations/OperationHandOff/OperationHandOff.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
-rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
+rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimReviewStep/ClaimReviewStep.tsx  # ZKM-1881
 rank ui/paylink/NewLinkScreen/NewLinkScreen.tsx -> ui/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
 rank ui/paylink/PaylinkOnboardingScreen.tsx -> ui/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx -> ui/onboarding/InvitationChrome.tsx  # ZKM-1881

@@ -14,10 +14,12 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
+  decodeExecutorBridgeOut,
   decodeExecutorSwap,
   stablecoinPayoutMinOut,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
+import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import {
   deriveBootstrapKey,
   deriveStablecoinPayoutRecoverySalt,
@@ -54,12 +56,14 @@ const SWAP_TUPLE = {
   bridgeKey: "dai",
   feeJar: `0x${"6a".repeat(20)}`,
 }
-// The deployment's MultiStepExecutor, with every adapter a swap to ETH calls.
+// The deployment's MultiStepExecutor, with every adapter a bridge-out or a swap to ETH calls.
 const EXECUTOR = {
   id: "fea-multistep-v6",
   address: getAddress(`0x${"e0".repeat(20)}`),
   adapters: {
     makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    curve: getAddress(`0x${"a2".repeat(20)}`),
+    across: getAddress(`0x${"a3".repeat(20)}`),
     uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
     weth: getAddress(`0x${"a5".repeat(20)}`),
   },
@@ -132,6 +136,9 @@ const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
+const { submitBridgeOut } = await import("@obsidion/wallet-features/flows/withdraw/bridgeOut")
+const { sendPlan } = await import("@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow")
+const { donationWithdraw } = await import("@obsidion/wallet-features/flows/donate/donateFlow")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -192,6 +199,73 @@ const rescanDeps = () => ({
   }),
 })
 
+describe("submitBridgeOut", () => {
+  it("burns to the MultiStepExecutor, whose release bridges to the recipient and only the wallet recovers", async () => {
+    // A wired tuple, so the record names the executor the tracker reads a recovery off.
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
+    multiStep.mockResolvedValue(EXECUTOR)
+    const d = deps()
+    const quote: BridgeOutPriced = {
+      acrossFee: 500_000n,
+      minReceived: 97_000_000n,
+      tip: { relayerTip: RELAYER_TIP } as BridgeOutPriced["tip"],
+      withdrawalFee: 10n ** 17n,
+      withdrawalRelayerTip: 0n,
+      proverTip: 0n,
+    }
+    const record = await submitBridgeOut(
+      d as never,
+      {
+        chain: { chainId: 8453, name: "Base" } as never,
+        token: "USDC",
+        quote,
+        recipient: RECIPIENT,
+        amountAtomic: D120,
+      },
+      vi.fn(),
+    )
+
+    // The burn pays the executor; the recipient stays on the record and in the route.
+    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]!
+    expect((exitCall[0] as { toString(): string }).toString().toLowerCase()).toBe(
+      EXECUTOR.address.toLowerCase(),
+    )
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      phase: "l2_mined",
+      relayerTip: "0",
+      withdrawalFee: (10n ** 17n).toString(),
+      deployment: { executor: EXECUTOR.address },
+      bridgeOut: { executor: EXECUTOR.address, refundTo: ACCOUNT, minReceived: "97000000" },
+    })
+    expect(record.swapEscrow).toBeUndefined()
+
+    // Across refunds this wallet's Oxide account, which alone recovers a release that reverts,
+    // under a salt only its secret re-derives from the record's nonce.
+    const { multiStep: route } = (
+      exitCall[3] as {
+        withdrawal: { multiStep: { executor: unknown; operation: { userPayload: Buffer } } }
+      }
+    ).withdrawal
+    expect(route.executor).toBe(EXECUTOR)
+    const payload = decodeMultiStepPayload(route.operation.userPayload)
+    expect(decodeExecutorBridgeOut(payload)).toMatchObject({
+      token: "USDC",
+      chainId: 8453,
+      recipient: getAddress(RECIPIENT),
+      refundTo: ACCOUNT,
+      fee: 10n ** 17n,
+    })
+    expect(payload.recoveryCommitment).toBe(
+      deriveRecoveryCommitment(
+        deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.bridgeOut!.nonce),
+        EthAddress.fromString(ACCOUNT),
+      ).toString(),
+    )
+  })
+})
+
 describe("submitSponsoredWithdrawal", () => {
   beforeEach(async () => {
     localStorage.clear()
@@ -212,6 +286,38 @@ describe("submitSponsoredWithdrawal", () => {
   it("stamps the recipient alias onto the record", async () => {
     const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), "Rainbow")
     expect(record.recipientAlias).toBe("Rainbow")
+  })
+
+  it("records an unverified donation link's address as the link's, under no name", async () => {
+    const d = deps()
+    const link = { recipient: RECIPIENT, title: "SEAL · Verified by zk.money" }
+    const { chosen } = donationWithdraw(link, D120, 18, 1)
+    const record = await sendPlan(d.session as never)(
+      {
+        recipient: chosen.recipient,
+        name: chosen.name,
+        provenance: chosen.provenance,
+        chainId: 1,
+        coin: "DAI",
+        amountAtomic: D120,
+        gasAtomic: 0n,
+        burnAtomic: D120,
+        receivedAtomic: D120,
+        receivedDecimals: 18,
+        speed: "standard",
+        proverTip: 0n,
+        route: {
+          kind: "direct",
+          quote: { relayerTip: 0n, amountOut: D120, decimals: 18, floorAtomic: 0n },
+        },
+        fresh: false,
+      },
+      d.screener,
+      vi.fn(),
+    )
+    const stored = await withdrawals().get(record.localId)
+    expect(stored?.recipientAlias).toBeUndefined()
+    expect(stored?.recipientProvenance).toBe("donation-link")
   })
 
   it("saves the burn's hash on the record before the node takes it, so a reload can track it", async () => {
