@@ -497,13 +497,7 @@ export function ActivationDraft(props: {
         </>
       }
     >
-      {verifying && (
-        <VerifyPastUserModal
-          claim={claimName}
-          onChoose={props.onChooseOwn}
-          onKeepRandom={props.onKeep}
-        />
-      )}
+      {verifying && <VerifyPastUserModal claim={claimName} onChoose={props.onChooseOwn} />}
     </ActivationSteps>
   )
 }

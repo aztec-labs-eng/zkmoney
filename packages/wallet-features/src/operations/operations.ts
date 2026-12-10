@@ -48,6 +48,7 @@ export function retryableFailure(code: ErrorCode | undefined): boolean {
   return (
     code === "timeout" ||
     code === "paylink.voucherUnread" ||
+    code === "paylink.tokenUnread" ||
     code === "registration.publishUnsettled"
   )
 }

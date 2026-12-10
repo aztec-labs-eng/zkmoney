@@ -17,6 +17,7 @@ import {
   type SipaProcessingKind,
 } from "../../core/services/deposits/sipaProcessing"
 import type { TokenTransaction, Transaction } from "../../types/transactions"
+import { rowKey } from "../transfers/transfers"
 import type { BridgeInRecord } from "../../core/services/crossChain/types"
 import { backupAddTiming } from "../backup/backupAddQuote"
 import {
@@ -55,7 +56,8 @@ export type NotificationSeverity = "info" | "success" | "error"
 export type NotificationTarget =
   | BridgeTarget
   | { type: "upgrade.run"; run: string }
-  | { type: "transfer.txDetail"; txHash: string }
+  /** `row` names a transaction's later transfer by its Activity key; without it, the first opens. */
+  | { type: "transfer.txDetail"; txHash: string; row?: string }
   | { type: "transfer.pending" }
   | { type: "paylink.claimed"; txHash: string }
   | { type: "paylink.reclaimable"; txHash: string }
@@ -427,14 +429,19 @@ function rowEntries(
       (tx as TokenTransaction).action === "receive" &&
       !quietReceive(tx, sources.previousAccount)
     ) {
+      const key = rowKey(tx)
       out.push({
-        id: `transfer:receive:${lower(tx.txHash)}`,
+        id: `transfer:receive:${lower(key)}`,
         about: { kind: "receive", tx: tx as TokenTransaction },
         timestampMs: tx.timestamp,
         severity: "success",
         icon: "arrow.down.left",
         pending: false,
-        target: { type: "transfer.txDetail", txHash: tx.txHash },
+        target: {
+          type: "transfer.txDetail",
+          txHash: tx.txHash,
+          ...(key === tx.txHash ? {} : { row: key }),
+        },
         settledAt: tx.timestamp,
       })
     }

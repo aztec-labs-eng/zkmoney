@@ -6,6 +6,7 @@ import {
   memoryStore,
   offerClaimLink,
   readStash,
+  stashPastUserLink,
   type AddressScreener,
   type Claims,
   type KeyedSession,
@@ -207,6 +208,8 @@ export function createPastUser(
                 ...(fragment ? { fragment } : {}),
                 ...(spent ? { spent } : {}),
               })
+              // The link's page runs the signup next, which the link pays on the earned grant.
+              if (fragment && !spent) stashPastUserLink(stash, fragment)
               dispatch(owner, spent ? { type: "ended", step: "linked" } : { type: "confirmed" })
             }
           }
