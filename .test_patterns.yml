@@ -79,3 +79,12 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2619, ZKM-2523: after "Use this tab", the tab that takes over cannot sync its PXE ("Block hash not found for
+  # block number 21"), so the link form never loads and the Amount fill times out, on main at 24cc327af6
+  # (CI3 e79c4e7034d7240b), which changes only packages/docs. The displaced tab's store closed while its block stream
+  # was writing. Remove this entry once the deflake finds how the PXE store keeps a tip with no block hash.
+  - regex: 'web-wallet e2e/payments/takeover\.spec\.ts'
+    error_regex: "Block hash not found for block number"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
