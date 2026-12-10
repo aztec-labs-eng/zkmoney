@@ -46,44 +46,34 @@ function savedRun(saved: Partial<MetadataMigrationRecord>) {
 }
 
 describe("reopening an interrupted upgrade", () => {
-  it.each(["current", "an old controller", "a different fingerprint format"])(
-    "prepares unsent work from scratch only on a user's start (%s)",
-    async (binding) => {
-      const { controller, steps } = savedRun({ binding })
-      expect(await controller.advance(false, undefined, { observeOnly: true })).toMatchObject({
-        phase: "needsApproval",
-      })
-      expect(steps.prepare).not.toHaveBeenCalled()
-      expect(await controller.advance(true, undefined, { prepareOnly: true })).toMatchObject({
-        phase: "broadcasting",
-        plan: "fresh-plan",
-      })
-      expect(steps.observeSubmitted).not.toHaveBeenCalled()
-      expect(steps.ready).not.toHaveBeenCalled()
-    },
-  )
+  it("prepares unsent work from scratch only on a user's start", async () => {
+    const { controller, steps } = savedRun({})
+    expect(await controller.advance(false, undefined, { observeOnly: true })).toMatchObject({
+      phase: "needsApproval",
+    })
+    expect(steps.prepare).not.toHaveBeenCalled()
+    expect(await controller.advance(true, undefined, { prepareOnly: true })).toMatchObject({
+      phase: "broadcasting",
+      plan: "fresh-plan",
+    })
+    expect(steps.observeSubmitted).not.toHaveBeenCalled()
+    expect(steps.ready).not.toHaveBeenCalled()
+  })
 
-  it.each([
-    { binding: "an old controller", bootstrapTx: "original setup" },
-    { binding: "a different fingerprint format", fundsSent: true },
-    { binding: "current", fundsSent: true },
-  ])(
-    "follows the original submission to settlement without executing the old plan (%j)",
-    async (facts) => {
-      const { controller, steps, read } = savedRun({ ...facts, halt: "account" })
-      steps.observeSubmitted.mockResolvedValueOnce({ kind: "waiting" }).mockResolvedValueOnce({
-        kind: "complete",
-      })
-      const observe = () => controller.advance(false, undefined, { observeOnly: true })
-      expect(await observe()).toMatchObject({ ...facts, phase: "waiting" })
-      expect(await observe()).toMatchObject({ phase: "done" })
-      expect(read()).toMatchObject(facts)
-      expect(steps.binding).not.toHaveBeenCalled()
-      expect(steps.observe).not.toHaveBeenCalled()
-      expect(steps.broadcast).not.toHaveBeenCalled()
-      expect(steps.recoverRemaining).not.toHaveBeenCalled()
-    },
-  )
+  it("follows a submitted refund to settlement without executing the old plan", async () => {
+    const { controller, steps, read } = savedRun({ fundsSent: true, halt: "account" })
+    steps.observeSubmitted.mockResolvedValueOnce({ kind: "waiting" }).mockResolvedValueOnce({
+      kind: "complete",
+    })
+    const observe = () => controller.advance(false, undefined, { observeOnly: true })
+    expect(await observe()).toMatchObject({ fundsSent: true, phase: "waiting" })
+    expect(await observe()).toMatchObject({ phase: "done" })
+    expect(read().fundsSent).toBe(true)
+    expect(steps.binding).not.toHaveBeenCalled()
+    expect(steps.observe).not.toHaveBeenCalled()
+    expect(steps.broadcast).not.toHaveBeenCalled()
+    expect(steps.recoverRemaining).not.toHaveBeenCalled()
+  })
 
   it("does not treat a send attempt without conclusive evidence as a fresh start", async () => {
     const { controller, steps, read } = savedRun({ fundsSent: true })

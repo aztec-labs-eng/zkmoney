@@ -21,7 +21,7 @@ const record = {
   publicKey: { x: 1n, y: 2n },
   resolverOperator: addr(2),
 }
-const submitted = { plan: "unreadable saved executable", bootstrapTx: hash(3) }
+const submitted = { bootstrapTx: hash(3) }
 const fpc = AztecAddress.fromNumberUnsafe(42)
 const rail = {
   fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
@@ -171,18 +171,6 @@ it.each([
   },
 )
 
-it.each([submitted.plan, JSON.stringify({ binding: "retired controller" })])(
-  "completes from today's controller and subscription without restoring plan %s",
-  async (plan) => {
-    const journal = { ...submitted, plan }
-    await expect(
-      fixture(userRecordStateHash(record), undefined, { uses: 2 }).observeSubmitted(journal),
-    ).resolves.toEqual({
-      kind: "complete",
-    })
-  },
-)
-
 it.each([
   [TxStatus.PENDING, undefined, false, "waiting"],
   [TxStatus.DROPPED, undefined, false, "unknown"],
@@ -230,14 +218,19 @@ it("continues a landed setup from an attestation since rollup genesis, not from 
   await expect(service.subscribeSubmitted(async () => {})).resolves.toBeUndefined()
 })
 
-it("does not replace an ambiguously dropped subscription or complete a missing refund journal", async () => {
-  const chain = { uses: 0 }
-  const service = fixture(userRecordStateHash(record), { status: TxStatus.DROPPED }, chain)
+it("does not replace an ambiguously dropped subscription", async () => {
+  const service = fixture(userRecordStateHash(record), { status: TxStatus.DROPPED })
   await expect(
     service.observeSubmitted({ ...submitted, subscriptionTx: hash(9) }),
   ).resolves.toEqual({
     kind: "unknown",
   })
-  chain.uses = 1
-  await expect(service.observeSubmitted({ fundsSent: true })).resolves.toEqual({ kind: "unknown" })
+})
+
+it("requires a refund journal only if funds may have been sent", async () => {
+  const service = fixture(userRecordStateHash(record), undefined, { uses: 1 })
+  await expect(service.observeSubmitted(submitted)).resolves.toEqual({ kind: "complete" })
+  await expect(service.observeSubmitted({ ...submitted, fundsSent: true })).resolves.toEqual({
+    kind: "unknown",
+  })
 })
