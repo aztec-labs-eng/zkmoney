@@ -992,7 +992,7 @@ export function OnboardingScreen({
             tokenDecimals: tokenDecimalsForNetwork(config.network),
             tokenSymbol: WALLET_TOKEN_SYMBOL,
             senderTag: ticketStash?.senderTag,
-            paid: ticketStash?.paid,
+            variant: ticketStash?.paid ? "paid" : "golden",
           }}
           tagField={tagField}
           onType={flow.typeTag}
