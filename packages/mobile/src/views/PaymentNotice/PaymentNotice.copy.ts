@@ -1,6 +1,8 @@
+import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
+
 /** `{amount}` is dollars and `{tag}` a tag with its @, or a withdrawal's short address. */
 export const copy = {
-  beat: { proving: "Proving privately…", sending: "Sending…" },
+  beat: { proving: paymentCopy.beat.proving, sending: "Sending…" },
   sent: "Sent to {tag}",
   sentBody: "On its way.",
   /** Five minutes passed with no block and no drop, and the page still watches the payment. */

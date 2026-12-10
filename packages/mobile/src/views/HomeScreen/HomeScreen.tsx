@@ -14,7 +14,7 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in, a payment or the account's setup says, under Receive and Send. */
+  /** What the way in, a payment, the demo or high network fees say, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
@@ -32,19 +32,15 @@ interface Props {
   pager: BalancePager
 }
 
-/** Wallet's head: the wallet's balance, or a guest's $0 with a line on how to start. */
-export function walletHead(
-  account: WalletAccount | undefined,
-  guest: boolean | undefined,
-): BalancePage {
-  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance, guest }
+/** Wallet's head: the wallet's balance. */
+export function walletHead(account: WalletAccount | undefined): BalancePage {
+  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance }
 }
 
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
- * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
- * guest's $0 carries a line on how to start; an account's, until its first money, the setup card in
- * `notice`.
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * `notice` holds the way in's and the payments' notices.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */

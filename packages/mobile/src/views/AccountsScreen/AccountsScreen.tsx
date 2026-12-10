@@ -1,4 +1,5 @@
 import type { IconName, TextTone } from "@obsidion/mobile-ds"
+import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Card,
@@ -28,8 +29,8 @@ interface Props {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** No account yet, by the person's choice: every figure is $0. */
-  guest?: boolean
+  /** A new account's setup card, under Receive and Send. */
+  notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
   /** Send waits for the balance. */
@@ -46,25 +47,23 @@ interface Props {
   onSavings?(): void
 }
 
-/** Accounts' head: Total value, which adds up every account, or a guest's $0. */
+/** Accounts' head: Total value, which adds up every account. */
 export function accountsHead(
   account: WalletAccount | undefined,
   savings: SavingsAccount | undefined,
-  guest: boolean | undefined,
 ): BalancePage {
-  const wallet = account?.balance ?? (guest ? GUEST : undefined)
-  return { label: copy.total, spoken: copy.total, figure: totalValue(wallet, savings), guest }
+  return { label: copy.total, spoken: copy.total, figure: totalValue(account?.balance, savings) }
 }
 
 /**
- * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, and
- * the accounts, each with its figure, which opens its tab.
+ * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, a
+ * new account's setup card, and the accounts, each with its figure, which opens its tab.
  */
 export function AccountsScreen({
   account,
   hidden,
   onHide,
-  guest,
+  notice,
   receive,
   send,
   onReceive,
@@ -74,12 +73,12 @@ export function AccountsScreen({
   savings,
   onSavings,
 }: Props) {
-  const wallet = account?.balance ?? (guest ? GUEST : undefined)
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
         <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
       </BalanceHead>
+      {notice}
       <View style={styles.section}>
         <Text variant="section" accessibilityRole="header">
           {copy.accounts}
@@ -89,7 +88,7 @@ export function AccountsScreen({
             icon="wallet"
             name={copy.wallet.name}
             note={copy.wallet.note}
-            figure={wallet}
+            figure={account?.balance}
             hidden={hidden}
             onPress={onWallet}
           />
@@ -112,9 +111,6 @@ export function AccountsScreen({
     </>
   )
 }
-
-/** A guest's figure: no account, so nothing in it. */
-const GUEST: Figure = { atomic: "0", decimals: 0, complete: true }
 
 /**
  * An account on Accounts: its mark, its name over a note, and its figure, which opens its tab. The

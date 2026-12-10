@@ -44,7 +44,7 @@ interface Props {
   onBack(): void
 }
 
-/** The Receive page: a code and a link that ask anyone to pay the account. */
+/** The Request link page: a code and a link that ask anyone to pay the account. */
 export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")

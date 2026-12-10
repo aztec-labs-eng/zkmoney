@@ -26,6 +26,7 @@ import {
   highFees,
   keyedService,
   linkStatuses,
+  linkVouchers,
   memoryStore,
   mergedRows,
   notificationStamps,
@@ -35,6 +36,7 @@ import {
   openSipaKeys,
   pageFpcRefuel,
   pageSpeedupEstimator,
+  pageTicketOffer,
   pageTokenServices,
   railRows,
   recordReorgOutcome,
@@ -54,6 +56,7 @@ import {
   tokenMetadata,
   trackerRails,
   UpgradeActivity,
+  withdrawalExecutor,
   withdrawalReads,
   withFeePayer,
   type AddressScreener,
@@ -62,7 +65,6 @@ import {
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
-  type QueryEntry,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
@@ -123,6 +125,7 @@ import {
   type LinkStatus,
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import { linkVoucherUses } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
@@ -178,8 +181,9 @@ declare module "@obsidion/front-core/headless" {
     claims: Claims
     /** The page's reads of each paylink's status, which a claim flow follows. */
     linkStatus: LinkStatuses
-    // A paylink's claim names these for a claim that funds a registration, which the app never makes.
+    /** Holds an address's registration broadcast while a ticket's claim sends it in its own burn. */
     holdBroadcast: PaylinkSession["holdBroadcast"]
+    /** What a ticket's claim rebuilds the registration's broadcast with, from the registration's work. */
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
     savingsLine: ReadonlyStore<SavingsLine>
@@ -228,6 +232,7 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
+ * `ticketKeys` are the phone's ticket keys, read already.
  */
 export function mobilePage(
   page: Page,
@@ -237,6 +242,7 @@ export function mobilePage(
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
+  ticketKeys: ReadonlyStore<TicketDeviceKeys>,
 ) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
@@ -286,8 +292,11 @@ export function mobilePage(
       ensName: reads.ensName,
       withdrawalRails: () => rails(),
       ...executorReads,
-      // Read only to price a paylink ticket, which the app redeems none of.
-      activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
+      /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
+      activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
+        load: async (signal) =>
+          withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
+      })(),
       /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
       async teeSignerOfToken(token: string) {
         const [bridge, { portal }] = await Promise.all([
@@ -326,6 +335,10 @@ export function mobilePage(
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
     preparedTicket: absent<PreparedTicket>("paylink ticket"),
+    /** Whether the claim server issues paylink tickets, and on what terms. */
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    /** The phone's ticket keys, which a paylink's signup binds its account in. */
+    ticketKeys,
     /** The chain's seconds, which place a paylink's claim window. */
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
@@ -355,7 +368,13 @@ export function mobilePage(
         signal,
       ),
   )
-  return { ...mobile, linkStatus }
+  /** The sponsored transactions each paylink's escrow still holds, read afresh by each new reader. */
+  const vouchers: ReturnType<typeof linkVouchers> = linkVouchers(
+    query,
+    { wallet, contractService: page.contractService },
+    (fragment, token, chain) => linkVoucherUses({ page: mobile }, chain, fragment, token),
+  )
+  return { ...mobile, linkStatus, linkVouchers: vouchers }
 }
 
 /** The page keeps no deposit while a sweep processes it. */
@@ -399,22 +418,21 @@ export function depositsSettled(
 /** The app adds no backup passkey, so it owes no rotation broadcast. */
 const OWES_NONE = { landed: async () => false, send: refuse("rotation broadcast") }
 
-/** What a Session reads of the device, which the page keeps none of. */
+/** What a Session reads of the device. */
 type MobileDevice = PendingDepositsDevice &
   TicketDeviceKeys & { passkeyMap: string | null; credentialId: string | null }
 
 /**
- * The page keeps no passkey map, as the app remembers the account's tag itself, redeems no paylink
- * ticket, and parks no deposit, which only the web's e2e funding does.
+ * The Session's device: the phone's ticket keys, with no passkey map, as the app remembers the
+ * account's tag itself, and no parked deposit, which only the web's e2e funding does.
  */
-const NO_DEVICE = memoryStore<MobileDevice>({
-  pendingDeposits: null,
-  ticketSignups: new Map(),
-  ticketSpent: null,
-  loaded: true,
-  passkeyMap: null,
-  credentialId: null,
-}).readonly
+const mobileDevice = (keys: ReadonlyStore<TicketDeviceKeys>): ReadonlyStore<MobileDevice> =>
+  derived([keys] as const, (ticket) => ({
+    ...ticket,
+    pendingDeposits: null,
+    passkeyMap: null,
+    credentialId: null,
+  }))
 
 /** The page's part of each Session. */
 const mobileFront =
@@ -429,6 +447,7 @@ const mobileFront =
   ): SessionFront =>
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
+    const device = mobileDevice(page.ticketKeys)
     if (!account || !balanceStore || !contacts)
       throw new WalletError("invariant", "the Session has no account")
     // Built already: the Session's token waits until a payment or a request to a contact asks for it.
@@ -565,7 +584,7 @@ const mobileFront =
         registrationPayloads: new Map() satisfies RegistrationPayloads,
         namespace: core.deps.namespace,
         database: core.deps.database,
-        device: NO_DEVICE,
+        device,
         signup,
       },
       {
@@ -581,7 +600,7 @@ const mobileFront =
     const broadcasts = sipaBroadcasts<ObsidionWallet>({
       ...gate,
       executors: (wallet) => ({
-        slot: slotExecutor(wallet, { ...sponsored, device: NO_DEVICE, sipaKeys, sipaDiscovery }),
+        slot: slotExecutor(wallet, { ...sponsored, device, sipaKeys, sipaDiscovery }),
         rotation: OWES_NONE,
         registration: registration.executor(wallet),
       }),
@@ -708,14 +727,19 @@ const mobileFront =
         signup,
         auth,
         subscriptionChecks,
-        device: NO_DEVICE,
+        device,
         requests,
         // Each request link's short link, which its first hand-out publishes, as the web's Receive.
         shortLinks: sessionShortLinks(sponsored, requests),
         claims: createClaims(),
         linkStatus: page.linkStatus,
-        // The app's claim funds no registration, so no claim holds its broadcast.
-        holdBroadcast: refuse("registration broadcast"),
+        holdBroadcast: (address: string) => {
+          const release = broadcasts.hold(address)
+          return () => {
+            release()
+            wakeBroadcasts()
+          }
+        },
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,
         reads,

@@ -129,8 +129,11 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a typed request without a tag, with its amount. */
   onRequest(amount: string): void
-  /** Opens the request sheet to a person, with the amount typed, if any. */
-  onAsk(tag: string, amount?: string): void
+  /**
+   * Opens the chat with a person and the request sheet over it, with the amount typed, if any, and
+   * the account the registry found for a tag outside the book.
+   */
+  onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token Add money lists. */
   onDeposit(token: DepositToken): void
   /** Opens Add to Savings or Move to Wallet for a typed move, with its amount. */
@@ -239,7 +242,7 @@ export function UniversalSearch({
   const toDeposit =
     typedToken && tokens ? searchTokens([...tokens], typedToken).slice(0, TOKENS_SHOWN) : []
   const { copied, copyText } = useCopy()
-  const tagShown = found.copyTag && ownTag ? `${ownTag}${tagCopy.tagDomain}` : undefined
+  const tagShown = found.copyTag && ownTag ? fill(tagCopy.handle, { tag: ownTag }) : undefined
   const settings = settingsOffered(found.settings, { logOut: !!onLogOut })
   const dark = useTheme() === "dark"
   // A plain query finds saved wallets by name too, each opening its chat.
@@ -278,8 +281,11 @@ export function UniversalSearch({
     if (!pay) return
     const { amount } = pay
     if (offer.kind === "send") leave(() => onPay({ kind: "tag", tag: offer.tag, amount }))
-    else if (offer.tag) leave(() => onAsk(offer.tag, amount))
-    else leave(() => onRequest(amount ?? ""))
+    else if (offer.tag) {
+      const { tag } = offer
+      const address = lookup.kind === "add-offer" && lookup.tag === tag ? lookup.address : undefined
+      leave(() => onAsk(tag, amount, address))
+    } else leave(() => onRequest(amount ?? ""))
   }
   const go = (next: ScanNext) => {
     if (next.kind === "send") leave(() => onSend(next.tag))
