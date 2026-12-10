@@ -108,6 +108,9 @@ export default {
     "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
+  // Proposed copy, pending review.
+  "deposit.holdNotDurable":
+    "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
   "deposit.overCap": "This amount is over the network's maximum per deposit",
   "deposit.fundingReverted": "Funding transfer {hash} reverted",

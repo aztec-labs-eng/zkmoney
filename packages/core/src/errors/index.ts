@@ -282,6 +282,8 @@ export type ErrorCode =
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
+  /** The wallet database does not outlive the page, so a hold saved before an approval would not. */
+  | "deposit.holdNotDurable"
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
