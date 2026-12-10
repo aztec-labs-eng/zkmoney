@@ -34,13 +34,13 @@ Closing zk.money before it shows "Safe to close the app" stops the upgrade.
 
 5. Keep zk.money open until it shows "Safe to close the app".
 
-The wallet asks for one approval to update the account and one for each batch of the balance. A batch moves at most the v5 cap on each transaction (see [Limits](/docs/limits)), so a larger balance needs several approvals. If the upgrade stops, open zk.money again and follow the screen to resume it.
+The wallet asks for one approval to update the account and one for each batch of the balance. A batch moves at most the old portal's cap on each transaction (see [Limits](/docs/limits)), so a larger balance needs several approvals. If the upgrade stops, open zk.money again and follow the screen to resume it.
 
 ## What the upgrade moves and costs
 
 Money:
 
-- DAI moves to the Main Account, and sUSDS moves to Savings.
+- Each token moves to the new portal for the same token, with no conversion. Main Account money stays in the Main Account, and Savings stays in Savings.
 - Money in open v5 paylinks goes back to the balance of the user who made them.
 - A deposit whose Ethereum block is not final yet waits, and the wallet offers to move it later.
 - Amounts too small for a batch stay on v5.
