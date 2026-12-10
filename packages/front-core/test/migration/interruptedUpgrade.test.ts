@@ -26,7 +26,7 @@ function savedRun(saved: Partial<MetadataMigrationRecord>) {
     binding: vi.fn(async () => "current"),
     prepare: vi.fn(async (draft) => {
       if (draft) throw new Error("used old draft")
-      return "fresh plan"
+      return "fresh-plan"
     }),
     ready: vi.fn(async () => {
       throw new Error("restored old plan")
@@ -56,7 +56,7 @@ describe("reopening an interrupted upgrade", () => {
       expect(steps.prepare).not.toHaveBeenCalled()
       expect(await controller.advance(true, undefined, { prepareOnly: true })).toMatchObject({
         phase: "broadcasting",
-        plan: "fresh plan",
+        plan: "fresh-plan",
       })
       expect(steps.observeSubmitted).not.toHaveBeenCalled()
       expect(steps.ready).not.toHaveBeenCalled()
@@ -105,15 +105,15 @@ describe("reopening an interrupted upgrade", () => {
   })
 
   it("keeps the hash of a concluded setup while planning the outstanding work", async () => {
-    const { controller, steps, read } = savedRun({ bootstrapTx: "previous setup" })
+    const { controller, steps, read } = savedRun({ bootstrapTx: "setup-tx" })
     steps.observeSubmitted.mockResolvedValue({ kind: "replan" })
     await controller.advance(false, undefined, { observeOnly: true })
-    expect(read()).toMatchObject({ phase: "needsApproval", bootstrapTx: "previous setup" })
+    expect(read()).toMatchObject({ phase: "needsApproval", bootstrapTx: "setup-tx" })
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(await controller.advance(true, undefined, { prepareOnly: true })).toMatchObject({
-      plan: "fresh plan",
+      plan: "fresh-plan",
     })
-    expect(read().previousSetupTxs).toEqual(["previous setup"])
+    expect(read().previousSetupTxs).toEqual(["setup-tx"])
     expect(read().plan).toBeUndefined()
     expect(read().bootstrapTx).toBeUndefined()
     expect(steps.broadcast).not.toHaveBeenCalled()
@@ -123,7 +123,7 @@ describe("reopening an interrupted upgrade", () => {
     const { controller, steps, read } = savedRun({})
     const stop = new AbortController()
     await controller.advance(true, stop.signal, { prepareOnly: true })
-    expect(controller.getSnapshot()?.plan).toBe("fresh plan")
+    expect(controller.getSnapshot()?.plan).toBe("fresh-plan")
     expect(read().plan).toBeUndefined()
     stop.abort()
     steps.prepare.mockResolvedValueOnce("replacement")
