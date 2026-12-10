@@ -114,12 +114,15 @@ export type ErrorCode =
   /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
-   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
-   * tag the registry doesn't know is not a mismatch.
+   * The connect's tag is registered, but the registry doesn't back its claimed addresses: they don't
+   * match, or the record is on another rollup, where nothing on this one confirms them. A tag the
+   * registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
   /** A connect landing's preview failed to read its code. */
   | "connect.unreadable"
+  /** The registry read of a connect's tag failed, so nothing was added and nothing was sent. */
+  | "connect.unchecked"
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
   | "request.undeclined"

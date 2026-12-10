@@ -9,6 +9,8 @@ export type ConnectSheet =
   | { kind: "self-scan" }
   | { kind: "conflict"; scanned: Contact; existing: Contact }
   | { kind: "error"; code: ErrorCode }
+  /** The Registry read failed: the error sheet offers a second try, so the landing stays. */
+  | { kind: "unchecked" }
 
 export interface ConnectReceiveState {
   sheet: ConnectSheet
@@ -17,6 +19,8 @@ export interface ConnectReceiveState {
 
 export type ConnectReceiveEvent =
   | { type: "previewed"; result: ConnectPreviewResult }
+  /** The user tries a preview again after its Registry read failed. */
+  | { type: "retrying" }
   | { type: "adding" }
   | { type: "added" }
   /** Nothing was added: `existing`, a stored row under another tag, matched the scan. */
@@ -28,8 +32,17 @@ export function connectReceiveTransition(
   e: ConnectReceiveEvent,
 ): ConnectReceiveState {
   switch (e.type) {
-    case "previewed":
-      return { ...s, sheet: e.result }
+    case "previewed": {
+      const { result } = e
+      if (result.kind !== "error") return { ...s, sheet: result }
+      const { code } = result
+      return {
+        ...s,
+        sheet: code === "connect.unchecked" ? { kind: "unchecked" } : { kind: "error", code },
+      }
+    }
+    case "retrying":
+      return s.sheet.kind === "unchecked" ? { ...s, sheet: { kind: "loading" } } : s
     case "adding":
       return { ...s, adding: true }
     case "added":

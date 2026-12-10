@@ -81,6 +81,8 @@ export interface Transfers {
   ): Promise<Recorded<T>>
   /** Sets the memo on the row with this hash when it has none. */
   backfillMemo(txHash: string, memo: string, w?: Write): Promise<boolean>
+  /** Applies {@link untagged} to every row that carries `tag`; resolves to how many changed. */
+  untag(tag: string, address: string, w?: Write): Promise<number>
   /** Reorg: back to pending under a new epoch, or failed for good. */
   demoteByTxHash(
     txHash: string,
@@ -229,6 +231,25 @@ export function createTransfers(deps: TransfersDeps): Transfers {
           w,
         ))
       }),
+    untag: (tag, address, w) =>
+      writing(w, async (w) => {
+        const peer = peerOf(tag)
+        if (!peer) return 0
+        let changed = 0
+        for (const row of await loadRecords(store.where("peer", peer))) {
+          if (!untagged(row, tag, address)) continue
+          const next = await store.apply(
+            row.id,
+            (current) => {
+              const plain = current && untagged(current, tag, address)
+              return plain && keepOwned(current, plain)
+            },
+            w,
+          )
+          if (next) changed++
+        }
+        return changed
+      }),
     demoteByTxHash: (txHash, opts = {}) =>
       writing(undefined, async (w) => {
         const row = await byHash(txHash, w)
@@ -311,6 +332,25 @@ function withCounterpartyTag(held: Transaction, row: Transaction): Transaction |
     into.from?.toLowerCase() === from.senderL2Address.toLowerCase()
   ) {
     return { ...held, from: from.from } as Transaction
+  }
+  return undefined
+}
+
+/**
+ * `row` named by `address` where it names that address by `tag`: a receive's `from` becomes its
+ * sender, and a send loses its `toTag`. For a tag the Registry never vouched for at that address.
+ * Undefined when `row` makes no such claim.
+ */
+export function untagged(row: Transaction, tag: string, address: string): Transaction | undefined {
+  const tx = row as TokenTransaction
+  const peer = peerOf(tag)
+  const at = (raw: string | undefined) => !!raw && lower(raw) === lower(address)
+  if (tx.action === TokenActionEnum.RECEIVE && peerOf(tx.from) === peer && at(tx.senderL2Address))
+    return { ...row, from: tx.senderL2Address } as Transaction
+  if (tx.action === TokenActionEnum.SEND && peerOf(tx.toTag) === peer && at(tx.to)) {
+    const plain = { ...tx }
+    delete plain.toTag
+    return plain as Transaction
   }
   return undefined
 }

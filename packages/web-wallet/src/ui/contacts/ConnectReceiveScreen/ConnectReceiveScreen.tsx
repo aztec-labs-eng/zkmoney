@@ -77,6 +77,9 @@ export function ConnectReceiveScreen() {
       case "error":
         // The reportable-error sheet already carries the message.
         return <Navigate to="/contacts" replace />
+      case "unchecked":
+        // The reportable-error sheet carries the message and its Try again.
+        return null
       case "confirm": {
         const { contact } = state.preview
         const handle = handleOf(contact)
