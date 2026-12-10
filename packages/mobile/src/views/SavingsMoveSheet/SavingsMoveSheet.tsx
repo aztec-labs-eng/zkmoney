@@ -275,6 +275,7 @@ export function SavingsMoveSheet({
   const head = amountHead(direction, shown, lines)
   const available = availableText(direction, shown)
   const max = maxText(shown)
+  const note = feeNote(direction, form.max)
   return (
     <Sheet onClose={onClose}>
       <AmountForm
@@ -306,7 +307,7 @@ export function SavingsMoveSheet({
         onSubmit={() => setStep("review")}
       >
         {vault && <VaultPicker vaults={vaults} vault={vault} onPick={pick} />}
-        <NoteLine icon="info" label={feeNote(direction, form.max)} />
+        {note && <NoteLine icon="info" label={note} />}
         {quoted.failure && (
           <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
         )}

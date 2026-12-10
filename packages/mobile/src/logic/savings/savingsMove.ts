@@ -114,10 +114,14 @@ export const availableText = (direction: MoveDirection, quote: SavingsMoveQuote 
 export const maxText = (quote: SavingsMoveQuote | undefined) =>
   quote?.max && maxAmount(quote.max.atomic, quote.max.decimals)
 
-/** Where the network fee comes from: on top of a move in, except MAX, and off what lands otherwise. */
-export function feeNote(direction: MoveDirection, max: boolean): string {
+/**
+ * Where the network fee comes from, when it comes off what lands: on a move out, and on MAX in. A
+ * move in that isn't MAX has no note, as the fee goes on top and its review shows it. Paper's S2
+ * draws a note there, which the app leaves out.
+ */
+export function feeNote(direction: MoveDirection, max: boolean): string | undefined {
   if (direction === "out") return copy.feeNote.out
-  return max ? copy.feeNote.inMax : copy.feeNote.onTop
+  return max ? copy.feeNote.inMax : undefined
 }
 
 /**

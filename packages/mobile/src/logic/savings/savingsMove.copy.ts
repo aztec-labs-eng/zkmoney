@@ -12,9 +12,8 @@ export const copy = {
   savings: "Savings",
   available: { in: "Available in Wallet: {amount}", out: "Available: {amount}" },
   max: "Max",
-  /** Where the network fee comes from, over Review. */
+  /** Where the network fee comes from, over Review, when it comes off what lands. */
   feeNote: {
-    onTop: "The network fee is added on top. You'll see it before you confirm.",
     out: "The network fee comes off what lands in your Wallet.",
     /** Beyond the frames: MAX into Savings puts nothing on top. */
     inMax: "The network fee comes off what lands in Savings.",

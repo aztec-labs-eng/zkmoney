@@ -136,11 +136,8 @@ test("the amount step names the vault: what it earns moving in, where it comes f
   assert.equal(maxText(IN), "4819.31")
 })
 
-test("the fee goes on top of a move in, except MAX, and comes off what lands moving out", () => {
-  assert.equal(
-    feeNote("in", false),
-    "The network fee is added on top. You'll see it before you confirm.",
-  )
+test("the fee is noted only where it comes off what lands: moving out or MAX in", () => {
+  assert.equal(feeNote("in", false), undefined)
   assert.equal(feeNote("in", true), "The network fee comes off what lands in Savings.")
   assert.equal(feeNote("out", false), "The network fee comes off what lands in your Wallet.")
 })
