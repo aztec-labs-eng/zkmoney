@@ -13,16 +13,16 @@ import {
   isPaylinkTransaction,
   type PaylinkTransaction,
   type Transaction,
-} from "../../../types/transactions"
-import { bestEffort, WalletError } from "../../../engine/errors"
-import { notElsewhere } from "../../../types/networkStamp"
-import type { Notifications } from "../../../engine/notifications/notifications"
+} from "../../types/transactions"
+import { bestEffort, WalletError } from "../../engine/errors"
+import { notElsewhere } from "../../types/networkStamp"
+import type { Notifications } from "../../engine/notifications/notifications"
 import type {
   PendingPaylinkMigrationStore,
   PendingPaylinkMigrationRecord,
 } from "./PendingPaylinkMigrationStore"
-import type { CheckSpent } from "./PaylinkClaimReconciler"
-import { paylinkRefundEligibility } from "./refundParamsFromRow"
+import type { CheckSpent } from "../services/paylink/PaylinkClaimReconciler"
+import { paylinkRefundEligibility } from "../services/paylink/refundParamsFromRow"
 
 export function paylinkReclaimableNotificationId(txHash: string): string {
   return `paylink:reclaimable:${txHash.toLowerCase()}`

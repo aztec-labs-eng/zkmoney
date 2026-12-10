@@ -7,8 +7,8 @@ import {
   createNotifications,
   type Notifications,
 } from "../../src/engine/notifications/notifications"
-import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/PendingPaylinkMigrationStore"
-import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
+import { PendingPaylinkMigrationStore } from "../../src/core/migration/PendingPaylinkMigrationStore"
+import { PendingPaylinkMigrationService } from "../../src/core/migration/PendingPaylinkMigrationService"
 import type { CheckSpent } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import type { PaylinkTransaction, Transaction } from "../../src/types"

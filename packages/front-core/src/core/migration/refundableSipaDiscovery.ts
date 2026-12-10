@@ -6,7 +6,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { isAllZeroHex, sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { WalletError } from "../../../engine/errors"
+import { WalletError } from "../../engine/errors"
 
 import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"

@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 
 const observation = vi.hoisted(() => ({ observeSipas: vi.fn() }))
-vi.mock("../../../src/oxide/sipaObservation", () => observation)
+vi.mock("../../src/oxide/sipaObservation", () => observation)
 
 import {
   scanRefundableDeposits,
   scanSweptDeposits,
   type RefundableSipaSource,
-} from "../../../src/core/services/deposits/refundableDeposits"
+} from "../../src/core/migration/refundableDeposits"
 
 const RECIPIENT = `0x${"22".repeat(32)}`
 const TOKEN = "0x00000000000000000000000000000000000000d4" as Address

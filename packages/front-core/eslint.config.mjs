@@ -61,7 +61,7 @@ const lint = migrated({
     "test/services/moves/**/*.ts",
     "test/sponsorship/allowanceStore.test.ts",
     "test/utils/transferFixture.ts",
-    "test/services/pendingPaylinkMigration.test.ts",
+    "test/migration/pendingPaylinkMigration.test.ts",
     "test/services/crossChain/acrossFill.test.ts",
     "test/oxide/pipeline/*.ts",
     "test/oxide/registrationRecovery.test.ts",

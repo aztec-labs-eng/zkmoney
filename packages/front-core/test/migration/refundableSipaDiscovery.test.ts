@@ -4,13 +4,13 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 
-import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
+import { deriveRefundableSipaSources } from "../../src/core/migration/refundableSipaDiscovery"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 import { computeStealthRecipientHash, deriveRecoveryAddress } from "@obsidion/sdk"
-import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
+import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))

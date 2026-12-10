@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
-import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
+import { deriveRefundableSipaSources } from "../../src/core/migration/refundableSipaDiscovery"
+import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
