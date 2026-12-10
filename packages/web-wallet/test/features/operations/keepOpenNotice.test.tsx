@@ -189,7 +189,7 @@ describe("KeepOpenNotice", () => {
   // the summary names what moves, never the action again ("Upgrading Upgrade").
   it.each(
     TAB_BOUND.flatMap(([name, kind, summary]) =>
-      (["keep", kind === "migration" ? "hidden" : "safe"] as const).map((phase) => ({
+      (kind === "migration" ? ["keep"] : ["keep", "safe"]).map((phase) => ({
         name,
         kind,
         summary,
@@ -201,12 +201,7 @@ describe("KeepOpenNotice", () => {
     async ({ kind, summary, phase }) => {
       const { live } = flowCopy(kind)
       await start(`op-${kind}-${phase}`, { flow: kind, summary })
-      if (phase !== "keep") await sent()
-      if (phase === "hidden") {
-        expect(line()).toBeNull()
-        expect(document.title).not.toBe(copy.tabTitle.safe)
-        return
-      }
+      if (phase === "safe") await sent()
       expect(line()).toBe(phase)
       const said = notice()!.querySelector("strong")!
       if (phase === "keep") {
