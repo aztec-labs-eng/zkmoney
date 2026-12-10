@@ -50,7 +50,6 @@ Account:
 - The [tag](/docs/glossary#tag) stays the same, and the upgrade points it at the user's v6 account. Until the upgrade, other users cannot pay the tag.
 - The account gets a new address on v6.
 - The same passkey signs in and approves the upgrade. A [backup passkey](/docs/passkeys#backup-passkeys) can be added once the upgrade finishes.
-- Contacts saved in the same browser come over with their tags. A contact who has not upgraded cannot be paid until they do.
 
 The upgrade is free. The account update pays no fee, and a migration subsidy contract pays the relayer that sends each batch to Ethereum. Each batch arrives in full. The subsidy's owner can withdraw its funds, and the wallet sends a batch only while the subsidy pays the relayer.
 
