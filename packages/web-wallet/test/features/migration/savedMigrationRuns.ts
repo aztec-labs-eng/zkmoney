@@ -1,70 +1,71 @@
 import { afterEach, beforeEach, vi } from "vitest"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
-import { h, incomplete, notes, withTokenService } from "./migrationMountFixture"
+import type { MigrationMountFixture } from "./migrationDetectionMount.test"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 
-const current = {
-  ...incomplete.tuple,
-  portal: "0x" + "02".repeat(20),
-  accountMetadataRegistry: "0x" + "56".repeat(20),
-}
-const registration = (over: Record<string, unknown> = {}) => ({
-  phase: "awaitingMessages",
-  plan: JSON.stringify({ sourceState: "empty" }),
-  bootstrapTx: "0x" + "b0".repeat(32),
-  ...over,
-})
-const old = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) }
-const oldRun = {
-  plan: JSON.stringify({ sourceState: "frozen", recoveryOnly: true }),
-  phase: "broadcasting",
-}
-const residual: HistoricResidualSummary = {
-  ...incomplete,
-  tuple: old as never,
-  frozen: true,
-  incomplete: false,
-  sweptDeposits: 1,
-}
-type RunOptions = {
+export type RunOptions = {
   signal: AbortSignal
   promptless?: boolean
   observeOnly?: boolean
   exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
 }
-const runs = () => h.runMetadata.mock.calls.map(([, opts]) => opts as RunOptions)
-type Controller = { historic: { portal: string } }
-const portals = (filter: (opts: RunOptions) => boolean) =>
-  h.runMetadata.mock.calls
-    .filter(([, opts]) => filter(opts as RunOptions))
-    .map(([controller]) => (controller as Controller).historic.portal)
+export type Controller = { historic: { portal: string } }
 
-// Each run's controller shows the phase the test sends it.
-const sendingRuns = async () => {
-  const sending: Record<string, Record<string, unknown>> = {}
-  const listeners: (() => void)[] = []
-  const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
-    .service
-  h.metadataSession.mockImplementation(async ({ historic }) => ({
-    controller: {
-      historic,
-      load: async () => {},
-      getSnapshot: () => sending[historic.portal] ?? null,
-      subscribe: (listener: () => void) => {
-        listeners.push(listener)
-        return () => {}
-      },
-    },
-    service,
-  }))
-  const send = (portal: string, phase: string) => {
-    sending[portal] = { phase, plan: "signed" }
-    for (const listener of listeners) listener()
+export function setupSavedRuns({ h, incomplete, notes, withTokenService }: MigrationMountFixture) {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
-  return { sending, send }
-}
+  const registration = (over: Record<string, unknown> = {}) => ({
+    phase: "awaitingMessages",
+    plan: JSON.stringify({ sourceState: "empty" }),
+    bootstrapTx: "0x" + "b0".repeat(32),
+    ...over,
+  })
+  const old = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) }
+  const oldRun = {
+    plan: JSON.stringify({ sourceState: "frozen", recoveryOnly: true }),
+    phase: "broadcasting",
+  }
+  const residual: HistoricResidualSummary = {
+    ...incomplete,
+    tuple: old as never,
+    frozen: true,
+    incomplete: false,
+    sweptDeposits: 1,
+  }
+  const runs = () => h.runMetadata.mock.calls.map(([, opts]) => opts as RunOptions)
+  const portals = (filter: (opts: RunOptions) => boolean) =>
+    h.runMetadata.mock.calls
+      .filter(([, opts]) => filter(opts as RunOptions))
+      .map(([controller]) => (controller as Controller).historic.portal)
 
-export function setupSavedRuns() {
+  // Each run's controller shows the phase the test sends it.
+  const sendingRuns = async () => {
+    const sending: Record<string, Record<string, unknown>> = {}
+    const listeners: (() => void)[] = []
+    const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+      .service
+    h.metadataSession.mockImplementation(async ({ historic }) => ({
+      controller: {
+        historic,
+        load: async () => {},
+        getSnapshot: () => sending[historic.portal] ?? null,
+        subscribe: (listener: () => void) => {
+          listeners.push(listener)
+          return () => {}
+        },
+      },
+      service,
+    }))
+    const send = (portal: string, phase: string) => {
+      sending[portal] = { phase, plan: "signed" }
+      for (const listener of listeners) listener()
+    }
+    return { sending, send }
+  }
+
   let snapshot: Record<string, unknown> | null
   let publish: () => void
   let restore = () => {}
@@ -141,18 +142,19 @@ export function setupSavedRuns() {
       pendingWithdrawals: 0,
     })
   }
-  return { saved, untilAborted, both, publish: () => publish(), needsMigration }
-}
-
-export {
-  current,
-  registration,
-  old,
-  oldRun,
-  residual,
-  runs,
-  portals,
-  sendingRuns,
-  type RunOptions,
-  type Controller,
+  return {
+    saved,
+    untilAborted,
+    both,
+    publish: () => publish(),
+    needsMigration,
+    current,
+    registration,
+    old,
+    oldRun,
+    residual,
+    runs,
+    portals,
+    sendingRuns,
+  }
 }

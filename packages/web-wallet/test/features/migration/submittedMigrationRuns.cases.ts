@@ -1,41 +1,44 @@
-import {
-  continueStopped,
-  figuresCard,
-  frozenSession,
-  h,
-  incomplete,
-  lockPage,
-  lockSession,
-  render,
-  screen,
-  startUpgrade,
-  upgradeStatus,
-  withTokenService,
-} from "./migrationMountFixture"
-import {
-  setupSavedRuns,
-  current,
-  registration,
-  old,
-  oldRun,
-  residual,
-  runs,
-  portals,
-  sendingRuns,
-  type RunOptions,
-  type Controller,
-} from "./savedMigrationRuns"
+import type { MigrationMountFixture } from "./migrationDetectionMount.test"
+import type { setupSavedRuns, RunOptions, Controller } from "./savedMigrationRuns"
 import { act } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { expect, it, vi } from "vitest"
 import {
   acquireUpgradeLock,
   upgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 
-describe("MigrationDetectionMount — submitted runs on reopen", () => {
-  const { saved, untilAborted, both, needsMigration, publish } = setupSavedRuns()
-
+export function submittedMigrationRunCases(
+  {
+    continueStopped,
+    figuresCard,
+    frozenSession,
+    h,
+    incomplete,
+    lockPage,
+    lockSession,
+    render,
+    screen,
+    startUpgrade,
+    upgradeStatus,
+    withTokenService,
+  }: MigrationMountFixture,
+  {
+    saved,
+    untilAborted,
+    both,
+    needsMigration,
+    publish,
+    current,
+    registration,
+    old,
+    oldRun,
+    residual,
+    runs,
+    portals,
+    sendingRuns,
+  }: ReturnType<typeof setupSavedRuns>,
+) {
   it("checks a halted setup submission on reopen and keeps Upgrading until the wallet is ready", async () => {
     const snapshot = registration({
       phase: "needsAttention",
@@ -155,41 +158,41 @@ describe("MigrationDetectionMount — submitted runs on reopen", () => {
     expect(portals((opts) => !!opts.observeOnly)).toContain(old.portal)
     expect(screen("cutover-upgrading")).not.toBeNull()
   })
-})
 
-it("waits for an empty source's route to follow its submitted refund, without another approval", async () => {
-  withTokenService()
-  frozenSession({})
-  const source = incomplete.tuple
-  const submitted = { phase: "arriving", fundsSent: true }
-  await webStorage.setItem("migration-test", JSON.stringify(submitted))
-  const inventory = { current, historic: [source], residuals: [], pendingWithdrawals: 0 }
-  h.probe.mockResolvedValue({
-    ...inventory,
-    destinations: new Map([
-      [source.portal.toLowerCase(), { tuple: current, awaitingFeature: true }],
-    ]),
+  it("waits for an empty source's route to follow its submitted refund, without another approval", async () => {
+    withTokenService()
+    frozenSession({})
+    const source = incomplete.tuple
+    const submitted = { phase: "arriving", fundsSent: true }
+    await webStorage.setItem("migration-test", JSON.stringify(submitted))
+    const inventory = { current, historic: [source], residuals: [], pendingWithdrawals: 0 }
+    h.probe.mockResolvedValue({
+      ...inventory,
+      destinations: new Map([
+        [source.portal.toLowerCase(), { tuple: current, awaitingFeature: true }],
+      ]),
+    })
+    h.railPending = false
+    h.runMetadata.mockImplementation(async (_controller, opts) => {
+      expect(opts.observeOnly).toBe(true)
+      const done = { ...submitted, phase: "done" }
+      await webStorage.setItem("migration-test", JSON.stringify(done))
+      return done
+    })
+    try {
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("running")
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      h.featureListed.mockResolvedValueOnce(true)
+      h.probe.mockResolvedValue(inventory)
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(h.featureListed).toHaveBeenCalledWith(expect.anything(), [
+        { source, destination: current },
+      ])
+      expect(screen("cutover-upgrade-done")).not.toBeNull()
+    } finally {
+      await webStorage.removeItem("migration-test")
+      h.runMetadata.mockReset()
+    }
   })
-  h.railPending = false
-  h.runMetadata.mockImplementation(async (_controller, opts) => {
-    expect(opts.observeOnly).toBe(true)
-    const done = { ...submitted, phase: "done" }
-    await webStorage.setItem("migration-test", JSON.stringify(done))
-    return done
-  })
-  try {
-    await render({ request: false })
-    expect(upgradeStatus().state).toBe("running")
-    expect(h.runMetadata).not.toHaveBeenCalled()
-    h.featureListed.mockResolvedValueOnce(true)
-    h.probe.mockResolvedValue(inventory)
-    await act(async () => vi.advanceTimersByTimeAsync(30_000))
-    expect(h.featureListed).toHaveBeenCalledWith(expect.anything(), [
-      { source, destination: current },
-    ])
-    expect(screen("cutover-upgrade-done")).not.toBeNull()
-  } finally {
-    await webStorage.removeItem("migration-test")
-    h.runMetadata.mockReset()
-  }
-})
+}
