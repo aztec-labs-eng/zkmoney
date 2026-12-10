@@ -35,6 +35,7 @@ export default {
   openFailed: "Couldn't open this request. Check your connection and reload.",
   // Proposed copy, pending review.
   payTag: "Send to @{tag}",
+  anyAmount: "Any amount",
   // Proposed copy, pending review.
   shareTitle: "Send to @{tag}",
   payWithZkMoney: "Pay with zk.money",
