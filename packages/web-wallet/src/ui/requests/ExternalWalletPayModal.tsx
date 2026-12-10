@@ -67,6 +67,7 @@ import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/r
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import { formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import {
+  bridgePays,
   clearPayment,
   holdPayment,
   paymentHeld,
@@ -145,7 +146,9 @@ export function ExternalWalletPayModal({
   // A hold this browser cannot keep past a reload holds nothing, so no wallet is offered.
   const kept = database.durable()
   // A bridge payment holds from its saved record: the tab may close before its hash comes back.
-  const bridgeHeld = useStore(bridgeIns.list, ({ records }) => bridgePaymentHold(records, payee))
+  const bridgeHeld = useStore(bridgeIns.list, ({ records }) =>
+    bridgePaymentHold(records, payee, bridgePays(payment, now)),
+  )
   // The bridge payment the payer chose to pay again over.
   const [payingAgain, setPayingAgain] = useState<string>()
   const held = !!deviceHold || (bridgeHeld !== undefined && bridgeHeld !== payingAgain)

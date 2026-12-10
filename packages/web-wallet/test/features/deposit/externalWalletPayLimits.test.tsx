@@ -2,7 +2,7 @@
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits } from "viem"
+import { parseUnits, type Address } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/parts/format"
 import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
@@ -344,6 +344,34 @@ describe("ExternalWalletPayModal limits", () => {
       await act(async () => root.render(<></>))
       await mount(packet("100"), moved(packet("100")))
       expect(unresolved()).toBeNull()
+    })
+
+    it("warns on a reopened link whose bridge payment the page closed on before its hash", async () => {
+      // Saved before the wallet prompt, to the address that load resolved.
+      await openedTestSession()!.bridgeIns.start({
+        originChainId: 8453,
+        depositor: `0x${"ee".repeat(20)}`,
+        recipient: SIPA as Address,
+        symbol: "USDC",
+        inputDecimals: 6,
+        outputSymbol: "TEST",
+        outputDecimals: 18,
+        quote: {
+          txs: [{ to: SIPA as Address, data: "0x", value: 0n }],
+          inputAmount: 1n,
+          maxInputAmount: 1n,
+          outputAmount: 1n,
+          expectedOutputAmount: 1n,
+          fee: 0n,
+          fillSeconds: 1,
+        } as never,
+        nonceHint: 0,
+        startTime: Date.now(),
+        pays: { payee: packet("100").requesterTag, requestId: packet("100").requestId },
+      })
+      await mount(packet("100"), moved(packet("100")))
+      expect(unresolved()).not.toBeNull()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
     })
 
     it("warns on a reopened link whatever spelling of its request id the link carries", async () => {

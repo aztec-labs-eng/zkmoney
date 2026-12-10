@@ -6,7 +6,12 @@
  * address: a reload after a payment lands, or after anyone sends to the link's address, resolves a
  * new one. Another send's hold refuses a new one until the payer chooses to pay again.
  */
-import { WalletError, requestKey, type Database } from "@obsidion/front-core/headless"
+import {
+  WalletError,
+  requestKey,
+  type BridgeInPays,
+  type Database,
+} from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 
 /** The device key the holds are saved under, as one JSON object. */
@@ -39,6 +44,20 @@ export const paymentOf = (
 ) => (standing ? `tag:${request.requesterTag}` : `request:${requestKey(request.requestId)}`)
 
 const entry = (network: string, payment: string) => `${network}:${payment.toLowerCase()}`
+
+/**
+ * Whether a bridge-in that pays `paid`, started at `startTime`, holds `payment` at `now`: the same
+ * request, or the same `/pay/<tag>` page within its hold's lifetime.
+ */
+export const bridgePays =
+  (payment: string, now: number) =>
+  (paid: BridgeInPays, startTime: number): boolean =>
+    payment.startsWith("tag:")
+      ? payment.toLowerCase() ===
+          paymentOf({ requestId: "", requesterTag: paid.payee }, true).toLowerCase() &&
+        now - startTime < PAY_PAGE_HOLD_MS
+      : paid.requestId !== undefined &&
+        payment === paymentOf({ requestId: paid.requestId, requesterTag: paid.payee }, false)
 
 /** A `/pay/<tag>` hold past its lifetime holds nothing. */
 const lapsed = (key: string, hold: PaymentHold, now: number) =>

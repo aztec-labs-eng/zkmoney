@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import {
+  bridgePays,
   clearPayment,
   holdPayment,
   PAY_PAGE_HOLD_MS,
@@ -91,6 +92,29 @@ describe("unresolved request payments", () => {
     expect(paymentHeld(device.get(), "mainnet", LINK, [B, A], NOW)).toBeDefined()
     await clearPayment(db, "mainnet", [LINK, B, A])
     expect(held(device, LINK, A)).toBe(false)
+  })
+
+  it.each([
+    ["the same request", LINK, { payee: "alice", requestId: `0x${"0a".repeat(32)}` }, NOW, true],
+    ["another request", LINK, { payee: "alice", requestId: `0x${"0b".repeat(32)}` }, NOW, false],
+    ["no request", LINK, { payee: "alice" }, NOW, false],
+    [
+      "the same pay page within a day",
+      PAGE("0x01"),
+      { payee: "Alice", requestId: "0x02" },
+      NOW - PAY_PAGE_HOLD_MS + 1,
+      true,
+    ],
+    [
+      "the same pay page after a day",
+      PAGE("0x01"),
+      { payee: "alice", requestId: "0x02" },
+      NOW - PAY_PAGE_HOLD_MS,
+      false,
+    ],
+    ["another pay page", PAGE("0x01"), { payee: "bob", requestId: "0x02" }, NOW, false],
+  ] as const)("holds a bridge-in that pays %s", (_, payment, paid, startTime, held) => {
+    expect(bridgePays(payment, NOW)(paid, startTime)).toBe(held)
   })
 
   it("lets a refused approval drop only its own hold", async () => {

@@ -245,12 +245,18 @@ export function DepositFlow({
     return { chainId: nextChain, symbol: kept.symbol }
   }
   const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
-  /** `l1` is the network about to be picked, where it is not yet the shown one. */
-  const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
+  const walletReady = (l1: boolean) => (l1 ? fundReady : bridgeReady)
+  /**
+   * `l1` is the network about to be picked, where it is not yet the shown one. A wallet that cannot
+   * send there opens nothing, from the method row or a network change alike.
+   */
+  const toWallet = (l1 = onL1) => {
+    if (walletReady(l1)) onWallet(l1 ? "fund" : "bridge", saved)
+  }
   /** Where the first pick leads: the step the intent names when it can start, else the method. */
   const proceed = (nextChain: number) => {
     const l1 = nextChain === l1ChainId
-    if (intent === "wallet" && (l1 ? fundReady : bridgeReady)) return toWallet(l1)
+    if (intent === "wallet" && walletReady(l1)) return toWallet(l1)
     if (intent === "address" && l1 && addressReady && privacyRows) return go("privacy")
     go("method")
   }
