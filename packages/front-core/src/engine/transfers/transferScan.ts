@@ -47,7 +47,7 @@ export function transferScanTask<const N extends Needs>(
   })
 }
 
-type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach" | "readBalanceCoalesced">
+type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "readBalanceCoalesced">
 
 type Ready = {
   wallet: ObsidionWallet
@@ -88,7 +88,6 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
   let built:
     | { token: TokenService; coordinator: SyncCoordinator; wake(): Promise<void> }
     | undefined
-  let detach: (() => void) | undefined
   let disposed = false
   /**
    * A `refresh()` no pass could take yet: the next pass settles it once it ends or aborts, and so
@@ -128,8 +127,6 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       }
       return { balances, readAt }
     })
-    detach?.()
-    detach = disposed ? undefined : coordinator.attach({ wake })
     return (built = { token, coordinator, wake })
   }
 
@@ -173,7 +170,6 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
     },
     dispose() {
       disposed = true
-      detach?.()
     },
   }
 }
