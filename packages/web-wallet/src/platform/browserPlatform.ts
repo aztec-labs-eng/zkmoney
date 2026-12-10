@@ -43,7 +43,7 @@ import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
-import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
+import { openThrowawayMessenger, type WebXmtpEnv } from "@obsidion/front-core/opfs"
 
 const shown = () => document.visibilityState === "visible"
 
@@ -81,11 +81,11 @@ export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
   (page, auth) => async (active, current, historic) =>
     (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
 
-/** A payer's messaging client under a fresh key on `env`, its module loaded on the first report. */
+/** A payer's messaging client under a fresh key on `env`. */
 export const browserThrowawayMessenger =
   (env: WebXmtpEnv): NonNullable<WalletPlatform["throwawayMessenger"]> =>
   async () =>
-    (await import("@obsidion/front-core/opfs")).openThrowawayMessenger(env)
+    openThrowawayMessenger(env)
 
 /** Starts the page's bb.js instance, which a local refund and a golden ticket proof run on. */
 export const startBrowserProver = () => proverBackend()

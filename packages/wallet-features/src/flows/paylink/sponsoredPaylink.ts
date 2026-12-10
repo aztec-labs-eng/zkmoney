@@ -2077,8 +2077,8 @@ export async function viewLink(
       // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
       // just-created escrow's note is unreadable until the chain moves on). Its token check can
       // read L1 and the deployment manifest. Bound both so a stalled read cannot pin the screen's
-      // status check; without them the link shows as claimable now, and the claim reads the note
-      // and checks its token again.
+      // status check; without them the link shows as claimable now, and the claim checks the
+      // token of the note its escrow read holds.
       const resolve = async () => {
         const found = await svc.resolveLink(
           params,
