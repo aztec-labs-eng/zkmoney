@@ -1,106 +1,95 @@
 # Glossary
 
-Terms used across these docs, in alphabetical order.
+Short definitions of the terms used across these docs.
 
-<span id="accountregistry"></span>
-**AccountMetadataRegistry.** The contract on Ethereum that holds the Aztec address and a public key
-for your Ethereum account address. The [NameRegistry](#nameregistry) pairs that account with your
-tag.
+## Your wallet
 
-<span id="aztec-network"></span>
-**Aztec Network.** The private network that holds your notes and your balance.
+<span id="deposit-address"></span> <span id="curve"></span> _Deposit address._ A fresh Ethereum
+address for money coming into your private balance. Your wallet makes a new one each time, and each
+works on Ethereum only. Use an address once: a second payment to the same address links the two in
+public. The deposit contract swaps USDC and USDT to DAI on the way in.
 
-<span id="curve"></span>
-**Curve.** Where the deposit contract swaps USDT to DAI, through Curve's 3pool. USDC is changed to
-DAI through Maker's LitePSM instead.
-
-<span id="deposit-address"></span>
-**Deposit address (SIPA).** A Segregated Incoming Payment Address: a fresh Ethereum address for
-funds coming in. It shows nothing about you, and each deposit uses a new one.
-
-<span id="enclave"></span>
-**Enclave.** A sealed server that co-signs every token operation — a transfer within the Aztec
-Network, a withdrawal to Ethereum — so the token contract can trust a statement about notes it
-cannot read. Anyone can run one.
-
-<span id="fee-paying-contract"></span>
-**Fee-paying contract.** A standalone contract that covers network fees for everyone using
-zk.money, so you never need to hold gas. Deposits and withdrawals top it up.
-
-<span id="freeze"></span>
-**Freeze.** A permanent stop on an Oxide portal, open to anyone once the Aztec Network has moved to
-a new rollup. It stops new deposits and fixes the portal to the state it had at the freeze. Balances
-come back through the refund routes, each of which needs a proof from your wallet and an enclave
-signature.
-
-<span id="nameregistry"></span>
-**NameRegistry.** The contract on Ethereum that pairs the hash of your tag with your Ethereum
-account address. Anyone who knows or guesses your tag can look up that account.
-
-<span id="note"></span>
-**Note.** A private record of value on the Aztec Network.
-
-<span id="oxide"></span>
-**Oxide.** A protocol that runs "alongside" the Aztec Network, providing an independent layer of
-security against vulnerabilities in the Aztec Network's proving system. It is separate from
-zk.money. A deployed portal has no owner, and the roles around it are permissionless: anyone can run
-an enclave that co-signs token operations, a relayer, or a resolver. Deploying a new portal and
-pairing it with its token contract on the Aztec Network is reserved to the owner of Oxide's portal
-factory.
-
-<span id="oxide-portal"></span>
-**Oxide portal on Ethereum.** Holds the DAI on Ethereum while the Aztec side holds your private
-claim on it.
-
-<span id="oxide-relayer"></span>
-**Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
-withdrawal on Ethereum. Both jobs are open to anyone.
-
-<span id="oxide-resolver"></span>
-**Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
-
-<span id="passkey"></span>
-**Passkey.** Your zk.money account. It unlocks your signing key, which moves your money, and your
-secret key, which reads your balance and activity. See
+<span id="passkey"></span> _Passkey._ Your passkey opens your zk.money account and stays in your
+device or password manager. It gives you a signing key, which approves payments, and a secret key,
+which reads your balance and activity. See
 [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
-<span id="payment-link"></span>
-<span id="paylink"></span>
-**Paylink.** A web link that carries money. Activity and notifications call it a paylink; the
-screen that opens one is titled **Payment link**.
+<span id="payment-link"></span> <span id="paylink"></span> _Paylink._ A link that carries money. You
+choose an amount and send the link to someone. Whoever holds it can claim the money until it
+expires. If nobody claims it, you can cancel it before it expires, or reclaim it after, and the
+money comes back to you. Treat a paylink like cash.
 
-<span id="payment-request"></span>
-**Payment request.** An ask for an amount. You share it as a request link, and the person you ask
-sees it as a **Payment request**. It carries no money and touches no contract.
+<span id="private-balance"></span> <span id="note"></span> _Private balance._ The money in your
+zk.money account on the Aztec Network. Only you can see it and spend it.
 
-<span id="predicate"></span>
-**Predicate.** The service that screens Ethereum addresses against a sanctions policy. The check
-runs offchain.
+<span id="payment-request"></span> _Request link._ A link that asks for a set amount. You share it
+anywhere, and whoever opens it can send you the money. It carries no money until they do.
 
-<span id="secret-key"></span>
-**Secret key.** The key your passkey makes to read your balance and payment history. It cannot
-move funds. See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
+<span id="tag"></span> _Tag._ The name people use to send you money in zk.money, like
+`bob.zk.money`. Your tag and your account address are a public pair on Ethereum. Anyone who knows
+your tag can look up that address, but not your balance or activity.
 
-<span id="signing-key"></span>
-**Signing key.** Your passkey's own key. It approves every payment and never leaves your passkey.
-See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
+<span id="zkmoney"></span> _zk.money._ The wallet: the web wallet and the desktop app. It is
+non-custodial, so no zk.money or Oxide service holds your signing key or can move your money.
 
-<span id="sweep"></span>
-**Sweep.** Moving a deposit from its arrival address into the shared pool.
+## Fees
 
-<span id="tag"></span>
-**Tag.** A name you choose. Your tag and your account address are a public pair on Ethereum.
+<span id="fee-paying-contract"></span> _Fee-paying contract._ The contract on the Aztec Network that
+pays network fees for zk.money users. Part of each deposit and withdrawal fee tops it up. While it
+is empty, transactions wait.
 
-<span id="tip"></span>
-**Tip.** The part of a deposit or withdrawal fee that pays whoever sends the Ethereum transaction. A
-relayer takes it; do that job yourself and you keep it.
-A **Fast** withdrawal adds a separate prover tip, shown on the Speed row, which pays a prover to
-prove your withdrawal sooner.
+<span id="network-fee"></span> _Network fee._ The fee for a transaction on the Aztec Network or
+Ethereum. zk.money covers the Aztec Network fee for you today. You pay the Ethereum network fee when
+you deposit, or when you do a step yourself.
 
-<span id="xmtp"></span>
-**XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
-does not carry payments. A transfer's tag and memo travel on the Aztec Network, inside the
-transaction.
+<span id="tip"></span> _Tip._ The part of a deposit or withdrawal fee that pays whoever sends the
+Ethereum transaction. A relayer takes it. Do that job yourself and you keep it. A **Fast**
+withdrawal adds a separate prover tip, shown on the Speed row.
 
-<span id="zkmoney"></span>
-**zk.money.** The wallet: the web wallet and zk.money Desktop.
+## The system
+
+<span id="accountregistry"></span> <span id="nameregistry"></span> _Account registries._ The two
+contracts on Ethereum that link your tag to your addresses. NameRegistry pairs your tag's hash with
+your Ethereum account address. AccountMetadataRegistry pairs that account with your Aztec address
+and a public key. Anyone who knows or guesses your tag can read both.
+
+<span id="aztec-network"></span> _Aztec Network._ The private network where your zk.money balance
+lives. It runs on Ethereum and keeps balances and payments private.
+
+<span id="freeze"></span> _Freeze._ A permanent stop on new deposits to an Oxide portal, open to
+anyone once the Aztec Network has moved to a new rollup. Withdrawals and refunds still work.
+
+<span id="oxide"></span> _Oxide._ A protocol that runs alongside the Aztec Network and checks every
+payment and withdrawal, so a fault in the Aztec Network's proving system cannot move your money on
+its own. Oxide is separate from zk.money. Anyone can run an Oxide enclave, a relayer or a resolver.
+
+<span id="enclave"></span> _Oxide enclave._ A sealed server that co-signs every payment and
+withdrawal, so the token contract can trust a statement about balances it cannot read. Anyone can
+run one.
+
+<span id="oxide-portal"></span> _Oxide portal._ The contract on Ethereum that holds the DAI behind
+your private balance on the Aztec Network. It has no owner and cannot be upgraded.
+
+<span id="oxide-relayer"></span> <span id="sweep"></span> _Oxide relayer._ The service that moves
+your deposit from its deposit address into the Aztec Network, and sends the final Ethereum
+transaction of a withdrawal. Anyone can do either job.
+
+<span id="oxide-resolver"></span> _Oxide resolver._ The service that turns your tag into a fresh
+deposit address when someone sends you money from an Ethereum wallet outside zk.money. It cannot
+return a wrong address, because Ethereum checks the proof behind each lookup.
+
+<span id="predicate"></span> _Predicate._ The outside service that checks Ethereum addresses against
+a sanctions policy before a deposit or withdrawal. The check runs offchain.
+
+## Keys and messages
+
+<span id="secret-key"></span> _Secret key._ The key your passkey creates to read your balance and
+activity. It cannot move your money. See
+[Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
+
+<span id="signing-key"></span> _Signing key._ The key that approves every payment. Its private part
+never leaves your passkey. See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
+
+<span id="xmtp"></span> _XMTP._ The messaging network zk.money uses for requests between contacts
+and for finding a contact. It does not carry money. A payment's tag and memo travel on the Aztec
+Network, inside the transaction.
