@@ -844,7 +844,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       )
       const batch: FrozenMigrationFundingBatch = {
         binding: this.identity,
-        hashBeforeSend: true,
         recipient: recipientCommitment,
         amount: String(selected.amount),
         exitFee: "0",
@@ -1289,7 +1288,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!batch) break
       if (batch.abandoned) continue
       if (!batch.broadcastTx && !batch.announcementTx && !batch.announced) {
-        states.add(sendStarted && !batch.hashBeforeSend ? "unknown" : "replan")
+        states.add(
+          batch.sentAt !== undefined || batch.refunded || batch.received ? "unknown" : "replan",
+        )
       } else {
         const entry = { id, batch: { ...batch } }
         states.add(await this.observeBatch(entry.id, entry.batch))

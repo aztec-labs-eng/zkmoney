@@ -244,7 +244,6 @@ describe("a frozen source on the migration route", () => {
     expect(f.saved.get("remaining-1")).toMatchObject({
       binding: planned.binding,
       sourceSelection: ["large"],
-      hashBeforeSend: true,
     })
     expect(f.saved.get("remaining-1")!.abandoned).toBeUndefined()
   })

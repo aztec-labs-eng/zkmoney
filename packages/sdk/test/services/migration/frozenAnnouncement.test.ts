@@ -291,7 +291,7 @@ describe("a run's completion", () => {
 
   it("replans an unsubmitted batch only after the submitted batch has settled", async () => {
     const f = await fixture()
-    const unsent = await f.batch(300_001, { hashBeforeSend: true })
+    const unsent = await f.batch(300_001)
     f.saved.set("remaining-1", unsent)
     f.receipts.set(CARRIER, CHECKPOINTED)
     await expect(f.source.observeSubmitted(true)).resolves.toBe("waiting")
@@ -304,7 +304,7 @@ describe("a run's completion", () => {
     const f = await fixture()
     f.chain.claimed = AMOUNT
     f.receipts.set(CARRIER, CHECKPOINTED)
-    f.saved.set("remaining-1", await f.batch(300_001))
+    f.saved.set("remaining-1", await f.batch(300_001, { sentAt: 1 }))
     await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
     expect(f.saved.get("remaining-1")?.abandoned).toBeUndefined()
     f.saved.clear()

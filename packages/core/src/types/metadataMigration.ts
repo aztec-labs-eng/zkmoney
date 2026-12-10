@@ -61,8 +61,6 @@ export interface MigrationFundingBatch {
   /** When it was planned, and when its carrier was sent: activity orders by them. */
   createdAt?: number
   sentAt?: number
-  /** This batch cannot be submitted before its carrier hash is saved. Absent on older journals. */
-  hashBeforeSend?: true
   broadcastTx?: string
   received?: boolean
   /** Its approval was given; a rebuild uses the saved one. */

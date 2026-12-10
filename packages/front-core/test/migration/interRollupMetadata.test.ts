@@ -483,6 +483,47 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect([...refunded].reduce((sum, id) => sum + amount(id), 0n)).toBe(quoted.movable)
   })
 
+  it.each([0, 1])(
+    "resumes a tab closed before the next refund hash, with %i already sent",
+    async (sent) => {
+      const f = fixture()
+      f.state.hash = userRecordStateHash(f.options.record)
+      chain.recurring = true
+      let checkpoint = ""
+      if (sent) f.wallet.sendTx.mockImplementationOnce(f.wallet.sendTx.getMockImplementation()!)
+      f.wallet.sendTx.mockImplementationOnce(async () => {
+        checkpoint = (await f.storage.getItem())!
+        throw new Error("tab closed before publication")
+      })
+      const landRefunds = () => {
+        for (const batch of f.batches.values()) {
+          if (!batch.broadcastTx) continue
+          for (const id of batch.sourceSelection!) f.spent.add(id)
+          chain.received.add(batch.direct!.recipientCommitment)
+        }
+      }
+      await f.controller.advance(true)
+      expect(JSON.parse(checkpoint)).toMatchObject({ fundsSent: true })
+      const hashes = () =>
+        [...f.batches.values()].flatMap((b) => (b.broadcastTx ? [b.broadcastTx] : []))
+      const original = hashes()
+      expect(original).toHaveLength(sent)
+      landRefunds()
+      await f.storage.setItem("future-rollup", checkpoint)
+      const reopened = f.make().controller
+      await reopened.advance(false, undefined, { observeOnly: true })
+      expect(f.sends).toHaveLength(sent)
+      await reopened.advance(true)
+      expect(hashes()).toEqual([field(80), field(81)])
+      expect(hashes().slice(0, sent)).toEqual(original)
+      landRefunds()
+      await expect(
+        f.make().controller.advance(false, undefined, { observeOnly: true }),
+      ).resolves.toMatchObject({ phase: "done" })
+      expect(f.sends).toHaveLength(2)
+    },
+  )
+
   it("rejects a destination node mismatch before the record update or source proving", async () => {
     const f = fixture()
     const { service } = f.make({ external: true })
