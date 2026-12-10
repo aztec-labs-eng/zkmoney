@@ -301,6 +301,31 @@ describe("swapWithdrawalAmounts", () => {
     })
   })
 
+  it("reads what an executor swap paid once it lands, and the quote before", () => {
+    const executorRecord = {
+      tokenDecimals: 18,
+      amount: "100",
+      rawAmount: parseUnits("100", 18).toString(),
+      relayerTip: "0",
+      swapOutput: "ETH" as const,
+      swapOutputDecimals: 18,
+      swapRelayerTip: parseUnits("0.5", 18).toString(),
+      swapEstimatedOut: parseUnits("0.03", 18).toString(),
+      executorSwap: {
+        executor: `0x${"e0".repeat(20)}` as const,
+        nonce: `0x${"01".repeat(32)}` as const,
+        minOut: parseUnits("0.0294", 18).toString(),
+        wethAdapter: `0x${"a5".repeat(20)}` as const,
+      },
+    }
+    expect(swapWithdrawalAmounts(executorRecord)!.estimate?.outDisplay).toBe("0.03")
+    const landed = swapWithdrawalAmounts({
+      ...executorRecord,
+      receivedAmount: parseUnits("0.0302", 18).toString(),
+    })!
+    expect(landed.estimate?.outDisplay).toBe("0.0302")
+  })
+
   it("reports the fee unknown on a record without the relayer tip", () => {
     const s = swapWithdrawalAmounts({ tokenDecimals: 18, ...swapRecord, relayerTip: undefined })!
 
