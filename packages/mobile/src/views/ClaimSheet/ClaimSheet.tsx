@@ -13,7 +13,7 @@ import { copy } from "./ClaimSheet.copy"
 
 /**
  * A received paylink's claim: what the page read of it, then Claim to the account signed in. Log in
- * comes first on a phone that remembers an account, and the browser claims it on one with none.
+ * comes first on a phone that remembers an account, and Create account on one with none.
  */
 export function ClaimSheet({
   engine,
@@ -118,7 +118,7 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
-  onSignUp: (() => void) | undefined
+  onSignUp: ((pays: boolean) => void) | undefined
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -179,7 +179,7 @@ function Body({
     case "signUp":
       return (
         <>
-          <NoteLine icon="info" label={copy.signUp.body} />
+          <NoteLine icon="info" label={step.pays ? copy.signUp.body : copy.signUp.claimAfter} />
           {step.receive && (
             <NoteLine
               icon="clock"
@@ -188,7 +188,18 @@ function Body({
               })}
             />
           )}
-          <Button title={copy.signUp.button} isDisabled={!onSignUp} onPress={() => onSignUp?.()} />
+          <Button
+            title={copy.signUp.button}
+            isDisabled={!onSignUp}
+            onPress={() => onSignUp?.(step.pays)}
+          />
+        </>
+      )
+    case "signUpUnread":
+      return (
+        <>
+          <NoteLine icon="info" label={copy.signUp.unread} />
+          <Button title={copy.readAgain} onPress={onReadAgain} />
         </>
       )
     case "logIn":

@@ -25,10 +25,13 @@ export type ClaimStep =
   | { kind: "ready"; waitsForLast: boolean }
   | SignedOutStep
   /**
-   * No account on the phone, and the link's golden ticket pays for one: Create account. `receive`
-   * is what lands in the account, once priced.
+   * No account on the phone: Create account. `pays`: the link pays for the @tag, by its golden
+   * ticket or the tag's own price, and `receive` is what lands in the account once priced. Else
+   * the account is the app's own sign-up, and the link is claimed to it after.
    */
-  | { kind: "signUp"; receive?: LinkAmount }
+  | { kind: "signUp"; pays: boolean; receive?: LinkAmount }
+  /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
+  | { kind: "signUpUnread" }
   | { kind: "claiming"; beat: SheetBeat }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
@@ -57,6 +60,14 @@ const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
     ? { kind: "failed", failure: payment.failure }
     : { kind: "claiming", beat: "sending" }
 
+/** A phone with no account signs up from the link, as the web's visitor page offers it. */
+function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
+  if (!signUp) return { kind: "reading" }
+  if (signUp.offer === "unread") return { kind: "signUpUnread" }
+  if (signUp.offer === "none") return { kind: "signUp", pays: false }
+  return { kind: "signUp", pays: true, ...(signUp.receive && { receive: signUp.receive }) }
+}
+
 /** The sheet's step for `view`, the `linkClaim` Store's value. */
 export function claimStep(view: LinkClaim | undefined, context: ClaimContext): ClaimStep {
   if (!view) return { kind: "reading" }
@@ -76,8 +87,7 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   const signedOut = signedOutStep(view, context.remembered)
-  if (signedOut?.kind === "noAccount" && view.signUp?.offer === "ticket")
-    return { kind: "signUp", ...(view.signUp.receive && { receive: view.signUp.receive }) }
+  if (signedOut?.kind === "noAccount") return signUpStep(view.signUp)
   if (signedOut) return signedOut
   if (view.noteMissed) return { kind: "unread" }
   if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }

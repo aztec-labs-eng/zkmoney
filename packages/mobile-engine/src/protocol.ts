@@ -113,8 +113,12 @@ export type * from "./protocol/withdraw"
  * row carries its burn's withdrawal id, `burn`.
  * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
  * marks a live entry read as its row opens.
+ * Version 41 adds `linkClaim`'s `signUp`, the `signUp` request's `link`, and the sign-up's
+ * `proving` step.
+ * Version 42 adds `signUp`'s `paid` offer, where the link pays the tag's own price, and drops
+ * `belowThreshold`: a link that pays nothing toward the account offers `none`.
  */
-export type ProtocolVersion = 41
+export type ProtocolVersion = 42
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

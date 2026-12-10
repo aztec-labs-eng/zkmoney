@@ -1,6 +1,10 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  Network,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import { memoryStore, type ArrivalGrid } from "@obsidion/front-core/headless"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { encodePaylinkInline } from "@obsidion/sdk"
@@ -62,22 +66,27 @@ describe("a sign-up's offer while nobody is signed in", () => {
 
   it.each<[string, LinkRead, object]>([
     ["a ticket for a link at the threshold", unclaimed("3"), { offer: "ticket" }],
+    ["the drawn tag's price for a link below the threshold", unclaimed("2"), { offer: "paid" }],
     [
-      "the threshold for a link below it",
-      unclaimed("2"),
-      { offer: "belowThreshold", minimum: { atomic: OFFER.threshold, decimals: DECIMALS } },
+      "the drawn tag's price when no ticket is on offer",
+      unclaimed("10", { ticketOffer: ready(null) }),
+      { offer: "paid" },
     ],
     [
-      "no ticket when none is on offer",
-      unclaimed("5", { ticketOffer: ready(null) }),
+      "the drawn tag's price for a ticket this phone saw spent",
+      unclaimed("10", { spent: true }),
+      { offer: "paid" },
+    ],
+    [
+      "nothing toward the account when the note is less than the tag's price",
+      unclaimed("0.5", { ticketOffer: ready(null) }),
       { offer: "none" },
     ],
     [
-      "no ticket when the link holds no voucher",
-      unclaimed("5", { voucher: ready(0) }),
+      "nothing toward the account when the link holds no voucher",
+      unclaimed("10", { voucher: ready(0) }),
       { offer: "none" },
     ],
-    ["no ticket for one this phone saw spent", unclaimed("5", { spent: true }), { offer: "none" }],
     [
       "a retry when the offer's read failed",
       unclaimed("5", {
@@ -85,12 +94,25 @@ describe("a sign-up's offer while nobody is signed in", () => {
       }),
       { offer: "unread" },
     ],
+    [
+      "a retry when the withdrawal fee's read failed and only the tag's price could pay",
+      unclaimed("10", { ticketOffer: ready(null), withdrawalFee: null }),
+      { offer: "unread" },
+    ],
+    [
+      "a retry once the reads settled without the note's amount",
+      { ...unclaimed("5"), link: link({}) },
+      { offer: "unread" },
+    ],
   ])("offers %s", (_, r, expected) => {
     expect(offer(r)).toMatchObject(expected)
   })
 
-  it("offers nothing while the voucher is read, once signed in, or for a claimed link", () => {
+  it("offers nothing while the voucher or the tag's price is read, once signed in, or for a claimed link", () => {
     expect(offer(unclaimed("5", { voucher: undefined }))).toBeUndefined()
+    expect(
+      offer(unclaimed("10", { ticketOffer: ready(null), withdrawalFee: undefined })),
+    ).toBeUndefined()
     expect(offer(unclaimed("5"), true)).toBeUndefined()
     expect(
       offer({ ...unclaimed("5"), link: link({ amount: "5", status: "claimed" }) }),
@@ -102,6 +124,14 @@ describe("a sign-up's offer while nobody is signed in", () => {
     if (view?.offer !== "ticket" || !view.fee || !view.receive) throw new Error("no priced ticket")
     expect(BigInt(view.fee.atomic) + BigInt(view.receive.atomic)).toBe(5n * unit)
     expect(BigInt(view.fee.atomic)).toBeGreaterThan(BigInt(OFFER.schedule.fee))
+  })
+
+  it("splits a link that pays the drawn tag's own price between the registration and the account", () => {
+    const view = offer(unclaimed("10", { ticketOffer: ready(null) }))
+    if (view?.offer !== "paid" || !view.fee || !view.receive) throw new Error("no priced tag")
+    const drawn = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
+    expect(BigInt(view.fee.atomic) + BigInt(view.receive.atomic)).toBe(10n * unit)
+    expect(BigInt(view.fee.atomic)).toBeGreaterThan(drawn.fee + drawn.min)
   })
 })
 

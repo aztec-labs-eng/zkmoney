@@ -408,7 +408,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }
         const { askRules } = ctx.page.platform.registrationAsks
         if (ticket) {
-          // The ticket pays the tag, and the link's claim pays the registration with the burn.
+          // The link pays the tag, by its ticket or the tag's own price, and its claim pays the
+          // registration with the burn. A paid marker redeems no ticket, as on the web.
           const outcome = await claimTag(
             askRules,
             session,
@@ -420,7 +421,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             false,
             undefined,
             undefined,
-            ticket,
+            ticket.paid ? null : ticket,
             linkDeposit(ticket),
             "ticket",
           )

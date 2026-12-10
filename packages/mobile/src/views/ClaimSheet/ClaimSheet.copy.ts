@@ -24,11 +24,16 @@ export const copy = {
     body: "Log in as @{tag} to claim this paylink to your wallet.",
     button: "Log in",
   },
-  /** No account on the phone, and the paylink's golden ticket pays for one. */
+  /** No account on the phone. */
   signUp: {
+    /** The paylink pays for the account, by its golden ticket or the tag's own price. */
     body: "This paylink pays for your zk.money account. No deposit needed.",
+    /** The paylink pays nothing toward the account: it is claimed once the account exists. */
+    claimAfter: "Create a zk.money account, then claim this paylink to it.",
     /** `{amount}` is what lands in the new account. */
     receive: "You receive {amount} once the paylink opens.",
+    /** Over Try again, when a read that decides what the paylink pays for failed. */
+    unread: "Couldn't check this paylink.",
     button: "Create account",
   },
   noAccount: {

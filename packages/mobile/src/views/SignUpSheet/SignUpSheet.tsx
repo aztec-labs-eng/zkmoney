@@ -41,7 +41,9 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
       <SheetHead
         mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
         title={signUp.link ? copy.paylink.title : copy.title}
-        subtitle={signUp.link ? copy.paylink.line : copy.line}
+        subtitle={
+          !signUp.link ? copy.line : signUp.linkPays ? copy.paylink.line : copy.paylink.claimAfter
+        }
       />
       <View style={styles.actions}>
         <Button

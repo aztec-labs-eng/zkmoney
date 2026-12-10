@@ -13,8 +13,10 @@ export interface SignUp {
   closed?: true
   /** The last try failed. */
   failure?: EngineFailure
-  /** The id of the shown paylink whose golden ticket pays the new account's @tag. */
+  /** The id of the shown paylink the sign-up started from. */
   link?: string
+  /** The paylink pays for the @tag, by its golden ticket or the tag's own price. */
+  linkPays?: true
 }
 
 /** The sheet is up, and nothing has run. */
@@ -47,16 +49,22 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
 export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
 
-/** A try asked: the last try's words go, and the step it reached and the link stay. */
-export const trying = ({ reached, link }: SignUp): SignUp => ({
+/** A try asked: the last try's words go, and the step it reached and the paylink stay. */
+export const trying = ({ reached, link, linkPays }: SignUp): SignUp => ({
   busy: true,
   ...(reached && { reached }),
   ...(link && { link }),
+  ...(linkPays && { linkPays }),
 })
 
 /** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp({ reached, link }: SignUp, failure: EngineFailure): SignUp {
-  const kept = { busy: false, ...(reached && { reached }), ...(link && { link }) }
+export function afterSignUp({ reached, link, linkPays }: SignUp, failure: EngineFailure): SignUp {
+  const kept = {
+    busy: false,
+    ...(reached && { reached }),
+    ...(link && { link }),
+    ...(linkPays && { linkPays }),
+  }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }
 

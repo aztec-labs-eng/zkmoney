@@ -22,9 +22,10 @@ export interface SignUpRequests {
   /**
    * Creates an account: draws its @tag, has the app create a passkey named for it, opens the
    * account and claims the tag. A sign-up that failed goes on from its last step, with the same tag
-   * and passkey. Refused once an account has signed in. `link` is the shown paylink's id when its
-   * `signUp` offers a ticket: the ticket pays the tag, and the account then claims the link, which
-   * pays the registration.
+   * and passkey. Refused once an account has signed in. `link` is the shown paylink's id while its
+   * `signUp` offers `ticket`, `paid` or `none`. A link that pays for the @tag, its ticket or the
+   * tag's own price, is bound to the account, and the account's claim of the link pays the
+   * registration. With `none` the sign-up is as without a link, and the link is claimed after.
    */
   signUp: { params: { link?: string } | null; result: SignedInAccount }
   /**

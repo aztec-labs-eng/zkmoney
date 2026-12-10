@@ -16,8 +16,8 @@ export interface LinkSheetProps {
   /** A sign-in runs. */
   signingIn: boolean
   onLogIn(): void
-  /** Creates an account the paylink's golden ticket pays for. */
-  onSignUp?(): void
+  /** Creates an account from the paylink. `pays`: the paylink pays for its @tag. */
+  onSignUp?(pays: boolean): void
   onClose(): void
 }
 

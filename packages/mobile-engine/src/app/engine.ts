@@ -147,8 +147,9 @@ export interface OpenedAccount extends Payments {
   /**
    * Claims the account's @tag over the grant its draw gave, telling `onStage` each stage it reaches.
    * A tag that needs a deposit is held for the account, whose first deposit registers it. With
-   * `ticket`, the marker of the paylink whose golden ticket pays the tag, the ticket is proved and
-   * redeemed first, and the Session's claim of the link pays the registration.
+   * `ticket`, the marker of the paylink that pays the tag, the Session's claim of the link pays the
+   * registration: a golden ticket is proved and redeemed first, and a `paid` marker's link pays the
+   * tag's own price when its note covers the signed terms.
    */
   claimTag(
     grantToken: string,
@@ -240,7 +241,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 41
+const PROTOCOL: ProtocolVersion = 42
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -788,9 +789,10 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * Creates an account and opens it: draws its tag, has the app create its passkey, opens the
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
-   * again goes on from there. A page opens one account. From the shown paylink `link`, its golden
-   * ticket pays the tag: the link is bound to the account around its passkey, as on the web, and the
-   * Session's claim of the link pays the registration.
+   * again goes on from there. A page opens one account. From the shown paylink `link`, the link pays
+   * the tag when its sign-up offers that, its golden ticket or the tag's own price: the link is
+   * bound to the account around its passkey, as on the web, and the Session's claim of the link pays
+   * the registration. The first try decides, so a retry keeps its route.
    */
   const signUp = async (
     ceremony: PasskeyCeremony | undefined,
@@ -801,7 +803,10 @@ export function createEngine(deps: EngineDeps): Engine {
     // An account the sign-up opened is this page's one.
     if (entered && !joined.held)
       throw new WalletError("invariant", "an account has signed in on this page")
-    if (link && !joined.ticket) joined.ticket = { marker: links.ticket(link) }
+    if (link && !joined.drawn && !joined.ticket) {
+      const marker = links.ticket(link)
+      if (marker) joined.ticket = { marker }
+    }
     const ticket = joined.ticket
     const route = ticket ? "ticket" : "random"
     entered = true

@@ -1,6 +1,7 @@
 // The paylink the app opened last, as the claim sheet reads it, and its claim (internal-docs/mobile/README.md,
 // "Claiming a paylink"). The fragment stays in here: the view carries only what the reads found.
 import {
+  REGISTRATION_SCHEDULE_DEFAULTS,
   WALLET_TOKEN_SYMBOL,
   tokenDecimalsForNetwork,
   type Network,
@@ -94,8 +95,11 @@ export interface LinkClaims {
    * whose ticket signed the account up pays its registration with the claim.
    */
   claim(id: string): Promise<Sent>
-  /** The marker a sign-up from the shown paylink `id` stashes, while its `signUp` offers a ticket. */
-  ticket(id: string): TicketSignupStash
+  /**
+   * The marker a sign-up from the shown paylink `id` stashes while the link pays for the @tag,
+   * its golden ticket or the tag's own price; null while it pays nothing toward the account.
+   */
+  ticket(id: string): TicketSignupStash | null
   /** Reads the shown paylink `id` again in the account's Session, once the reads missed its note. */
   readAgain(id: string): void
   close(): void
@@ -123,9 +127,15 @@ export interface VisitorReads {
   voucher?: QueryState<number>
   /** This phone saw the link's ticket refused as spent. */
   spent: boolean
-  /** The active deployment's withdrawal fee, which the claim's burn pays. */
-  withdrawalFee?: bigint
+  /** The active deployment's withdrawal fee, which the claim's burn pays; null once its read failed. */
+  withdrawalFee?: bigint | null
 }
+
+/**
+ * What a drawn @tag's registration is signed for, which a link with no ticket pays: the app's
+ * sign-up always draws its tag, and the claim burns the signed terms, never the marker's.
+ */
+const DRAWN_SCHEDULE = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
 
 const amountOf = (atomic: bigint | string, decimals: number): LinkAmount => ({
   atomic: atomic.toString(),
@@ -134,8 +144,11 @@ const amountOf = (atomic: bigint | string, decimals: number): LinkAmount => ({
 })
 
 /**
- * What a sign-up from the link offers, by wallet-features' `visitorChoice`, and the marker of its
- * ticket. Undefined while the page reads what decides it.
+ * What a sign-up from the link offers, by the web visitor page's rules (wallet-features'
+ * `visitorChoice`), and the marker of how the link pays for the @tag. An eligible ticket pays the
+ * tag. Else a link that can pay its own claim pays the drawn tag's own price when its note covers it.
+ * Else the link pays nothing toward the account: the sign-up is the app's own, and the link is
+ * claimed to the account after. Undefined while the page reads what decides it.
  */
 export function linkSignUp(
   read: LinkRead,
@@ -156,33 +169,38 @@ export function linkSignUp(
     cashOut: false,
     resumable: false,
   })
-  const { offer, eligibility } = choice
+  const { offer } = choice
   if (choice.failed) return { view: { offer: "unread" } }
   if (offer === undefined || !choice.known) return undefined
-  if (!choice.canCashOut || offer === null) return { view: { offer: "none" } }
-  if (eligibility === "below_threshold")
-    return { view: { offer: "belowThreshold", minimum: amountOf(offer.threshold, decimals) } }
-  if (eligibility !== "eligible") return undefined
+  // A link with no voucher can't pay for its own claim, so it can't pay for the tag either.
+  if (!choice.canCashOut) return { view: { offer: "none" } }
+  if (amount === undefined) return read.readSettled ? { view: { offer: "unread" } } : undefined
+  const ticket = choice.eligibility === "eligible"
   const marker = ticketSignupMarker({
     fragment,
     link,
     amount,
     offer,
-    paid: false,
+    paid: !ticket,
     pastUser: false,
     waived: false,
   })
+  const { withdrawalFee } = visitor
+  // The tag's price is offered only once the split shows the note covers it.
+  if (!ticket && withdrawalFee === null) return { view: { offer: "unread" } }
   const figures = ticketSplitFigures({
     stash: marker,
-    schedule: ticketSplitSchedule(marker, undefined),
-    withdrawalFee: visitor.withdrawalFee,
+    schedule: ticketSplitSchedule(marker, ticket ? undefined : DRAWN_SCHEDULE),
+    withdrawalFee: withdrawalFee ?? undefined,
     beforePasskey: true,
-    waived: true,
+    waived: ticket,
   })
   const quote = figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
+  if (!ticket && !quote) return undefined
+  if (!ticket && quote?.covers !== true) return { view: { offer: "none" } }
   return {
     view: {
-      offer: "ticket",
+      offer: ticket ? "ticket" : "paid",
       ...(quote && { fee: amountOf(quote.burn, decimals) }),
       ...(quote?.youReceive !== undefined && { receive: amountOf(quote.youReceive, decimals) }),
     },
@@ -352,7 +370,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       follow(page.ticketOffer, (ticketOffer) => ({ ticketOffer }))
       follow(page.ticketKeys, (keys) => ({ spent: ticketKnownSpent(keys, full) }))
       follow(page.chain.activeWithdrawalExecutor, (s) => ({
-        withdrawalFee: s.status === "ready" ? s.value.fee : undefined,
+        withdrawalFee:
+          s.status === "ready" ? s.value.fee : s.status === "failed" ? null : undefined,
       }))
       // The voucher read waits for the status reads, with the token they found, as the web's does.
       let voucher: ReturnType<MobilePage["linkVouchers"]> | undefined
@@ -364,7 +383,10 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         follow(entry, (state) => ({ voucher: state }))
       }
       readVisitorAgain = () => {
+        // Reads that missed the note's amount start over, as the web's status retry does.
+        if (read.get()?.link?.amount === undefined) return reread()
         page.ticketOffer.refresh()
+        page.chain.activeWithdrawalExecutor.refresh()
         voucher?.refresh()
       }
       signal.addEventListener(
@@ -447,6 +469,11 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       update(held.id, { readSettled: true })
     })
   }
+  /** Reads the shown link from the start. */
+  const reread = () => {
+    reading = undefined
+    restart()
+  }
   const stops = [deps.shown, deps.page, deps.account].map((store) => store.subscribe(restart))
   restart()
 
@@ -489,9 +516,10 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       const network = deps.page.get()?.config.network
       if (r?.held.id !== id || network === undefined)
         throw new WalletError("invariant", "the page shows no paylink by that id")
-      const marker = linkSignUp(r, tokenDecimalsForNetwork(network))?.marker
-      if (!marker) throw new WalletError("invariant", "the shown paylink offers no ticket")
-      return marker
+      const signUp = linkSignUp(r, tokenDecimalsForNetwork(network))
+      if (!signUp || signUp.view.offer === "unread")
+        throw new WalletError("invariant", "the shown paylink's sign-up is not read yet")
+      return signUp.marker ?? null
     },
     readAgain(id) {
       if (read.get()?.held.id !== id)

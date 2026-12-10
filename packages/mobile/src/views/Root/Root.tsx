@@ -694,7 +694,8 @@ export function Root({
       remembered: last?.tag,
       signingIn: !!state?.signIn,
       onLogIn: () => void onSignIn(last?.credentialId),
-      onSignUp: () => setSignUp({ ...OFFERED, link: claiming.id }),
+      onSignUp: (pays: boolean) =>
+        setSignUp({ ...OFFERED, link: claiming.id, ...(pays && { linkPays: true as const }) }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =

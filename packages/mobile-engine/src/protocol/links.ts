@@ -64,9 +64,15 @@ export type LinkSignUp =
    * registration and leaves `receive` in the account. Both are absent until priced.
    */
   | { offer: "ticket"; fee?: LinkAmount; receive?: LinkAmount }
-  /** The link holds less than a ticket needs, `minimum`: no ticket pays the tag. */
-  | { offer: "belowThreshold"; minimum: LinkAmount }
-  /** No ticket pays the tag: none is on offer, or the link can't pay for its claim. */
+  /**
+   * No ticket applies, and the link's note covers the tag's own price: its claim pays `fee` of the
+   * link to the registration and leaves `receive` in the account.
+   */
+  | { offer: "paid"; fee?: LinkAmount; receive?: LinkAmount }
+  /**
+   * The link pays nothing toward the account: it can't pay for its own claim, or its note is less
+   * than the tag's price. The sign-up is the app's own, and the link is claimed to the account after.
+   */
   | { offer: "none" }
   /** A read that decides failed: `readLinkAgain` reads it again. */
   | { offer: "unread" }
