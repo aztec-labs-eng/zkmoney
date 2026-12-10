@@ -68,6 +68,8 @@ describe("reopening an interrupted upgrade", () => {
     const observe = () => controller.advance(false, undefined, { observeOnly: true })
     expect(await observe()).toMatchObject({ fundsSent: true, phase: "waiting" })
     expect(await observe()).toMatchObject({ phase: "done" })
+    steps.observeSubmitted.mockRejectedValueOnce(new Error("node unavailable after settlement"))
+    expect(await observe()).toMatchObject({ phase: "done" })
     expect(read().fundsSent).toBe(true)
     expect(steps.binding).not.toHaveBeenCalled()
     expect(steps.observe).not.toHaveBeenCalled()

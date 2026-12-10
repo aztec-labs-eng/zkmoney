@@ -262,6 +262,8 @@ export async function advanceMetadataMigration(
     beforeApproval?: (approved: number, total: number) => Promise<void>
   } = {},
 ): Promise<MetadataMigrationRecord> {
+  if (!start && (interrupted || observeOnly || promptless) && initial.phase === "done")
+    return initial
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
     record = { ...record, ...patch }
