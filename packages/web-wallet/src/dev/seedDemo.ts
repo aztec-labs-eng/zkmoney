@@ -261,7 +261,7 @@ function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefine
   const now = () => page().now()
   if (area === "deposit") return depositMock(name, query, config, now)
   if (area === "withdraw") return withdrawMock(name, config, page)
-  if (area === "home") return homeMock(name, config)
+  if (area === "home") return homeMock(name, config, now)
   return payMock(name, query, config, now)
 }
 

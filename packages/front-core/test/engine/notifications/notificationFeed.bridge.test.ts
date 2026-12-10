@@ -117,6 +117,15 @@ describe("bridge entries", () => {
     ).toMatchObject([{ id: `${ID}:filled`, about: { kind: "paymentBridgeEnded" } }])
   })
 
+  it("leaves a fill into a registration's address to the registration's entries", () => {
+    const registrations = [{ sipaAddress: addr("D1") }] as NotificationSources["registrations"]
+    const ended = (status: BridgeInRecord["status"]) =>
+      ids(sources({ registrations, bridgeIns: hydrated([bridged({ status, endTime: NOW - 5 })]) }))
+    expect(ended("filled")).toEqual([])
+    // Money that came back is the bridge's news alone.
+    expect(ended("refunded")).toEqual([`${ID}:refunded`])
+  })
+
   it("reports nothing for a call that was never sent", () => {
     const { originTxHash: _, ...unsent } = bridged({ status: "failed", endTime: NOW - 5 })
     expect(ids(sources({ bridgeIns: hydrated([unsent]) }))).toEqual([])

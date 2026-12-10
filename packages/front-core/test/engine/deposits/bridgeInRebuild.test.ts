@@ -441,10 +441,10 @@ describe("bridgeInRebuild task", () => {
     expect(read.map((d) => d.sipaAddress)).toEqual(old)
   })
 
-  it("leaves alone unfunded deposits, ones not plain, and transfers", async () => {
+  it("leaves alone unfunded deposits, ones no bridge pays, and transfers", async () => {
     const deposits = [
       funded({ fundingTxHash: undefined }),
-      funded({ intent: "registration" }),
+      funded({ intent: "add-passkey" }),
       funded({ direct: { recipientCommitment: "0x01" } }),
       funded({ funding: "plain" }),
     ]
@@ -453,6 +453,16 @@ describe("bridgeInRebuild task", () => {
     expect(h.deps.fills.fill).not.toHaveBeenCalled()
     expect(h.store.get().records).toEqual(deposits)
     expect(await h.deps.bridgeIns.all()).toEqual([])
+  })
+
+  it("reads a registration's address as a deposit's, so its relayer is not its funder", async () => {
+    const h = harness([funded({ intent: "registration", phase: "resolved" })])
+    await run(h)()
+    expect(h.deposit()).toMatchObject({ intent: "registration", funding: "bridge" })
+    expect(h.deposit()).not.toHaveProperty("walletAddress")
+    expect(await h.deps.bridgeIns.all()).toMatchObject([
+      { recipient: ADDRESS, depositor: DEPOSITOR },
+    ])
   })
 
   it("stamps nothing where the profile names no bridge to read fills of", async () => {

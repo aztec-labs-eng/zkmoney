@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { inRowUnits, readSipaFunding, type SipaFundingToken } from "../../src/oxide/sipaFunding"
+import {
+  inRowUnits,
+  readSipaFunding,
+  settledBalance,
+  swappedFloor,
+  type SipaFundingToken,
+} from "../../src/oxide/sipaFunding"
 
 const DAI: SipaFundingToken = { address: "0x1", symbol: "DAI", decimals: 18 }
 const USDC: SipaFundingToken = { address: "0x2", symbol: "USDC", decimals: 6 }
@@ -142,4 +148,15 @@ describe("inRowUnits", () => {
     expect(inRowUnits(10n ** 18n, DAI, USDC)).toBe(1_000_000n)
     expect(inRowUnits(7n, DAI, DAI)).toBe(7n)
   })
+})
+
+describe("swappedFloor", () => {
+  it.each([10n ** 18n, 6n * 10n ** 18n + 7n, 1n])(
+    "is the least a swapped token settles %s from",
+    (floor) => {
+      const least = swappedFloor(floor)
+      expect(settledBalance(DAI, USDC, least)).toBeGreaterThanOrEqual(floor)
+      expect(settledBalance(DAI, USDC, least - 1n)).toBeLessThan(floor)
+    },
+  )
 })

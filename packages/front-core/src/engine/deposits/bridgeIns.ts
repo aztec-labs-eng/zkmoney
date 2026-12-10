@@ -11,6 +11,7 @@ import { WalletError } from "../errors"
 import { loadRecords, persistentStore } from "../store/persistentStore"
 import type { Loaded } from "../store/recordSource"
 import { derived, type ReadonlyStore } from "../store/store"
+import { rescale } from "../../utils/rescale"
 
 const PREFIX = "acct/bridgeIns"
 
@@ -180,6 +181,36 @@ export const bridgePaymentHold = (
   records.find(
     (r) => !!r.pays && bridgeInDelivers(r) && r.recipient.toLowerCase() === payee.toLowerCase(),
   )?.id
+
+/**
+ * How long a fill may take to show at its address: the address's balance is read every few seconds
+ * while a screen watches it.
+ */
+export const FILL_SHOWN_MS = 2 * 60_000
+
+/**
+ * Whether a bridge-in from this wallet may still land at `address`, one of its own addresses, so
+ * that paying it again could pay twice: one is signing or on its way, or the address does not show
+ * yet what its bridge-ins filled. `shown` is what the address holds, in a dollar coin of `decimals`
+ * that each fill counts one to one. A fill the address still does not show {@link FILL_SHOWN_MS}
+ * after it landed holds nothing: the address shows all it will.
+ */
+export function bridgeInLanding(
+  records: readonly BridgeInRecord[],
+  address: string,
+  shown: bigint,
+  decimals: number,
+  now: number,
+): boolean {
+  const own = records.filter((r) => !r.pays && lower(r.recipient) === lower(address))
+  if (own.some(isBridgeInPending)) return true
+  const fills = own.filter((r) => r.status === "filled")
+  const landed = fills.reduce(
+    (sum, r) => sum + rescale(BigInt(r.outputAmount), r.outputDecimals, decimals),
+    0n,
+  )
+  return shown < landed && fills.some((r) => (r.endTime ?? r.startTime) + FILL_SHOWN_MS > now)
+}
 
 export function createBridgeIns({
   db,

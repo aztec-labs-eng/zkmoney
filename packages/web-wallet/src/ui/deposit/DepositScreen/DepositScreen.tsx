@@ -35,6 +35,11 @@ import {
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
+import {
+  coinFloor,
+  targetBridge,
+  targetHeldBack,
+} from "@obsidion/wallet-features/flows/registration/targetBridge"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -287,7 +292,7 @@ function DepositScreenBody({
   const paused = !!shown?.paused
   const sending = !!shown?.sending
   // Nothing copies, scans or funds an address that waits on its broadcast, on paused registrations,
-  // or on a transfer this wallet sent it.
+  // or on a transfer or bridge-in this wallet sent it.
   const unoffered = withheld || paused || sending
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
@@ -648,13 +653,17 @@ function DepositScreenBody({
       : (capacityKnown && capacityEligibility.zero) || (fitsNow !== undefined && funded > fitsNow)
       ? "capacity"
       : undefined
-  // The least the funding sheet may credit, in the picked coin: the floor less what the sweep
-  // takes (the sheet adds that fee to what it sends) and less what the address already holds.
+  // The least the funding sheet may credit, in the picked coin: the floor that coin must land, less
+  // what the sweep takes (the sheet adds that fee to what it sends) and what the address holds.
+  const targetFloor =
+    target?.floor !== undefined
+      ? coinFloor(target.floor, token.swapped, settlement.decimals)
+      : undefined
   const targetMinimum =
-    target?.floor !== undefined && target.fee !== undefined
+    targetFloor !== undefined && target?.fee !== undefined
       ? formatUnits(
           settledInCoin(
-            target.floor - target.fee - held > 0n ? target.floor - target.fee - held : 0n,
+            targetFloor - target.fee - held > 0n ? targetFloor - target.fee - held : 0n,
             decimals,
           ),
           token.decimals,
@@ -675,11 +684,25 @@ function DepositScreenBody({
           sentCoin.symbol,
         )
       : undefined
-  const bridgeRecipient = async () =>
-    (shown?.address as Address | undefined) ??
-    ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
+  // Read again at send: a payment that landed since the sheet opened holds a registration's address.
+  const bridgeHeldBack = () => {
+    const latest = steps.target.get()
+    return !!latest && targetHeldBack(latest)
+  }
+  const bridgeRecipient = async () => {
+    if (bridgeHeldBack()) return undefined
+    return (
+      (shown?.address as Address | undefined) ??
+      ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
+    )
+  }
+  // A bridge-in to an owed registration's address lands at least its ask.
+  const targetLanding = target && targetBridge(target, tokens.settlement.decimals)
+  // It is offered once that is priced, to an address nothing holds back.
+  const registrationBridge =
+    !!target && !!targetLanding && tagConfirmed && offering && !targetHeldBack(target)
   // The desktop launcher signs Ethereum sends only, through its helper page.
-  const canBridge = !!bridge && !!bridgeIn && !owed && !bridgeMode
+  const canBridge = !!bridge && !!bridgeIn && !bridgeMode && (!owed || registrationBridge)
   const bridgeChains = canBridge && bridge ? bridge.chains : []
   const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
@@ -769,7 +792,7 @@ function DepositScreenBody({
       <p>{pausedCopy.notice}</p>
     </div>
   )
-  // A transfer this wallet sent the address may still land: nothing new is asked until it does.
+  // A transfer or bridge-in this wallet sent the address may still land: nothing new is asked until it does.
   const sendingBlock = sending && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-transfer-pending">
       <b>{walletSendCopy.stages.confirming}</b>
@@ -976,12 +999,15 @@ function DepositScreenBody({
   )
 
   const symbols = listed(coins.map((coin) => coin.symbol))
+  // The bridge sheet shows over Home's step, which stays under it for when it goes.
+  const bridgeShown = bridging && !!bridge && bridgeIn
   const flowStep =
-    !sheetOpen && !fundOpen && !sentRecord && !arrivedShown && !aboutLimits ? flow : "closed"
+    !sheetOpen && !fundOpen && !bridgeShown && !sentRecord && !arrivedShown && !aboutLimits
+      ? flow
+      : "closed"
   const bridgeSheet = (flow?: InFlow & { nav: DepositFlowNav }) =>
-    bridging &&
-    bridge &&
-    bridgeIn && (
+    bridgeShown &&
+    bridge && (
       <BridgeInModal
         bridge={bridge}
         depositMinutes={arrivalMinutes}
@@ -993,9 +1019,12 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        minimumAmount={targetLanding?.amount}
+        fee={targetLanding?.fee}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
+        heldBack={bridgeHeldBack}
         start={opening?.bridge}
         onSent={dropAddress}
         onRetry={() => {
@@ -1012,7 +1041,13 @@ function DepositScreenBody({
         onChangeOrigin={flow?.nav.change}
         onChangeWallet={flow?.nav.changeWallet}
         onBack={flow?.onBack}
-        onClose={flow?.onClose ?? (() => steps.shut("bridge"))}
+        onClose={
+          flow?.onClose ??
+          (() => {
+            steps.shut("bridge")
+            closeFlow()
+          })
+        }
       />
     )
   const switchSheet = (flow?: InFlow) =>
@@ -1076,10 +1111,7 @@ function DepositScreenBody({
                         <button
                           type="button"
                           className="zkm-btn-reset ww-deposit__link"
-                          onClick={() => {
-                            steps.pick("closed")
-                            beginBridge()
-                          }}
+                          onClick={() => beginBridge()}
                         >
                           {depositCopy.coinNote.bridgeIn}
                         </button>
@@ -1096,10 +1128,7 @@ function DepositScreenBody({
                 type="button"
                 className="zkm-btn-reset ww-deposit__link"
                 data-testid="deposit-bridge-link"
-                onClick={() => {
-                  steps.pick("closed")
-                  beginBridge()
-                }}
+                onClick={() => beginBridge()}
               >
                 {depositCopy.coinNote.bridgeInWallet}
               </button>
@@ -1280,7 +1309,9 @@ function DepositScreenBody({
           coins={coins}
           token={token}
           onPickToken={steps.pickToken}
-          routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+          routes={
+            canBridge && bridge ? bridgeRoutes(bridge, coins, { sameToken: !!targetLanding }) : []
+          }
           steps={opening?.steps}
           startChainId={opening?.origin?.chainId}
           startSymbol={opening?.origin?.symbol}

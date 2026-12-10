@@ -98,6 +98,8 @@ export function BridgeInModal({
   requestId,
   title = copy.bridgeTitle,
   fixedAmount,
+  minimumAmount,
+  fee,
   l1ChainId,
   l1ChainName,
   coins,
@@ -105,6 +107,7 @@ export function BridgeInModal({
   carried,
   onCarry,
   recipient,
+  heldBack,
   onSent,
   onRetry,
   onEthereum,
@@ -132,6 +135,16 @@ export function BridgeInModal({
   title?: string
   /** What must land, where the amount is not the payer's to choose: a fixed request's gross. */
   fixedAmount?: string
+  /**
+   * The least that must land, where the payer picks what lands above it: an owed registration's.
+   * Decimal in the landing coin's dollars; less is never quoted.
+   */
+  minimumAmount?: string
+  /**
+   * A target's fee, decimal in its coin: its sweep takes this in place of the deposit fee. The
+   * target fixes it, so it is never read again.
+   */
+  fee?: string
   l1ChainId: number
   l1ChainName: string
   /** The L1 deposit tokens: a bridge-in lands as the one {@link bridgeLanding} picks. */
@@ -144,6 +157,8 @@ export function BridgeInModal({
   onCarry?: (amount: CarriedAmount) => void
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
+  /** Whether the address no longer takes this bridge-in, asked again right before the bridge call. */
+  heldBack?: () => boolean
   /** The address was paid by the bridge call in `originTxHash`. */
   onSent: (originTxHash: Hex) => void
   /** A bridge that came back: start the deposit over from its first step. */
@@ -161,11 +176,13 @@ export function BridgeInModal({
   /** Where it opens, in place of the amount. */
   start?: BridgeInStart
 }) {
-  // A request's exact amount lands only from its own token.
+  // A request's amount, or a registration's at or above its least, is what lands, exactly and only
+  // from its own token.
   const fixed = fixedAmount !== undefined
+  const exact = fixed || minimumAmount !== undefined
   const routes = useMemo(
-    () => bridgeRoutes(bridge, coins, { sameToken: fixed }),
-    [bridge, coins, fixed],
+    () => bridgeRoutes(bridge, coins, { sameToken: exact }),
+    [bridge, coins, exact],
   )
   const session = useSession()
   const { page } = session
@@ -177,7 +194,7 @@ export function BridgeInModal({
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
         depositFee: async (token) =>
-          (await page.depositQuote(token as Address, "deposit").read()).fee,
+          fee ?? (await page.depositQuote(token as Address, "deposit").read()).fee,
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
         track: () => void session.wake(session.tasks.bridgeInTracker),
@@ -186,7 +203,7 @@ export function BridgeInModal({
           chain: routes[0]?.chain.chainId,
           token: routes[0]?.tokens.find((t) => !t.comingSoon)?.symbol,
           carried,
-          fixed: fixedAmount,
+          lands: fixedAmount ?? minimumAmount,
         }),
       },
       latest,
@@ -206,8 +223,10 @@ export function BridgeInModal({
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
-  const rowQuote = useStore(landing ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD)
-  const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
+  const rowQuote = useStore(
+    landing && fee === undefined ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD,
+  )
+  const depositFee = fee ?? (rowQuote.status === "ready" ? rowQuote.value.fee : undefined)
   const sweepFee =
     landing && depositFee !== undefined ? bridgeDepositFee(landing, depositFee) : undefined
   const { side, maxed } = s.amount
@@ -264,6 +283,7 @@ export function BridgeInModal({
     amount: s.amount.text,
     side,
     fixedAmount,
+    least: minimumAmount === undefined ? undefined : parseUnits(minimumAmount, outDecimals),
     maxed,
     balance,
     inDecimals,
@@ -277,7 +297,7 @@ export function BridgeInModal({
     size.decimals === undefined ? undefined : amountError(s.amount.text, size.decimals)
   const amount = sendsAll && maxText !== undefined ? maxText : s.amount.text
   // The most the wallet is charged, which the review shows as From.
-  const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)
+  const charged = (q: BridgeInQuote) => bridgeCharged(q, exact)
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
   const routeId = route?.chain.chainId
@@ -323,7 +343,7 @@ export function BridgeInModal({
   // The portal's say on the quote: what most lands against the cap and capacity, what is sent
   // against the published limit at the quote's own rate.
   const txAmountCap = useRowTxAmountCap(session, landing?.settlesIn)
-  const minimumAtomic = fixed || !landing ? 0n : parseUnits("1", landing.decimals)
+  const minimumAtomic = exact || !landing ? 0n : parseUnits("1", landing.decimals)
   const landingValuation =
     landing &&
     depositTokenValuation({ accepted: coins.map((c) => c.address), token: landing.address })
@@ -335,7 +355,7 @@ export function BridgeInModal({
             {
               landedAtomic: q.expectedOutputAmount,
               gross: {
-                atomic: bridgeCharged(q, fixed),
+                atomic: bridgeCharged(q, exact),
                 decimals: inDecimals,
                 valuation: bridgeValuation(q, landingValuation, inDecimals, outDecimals),
               },
@@ -387,7 +407,7 @@ export function BridgeInModal({
       request: quoteRequest,
       fresh: toTyped,
       balance,
-      fixed: fixedAmount !== undefined,
+      fixed: exact,
     })
   }
   const send = () => {
@@ -398,9 +418,10 @@ export function BridgeInModal({
       key: quoteKey,
       reviewed: quote,
       request: quoteRequest,
-      fixed: fixedAmount !== undefined,
+      fixed: exact,
       balance,
       recipient,
+      heldBack,
       units: {
         symbol: origin.symbol,
         inputDecimals: inDecimals,
@@ -427,7 +448,7 @@ export function BridgeInModal({
     inDecimals === undefined
       ? {}
       : bridgeInFees(q, {
-          fixed: fixedAmount !== undefined,
+          fixed: exact,
           dollars,
           inDecimals,
           outDecimals,
@@ -483,7 +504,7 @@ export function BridgeInModal({
       : undefined
   const typed = (nextSide: "from" | "to", next: string, max?: boolean) => {
     flow.type(nextSide, next, max)
-    if (fixedAmount === undefined) onCarry?.({ amount: next, side: nextSide })
+    if (!exact) onCarry?.({ amount: next, side: nextSide })
   }
   const typeFrom = (next: string) => typed("from", next)
   const typeTo = (next: string) => typed("to", next)
@@ -568,7 +589,7 @@ export function BridgeInModal({
             }
           : undefined,
         max:
-          account && !fixed
+          account && !exact
             ? {
                 disabled: maxText === undefined,
                 onClick: () => {
@@ -597,10 +618,10 @@ export function BridgeInModal({
         testId: "bridge-in-to",
         inputTestId: "bridge-in-receive",
         feeTestId: "bridge-in-fee",
-        value: fixed ? landed?.amount ?? "0" : toShown,
-        onChange: fixed ? undefined : typeTo,
+        value: exact ? landed?.amount ?? "0" : toShown,
+        onChange: exact ? undefined : typeTo,
         // Every bridge is quoted: what lands follows from a typed From, or from a swap.
-        approx: (!fixed && (side === "from" || originSwap)) || !!credit?.approx,
+        approx: (!exact && (side === "from" || originSwap)) || !!credit?.approx,
         fee: !typedAtomic
           ? "none"
           : refusedFee !== undefined
@@ -618,7 +639,9 @@ export function BridgeInModal({
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
       disabledHint={
-        belowFee && belowFeeFigure
+        size.below && minimumAmount !== undefined
+          ? fmt(copy.belowMinimum, { min: usdFigureGrouped(minimumAmount) })
+          : belowFee && belowFeeFigure
           ? fmt(amountCopy.belowFee, { fee: belowFeeFigure })
           : belowMinimum && landing
           ? fmt(copy.belowMinimum, {
@@ -628,11 +651,11 @@ export function BridgeInModal({
       }
       notices={
         <>
-          {limitNotice(maxReceive && !fixed ? () => typeTo(maxReceive) : undefined)}
+          {limitNotice(maxReceive && !exact ? () => typeTo(maxReceive) : undefined)}
           <FundingCapacityPanel
             view={capacity.view}
             onRetry={capacity.retry}
-            onUseAvailable={fixed ? undefined : typeTo}
+            onUseAvailable={exact ? undefined : typeTo}
             onAboutLimits={() => setAboutLimits(true)}
           />
           {s.failure === "capacity" && (
@@ -710,6 +733,11 @@ export function BridgeInModal({
           {s.failure === "fee-changed" && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="funding-action-reason">
               {copy.progress.feeChanged}
+            </p>
+          )}
+          {s.failure === "held" && (
+            <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-held">
+              {copy.progress.held}
             </p>
           )}
           {s.failure === "unreachable" && (

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
+  createBridgeIns,
   createIdentity,
   createRegistrations,
   createSipaDeposits,
@@ -20,6 +21,7 @@ import {
   registrationAsk,
   registrationId,
   sipaDepositId,
+  type BridgeInRecord,
   type BroadcastState,
   type Page,
   type PendingRegistrationRecord,
@@ -63,14 +65,18 @@ const rules: AdmissionRules = {
   formatUnits: unused,
 }
 
-/** The address's record on the deposit rail, holding the registration's broadcast job at `state`. */
-const rail = (state: BroadcastState) =>
+/**
+ * The address's record on the deposit rail, holding the registration's broadcast job at `state` and
+ * `heldBalance`.
+ */
+const rail = (state: BroadcastState, heldBalance?: string) =>
   encodeRecord({
     sipaAddress: SIPA,
     phase: "resolved",
     networkId: "0xnet",
     amount: "0",
     startTime: 1,
+    heldBalance,
     broadcast: {
       kind: "registration",
       source: { type: "registration", account: record.account },
@@ -95,7 +101,8 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
     now,
   })
   const identity = createIdentity({ db, legacy: root, opened: () => undefined })
-  await Promise.all([registrations.ready, identity.ready, sipaDeposits.ready])
+  const bridgeIns = createBridgeIns({ db })
+  await Promise.all([registrations.ready, identity.ready, sipaDeposits.ready, bridgeIns.ready])
   const own: WalletIdentity = { handle: record.tag, address: record.l2Address, claimedAt: 1 }
   await db.write(async (w) => {
     w.put(
@@ -137,9 +144,10 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
     owedRegistration: owed,
     identity,
     sipaDeposits,
+    bridgeIns,
     page,
   })
-  return { db, owed, target, wallClock, unsubscribe }
+  return { db, owed, target, wallClock, bridgeIns, unsubscribe }
 }
 
 describe("registrationDepositTarget", () => {
@@ -175,6 +183,45 @@ describe("registrationDepositTarget", () => {
     expect(selectDepositEntry(owing, owing!.record, true)).toBe(true)
     expect(target.get()).toMatchObject({ address: { address: SIPA }, ask: undefined })
     unwatch()
+    unsubscribe()
+  })
+
+  it("holds the address as sending while a bridge-in is on its way, until its fill shows", async () => {
+    const { db, target, bridgeIns, unsubscribe } = await world()
+    const now = DEADLINE * 1000 - 29_000
+    const bridged = (over: Partial<BridgeInRecord> = {}) =>
+      bridgeIns.rebuild({
+        originChainId: 8453,
+        depositor: `0x${"a1".repeat(20)}`,
+        recipient: SIPA,
+        symbol: "USDC",
+        inputAmount: "21000000",
+        outputAmount: "20000000",
+        fee: "1000000",
+        inputDecimals: 6,
+        outputSymbol: "USDC",
+        outputDecimals: 6,
+        status: "pending",
+        startTime: now,
+        originTxHash: `0x${"b1".repeat(32)}`,
+        ...over,
+      })
+    expect(target.get()?.address.sending).toBe(false)
+    const record = await bridged()
+    expect(target.get()?.address.sending).toBe(true)
+    await bridgeIns.apply(record!.id, [
+      {
+        type: "reported",
+        status: { status: "filled", fillTxHash: `0x${"f1".repeat(32)}` },
+        at: now,
+      },
+    ])
+    // Filled, until the address shows what landed.
+    expect(target.get()?.address.sending).toBe(true)
+    await db.write(async (w) =>
+      w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail("landed", "20000000000000000000")),
+    )
+    expect(target.get()).toMatchObject({ held: 20n * 10n ** 18n, address: { sending: false } })
     unsubscribe()
   })
 })

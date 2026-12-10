@@ -355,8 +355,12 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
-/** One entry per sent bridge-in's ending: filled, refunded, expired or failed. */
+/**
+ * One entry per sent bridge-in's ending: filled, refunded, expired or failed. A fill that paid a
+ * registration is the registration's, whose own entries report it.
+ */
 function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
+  const registrations = new Set(sources.registrations.map((r) => lower(r.sipaAddress)))
   return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
     // A rebuilt one ended on another device, which reported it.
     if (
@@ -367,6 +371,7 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
     )
       return []
     const filled = record.status === "filled"
+    if (filled && !record.pays && registrations.has(lower(record.recipient))) return []
     return [
       {
         id: `${record.id}:${record.status}`,

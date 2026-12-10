@@ -22,7 +22,7 @@ export interface DepositAddress {
  * the same: funds wait at the address until it lands. `withheld`: it waits on its broadcast before
  * any surface offers it, so nothing shows, copies or funds it until the broadcast lands. `paused`:
  * registrations are paused, so nothing shows, copies or funds it until they resume. `sending`: a
- * transfer this wallet sent to it may still land, so nothing copies or funds it until the transfer
+ * transfer or bridge-in this wallet sent to it may still land, so nothing copies or funds it until it
  * lands or is gone.
  */
 export type ShownAddress = DepositAddress & {

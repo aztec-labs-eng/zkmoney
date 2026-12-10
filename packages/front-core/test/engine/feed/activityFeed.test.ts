@@ -400,6 +400,23 @@ describe("selectFeed", () => {
       }
     })
 
+    it("hands a bridge-in to the registration it pays once the registration shows its row", () => {
+      const registration = { sipaAddress: addr("D1"), ts: NOW }
+      const row = `bridgeIn:bridge-in:0x${"b1".repeat(32)}`
+      for (const status of ["pending", "filled"] as const) {
+        const record = bridged(status)
+        expect(kinds(feedOf({ bridgeIns: [record], deposits: [unfunded] }).items)).toEqual([row])
+        expect(
+          kinds(feedOf({ bridgeIns: [record], deposits: [unfunded] }, { registration }).items),
+        ).toEqual(["registration:registration-deposit"])
+      }
+      // One that came back paid nothing: it keeps its own row.
+      expect(kinds(feedOf({ bridgeIns: [bridged("refunded")] }, { registration }).items)).toEqual([
+        "registration:registration-deposit",
+        row,
+      ])
+    })
+
     it("names the bridge-in on the funded deposit it paid, once, on one row", () => {
       // Funds can reach the address before the provider reports the fill.
       for (const status of ["pending", "filled"] as const) {

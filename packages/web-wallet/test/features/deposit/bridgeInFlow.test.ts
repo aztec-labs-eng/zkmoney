@@ -438,6 +438,37 @@ describe("bridging in", () => {
     expect(await w.store.all()).toEqual([])
   })
 
+  it("stops after the approvals, before the bridge call, once the address no longer takes it", async () => {
+    const w = world()
+    let held = false
+    provider = vi.fn(async (r: BridgeInQuoteRequest) => {
+      const quote = await priced(r)
+      held = sent.length > 0
+      return quote
+    })
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }), { heldBack: () => held })
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(await w.store.all()).toEqual([])
+  })
+
+  it("asks no wallet, and says why, when the address no longer takes it", async () => {
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }), { heldBack: () => true })
+    expect(sent).toEqual([])
+    expect(w.clients).not.toHaveBeenCalled()
+    expect(w.flow.state.get()).toMatchObject({ sending: false, failure: "held" })
+  })
+
+  it("says why when the address stops taking it while the approval lands", async () => {
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }), {
+      heldBack: () => sent.length > 0,
+    })
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
+    expect(w.flow.state.get()).toMatchObject({ sending: false, failure: "held" })
+  })
+
   it("keeps the hash and its status, and never sends again, when saving the hash fails", async () => {
     const broken = new Error("disk full")
     const w = world({ markSent: async () => Promise.reject(broken) })

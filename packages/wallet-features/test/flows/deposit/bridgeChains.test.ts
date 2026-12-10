@@ -331,8 +331,30 @@ describe("bridgeSize", () => {
     ],
     ["zero quotes nothing", { amount: "0" }, undefined],
     ["more decimals than the coin quotes nothing", { amount: "1.1234567" }, undefined],
+    [
+      "a registration lands its least exactly",
+      { amount: "10.11", least: 1011n * 10n ** 16n },
+      { outputAmount: 1011n * 10n ** 16n },
+    ],
+    [
+      "a registration quotes nothing below its least",
+      { amount: "10.1", least: 1011n * 10n ** 16n },
+      undefined,
+    ],
+    [
+      "a registration lands more than its least exactly, whichever side was typed",
+      { amount: "50", side: "to" as const, least: 1011n * 10n ** 16n },
+      { outputAmount: 50n * 10n ** 18n },
+    ],
   ])("%s", (_, over, request) => {
     expect(size(over).request).toEqual(request)
+  })
+
+  it("says an amount below a registration's least is below it", () => {
+    const least = 1011n * 10n ** 16n
+    expect(size({ amount: "10.1", least }).below).toBe(true)
+    expect(size({ amount: "10.11", least }).below).toBe(false)
+    expect(size({ amount: "", least }).below).toBe(false)
   })
 })
 
