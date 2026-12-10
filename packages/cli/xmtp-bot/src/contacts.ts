@@ -72,8 +72,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * XMTP handle the link carries. Throws, saving nothing, when the Registry contradicts the tag, holds
  * it on another rollup, or can't be read, when a link the Registry can't confirm names a tag already
  * bound to another inbox, and when the book keeps another contact for the link. A confirmed link
- * moves a contact held under its tag to the Registry's address and marks it verified. Returns null
- * for the bot's own link.
+ * moves a contact held under its tag to the Registry's address and marks it verified, unless another
+ * contact holds that address. Returns null for the bot's own link.
  */
 export async function saveScannedContact(args: {
   link: string

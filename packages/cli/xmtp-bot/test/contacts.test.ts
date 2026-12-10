@@ -116,6 +116,7 @@ describe("scanning a contact link", () => {
   test.each([
     ["another address", FORGED],
     ["A's address with another inbox", link(XMTP_B, L2_A, "44444444-4444-4444-8444-444444444444")],
+    ["another address with A's inbox", link(XMTP_A, L2_B, "66666666-6666-4666-8666-666666666666")],
   ])(
     "an unconfirmed link for the tag at %s, after the genuine one, saves nothing",
     async (_, forged) => {
@@ -148,9 +149,9 @@ describe("scanning a contact link", () => {
 
   test.each<[string, string, Registry, string, { tag: string } | null]>([
     ["confirmed", GENUINE, RESOLVED_A, L2_A, { tag: "alice" }],
-    ["couldn't confirm", FORGED, NOT_FOUND, L2_B, null],
+    ["unconfirmed", FORGED, NOT_FOUND, L2_B, null],
   ])(
-    "a transfer is filed under a scanned tag the Registry %s",
+    "a scanned tag names its sender's transfers only once the Registry confirmed it (%s)",
     async (_, scanned, state, from, named) => {
       await scan(scanned, state)
       expect(await vouchedTagAt(book, from)).toEqual(named)
