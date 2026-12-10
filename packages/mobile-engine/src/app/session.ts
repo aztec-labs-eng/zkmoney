@@ -11,6 +11,7 @@ import {
   backupAddEndingReports,
   balanceScope,
   bestEffort,
+  balanceMovingNow,
   fleetSignerConnector,
   broadcastState,
   chainClock,
@@ -126,6 +127,7 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { linkVoucherUses } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
@@ -177,7 +179,10 @@ declare module "@obsidion/front-core/headless" {
     confirmTag: RegistrationParts["confirmTag"]
     registrationAsk: RegistrationParts["registrationAsk"]
     owedRegistration: RegistrationParts["owedRegistration"]
-    /** The page's claims of paylinks, which a claim flow reads (`src/app/linkClaim.ts`). */
+    /**
+     * The Session's claims of paylinks, which the claim sheet (`src/app/linkClaim.ts`) and the
+     * ticket claim share.
+     */
     claims: Claims
     /** The page's reads of each paylink's status, which a claim flow follows. */
     linkStatus: LinkStatuses
@@ -611,6 +616,14 @@ const mobileFront =
       txState: broadcastState,
       now: page.now,
     })
+    const claims = createClaims()
+    const holdBroadcast = (address: string) => {
+      const release = broadcasts.hold(address)
+      return () => {
+        release()
+        wakeBroadcasts()
+      }
+    }
     // A sign-out deletes the page's records, so each Session rebuilds the account's withdrawals.
     const rescanDeps: RescanDeps = {
       store: core.withdrawals,
@@ -625,6 +638,34 @@ const mobileFront =
       onSighted: () => sighted.set(true),
     }
     const rescan = rescanWithdrawals(rescanDeps)
+    // Claims the link that paid for this account's ticket signup, once the link's window opens.
+    const ticket = ticketClaim(
+      {
+        wallet: core.wallet,
+        account,
+        tokenService: token,
+        teeSigner: core.teeSigner,
+        contractService: core.contractService,
+      },
+      {
+        ...sponsored,
+        database: core.deps.database,
+        device,
+        namespace: core.deps.namespace,
+        signup,
+        claims,
+        holdBroadcast,
+        registrationPayloads: registration.parts.registrationPayloads,
+        registrationFront: registration.parts.registrationFront,
+      },
+      {
+        ...TICKET_CLAIM_IO,
+        // A balance move holds the claim, as on the web. The page reads no older version, so no
+        // upgrade lock holds it.
+        open: async ({ backupRotations }, address) =>
+          !(await balanceMovingNow(backupRotations, address)),
+      },
+    )
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)
     // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
     // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's
@@ -708,6 +749,7 @@ const mobileFront =
         // Names each saved wallet the user left unnamed after its ENS name.
         ensContactNames(contacts, page.chain.ensName),
         ...registration.tasks,
+        ticket,
         walletOpenedReport({
           account,
           database: core.deps.database,
@@ -731,15 +773,9 @@ const mobileFront =
         requests,
         // Each request link's short link, which its first hand-out publishes, as the web's Receive.
         shortLinks: sessionShortLinks(sponsored, requests),
-        claims: createClaims(),
+        claims,
         linkStatus: page.linkStatus,
-        holdBroadcast: (address: string) => {
-          const release = broadcasts.hold(address)
-          return () => {
-            release()
-            wakeBroadcasts()
-          }
-        },
+        holdBroadcast,
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,
         reads,
@@ -806,6 +842,16 @@ const mobileFront =
         // A broadcast waits out the user's own proof, then runs.
         stops.push(
           page.prover.state.subscribe(() => gate.busy() || void core.wake(broadcasts.task)),
+        )
+        // The ticket claim runs as soon as what it waits on changes: the signup's registration and
+        // burn, the Session's claims, a balance move, and the user's proofs it yields to.
+        const wakeClaim = () => void core.wake(ticket)
+        stops.push(
+          page.prover.state.subscribe(wakeClaim),
+          core.withdrawals.list.subscribe(wakeClaim),
+          claims.state.subscribe(wakeClaim),
+          core.registrations.view.subscribe(wakeClaim),
+          ...(core.backupRotations ? [core.backupRotations.view.subscribe(wakeClaim)] : []),
         )
       },
       close: () => {
