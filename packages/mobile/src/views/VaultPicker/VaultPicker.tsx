@@ -2,7 +2,6 @@ import type { EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { View } from "react-native"
 import {
-  Disc,
   GroupLabel,
   ListRow,
   radius,
@@ -14,6 +13,7 @@ import {
   useSheetEnd,
 } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
+import { VaultMark } from "../SavingsScreen/SavingsScreen"
 import { copy as savingsCopy } from "../SavingsScreen/SavingsScreen.copy"
 import { copy } from "./VaultPicker.copy"
 
@@ -38,7 +38,7 @@ export function VaultPicker({
   return (
     <View style={styles.picker}>
       <GroupLabel>{copy.vault}</GroupLabel>
-      <ListRow leading={<Disc icon="bank" size={DISC} shape="tile" tone="control" />}>
+      <ListRow leading={<VaultMark line={vault} size={DISC} />}>
         <VaultFace line={vault} spoken />
         <TextButton
           label={copy.change}
@@ -54,7 +54,7 @@ export function VaultPicker({
               <ListRow
                 key={line.id}
                 size="large"
-                leading={<Disc icon="bank" size={LIST_DISC} shape="tile" tone="control" />}
+                leading={<VaultMark line={line} size={LIST_DISC} />}
                 accessibilityLabel={spokenWords(line)}
                 onPress={() => {
                   onPick(line.id)

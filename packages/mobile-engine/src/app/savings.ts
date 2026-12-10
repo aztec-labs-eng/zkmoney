@@ -5,6 +5,7 @@ import {
   memoryStore,
   moveNet,
   moveQuotes,
+  moveNowEta,
   moveValue,
   openMoves,
   replayMoves,
@@ -41,7 +42,7 @@ import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { savingsMoveRow as moveRow } from "@obsidion/wallet-features/flows/savings/savingsMoveRow"
-import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { selectSavingsShown } from "@obsidion/wallet-features/savings/savingsShown"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import type { ActivityItem, EngineDollars, EngineSavings, SavingsMoveState } from "../protocol"
@@ -143,13 +144,15 @@ const dollars = (atomic: bigint | undefined): EngineDollars | undefined =>
 /**
  * The account's Savings as the web's Savings view reads it: shown once the first balance is in,
  * its figure as last read plus what is on its way in, the rates, and each vault in the profile's
- * words. `firstBalance` holds once the account's first balance is read.
+ * words, as the web's Vault details shows them. `firstBalance` holds once the account's first
+ * balance is read. `moveEta` is how long a move confirmed now takes, in the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
   firstBalance: boolean,
   words: Readonly<Record<string, HoldingWords>>,
+  moveEta?: string,
 ): EngineSavings {
   const { value, earned } = selectSavingsEstimate(line, false, 0)
   const rate = selectSavingsRate(line, arriving.savingsInto)
@@ -165,6 +168,7 @@ export function selectSavingsView(
     ...(earnedSoFar && { earned: earnedSoFar }),
     ...(rate !== undefined && { rate: rate.toString(), rateText: apyPercent(rate) }),
     ...(offered !== undefined && { offered: offered.toString(), offeredText: apyPercent(offered) }),
+    ...(moveEta !== undefined && { moveEta }),
     lines: selectHoldingRows(line, words, arriving.vaultSwapping).map((row) => {
       const name = row.words?.rateName ?? row.symbol
       const worth = dollars(row.value)
@@ -177,28 +181,52 @@ export function selectSavingsView(
           rateText: apyPercent(row.rate),
         }),
         ...(worth && { balance: worth }),
+        ...(row.symbol !== undefined && { symbol: row.symbol }),
         open: !row.exitOnly && row.words !== undefined,
+        ...(row.isNew && { isNew: true as const }),
+        ...(row.held && { held: true as const }),
         terms: row.words?.terms ?? [],
+        ...(row.words && {
+          yieldFrom: row.words.yieldFrom,
+          moveBack: row.words.moveBack,
+          risk: row.words.risk,
+        }),
       }
     }),
   }
 }
 
-/** The Savings view's Store, which holds back `shown` until the account's first balance is read. */
+/**
+ * How long a move confirmed at `now` takes, door to door, as the web's Vault details words it after
+ * Move back: "about 40 min". None until the rollup's timing is read.
+ */
+function selectMoveEta(timing: QueryState<SavingsMoveTiming>, now: number): string | undefined {
+  const eta = timing.status === "ready" ? moveNowEta(timing.value, now) : undefined
+  return eta && etaPhrase(eta.seconds)
+}
+
+/**
+ * The Savings view's Store, which holds back `shown` until the account's first balance is read.
+ * `moveTiming` and `clock` time a move confirmed now, which each vault's Move back names.
+ */
 export function openSavings(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<SavingsLine>,
   arriving: ReadonlyStore<Arriving>,
   words: Readonly<Record<string, HoldingWords>>,
+  moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>,
+  clock: ReadonlyStore<number>,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
   void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
     if (read) firstBalance.set(true)
   })
+  const moveEta = derived([moveTiming, clock] as const, selectMoveEta)
   return {
-    view: derived([line, arriving, firstBalance.readonly] as const, (savings, coming, read) =>
-      selectSavingsView(savings, coming, read, words),
+    view: derived(
+      [line, arriving, firstBalance.readonly, moveEta] as const,
+      (savings, coming, read, eta) => selectSavingsView(savings, coming, read, words, eta),
     ),
     close: () => closed.abort(),
   }

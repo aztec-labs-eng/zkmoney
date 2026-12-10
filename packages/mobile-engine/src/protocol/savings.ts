@@ -25,10 +25,22 @@ export interface EngineSavingsLine {
   rateText?: string
   /** What its shares are worth; absent until read. */
   balance?: EngineDollars
+  /** Its asset's symbol, such as "USDS", which names its coin; absent until read. */
+  symbol?: string
   /** Money can move into it: the profile lists it and words its terms. */
   open: boolean
+  /** The profile marks it new, as the web's "New" tag does. */
+  isNew?: true
+  /** The account holds shares of it, so money can move out of it. */
+  held?: true
   /** The provider's terms a move into it accepts. Empty when the profile words none. */
   terms: TermsLink[]
+  /** Where its yield comes from, in the profile's words. */
+  yieldFrom?: string
+  /** When money can move back to the wallet, in the profile's words, such as "Any time". */
+  moveBack?: string
+  /** How risky it is, in the profile's words. */
+  risk?: string
 }
 
 /** The account's Savings, as the web wallet's Savings view reads it. */
@@ -54,6 +66,11 @@ export interface EngineSavings {
   offered?: string
   /** `offered` as the web shows it, to the nearest tenth. */
   offeredText?: string
+  /**
+   * How long a move confirmed now takes, either way, as the web words it after a vault's Move back:
+   * "about 40 min". Absent until the rollup's timing is read.
+   */
+  moveEta?: string
   /**
    * In the profile's order, then each vault the profile no longer lists that the account holds.
    * Empty until every line is read.

@@ -278,6 +278,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const moveTiming = ctx.page.savingsMoveTiming()
     const savingsFeed = savingsFeedContext(
       ctx.page.chain.holdings,
       ctx.page.chain.savingsPrices,
@@ -302,13 +303,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
-      moveTiming: ctx.page.savingsMoveTiming(),
+      moveTiming,
     })
     const savings = openSavings(
       session.milestones,
       session.savingsLine,
       activity.arriving,
       ctx.page.config.holdingCopy,
+      moveTiming,
+      ctx.page.wallClock,
     )
     const contacts = openContacts({
       book,
