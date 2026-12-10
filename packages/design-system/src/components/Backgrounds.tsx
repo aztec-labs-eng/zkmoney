@@ -8,7 +8,7 @@ export interface BackgroundProps {
 
 /**
  * Full-bleed screen background: three stacked radial washes (violet, indigo, cyan)
- * over #070707. Fills its positioned parent (position: relative + overflow: hidden).
+ * over `--surface-dark`. Fills its positioned parent (position: relative + overflow: hidden).
  */
 export function AuroraBackground({ children, className, style }: BackgroundProps) {
   return (
@@ -25,7 +25,7 @@ export interface RadialPurpleBackgroundProps extends BackgroundProps {
 
 /**
  * Full-bleed screen background: purple→cyan radial glow past the top or bottom
- * edge over #070707. Fills its positioned parent (position: relative + overflow: hidden).
+ * edge over `--surface-dark`. Fills its positioned parent (position: relative + overflow: hidden).
  */
 export function RadialPurpleBackground({
   anchor = "top",
@@ -43,7 +43,7 @@ export function RadialPurpleBackground({
 
 /**
  * Full-bleed screen background: one large blurred purple→blue elliptical blob
- * rotated across the upper-left of #070707. Fills its positioned parent
+ * rotated across the upper-left of `--surface-dark`. Fills its positioned parent
  * (position: relative + overflow: hidden).
  */
 export function PurpleBlueGradientBackground({ children, className, style }: BackgroundProps) {
@@ -57,7 +57,7 @@ export function PurpleBlueGradientBackground({ children, className, style }: Bac
 
 /**
  * Full-bleed profile/security screen background: three heavily blurred color
- * blobs hugging the left edge of #070707 (purple dominant, on top). Fills its
+ * blobs hugging the left edge of `--surface-dark` (purple dominant, on top). Fills its
  * positioned parent (position: relative + overflow: hidden).
  */
 export function ProfileBackground({ children, className, style }: BackgroundProps) {

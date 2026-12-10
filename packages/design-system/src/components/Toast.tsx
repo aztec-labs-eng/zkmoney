@@ -4,8 +4,8 @@ import { Spinner } from "./Effects"
 export type ToastKind = "success" | "error" | "progress"
 
 const KIND_ICON: Record<Exclude<ToastKind, "progress">, { name: string; color: string }> = {
-  success: { name: "check-circle", color: "#56E79D" },
-  error: { name: "alert-circle", color: "#FE708B" },
+  success: { name: "check-circle", color: "var(--accent-green)" },
+  error: { name: "alert-circle", color: "var(--accent-pink)" },
 }
 
 export interface ToastProps {
@@ -27,7 +27,7 @@ export function Toast({ kind, message, actionLabel, onAction, onDismiss, classNa
   return (
     <div className={["zkm-toast", className].filter(Boolean).join(" ")}>
       {kind === "progress" ? (
-        <Spinner size={16} color="#A000FF" />
+        <Spinner size={16} color="var(--accent-indigo)" />
       ) : (
         <Icon name={KIND_ICON[kind].name} size={18} color={KIND_ICON[kind].color} />
       )}

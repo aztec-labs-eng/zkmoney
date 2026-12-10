@@ -6,7 +6,6 @@ import {
   GradientText,
   PrimaryGradientButton,
   Spinner,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -90,11 +89,7 @@ export function ConnectReceiveScreen() {
           >
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
-                <GradientInitialAvatar
-                  name={avatarKey}
-                  colors={avatarColors(avatarKey)}
-                  size={64}
-                />
+                <GradientInitialAvatar name={avatarKey} size={64} tone="other" />
                 <div className="ww-share-modal__title">
                   <GradientText size={24} weight={700} className="ww-connect__identity">
                     {handle}

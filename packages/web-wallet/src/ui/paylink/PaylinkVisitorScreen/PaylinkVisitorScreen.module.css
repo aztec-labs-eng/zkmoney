@@ -21,6 +21,6 @@
   line-height: 1;
   text-align: center;
   white-space: nowrap;
-  background: #0693ff;
+  background: var(--accent-indigo);
   transform: rotate(45deg);
 }

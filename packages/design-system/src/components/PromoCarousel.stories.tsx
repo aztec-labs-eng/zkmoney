@@ -23,21 +23,18 @@ const chains = (colors: string[]) => (
 const cards = [
   <PromoCard
     key="gold"
-    tone="gold"
     title="Pay anyone via link"
     body="Skip asking your friend for their address."
     onClick={() => {}}
   />,
   <PromoCard
     key="violet"
-    tone="violet"
     title="Fund an app, card or exchange"
     art={chains(["#1c2b2a", "#3a2f7a", "#26262c", "#0052ff", "#5741d9"])}
     onClick={() => {}}
   />,
   <PromoCard
     key="green"
-    tone="green"
     title="Withdraw to a fresh address"
     art={
       <>

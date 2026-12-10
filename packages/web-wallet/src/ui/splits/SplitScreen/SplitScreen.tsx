@@ -9,7 +9,6 @@ import {
   PrimaryGradientButton,
   SettingsRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -24,7 +23,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
@@ -102,7 +101,7 @@ export function SplitScreen() {
     ) : (
       <GradientInitialAvatar
         name={named(who)}
-        colors={"tag" in who ? avatarColors(who.tag) : undefined}
+        tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
         size={32}
       />
     )

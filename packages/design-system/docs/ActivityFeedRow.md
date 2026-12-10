@@ -6,10 +6,11 @@ One entry of the Activity feed: a 40px tile, a title that names the other side (
 "Paylink", "Ethereum", "USDS vault") over a line with the state or address and the time ("Sending…",
 "0x8d2F…41c9 · 10:12"), and the amount at the end.
 
-The tile is a glyph on a tint picked by `tone`: `out` for funds leaving (sent, withdrawals), `in`
-for funds arriving (received, deposits), `move` for a move between the user's own accounts, and
-`wait` for an entry that waits on the user, such as a deposit that needs a manual sweep. Pass
-`leading` instead for a vault's coin or a chain's mark. `badge` puts a small mark on the tile's
+The tile is the `icon` glyph in the primary text color on a neutral disc (`--activity-tile`), as
+Paper's activity rows draw it (p-L-0/17XV-1, 1L6B-1): the glyph names what happened and the badge
+names its state, so the disc carries no color of its own. The row sits on `--surface-activity-row`
+inside a 1px `--border-activity-row` outline. Pass `leading` instead for a vault's coin or a
+chain's mark, at 40px. `badge` puts a small mark on the tile's
 corner, `progress` while the entry is still running (its crescent turns with the design system's
 spinner and stays still under reduced motion), `failed` once it failed, and `waiting` (a clock)
 while it waits on the user; give it a `badgeLabel` so a screen reader hears the state.

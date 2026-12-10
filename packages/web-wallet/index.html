@@ -8,7 +8,7 @@
     />
     <!-- Chromium browsers tint their chrome with this. Safari 26 ignores it and samples a fixed
          element at the viewport edge instead, which #tint below exists to be. -->
-    <meta name="theme-color" content="#49087e" />
+    <meta name="theme-color" content="#181818" />
     <meta name="color-scheme" content="dark light" />
     <!-- The Home Screen web app (manifest.webmanifest). iOS shows the launch screens that
          startupImages.ts links only with apple-mobile-web-app-capable. No status-bar-style: WebKit
@@ -23,7 +23,7 @@
         const theme = localStorage.getItem("webwallet.theme")
         if (theme === "light") {
           document.documentElement.dataset.theme = theme
-          document.querySelector('meta[name="theme-color"]').content = "#f4f3f9"
+          document.querySelector('meta[name="theme-color"]').content = "#fdfdfd"
         }
       } catch {}
       // A log-out reloads the page: its boot screen keeps saying so until the next screen shows
@@ -71,13 +71,13 @@
          once the app's styles load. */
       :root {
         --boot-scheme: dark;
-        --boot-bg: #070707;
-        --boot-text: #bfc2d7;
+        --boot-bg: #181818;
+        --boot-text: #949494;
       }
       :root[data-theme="light"] {
         --boot-scheme: light;
-        --boot-bg: #f4f3f9;
-        --boot-text: #5d5b74;
+        --boot-bg: #fdfdfd;
+        --boot-text: #6a6b71;
       }
       /* Page chrome outside the app column; the design system owns everything inside. */
       html,

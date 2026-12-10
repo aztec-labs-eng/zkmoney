@@ -298,7 +298,12 @@ export function ChoiceCard({
           disabled={disabled}
           onChange={() => onChange(value)}
         />
-        <span className="zkm-choice-card__radio" aria-hidden />
+        <span
+          className={["zkm-choice-card__radio zkm-radio", checked && "zkm-radio--on"]
+            .filter(Boolean)
+            .join(" ")}
+          aria-hidden
+        />
         <span className="zkm-choice-card__text">
           <span className="zkm-choice-card__title-row">
             <span className="zkm-choice-card__label">{label}</span>

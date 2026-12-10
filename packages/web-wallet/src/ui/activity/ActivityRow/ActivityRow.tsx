@@ -4,7 +4,6 @@ import {
   ActivityListRow,
   GradientInitialAvatar,
   TileBadge,
-  avatarColors,
   type IconName,
   type StatusLabel,
   type TransactionRowAction,
@@ -322,8 +321,8 @@ function RequestRow({
         tag ? (
           <GradientInitialAvatar
             name={(item.contact ? contactDisplayName(item.contact) : tag).replace(/^@/, "")}
-            colors={avatarColors(tag)}
             size={40}
+            tone={item.contact ? "friend" : "other"}
           />
         ) : undefined
       }
@@ -348,8 +347,8 @@ function TxRow({ item, now }: { item: RowItem; now: number }) {
         row.contact ? (
           <GradientInitialAvatar
             name={row.contact.name}
-            colors={avatarColors(row.contact.id)}
             size={40}
+            tone={row.contact.addressKind === "ethereum-l1" ? "other" : "friend"}
           />
         ) : undefined
       }

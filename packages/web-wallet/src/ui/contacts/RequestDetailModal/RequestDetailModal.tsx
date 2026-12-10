@@ -6,7 +6,6 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
-  avatarColors,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
@@ -98,6 +97,7 @@ export function RequestCancelledModal() {
 export function RequestDetailModal({
   requestId,
   tag,
+  saved = true,
   initialStep = "detail",
   remind = "idle",
   onRemind,
@@ -105,6 +105,8 @@ export function RequestDetailModal({
 }: {
   requestId: string
   tag?: string
+  /** Whether the person is a saved contact, which colors their avatar. Default true. */
+  saved?: boolean
   initialStep?: "detail" | "confirm"
   remind?: RemindState
   /** Offers Remind beside Cancel on an open outgoing request. */
@@ -177,7 +179,7 @@ export function RequestDetailModal({
         avatar={
           <GradientInitialAvatar
             name={handle || copy.title}
-            colors={avatarColors(handle || copy.title)}
+            tone={saved ? "friend" : "other"}
             size={52}
           />
         }

@@ -11,11 +11,9 @@ nearest card when released, and the click that ends a drag does not press the ca
 row's box stays 87px tall.
 
 `PromoCard` takes a `title`, an optional 11px `body` and an `art` slot (such as a stack of network
-icons with a count), on one of three glowing fills: `gold` for the golden ticket (16px radius),
-`violet` for funding an app and `green` for bridging out (12px radius). The cards have no border.
-The fills keep their look in the light theme, and the text on them stays white. `onClick` makes the
-card a button with a 20px chevron at its right that lifts on hover and keyboard focus and shows a
-glow in its tone's color underneath (`zkm-glow zkm-glow--hover`, tinted by `--glow-color`); at rest,
-and on touch, there is no glow.
+icons with a count), on the theme's muted card fill (`--surface-card`) with a 16px radius and no
+border. Its title is `--text-primary` and its body `--text-secondary`, so both follow the theme.
+`onClick` makes the card a button with a 20px chevron at its right that takes the shared hover fill
+(`zkm-hover`).
 
 Use it for the Explore row on Portfolio. One-off announcements use `PromoBanner`.

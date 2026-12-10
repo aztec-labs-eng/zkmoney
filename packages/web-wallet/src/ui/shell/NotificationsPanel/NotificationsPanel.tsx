@@ -4,7 +4,6 @@ import {
   GradientInitialAvatar,
   NotificationRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
@@ -187,15 +186,7 @@ function EntryRow({
   return (
     <NotificationRow
       icon={ICON[entry.icon] ?? "bell"}
-      avatar={
-        share && (
-          <GradientInitialAvatar
-            name={share.contactTag}
-            colors={avatarColors(share.contactTag)}
-            size={36}
-          />
-        )
-      }
+      avatar={share && <GradientInitialAvatar name={share.contactTag} size={36} />}
       title={title}
       description={description}
       time={share ? undefined : rowTimestamp(entry.timestampMs, today)}

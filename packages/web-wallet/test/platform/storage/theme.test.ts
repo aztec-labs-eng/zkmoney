@@ -7,7 +7,7 @@ import {
   type Theme,
 } from "../../../src/platform/storage/theme"
 
-const BAR_COLOR: Record<Theme, string> = { dark: "#49087e", light: "#f4f3f9" }
+const BAR_COLOR: Record<Theme, string> = { dark: "#181818", light: "#fdfdfd" }
 
 describe("pageTheme", () => {
   afterEach(() => localStorage.clear())

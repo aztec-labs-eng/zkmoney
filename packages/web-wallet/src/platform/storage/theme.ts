@@ -11,7 +11,7 @@ const DEFAULT_THEME: Theme = "dark"
 export const THEME_KEY = "webwallet.theme"
 
 /** The theme-color meta per theme; index.html sets these too. */
-const BAR_COLOR: Record<Theme, string> = { dark: "#49087e", light: "#f4f3f9" }
+const BAR_COLOR: Record<Theme, string> = { dark: "#181818", light: "#fdfdfd" }
 
 export interface PageTheme {
   current: ReadonlyStore<Theme>

@@ -170,6 +170,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               title={payTitle}
               subtitle={paying ? note.trim() || null : fmt(copy.tag, { handle })}
               name={paying ? undefined : handle}
+              saved={!savesPayee}
               onClose={back}
               // A request that names an amount opens on review: there is no amount to go back to.
               onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}

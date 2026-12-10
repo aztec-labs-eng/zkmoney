@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, EmptyState, TextField, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, EmptyState, TextField } from "@obsidion/web-ds"
 import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
@@ -45,14 +45,14 @@ export function RequestContactPicker({
   const offerTyped =
     !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
 
-  const row = (tag: string, name?: string, key = tag) => {
+  const row = (tag: string, name?: string, key = tag, saved = false) => {
     const target = normalizeTag(tag) ?? tag
     return (
       <ContactRow
         key={key}
         tag={tag}
         name={name}
-        colors={avatarColors(tag)}
+        saved={saved}
         onOpen={() => navigate(`/contacts/${encodeURIComponent(target)}`)}
         openLabel={fmt(copy.openChat, { tag: `@${target}` })}
         trailing={
@@ -85,7 +85,14 @@ export function RequestContactPicker({
       )}
       {(people.length > 0 || offerTyped) && (
         <div className="ww-contacts__group">
-          {people.map((c) => row(c.tag, c.name, c.id))}
+          {people.map((c) =>
+            row(
+              c.tag,
+              c.name,
+              c.id,
+              contacts.some((saved) => saved.id === c.id),
+            ),
+          )}
           {offerTyped && row(typed)}
         </div>
       )}

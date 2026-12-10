@@ -14,7 +14,7 @@ export const UnviewedGold: Story = {
 }
 
 export const HomeTopBar: Story = {
-  args: { name: "@archie", unviewedRingColor: "#A000FF", showNotificationDot: true },
+  args: { name: "@archie", unviewedRingColor: "var(--accent-indigo)", showNotificationDot: true },
 }
 
 export const Viewed: Story = {

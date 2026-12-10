@@ -96,7 +96,7 @@
 }
 .ww-dsettings__switch input {
   margin-top: 5px;
-  accent-color: #ad33ff;
+  accent-color: var(--accent-indigo);
 }
 .ww-dsettings__actions {
   display: flex;

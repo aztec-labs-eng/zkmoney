@@ -113,7 +113,7 @@ export function ChooseNameSheet({
                 if (!verified) session.pastUser.setOpen(true)
               }}
             >
-              <span className="ww-choose-name__dot" />
+              <span className="ww-choose-name__dot zkm-radio" />
               <span>{copy.pastUser}</span>
               <b>{copy.free}</b>
             </button>
@@ -124,7 +124,7 @@ export function ChooseNameSheet({
               className="zkm-btn-reset ww-choose-name__route"
               onClick={() => setRoute("pay")}
             >
-              <span className="ww-choose-name__dot" />
+              <span className="ww-choose-name__dot zkm-radio" />
               <span>{copy.pay}</span>
               <b>{PAY_PRICE}</b>
             </button>

@@ -1,10 +1,10 @@
 import type { CSSProperties } from "react"
-import { avatarColors } from "../avatarPalette"
 
 export interface GradientInitialAvatarProps {
   name: string
-  /** Gradient pair; omit to derive deterministically from `name`. */
-  colors?: readonly [string, string]
+  /** "friend" (default): a saved zk.money contact, on indigo; "other": anyone not saved, or a
+   *  wallet, on grey. */
+  tone?: "friend" | "other"
   size?: number
   /** White "story" ring (current user). */
   ringed?: boolean
@@ -12,32 +12,31 @@ export interface GradientInitialAvatarProps {
   style?: CSSProperties
 }
 
-/** Gradient circle avatar with centered uppercase initial; optional white ring.
- *  One element: the gradient is clipped to the content box (padding = the ring
- *  inset) and the ring is an inset box-shadow on the same box, so they can
- *  never drift apart. */
+/** Circle avatar with centered uppercase initial, indigo for a friend and grey for anyone else;
+ *  optional white ring. One element: the fill is clipped to the content box (padding = the ring
+ *  inset) and the ring is an inset box-shadow on the same box, so they can never drift apart. */
 export function GradientInitialAvatar({
   name,
-  colors,
+  tone = "friend",
   size = 40,
   ringed = false,
   className,
   style,
 }: GradientInitialAvatarProps) {
-  const [from, to] = colors ?? avatarColors(name)
   const ringWidth = size * 0.039
   const ringInset = ringed ? Math.max(2, size * 0.05) : 0
   const fontSize = (size - ringInset * 2) * 0.42
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
     <div
-      className={["zkm-avatar", "zkm-avatar__disc", className].filter(Boolean).join(" ")}
+      className={["zkm-avatar", "zkm-avatar__disc", `zkm-avatar--${tone}`, className]
+        .filter(Boolean)
+        .join(" ")}
       style={{
         width: size,
         height: size,
         boxSizing: "border-box",
         padding: ringInset,
-        backgroundImage: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
         backgroundClip: "content-box",
         boxShadow: ringed ? `inset 0 0 0 ${ringWidth}px #fff` : undefined,
         fontSize,
@@ -57,7 +56,7 @@ export interface StoryRingAvatarProps {
   ringGap?: number
   /** Colored ring when true (default), white when false. */
   hasUnviewedStory?: boolean
-  /** Ring color when unviewed. Default gold; Home top bar uses #A000FF. */
+  /** Ring color when unviewed. Default `--accent-gold`. */
   unviewedRingColor?: string
   showNotificationDot?: boolean
   notificationDotColor?: string
@@ -73,7 +72,7 @@ export function StoryRingAvatar({
   ringWidth = 2,
   ringGap = 2,
   hasUnviewedStory = true,
-  unviewedRingColor = "#EED04E",
+  unviewedRingColor = "var(--accent-gold)",
   showNotificationDot = false,
   notificationDotColor = "#F1F332",
   className,
@@ -89,7 +88,7 @@ export function StoryRingAvatar({
         height: outer,
         boxSizing: "border-box",
         padding: ringWidth + ringGap,
-        background: "linear-gradient(135deg, #9907FF 0%, #2E6DFE 100%)",
+        background: "var(--gradient-brand)",
         backgroundClip: "content-box",
         boxShadow: `inset 0 0 0 ${ringWidth}px ${hasUnviewedStory ? unviewedRingColor : "#fff"}`,
         fontSize: size * 0.42,

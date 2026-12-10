@@ -59,6 +59,7 @@ export function IncomingRequestDetailModal({
       <Modal variant="bare" label={copy.label} className="ww-txd" step="request" onClose={onClose}>
         <PayModalChrome
           name={request.contactTag}
+          saved={!fromNonContact}
           onAvatar={openChat}
           avatarLabel={fmt(copy.openChat, { tag: request.contactTag })}
           title={copy.title}

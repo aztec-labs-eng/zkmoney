@@ -14,7 +14,6 @@ import {
   ListRow,
   RowChevron,
   SearchField,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../parts/PhoneIcon"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
@@ -208,7 +207,6 @@ export function TagSearchBar({
               tag={shownContactTag(c)}
               name={shownContactName(c)}
               isL1={c.addressKind === "ethereum-l1"}
-              colors={avatarColors(shownContactTag(c))}
               trailing={
                 phone ? (
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

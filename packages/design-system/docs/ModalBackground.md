@@ -7,4 +7,4 @@ corner. Every slide-in modal flow (new payment, send amount, contact picker) pai
 instead of the tab aurora, signalling "you're in a task".
 
 Fills its positioned parent (`position: relative` + `overflow: hidden`); modal content goes in
-`children`. Slightly lighter base than the `#070707` screen backgrounds.
+`children`. Slightly lighter base than the `--surface-dark` screen backgrounds.
