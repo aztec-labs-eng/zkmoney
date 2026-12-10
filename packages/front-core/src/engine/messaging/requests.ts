@@ -303,7 +303,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
  * id of any spelling meets the payment an installation read from the chain. An id the meta cannot
  * carry compares in lowercase.
  */
-const requestKey = (id: string) => metaRequestId(id) ?? id.toLowerCase()
+export const requestKey = (id: string) => metaRequestId(id) ?? id.toLowerCase()
 
 const lower = (value: string | undefined) => value?.toLowerCase()
 

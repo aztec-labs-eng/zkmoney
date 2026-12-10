@@ -94,7 +94,7 @@ import { deviceState, type Device, type DeviceState } from "../platform/storage/
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
-import { bindTestDatabase } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import {
   pastUserListing,
@@ -339,6 +339,8 @@ export function openPage(
       l1: browserL1Exits(config, wagmi, pace, () => engine),
     }),
     ...(demoNow && { now: demoNow }),
+    // A demo keeps its database in memory and moves no money, so its holds count as kept.
+    ...(demo.active() && { databaseBackend: { ...opfsBackend, durable: () => true } }),
   }
   const engine = openEnginePage(
     platform,

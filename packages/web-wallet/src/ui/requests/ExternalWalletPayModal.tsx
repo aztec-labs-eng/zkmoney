@@ -33,7 +33,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../parts/Modal"
-import { usdBalance, shortL1Addr, tokenFigure } from "../parts/format"
+import { rowTimestamp, usdBalance, shortL1Addr, tokenFigure } from "../parts/format"
 import { useCopy } from "../parts/hooks"
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
@@ -69,6 +69,7 @@ import {
   clearPayment,
   holdPayment,
   paymentHeld,
+  paymentOf,
 } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
@@ -93,6 +94,7 @@ export function ExternalWalletPayModal({
   onFeeChanged,
   onPaid,
   start,
+  standing = false,
 }: {
   packet: RequestInlinePacket
   result: AccountlessResolveResult
@@ -103,6 +105,8 @@ export function ExternalWalletPayModal({
   onPaid?: () => void
   /** Where the sheets open on their first showing. */
   start?: PayStart
+  /** The packet was built for a bare `/pay/<tag>`, so its request id is new on each load. */
+  standing?: boolean
 }) {
   const session = useSession()
   const depositTokens = useDepositTokens(session)
@@ -125,13 +129,20 @@ export function ExternalWalletPayModal({
   const bridge = acrossBridge(config)
   const bridgeIn = valueOf(page.bridgeInProvider) ?? undefined
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
+  // It is held under the request, since a reload may resolve another address for it.
   const { database, device, bridgeIns } = useSession()
-  const deviceHeld = useStore(device, (state) => paymentHeld(state, config.network, payee))
+  const payment = paymentOf(packet, standing)
+  const now = useStore(page.wallClock)
+  const deviceHold = useStore(device, (state) =>
+    paymentHeld(state, config.network, payment, payee, now),
+  )
+  // A hold this browser cannot keep past a reload holds nothing, so no wallet is offered.
+  const kept = database.durable()
   // A bridge payment holds from its saved record: the tab may close before its hash comes back.
   const bridgeHeld = useStore(bridgeIns.list, ({ records }) => bridgePaymentHold(records, payee))
   // The bridge payment the payer chose to pay again over.
   const [payingAgain, setPayingAgain] = useState<string>()
-  const held = deviceHeld || (bridgeHeld !== undefined && bridgeHeld !== payingAgain)
+  const held = !!deviceHold || (bridgeHeld !== undefined && bridgeHeld !== payingAgain)
   const [infoOpen, setInfoOpen] = useState(false)
 
   const listed = depositTokens?.offered.find(
@@ -187,7 +198,6 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const now = useStore(page.wallClock)
   const eligibility = targetEligibility(capacity, required, now)
   const capacityView = fundingCapacityView({
     eligibility,
@@ -210,8 +220,9 @@ export function ExternalWalletPayModal({
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
-  const flow = useScreenFlow({ over: !!over, canFund, connected: !!l1.account }, (latest) =>
-    openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
+  const flow = useScreenFlow(
+    { over: !!over || !kept, canFund, connected: !!l1.account },
+    (latest) => openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
   )
   const pay = useStore(flow.state)
   const { opening, sent } = pay
@@ -292,13 +303,18 @@ export function ExternalWalletPayModal({
   ) : unresolved ? (
     <div className="ww-deposit__stealth" data-testid="request-unresolved">
       <p className="ww-limit-reason" role="status">
-        {payCopy.unresolved}
+        {deviceHold?.sent
+          ? fmt(payCopy.unresolvedSent, {
+              amount: tokenFigure(formatUnits(BigInt(deviceHold.sent), decimals), token.symbol),
+              when: rowTimestamp(deviceHold.at, now),
+            })
+          : payCopy.unresolved}
       </p>
       <PrimaryGradientButton
         title={payCopy.payAgain}
         buttonStyle="secondary"
         onClick={() => {
-          void bestEffort("unknown", clearPayment(database, config.network, payee))
+          void bestEffort("unknown", clearPayment(database, config.network, [payment, payee]))
           setPayingAgain(bridgeHeld)
           flow.dispatch({ type: "again" })
         }}
@@ -405,6 +421,7 @@ export function ExternalWalletPayModal({
   const paySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
     const fixedAmounts = payFixedAmounts(packet, result)
     const onOrigin = (next: DepositOrigin) => flow.origin(onL1(next))
+    if (!kept && pay.sheet !== "address") return undefined
     if (pay.sheet === "fund")
       return {
         key: "fund",
@@ -425,11 +442,20 @@ export function ExternalWalletPayModal({
             onSent={() => flow.dispatch({ type: "sent" })}
             onSendFailed={() => flow.dispatch({ type: "sendFailed" })}
             onSendUnresolved={() => flow.dispatch({ type: "sendUnresolved" })}
-            onApproving={(submission) =>
-              holdPayment(database, config.network, payee, submission, page.now())
+            onApproving={(submission, sent) =>
+              holdPayment(
+                database,
+                config.network,
+                payment,
+                { submission, sent: sent.toString() },
+                page.now(),
+              )
             }
             onNotApproved={(submission) =>
-              void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
+              void bestEffort(
+                "unknown",
+                clearPayment(database, config.network, [payment], submission),
+              )
             }
             onFeeChanged={onFeeChanged}
             onConfirmed={onPaid}
@@ -459,7 +485,13 @@ export function ExternalWalletPayModal({
               // Kept until the payer chooses to pay again: the bridge may still be filling.
               void bestEffort(
                 "unknown",
-                holdPayment(database, config.network, payee, originTxHash, page.now()),
+                holdPayment(
+                  database,
+                  config.network,
+                  payment,
+                  { submission: originTxHash },
+                  page.now(),
+                ),
               )
               flow.dispatch({ type: "sent" })
             }}
@@ -507,10 +539,10 @@ export function ExternalWalletPayModal({
         labels={{
           from: payCopy.payFrom,
           address: payCopy.paymentAddress,
-          walletBlocked: over ? OVER_LIMIT_COPY[over] : undefined,
+          walletBlocked: over ? OVER_LIMIT_COPY[over] : kept ? undefined : payCopy.notKept,
         }}
-        fundReady={!over}
-        bridgeReady={!over}
+        fundReady={!over && kept}
+        bridgeReady={!over && kept}
         addressReady
         status={status}
         onAddress={() => flow.dispatch({ type: "open", sheet: "address" })}

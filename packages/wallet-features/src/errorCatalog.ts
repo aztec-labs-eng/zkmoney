@@ -312,6 +312,7 @@ export const errorCatalog = {
   "deposit.broadcastDropped": { ...failure, words: copy["deposit.broadcastDropped"] },
   "deposit.sendHeld": { ...failure, words: copy["deposit.sendHeld"] },
   "deposit.holdUnsaved": { ...failure, words: copy["deposit.holdUnsaved"] },
+  "deposit.holdNotDurable": { ...notice, words: copy["deposit.holdNotDurable"] },
   "deposit.broadcastFailed": { ...failure, words: copy["deposit.broadcastFailed"] },
   "deposit.claimUnfinished": failure,
   "deposit.addressRetired": { ...failure, words: copy["deposit.addressRetired"] },

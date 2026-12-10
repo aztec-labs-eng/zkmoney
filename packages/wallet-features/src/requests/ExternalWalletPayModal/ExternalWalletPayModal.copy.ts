@@ -23,8 +23,15 @@ export default {
   feeIncluded: "Includes a {fee} deposit fee",
   expired: "This link has expired. Ask @{tag} for a new one.",
   sent: "Payment sent. @{tag} receives it once Ethereum confirms it.",
+  // Proposed copy, pending review.
   unresolved:
-    "A payment to this address may already be on its way. Check your wallet's activity before you pay again.",
+    "A payment from this browser may already be on its way. Check your wallet's activity before you pay again.",
+  // Proposed copy, pending review.
+  unresolvedSent:
+    "Your payment of {amount} from this browser ({when}) may already be on its way. Check your wallet's activity before you pay again.",
+  // Proposed copy, pending review.
+  notKept:
+    "Off in this browser: it can't save a payment's progress, as in a private window. Open this page in a normal window, or use the payment address.",
   back: "Back",
   close: "Close",
   show: "Show",

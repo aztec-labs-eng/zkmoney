@@ -597,6 +597,11 @@ describe("DepositFromWalletModal shared capacity", () => {
       "deposit.sendHeld",
       "Another deposit from your browser wallet may still be sent.",
     ],
+    [
+      "would not outlive the page",
+      "deposit.holdNotDurable",
+      "Money not sent. This browser can't save a send's progress, as in a private window. Open zk.money in a normal window to send from a wallet.",
+    ],
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",
     async (_case, code, note) => {
@@ -610,7 +615,7 @@ describe("DepositFromWalletModal shared capacity", () => {
       checkedDeposit("0.5", true)
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       expect(onApproving).toHaveBeenCalledOnce()
-      expect(onApproving).toHaveBeenCalledWith("submission-1")
+      expect(onApproving).toHaveBeenCalledWith("submission-1", parseUnits("2.5", 18))
       expect(transfer).not.toHaveBeenCalled()
       expect(reason()).toBe(note)
     },

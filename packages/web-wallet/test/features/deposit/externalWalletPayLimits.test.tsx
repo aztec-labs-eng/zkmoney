@@ -10,6 +10,9 @@ import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 import { closeTestSession, pageRoot, openedTestSession } from "../../support/page"
+import { sandboxProfile } from "../../fixtures/sandboxProfile"
+import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
+import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -168,10 +171,16 @@ const toAddress = async () => {
 }
 const connectWallet = () => buttonNamed("Connect wallet")
 
-const mount = async (p: RequestInlinePacket, r = result(p)) => {
+const mount = async (p: RequestInlinePacket, r = result(p), standing = false) => {
   await act(async () => {
     root.render(
-      <ExternalWalletPayModal packet={p} result={r} onClose={() => {}} onFeeChanged={() => {}} />,
+      <ExternalWalletPayModal
+        packet={p}
+        result={r}
+        standing={standing}
+        onClose={() => {}}
+        onFeeChanged={() => {}}
+      />,
     )
   })
   await settle()
@@ -266,6 +275,85 @@ describe("ExternalWalletPayModal limits", () => {
 
   describe("pay with wallet", () => {
     const sendOpen = () => document.querySelector("[data-testid='wallet-send']")
+    const unresolved = () => document.querySelector("[data-testid='request-unresolved']")
+    /** The wallet database outlives the page, so a hold saved before the prompt survives a reload. */
+    const reopenStore = async (persistent: boolean) => {
+      await closeWalletStore()
+      await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent })
+    }
+    beforeEach(() => reopenStore(true))
+    /** Approves a send of `sent` from the wallet sheet the method step opens, then leaves. */
+    const approve = async (p: RequestInlinePacket, sent: string, standing = false) => {
+      l1.account = `0x${"ee".repeat(20)}`
+      await mount(p, result(p), standing)
+      await toMethod()
+      await click(connectWallet()!)
+      await act(async () => walletSend.props!.onApproving("browser:1", parseUnits(sent, 18)))
+      await act(async () => root.render(<></>))
+    }
+    /** The page after a reload resolved another address: the first one reads paid. */
+    const OTHER = `0x${"bb".repeat(20)}`
+    const moved = (p: RequestInlinePacket) => ({ ...result(p, "active"), sipaAddress: OTHER })
+
+    it("warns on a reopened link that resolved another address once the first payment landed", async () => {
+      await approve(packet("100"), "100.25")
+      await mount(packet("100"), moved(packet("100")))
+      expect(unresolved()?.textContent).toContain("Your payment of 100.25")
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
+      await click(buttonNamed("Pay again")!)
+      expect(unresolved()).toBeNull()
+      await toMethod()
+      expect(connectWallet()?.disabled).toBe(false)
+    })
+
+    it("warns on a reopened link whose address anyone else paid while this payment is on its way", async () => {
+      await approve(packet("100"), "100.25")
+      // A transfer from anyone to the link's address makes every later load resolve another one.
+      await mount(packet("100"), moved(packet("100")))
+      expect(unresolved()).not.toBeNull()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
+    })
+
+    it("warns on a reopened link whatever spelling of its request id the link carries", async () => {
+      await approve({ ...packet("100"), requestId: "0xA" }, "100.25")
+      await mount({ ...packet("100"), requestId: `0x${"0".repeat(63)}a` }, moved(packet("100")))
+      expect(unresolved()).not.toBeNull()
+    })
+
+    it("warns on a reopened /pay/<tag> page, whose request id is new on each load", async () => {
+      const standing = (id: string) => ({ ...packet("0", false), requestId: id })
+      await approve(standing(`0x00${"01".repeat(31)}`), "10", true)
+      await mount(standing(`0x00${"02".repeat(31)}`), moved(standing("0x02")), true)
+      expect(unresolved()?.textContent).toContain("Your payment of 10")
+      // Another payee's page is not held.
+      await act(async () => root.render(<></>))
+      await mount({ ...standing("0x03"), requesterTag: "bob" }, moved(standing("0x03")), true)
+      expect(unresolved()).toBeNull()
+    })
+
+    it("does not hold another request link from the same payee", async () => {
+      await approve(packet("100"), "100.25")
+      await mount({ ...packet("100"), requestId: `0x${"0b".repeat(32)}` })
+      expect(unresolved()).toBeNull()
+    })
+
+    it("offers no wallet where the database does not outlive the page, and says why", async () => {
+      await reopenStore(false)
+      l1.account = `0x${"ee".repeat(20)}`
+      await render(packet("100"), undefined, "method")
+      const wallet = document.querySelector<HTMLButtonElement>(
+        "[data-testid='deposit-method-wallet']",
+      )!
+      expect(wallet.disabled).toBe(true)
+      expect(wallet.textContent).toContain(payCopy.notKept)
+      await click(wallet)
+      expect(walletSend.props).toBeUndefined()
+      // The payment address stays available.
+      expect(
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-method-address']")!
+          .disabled,
+      ).toBe(false)
+    })
 
     it("sends a fixed request from the connected wallet to the payee's address", async () => {
       l1.account = `0x${"ee".repeat(20)}`
@@ -278,7 +366,7 @@ describe("ExternalWalletPayModal limits", () => {
         fee: "0.25",
       })
       // The modal saves the hold before the wallet's prompt, then reports the send.
-      await act(async () => walletSend.props!.onApproving("browser:1"))
+      await act(async () => walletSend.props!.onApproving("browser:1", parseUnits("100.25", 18)))
       await act(async () =>
         walletSend.props!.onSent({
           address: SIPA,
