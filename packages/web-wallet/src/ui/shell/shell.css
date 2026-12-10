@@ -2781,10 +2781,10 @@ dialog.ww-modal-overlay[data-closing] {
 /* A group whose rows a hairline divides, as the ways to pay on Split a bill and Other ways to pay. */
 .ww-contacts__group.ww-lined-list {
   gap: 0;
-  padding: 4px 12px;
+  padding: 0 12px;
 }
 .ww-contacts__group.ww-lined-list > * {
-  padding: 10px 0;
+  padding: 12px 0;
 }
 .ww-contacts__group.ww-lined-list > * + * {
   border-top: 1px solid var(--border-hairline);

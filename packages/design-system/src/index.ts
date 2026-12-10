@@ -174,6 +174,7 @@ export {
   type PrivacyRatingProps,
 } from "./components/PrivacyRating"
 export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export { LogoTile, type LogoTileProps } from "./components/LogoTile"
 export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
 export {
   ProfileHeader,

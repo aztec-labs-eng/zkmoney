@@ -4167,3 +4167,16 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* LogoTile: an app's square tile, its logo or its initial. */
+.zkm-logo-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-8);
+  object-fit: cover;
+  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1;
+}

@@ -7,6 +7,7 @@ import {
   GradientInitialAvatar,
   SecondaryPage,
   IconCircle,
+  LogoTile,
   PrimaryGradientButton,
   SettingsRow,
   StepButton,
@@ -44,6 +45,7 @@ import { useSession } from "../../../session/session"
 import { useBack, useCountryName } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
+import { payWayLogo } from "../../payDetails/payAppLogos"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import styles from "./SplitFormScreen.module.css"
 
@@ -139,7 +141,7 @@ export function SplitFormScreen() {
                   method.kind === "bank" ? (
                     <IconCircle name="bank" size={32} glyphSize={16} square />
                   ) : (
-                    <GradientInitialAvatar name={payWayName(method)} size={32} />
+                    <LogoTile name={payWayName(method)} src={payWayLogo(method)} />
                   )
                 }
                 label={payWayTitle(method, countryName)}
@@ -155,7 +157,7 @@ export function SplitFormScreen() {
               />
             ))}
             <SettingsRow
-              leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+              leading={<StepButton icon="plus" size="sm" />}
               label={copy.addWays}
               labelSize={15}
               onClick={flow.editWays}

@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react"
 import {
   EmptyState,
-  GradientInitialAvatar,
   IconCircle,
+  LogoTile,
+  StepButton,
   PrimaryGradientButton,
   SettingsRow,
   TextLink,
@@ -29,6 +30,7 @@ import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEdit
 import { useSession } from "../../../session/session"
 import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
+import { payWayLogo } from "../payAppLogos"
 import styles from "./PayWaysEditor.module.css"
 
 interface Editing {
@@ -160,7 +162,7 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
                   method.kind === "bank" ? (
                     <IconCircle name="bank" size={32} glyphSize={16} square />
                   ) : (
-                    <GradientInitialAvatar name={payWayName(method)} size={32} />
+                    <LogoTile name={payWayName(method)} src={payWayLogo(method)} />
                   )
                 }
                 label={payWayTitle(method, countryName)}
@@ -179,12 +181,12 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
       )}
       <div className="ww-contacts__group ww-lined-list">
         <SettingsRow
-          leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+          leading={<StepButton icon="plus" size="sm" />}
           label={copy.addBank}
           onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
         />
         <SettingsRow
-          leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+          leading={<StepButton icon="plus" size="sm" />}
           label={copy.addApp}
           onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
         />
