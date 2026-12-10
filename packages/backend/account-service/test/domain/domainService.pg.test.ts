@@ -496,7 +496,9 @@ describe("DomainService — signed registration terms", () => {
     })
     expect(out?.signature).toBe(SIG)
     expect(out?.terms).toBeUndefined()
-    expect(logs).toMatch(/^\[domain\] terms issuance failed, continuing without terms: \S/)
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed, continuing without terms: [^]*compute units per second/,
+    )
     expect(logs).not.toContain(PROVIDER_KEY)
   })
 })
@@ -564,16 +566,16 @@ describe("DomainService — drawn names", () => {
       grantKind: "drawn",
       getOrCreateTerms: () => Promise.reject(failure),
     })
-    let refusal: unknown
-    const logs = await consoleOutput(async () => {
-      refusal = await signDrawn(service).catch((err: unknown) => err)
-    })
-    expect(refusal).toMatchObject({
-      status: 503,
-      message: "registration terms unavailable",
-      options: { retryAfterSec: 15 },
-    })
-    expect(logs).toMatch(/^\[domain\] terms issuance failed for a drawn name: \S/)
+    const logs = await consoleOutput(() =>
+      expect(signDrawn(service)).rejects.toMatchObject({
+        status: 503,
+        message: "registration terms unavailable",
+        options: { retryAfterSec: 15 },
+      }),
+    )
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed for a drawn name: [^]*compute units per second/,
+    )
     expect(logs).not.toContain(PROVIDER_KEY)
   })
 

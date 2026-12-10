@@ -103,6 +103,6 @@ it("answers 500 with no provider key in the logs when the invitee's registry rea
     }),
   )
   expect(attributed).toEqual({ status: 500, json: { error: "internal error" } })
-  expect(logs).toMatch(/^\[domain\/invite\/attribute\] error: \S/m)
+  expect(logs).toMatch(/^\[domain\/invite\/attribute\] error: [^]*compute units per second/m)
   expect(logs).not.toContain(PROVIDER_KEY)
 })

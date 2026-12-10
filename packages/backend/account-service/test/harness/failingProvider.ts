@@ -11,7 +11,8 @@ export const PROVIDER_KEY = "TEST-ONLY-PROVIDER-KEY-1965"
 
 /**
  * The error `read` throws through an L1 client whose keyed provider URL rate-limits every request.
- * viem quotes that URL in the error's message and in each error of its cause chain.
+ * viem quotes that URL in the error's message and in each error of its cause chain; a failure that
+ * did not would let every no-key assertion pass on its own.
  */
 export async function failedProviderRead(
   read: (client: PublicClient) => Promise<unknown>,
@@ -31,6 +32,7 @@ export async function failedProviderRead(
     )
   })
   if (!(failure instanceof Error)) throw new Error("the failing provider answered the read")
+  if (!failure.message.includes(PROVIDER_KEY)) throw new Error("the read's error omits the key")
   return failure
 }
 

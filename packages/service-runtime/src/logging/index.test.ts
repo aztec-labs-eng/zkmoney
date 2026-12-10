@@ -62,6 +62,22 @@ describe("logging confidentiality", () => {
     expect(detail).not.toContain("abc123")
   })
 
+  it.each([
+    ["its path", "https://rpc.example/v2/KEY", "<pre>Cannot POST /v2/KEY</pre>"],
+    ["its JSON-escaped path", "https://rpc.example/v2/KEY", '{"path":"\\/v2\\/KEY"}'],
+    ["its bare key", "https://rpc.example/v2/KEY", "unknown API key KEY"],
+    ["its query", "https://rpc.example/?apikey=KEY", "rejected ?apikey=KEY"],
+  ])("removes %s when a request error's body echoes it without the scheme", (_label, url, body) => {
+    const key = "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY"
+    const request = Object.assign(new Error("HTTP request failed."), {
+      url: url.replace("KEY", key),
+    })
+    const error = new Error(`HTTP request failed.\nDetails: ${body.replaceAll("KEY", key)}`, {
+      cause: request,
+    })
+    expect(safeErrorDetail(error)).not.toContain(key)
+  })
+
   it("removes a bare hex secret echoed by a parse error", () => {
     const secret = "9f3c1d7a2b8e4f6015c93a7d2e8b4f61a0d5c8e37b92f4a61d8c05e7b3a9f42c"
     const detail = safeErrorDetail(new Error(`Tried to create a Fr from an invalid string: ${secret}`))
