@@ -276,16 +276,21 @@ describe("ExternalWalletPayModal limits", () => {
   describe("pay with wallet", () => {
     const sendOpen = () => document.querySelector("[data-testid='wallet-send']")
     const unresolved = () => document.querySelector("[data-testid='request-unresolved']")
-    /** The wallet database outlives the page, so a hold saved before the prompt survives a reload. */
+    /** Reopens the wallet database; a persistent one outlives the page, as OPFS does. */
     const reopenStore = async (persistent: boolean) => {
       await closeWalletStore()
       await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent })
     }
     beforeEach(() => reopenStore(true))
     /** Approves a send of `sent` from the wallet sheet the method step opens, then leaves. */
-    const approve = async (p: RequestInlinePacket, sent: string, standing = false) => {
+    const approve = async (
+      p: RequestInlinePacket,
+      sent: string,
+      standing = false,
+      r = result(p),
+    ) => {
       l1.account = `0x${"ee".repeat(20)}`
-      await mount(p, result(p), standing)
+      await mount(p, r, standing)
       await toMethod()
       await click(connectWallet()!)
       await act(async () => walletSend.props!.onApproving("browser:1", parseUnits(sent, 18)))
@@ -298,7 +303,7 @@ describe("ExternalWalletPayModal limits", () => {
     it("warns on a reopened link that resolved another address once the first payment landed", async () => {
       await approve(packet("100"), "100.25")
       await mount(packet("100"), moved(packet("100")))
-      expect(unresolved()?.textContent).toContain("Your payment of 100.25")
+      expect(unresolved()?.textContent).toContain("You started a payment of 100.25")
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       await click(buttonNamed("Pay again")!)
       expect(unresolved()).toBeNull()
@@ -307,9 +312,9 @@ describe("ExternalWalletPayModal limits", () => {
     })
 
     it("warns on a reopened link whose address anyone else paid while this payment is on its way", async () => {
-      await approve(packet("100"), "100.25")
-      // A transfer from anyone to the link's address makes every later load resolve another one.
-      await mount(packet("100"), moved(packet("100")))
+      // A transfer from anyone to the link's address makes every load resolve another one.
+      await approve(packet("100"), "100.25", false, moved(packet("100")))
+      await mount(packet("100"), { ...moved(packet("100")), sipaAddress: `0x${"cc".repeat(20)}` })
       expect(unresolved()).not.toBeNull()
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
     })
@@ -324,7 +329,7 @@ describe("ExternalWalletPayModal limits", () => {
       const standing = (id: string) => ({ ...packet("0", false), requestId: id })
       await approve(standing(`0x00${"01".repeat(31)}`), "10", true)
       await mount(standing(`0x00${"02".repeat(31)}`), moved(standing("0x02")), true)
-      expect(unresolved()?.textContent).toContain("Your payment of 10")
+      expect(unresolved()?.textContent).toContain("You started a payment of 10")
       // Another payee's page is not held.
       await act(async () => root.render(<></>))
       await mount({ ...standing("0x03"), requesterTag: "bob" }, moved(standing("0x03")), true)
@@ -345,7 +350,9 @@ describe("ExternalWalletPayModal limits", () => {
         "[data-testid='deposit-method-wallet']",
       )!
       expect(wallet.disabled).toBe(true)
-      expect(wallet.textContent).toContain(payCopy.notKept)
+      expect(document.querySelector("[data-testid='deposit-method-wallet-off']")?.textContent).toBe(
+        payCopy.notKept,
+      )
       await click(wallet)
       expect(walletSend.props).toBeUndefined()
       // The payment address stays available.

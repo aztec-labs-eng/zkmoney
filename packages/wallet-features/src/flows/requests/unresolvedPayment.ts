@@ -26,7 +26,10 @@ export interface PaymentHold {
   sent?: string
 }
 
-/** Request payments held, by `<network>:<payment>`: each may still be on its way. */
+/**
+ * Request payments held, by `<network>:<payment>`, and by `<network>:<payee address>` where an
+ * older build saved them: each may still be on its way.
+ */
 export type UnresolvedPayments = ReadonlyMap<string, PaymentHold>
 
 /** What a hold is kept under: the link's request, or the tag of a bare `/pay/<tag>` page. */
@@ -39,20 +42,20 @@ const entry = (network: string, payment: string) => `${network}:${payment.toLowe
 
 /** A `/pay/<tag>` hold past its lifetime holds nothing. */
 const lapsed = (key: string, hold: PaymentHold, now: number) =>
-  key.slice(key.indexOf(":") + 1).startsWith("tag:") && now - hold.at >= PAY_PAGE_HOLD_MS
+  key.includes(":tag:") && now - hold.at >= PAY_PAGE_HOLD_MS
 
 /**
  * The hold on `payment` at `now`, if any. Older builds kept a hold under the payee's address, so
- * one there holds too.
+ * one under any of `payees`, the addresses the request was paid at, holds too.
  */
 export function paymentHeld(
   state: { unresolvedPayments: UnresolvedPayments },
   network: string,
   payment: string,
-  payee: Address,
+  payees: readonly Address[],
   now: number,
 ): PaymentHold | undefined {
-  for (const key of [entry(network, payment), entry(network, payee)]) {
+  for (const key of [payment, ...payees].map((p) => entry(network, p))) {
     const hold = state.unresolvedPayments.get(key)
     if (hold && !lapsed(key, hold, now)) return hold
   }

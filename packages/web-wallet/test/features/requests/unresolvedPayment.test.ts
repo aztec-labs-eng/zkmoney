@@ -31,7 +31,7 @@ const held = (
   payment: string,
   payee: Address = A,
   now = NOW,
-) => paymentHeld(device.get(), "mainnet", payment, payee, now) !== undefined
+) => paymentHeld(device.get(), "mainnet", payment, [payee], now) !== undefined
 
 describe("unresolved request payments", () => {
   beforeEach(() => localStorage.clear())
@@ -39,13 +39,13 @@ describe("unresolved request payments", () => {
   it("holds a request in the page's device state until the payer clears it", async () => {
     const { db, device } = await page()
     await holdPayment(db, "mainnet", LINK, { submission: "s1", sent: "100250000" }, NOW)
-    expect(paymentHeld(device.get(), "mainnet", LINK, A, NOW)).toEqual({
+    expect(paymentHeld(device.get(), "mainnet", LINK, [A], NOW)).toEqual({
       at: NOW,
       submission: "s1",
       sent: "100250000",
     })
     expect(held(device, paymentOf({ requestId: "0x0b", requesterTag: "alice" }, false))).toBe(false)
-    expect(paymentHeld(device.get(), "testnet", LINK, A, NOW)).toBeUndefined()
+    expect(paymentHeld(device.get(), "testnet", LINK, [A], NOW)).toBeUndefined()
     await clearPayment(db, "mainnet", [LINK])
     expect(held(device, LINK)).toBe(false)
   })
@@ -73,7 +73,7 @@ describe("unresolved request payments", () => {
     // A lapsed hold refuses nothing, and the next save drops it.
     const later = NOW + PAY_PAGE_HOLD_MS
     await holdPayment(db, "mainnet", PAGE("0x03"), { submission: "s2" }, later)
-    expect(paymentHeld(device.get(), "mainnet", PAGE("0x03"), B, later)?.submission).toBe("s2")
+    expect(paymentHeld(device.get(), "mainnet", PAGE("0x03"), [B], later)?.submission).toBe("s2")
   })
 
   it("keeps a request link's hold past a day", async () => {
@@ -87,7 +87,9 @@ describe("unresolved request payments", () => {
     const { db, device } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, saved]]))
     expect(held(device, LINK, A)).toBe(true)
     expect(held(device, LINK, B)).toBe(false)
-    await clearPayment(db, "mainnet", [LINK, A])
+    // The reload resolved B, but the link still carries the address A that was paid.
+    expect(paymentHeld(device.get(), "mainnet", LINK, [B, A], NOW)).toBeDefined()
+    await clearPayment(db, "mainnet", [LINK, B, A])
     expect(held(device, LINK, A)).toBe(false)
   })
 

@@ -57,8 +57,8 @@ export interface Database extends Reads {
   /** Hears each committed transaction's writes under this prefix, all in one store `batch`. */
   onCommit(listener: (ops: readonly Op[]) => void): () => void
   /**
-   * Whether a commit outlives the page. A write that gates an irreversible step is not saved for
-   * it while this is false: a reload loses it.
+   * Whether a commit outlives the page. While it is false, a write that gates an irreversible step
+   * refuses: a reload would lose it.
    */
   durable(): boolean
 }

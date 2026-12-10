@@ -220,6 +220,7 @@ export function DepositFlow({
   const offered = coinsOn(network.chainId)
   const coin = offered.find((c) => c.symbol === symbol && !c.comingSoon) ?? offered[0]!
   const onL1 = network.chainId === l1ChainId
+  const walletOff = onL1 ? !fundReady : !bridgeReady
   const firstNetwork = firstDepositNetwork({
     intent,
     networks,
@@ -421,16 +422,20 @@ export function DepositFlow({
               {
                 icon: <Icon name="wallet" size={20} />,
                 title: copy.method.wallet,
-                detail:
-                  (onL1 ? !fundReady : !bridgeReady) && labels?.walletBlocked
-                    ? labels.walletBlocked
-                    : fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
-                        network: network.name,
-                      }),
+                detail: fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
+                  network: network.name,
+                }),
                 onClick: () => toWallet(),
                 testId: "deposit-method-wallet",
               },
-              onL1 ? !fundReady : !bridgeReady,
+              walletOff,
+            )}
+            {walletOff && labels?.walletBlocked && (
+              // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
+              <p className={flowStyles.note} role="status" data-testid="deposit-method-wallet-off">
+                <Icon name="information-line" size={12} color="var(--text-secondary)" />
+                <span>{labels.walletBlocked}</span>
+              </p>
             )}
             {row(
               {

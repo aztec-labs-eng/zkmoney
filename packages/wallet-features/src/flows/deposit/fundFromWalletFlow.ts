@@ -151,8 +151,8 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     let submitted = false
     let approving: string | undefined
     let request: WalletPromptToken | undefined
-    const sent = parseUnits(transfer.charged, token.decimals)
     try {
+      const sent = parseUnits(transfer.charged, token.decimals)
       request = prompt.begin()
       const funded = await deps.fundDeposit({
         target: deposit,

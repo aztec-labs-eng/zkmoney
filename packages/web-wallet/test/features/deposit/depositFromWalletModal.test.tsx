@@ -600,7 +600,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     [
       "would not outlive the page",
       "deposit.holdNotDurable",
-      "Money not sent. This browser can't save a send's progress, as in a private window. Open zk.money in a normal window to send from a wallet.",
+      "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
     ],
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",

@@ -224,7 +224,7 @@ export function payMock(
           page.database,
           config.network,
           payment,
-          { submission: "mock" },
+          { submission: "mock", sent: (REQUESTED + FEE).toString() },
           page.now(),
         )
       const status = def.bridge?.status
