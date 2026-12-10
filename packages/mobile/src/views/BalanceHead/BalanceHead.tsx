@@ -26,8 +26,6 @@ export interface BalancePage {
   spoken: string
   /** Absent until it is read: the figure draws as a skeleton. */
   figure?: Figure
-  /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
-  guest?: boolean
   /** A line under the figure, such as the money on its way to Savings. */
   note?: ReactNode
 }
@@ -68,7 +66,7 @@ export function BalanceHead({ hidden, onHide, pager, children }: Props) {
 }
 
 function Head({
-  page: { label, spoken, figure, guest, note },
+  page: { label, spoken, figure, note },
   hidden,
   onHide,
 }: {
@@ -77,11 +75,7 @@ function Head({
   onHide(hidden: boolean): void
 }) {
   const { color } = usePalette()
-  const text = figure
-    ? dollars(figure.atomic, figure.decimals)
-    : guest
-    ? dollars("0", 0)
-    : undefined
+  const text = figure && dollars(figure.atomic, figure.decimals)
   const parts = text && splitCents(text)
   const incomplete = !!figure && !figure.complete
   return (
@@ -135,11 +129,6 @@ function Head({
           </CrossFade>
         )}
       </View>
-      {guest && (
-        <Text variant="caption" tone="secondary" align="center">
-          {copy.start}
-        </Text>
-      )}
       {note}
     </View>
   )
