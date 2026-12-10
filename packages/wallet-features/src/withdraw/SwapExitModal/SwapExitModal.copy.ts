@@ -37,6 +37,14 @@ export default {
     bridge:
       "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
   },
+  /** The desktop helper page picks its account after the calldata is built, so the release tips the recipient. */
+  desktopReleaseRun: {
+    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient too. If a relayer releases it first, your transaction fails.",
+    bridge:
+      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient's address on Ethereum. If a relayer releases it first, your transaction fails.",
+  },
+  releaseUnchecked:
+    "The wallet couldn't check whether this release can complete. You can still send it, but if it can't, the transaction fails and you lose the gas.",
   releaseRecoverInstead:
     "Or send the DAI to an Ethereum address instead of releasing the withdrawal.",
   savings: "Savings",

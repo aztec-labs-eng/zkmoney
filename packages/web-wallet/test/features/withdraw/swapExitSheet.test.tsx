@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
   runMove: vi.fn(),
+  release: "runs" as "checking" | "runs" | "reverts" | "unknown",
 }))
 
 vi.mock("../../../src/session/useL1Wallet", () => ({
@@ -48,6 +49,10 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
+}))
+vi.mock("../../../../wallet-features/src/flows/withdraw/useExecutorRelease", () => ({
+  useExecutorRelease: (_session: unknown, rec: WithdrawalRecord | undefined) =>
+    rec ? h.release : undefined,
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -119,6 +124,28 @@ const record = {
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 
+/** An ETH withdrawal on the multi-step executor whose release no relayer sent. */
+const executorRecord = {
+  localId: "wdraw_2",
+  recipient: RECIPIENT,
+  recipientProvenance: "saved-recipient",
+  amount: "210",
+  tokenSymbol: "DAI",
+  phase: "finalizing_l1",
+  startTime: Date.now() - 6 * 60_000,
+  phaseEnteredAt: Date.now() - 6 * 60_000,
+  l2TxHash: `0x${"0b".repeat(32)}`,
+  relayerTip: "0",
+  swapOutput: "ETH",
+  swapRelayerTip: "5000000000000000000",
+  executorSwap: {
+    executor: `0x${"ec".repeat(20)}`,
+    nonce: `0x${"78".repeat(32)}`,
+    minOut: "1",
+    wethAdapter: `0x${"4e".repeat(20)}`,
+  },
+} as WithdrawalRecord
+
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
@@ -184,6 +211,7 @@ describe("SwapExitModal", () => {
     container.remove()
     closeTestSession()
     vi.clearAllMocks()
+    h.release = "runs"
   })
 
   describe("a stuck swap", () => {
@@ -390,6 +418,26 @@ describe("SwapExitModal", () => {
       await act(async () => button(/^Recover DAI to/)!.click())
       expect(testErrors().report).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
+    })
+  })
+
+  describe("a late withdrawal on the multi-step executor", () => {
+    it.each([
+      ["unknown", true],
+      ["runs", false],
+    ] as const)("with a %s release check, warns it is unchecked: %s", async (check, warns) => {
+      h.release = check
+      await render("stuck", executorRecord)
+      expect(container.textContent?.includes("couldn't check whether this release")).toBe(warns)
+      expect(button(/^Release it now$/)?.disabled).toBe(false)
+    })
+
+    it("says the tip goes to the recipient in the desktop launcher", async () => {
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+      await render("stuck", executorRecord)
+      vi.unstubAllGlobals()
+      expect(container.textContent).toContain("goes to the recipient too")
+      expect(container.textContent).not.toContain("comes back to your wallet")
     })
   })
 })

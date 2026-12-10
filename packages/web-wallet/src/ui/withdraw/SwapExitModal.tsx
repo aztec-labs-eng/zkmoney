@@ -133,14 +133,15 @@ export function SwapExitModal({
   const release = useExecutorRelease(session, executorBurn)
   const bridgedOut = executorBurn?.bridgeOut
   // What sending the release does: the executor's route, or the escrow's swap.
+  const releaseRun = bridgeMode ? exitCopy.desktopReleaseRun : exitCopy.releaseRun
   const runCopy = !executorBurn
     ? exitCopy.swapRun
     : bridgedOut
-    ? fmt(exitCopy.releaseRun.bridge, {
+    ? fmt(releaseRun.bridge, {
         output: String(executorBurn.swapOutput),
         chain: bridgedOut.chainName,
       })
-    : exitCopy.releaseRun.swap
+    : releaseRun.swap
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move
     ? move.run
@@ -352,6 +353,11 @@ export function SwapExitModal({
                 ? exitCopy.preparing
                 : swap && escrow && (canExecute ? runCopy : unswappableCopy(swap, escrow))}
             </p>
+            {canExecute && release === "unknown" && (
+              <p className="ww-sheet__note" data-testid="swap-exit-release-unchecked">
+                {exitCopy.releaseUnchecked}
+              </p>
+            )}
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
             {refused && (
