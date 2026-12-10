@@ -253,7 +253,17 @@ function Body({
         </>
       )
     case "signUp":
-      return <SignUpOffer step={step} onSignUp={onSignUp} />
+      return (
+        <>
+          <SignUpOffer step={step} onSignUp={onSignUp} />
+          <Button
+            buttonStyle="secondary"
+            title={copy.logIn.button}
+            busy={signingIn}
+            onPress={onLogIn}
+          />
+        </>
+      )
     case "signUpUnread":
       return (
         <>

@@ -30,7 +30,7 @@ export type ClaimStep =
    */
   | { kind: "logIn"; signUp?: LinkSignUpStep }
   | Exclude<SignedOutStep, { kind: "logIn" }>
-  /** No account on the phone: Create account. */
+  /** No account on the phone: Create account, and Log in with any passkey under it. */
   | LinkSignUpStep
   /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
   | { kind: "signUpUnread" }
