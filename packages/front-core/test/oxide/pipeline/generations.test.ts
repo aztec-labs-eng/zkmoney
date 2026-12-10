@@ -317,23 +317,50 @@ describe("earlier SIPA sets", () => {
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
   })
 
-  it("stops reading the earlier-set address once the event's own address shows funds", async () => {
-    const w = await pipelineWorld()
-    earlierSet(w)
-    const sipa = await w.announced(1)
-    w.pay(sipa.address, ONE)
-    w.sweep(sipa, 7n)
-    await w.pass(pass)
-    const earlier = await w.derive(salt(1), {
-      sipaFactory: OLD_FACTORY,
-      forwardingTable: OLD_TABLE,
-      implementation: OLD_IMPL,
-    })
-    w.pay(earlier.address, ONE)
+  // A device handed out the earlier-set address before the set was replaced, and another reused
+  // its slot under the current set: the event's own address is paid first, the older one later.
+  it.each([
+    { device: "that replayed the event", handedOut: undefined, earlierPass: true },
+    { device: "that handed out the newer address", handedOut: "newer", earlierPass: true },
+    { device: "that handed out the earlier address", handedOut: "earlier", earlierPass: true },
+    { device: "that signs in after both payments", handedOut: undefined, earlierPass: false },
+  ] as const)(
+    "files a late payment to the earlier-set address on a device $device, and claims each sweep once",
+    async ({ handedOut, earlierPass }) => {
+      const w = await pipelineWorld()
+      earlierSet(w)
+      const sipa = await w.announced(1)
+      const earlier = await w.derive(salt(1), {
+        sipaFactory: OLD_FACTORY,
+        forwardingTable: OLD_TABLE,
+        implementation: OLD_IMPL,
+      })
+      if (handedOut) await w.saved(handedOut === "newer" ? sipa : earlier)
+      w.l1.intentOf.set(sipa.address.toLowerCase(), 1)
+      w.pay(sipa.address, ONE)
+      w.sweep(sipa, 7n)
+      if (earlierPass) await w.pass(pass)
+      w.l1.head += 100n
+      w.pay(earlier.address, ONE)
 
-    await w.pass(pass)
+      await w.pass(pass)
+      expect(await w.get(earlier.address)).toMatchObject({
+        phase: "sweeping",
+        heldBalance: ONE.toString(),
+        origin: { sipaFactory: OLD_FACTORY, implementation: OLD_IMPL },
+      })
 
-    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
-    expect(await w.get(earlier.address)).toBeUndefined()
-  })
+      w.sweep(earlier, 8n)
+      await w.pass(pass)
+      expect(await w.get(earlier.address)).toMatchObject({
+        phase: "claimed",
+        fee: OLD_FEE.toString(),
+        claimedInboxIndexes: ["8"],
+      })
+      expect(await w.get(sipa.address)).toMatchObject({
+        phase: "claimed",
+        claimedInboxIndexes: ["7"],
+      })
+    },
+  )
 })
