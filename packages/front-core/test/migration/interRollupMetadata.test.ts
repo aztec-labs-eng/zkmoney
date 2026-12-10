@@ -26,7 +26,7 @@ import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_callda
 // and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.
 const chain = vi.hoisted(() => ({
   recurring: false,
-  attestation: false,
+  attestationBlock: undefined as bigint | undefined,
   /** The SIPAs, and direct deposits' commitments, whose every deposit the rail has claimed. */
   received: new Set<string>(),
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
@@ -49,8 +49,15 @@ vi.mock("../../../sdk/src/services/claimFpc/claimSponsor.js", () => ({
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/services/name/registrationMessage.js", () => ({
   registrationInbox: () => ({}),
-  findRegistrationMessage: async () =>
-    chain.attestation ? { status: "ready", leafIndex: 3n } : undefined,
+  findRegistrationMessage: async (
+    _inbox: unknown,
+    _node: unknown,
+    _target: unknown,
+    { fromBlock }: { fromBlock: bigint },
+  ) =>
+    chain.attestationBlock !== undefined && fromBlock <= chain.attestationBlock
+      ? { status: "ready", leafIndex: 3n }
+      : undefined,
 }))
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
@@ -333,7 +340,8 @@ function fixture() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  chain.recurring = chain.attestation = false
+  chain.recurring = false
+  chain.attestationBlock = undefined
   chain.received.clear()
 })
 
@@ -373,6 +381,76 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
     expect(plan.sourceBatch).toBeUndefined()
     expect(f.signRecordUpdate).not.toHaveBeenCalled()
+  })
+
+  it("settles an empty source only when both the destination record and sponsorship are current", async () => {
+    const f = fixture()
+    f.candidates.length = 0
+    const plan = await f.service.prepare()
+    chain.recurring = true
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: false })
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recurring = false
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: false })
+    chain.recurring = true
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: true })
+    expect(f.sends).toHaveLength(0)
+  })
+
+  it.each([
+    [TxStatus.PENDING, undefined, false, false, "waiting"],
+    [TxStatus.DROPPED, undefined, false, false, "unknown"],
+    [TxStatus.CHECKPOINTED, TxExecutionResult.SUCCESS, true, false, "waiting"],
+    [TxStatus.PROPOSED, TxExecutionResult.REVERTED, false, false, "waiting"],
+    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, false, false, "replan"],
+    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, false, "unknown"],
+    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, true, "replan"],
+  ] as const)(
+    "recovers a %s/%s setup with spent=%s and recurring=%s as %s",
+    async (status, executionResult, spent, recurring, kind) => {
+      const f = fixture()
+      f.state.bootstrapSpent = spent
+      chain.recurring = recurring
+      Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status, executionResult }) })
+      await expect(
+        f.make({ external: true }).service.observeSubmitted({ bootstrapTx: field(80) }),
+      ).resolves.toEqual({ kind })
+    },
+  )
+
+  it("does not replace a dropped subscription or declare an unjournaled refund settled", async () => {
+    const f = fixture()
+    const { service } = f.make({ external: true })
+    f.state.hash = userRecordStateHash(f.options.record)
+    Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status: TxStatus.DROPPED }) })
+    await expect(service.observeSubmitted({ subscriptionTx: field(9) })).resolves.toEqual({
+      kind: "unknown",
+    })
+    chain.recurring = true
+    await expect(service.observeSubmitted({ fundsSent: true })).resolves.toEqual({
+      kind: "unknown",
+    })
+  })
+
+  it("finds an attestation at rollup genesis and does not subscribe again if another device subscribes first", async () => {
+    const f = fixture()
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.attestationBlock = 170n
+    f.options.client.getBlockNumber = async () => 190n
+    f.options.registrationKeyProof = () => ({ keyWitness: new Uint8Array(32) } as never)
+    Object.assign(f.wallet.node, { getL1Constants: async () => ({ l1StartBlock: 170n }) })
+    Object.assign(f.wallet, {
+      getSnapshot: async (read: () => Promise<unknown>) => ({ value: await read() }),
+      pxe: { getSyncedBlockHeader: async () => ({ hash: () => field(9) }) },
+    })
+    const { service } = f.make({ external: true })
+    await expect(service.observeSubmitted({ bootstrapTx: field(80) })).resolves.toEqual({
+      kind: "subscribe",
+    })
+    f.state.bootstrapSpent = true
+    chain.recurring = true
+    await service.subscribeSubmitted(async () => {})
+    expect(f.sends).toHaveLength(0)
   })
 
   it("proves every batch up front and sends each straight into the destination portal", async () => {
