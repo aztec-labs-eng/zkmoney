@@ -9,7 +9,7 @@ export default {
   badge: "Early access",
   titleStart: "The zk.money app",
   titleEnd: "is almost here.",
-  lede: "Send, receive and save from your phone, private by default. Invites go out in small batches, so join the waitlist to get yours early.",
+  lede: "Send, receive and save, all from your phone, private by default. Join the waitlist to get early access.",
   form: {
     label: "Email",
     placeholder: "you@example.com",
