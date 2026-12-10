@@ -333,6 +333,11 @@ function ApplyDetails({ flow }: { flow: CardFlow }) {
         onChange={setPhone}
         error={phone && !phoneValid ? copy.details.phoneInvalid : undefined}
       />
+      {s.submitted && (
+        <p className={styles.small} role="status" data-testid="card-submitted">
+          {copy.details.submitted}
+        </p>
+      )}
       {s.failure?.task === "apply" && (
         <p className={styles.error} role="alert" data-testid="card-error">
           {errorMessage(s.failure.error)}
@@ -341,8 +346,8 @@ function ApplyDetails({ flow }: { flow: CardFlow }) {
       <PrimaryGradientButton
         title={copy.details.submit}
         testId="card-submit"
-        isDisabled={!valid}
-        isLoading={s.busy === "apply"}
+        isDisabled={!valid || s.submitted === true}
+        isLoading={s.busy === "apply" || s.submitted === true}
         onClick={() =>
           s.country &&
           void flow.submit({

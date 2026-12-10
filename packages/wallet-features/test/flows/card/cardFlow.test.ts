@@ -82,6 +82,25 @@ describe("cardFlowTransition", () => {
   })
 })
 
+describe("cardFlowTransition after an application", () => {
+  it("marks the application sent, so the form takes no second one", () => {
+    const applying = cardFlowTransition(
+      { ...CARD_FLOW_START, step: "details" },
+      { type: "start", task: "apply" },
+    )
+    expect(applying.submitted).toBeUndefined()
+    const sent = cardFlowTransition(applying, { type: "done", task: "apply" })
+    expect(sent).toMatchObject({ busy: undefined, submitted: true })
+    // A failed application leaves the form open for another try.
+    const failed = cardFlowTransition(applying, {
+      type: "failed",
+      task: "apply",
+      error: new Error("down"),
+    })
+    expect(failed.submitted).toBeUndefined()
+  })
+})
+
 describe("openCardFlow", () => {
   it("keeps the country after a failed check, and a second check answers for it", async () => {
     let down = true

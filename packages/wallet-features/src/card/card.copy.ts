@@ -89,6 +89,7 @@ export default {
     phonePlaceholder: "+52 55 1234 5678",
     phoneInvalid: "Enter the number with its country code, for example +52",
     submit: "Submit application",
+    submitted: "Application sent. Waiting for the card provider's answer.",
   },
   pending: {
     heading: "Application pending",
