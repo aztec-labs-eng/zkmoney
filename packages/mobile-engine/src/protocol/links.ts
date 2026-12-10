@@ -55,6 +55,23 @@ export type LinkClaimRun =
   | { state: "failed"; failure: EngineFailure }
 
 /**
+ * What signing up from the shown paylink offers a phone with no account, by the web's rules for a
+ * link's visitor.
+ */
+export type LinkSignUp =
+  /**
+   * The link's golden ticket pays the new account's @tag. Its claim pays `fee` of the link to the
+   * registration and leaves `receive` in the account. Both are absent until priced.
+   */
+  | { offer: "ticket"; fee?: LinkAmount; receive?: LinkAmount }
+  /** The link holds less than a ticket needs, `minimum`: no ticket pays the tag. */
+  | { offer: "belowThreshold"; minimum: LinkAmount }
+  /** No ticket pays the tag: none is on offer, or the link can't pay for its claim. */
+  | { offer: "none" }
+  /** A read that decides failed: `readLinkAgain` reads it again. */
+  | { offer: "unread" }
+
+/**
  * The paylink the app opened last, as the page reads it: the `linkClaim` Store. The fragment never
  * crosses, only what the link's reads found (internal-docs/mobile/README.md, "Claiming a paylink").
  */
@@ -95,6 +112,11 @@ export interface LinkClaim {
   /** An account is signed in on this page, which a claim pays. */
   signedIn: boolean
   claim?: LinkClaimRun
+  /**
+   * While nobody is signed in and the link is unclaimed, what a sign-up from it offers. Absent while
+   * the page reads what decides it.
+   */
+  signUp?: LinkSignUp
 }
 
 /**

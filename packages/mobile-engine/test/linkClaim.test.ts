@@ -5,7 +5,13 @@ import { memoryStore, type ArrivalGrid } from "@obsidion/front-core/headless"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { encodePaylinkInline } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { linkClaimView, openLinkClaims, type HeardTime, type LinkRead } from "../src/app/linkClaim"
+import {
+  linkClaimView,
+  openLinkClaims,
+  type HeardTime,
+  type LinkRead,
+  type VisitorReads,
+} from "../src/app/linkClaim"
 import type { HeldLink } from "../src/app/links"
 
 const HELD: HeldLink = { kind: "paylink", id: "link-1", fragment: "secret" }
@@ -29,6 +35,74 @@ const read = (over: Partial<LinkRead> = {}): LinkRead => ({
   readSettled: false,
   noteMissed: false,
   ...over,
+})
+
+describe("a sign-up's offer while nobody is signed in", () => {
+  const unit = 10n ** BigInt(DECIMALS)
+  const OFFER = {
+    threshold: (3n * unit).toString(),
+    schedule: { fee: (unit / 2n).toString(), minDeposit: "0" },
+  }
+  const ready = <T>(value: T) => ({ status: "ready" as const, value, refreshing: false })
+  const unclaimed = (amount: string, over: Partial<VisitorReads> = {}) =>
+    read({
+      readSettled: true,
+      fragment: HELD.fragment,
+      link: link({ amount }),
+      visitor: {
+        ticketOffer: ready(OFFER),
+        voucher: ready(1),
+        spent: false,
+        withdrawalFee: unit / 100n,
+        ...over,
+      },
+    })
+  const offer = (r: LinkRead, signedIn = false) =>
+    linkClaimView(r, TIME, undefined, NETWORK, signedIn).signUp
+
+  it.each<[string, LinkRead, object]>([
+    ["a ticket for a link at the threshold", unclaimed("3"), { offer: "ticket" }],
+    [
+      "the threshold for a link below it",
+      unclaimed("2"),
+      { offer: "belowThreshold", minimum: { atomic: OFFER.threshold, decimals: DECIMALS } },
+    ],
+    [
+      "no ticket when none is on offer",
+      unclaimed("5", { ticketOffer: ready(null) }),
+      { offer: "none" },
+    ],
+    [
+      "no ticket when the link holds no voucher",
+      unclaimed("5", { voucher: ready(0) }),
+      { offer: "none" },
+    ],
+    ["no ticket for one this phone saw spent", unclaimed("5", { spent: true }), { offer: "none" }],
+    [
+      "a retry when the offer's read failed",
+      unclaimed("5", {
+        ticketOffer: { status: "failed", error: new Error("down"), refreshing: false },
+      }),
+      { offer: "unread" },
+    ],
+  ])("offers %s", (_, r, expected) => {
+    expect(offer(r)).toMatchObject(expected)
+  })
+
+  it("offers nothing while the voucher is read, once signed in, or for a claimed link", () => {
+    expect(offer(unclaimed("5", { voucher: undefined }))).toBeUndefined()
+    expect(offer(unclaimed("5"), true)).toBeUndefined()
+    expect(
+      offer({ ...unclaimed("5"), link: link({ amount: "5", status: "claimed" }) }),
+    ).toBeUndefined()
+  })
+
+  it("splits a ticket's link between the registration's fee and the account", () => {
+    const view = offer(unclaimed("5"))
+    if (view?.offer !== "ticket" || !view.fee || !view.receive) throw new Error("no priced ticket")
+    expect(BigInt(view.fee.atomic) + BigInt(view.receive.atomic)).toBe(5n * unit)
+    expect(BigInt(view.fee.atomic)).toBeGreaterThan(BigInt(OFFER.schedule.fee))
+  })
 })
 
 describe("linkClaimView", () => {

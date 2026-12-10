@@ -15,11 +15,13 @@ import {
   normalizeTag,
   service,
   serviceStatus,
+  stashTicketSignup,
   valueOf,
   type Backoff,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
+  type TicketSignupStash,
   type Usage,
 } from "@obsidion/front-core/headless"
 import {
@@ -38,6 +40,10 @@ import {
   isRegistrationStage,
   type SignupStage,
 } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import {
+  beginTicketAccount,
+  type TicketAccountCreation,
+} from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import type {
   AppEvent,
   BridgedActions,
@@ -140,9 +146,15 @@ export interface OpenedAccount extends Payments {
   queued: QueuedPayments
   /**
    * Claims the account's @tag over the grant its draw gave, telling `onStage` each stage it reaches.
-   * A tag that needs a deposit is held for the account, whose first deposit registers it.
+   * A tag that needs a deposit is held for the account, whose first deposit registers it. With
+   * `ticket`, the marker of the paylink whose golden ticket pays the tag, the ticket is proved and
+   * redeemed first, and the Session's claim of the link pays the registration.
    */
-  claimTag(grantToken: string, onStage: (stage: SignupStage) => void): Promise<void>
+  claimTag(
+    grantToken: string,
+    onStage: (stage: SignupStage) => void,
+    ticket?: TicketSignupStash,
+  ): Promise<void>
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -228,7 +240,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 40
+const PROTOCOL: ProtocolVersion = 41
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -762,7 +774,13 @@ export function createEngine(deps: EngineDeps): Engine {
    * The sign-up that failed, kept from its last step: its drawn tag, its passkey, and its account
    * once open, which waits for its tag before the app sees it.
    */
-  let joined: { drawn?: DrawnTag; creation?: PasskeyCreation; held?: OpenedAccount } = {}
+  let joined: {
+    drawn?: DrawnTag
+    creation?: PasskeyCreation
+    held?: OpenedAccount
+    /** A paylink's sign-up: its marker, and the binding of the link to the account. */
+    ticket?: { marker: TicketSignupStash; binding?: TicketAccountCreation; bound?: true }
+  } = {}
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
   /** The sign-up's tries on this page. */
@@ -770,17 +788,28 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * Creates an account and opens it: draws its tag, has the app create its passkey, opens the
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
-   * again goes on from there. A page opens one account.
+   * again goes on from there. A page opens one account. From the shown paylink `link`, its golden
+   * ticket pays the tag: the link is bound to the account around its passkey, as on the web, and the
+   * Session's claim of the link pays the registration.
    */
-  const signUp = async (ceremony: PasskeyCeremony | undefined): Promise<SignedInAccount> => {
+  const signUp = async (
+    ceremony: PasskeyCeremony | undefined,
+    link: string | undefined,
+  ): Promise<SignedInAccount> => {
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
     if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
     // An account the sign-up opened is this page's one.
     if (entered && !joined.held)
       throw new WalletError("invariant", "an account has signed in on this page")
+    if (link && !joined.ticket) joined.ticket = { marker: links.ticket(link) }
+    const ticket = joined.ticket
+    const route = ticket ? "ticket" : "random"
     entered = true
     const startedAt = (offeredAt ??= deps.now())
-    deps.usage.signupEvent("onboarding_create_attempted", { attempt: ++tries === 1 ? "1" : "2+" })
+    deps.usage.signupEvent("onboarding_create_attempted", {
+      attempt: ++tries === 1 ? "1" : "2+",
+      ...(ticket && { entry: "ticket" }),
+    })
     const step = (next: SignUpStep, tag?: string) =>
       signingUp.set({ step: next, since: deps.now(), ...(tag && { tag }) })
     try {
@@ -792,8 +821,22 @@ export function createEngine(deps: EngineDeps): Engine {
         deps.usage.signupEvent("onboarding_tag_drawn")
       }
       const { tag, grantToken } = joined.drawn
+      const { page } = booted
+      const device = { database: page.database, device: page.ticketKeys }
       const accountFrom = deps.now()
       if (!joined.creation) {
+        if (ticket) {
+          stashTicketSignup(page.platform.storage.tabStash, ticket.marker)
+          // Saved before the passkey sheet opens. A try whose sheet closed began one already.
+          const restarting = ticket.binding?.attempt.attemptId
+          ticket.binding = await beginTicketAccount(
+            device,
+            page.config.rpId,
+            ticket.marker.fragment,
+            tag,
+            restarting ? { restarting } : {},
+          )
+        }
         step("creating", tag)
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
@@ -815,18 +858,29 @@ export function createEngine(deps: EngineDeps): Engine {
         joined.held = await found.open(tag)
         deps.usage.signupEvent("onboarding_account_created", {
           mode: "create",
-          route: "random",
+          route,
           duration_ms: deps.now() - accountFrom,
         })
       }
+      if (ticket?.binding && !ticket.bound) {
+        // The ticket is spent on this account only once the binding names it.
+        await ticket.binding.complete({
+          credentialId: joined.creation.created.credentialId,
+          l2Address: joined.held.address,
+        })
+        ticket.bound = true
+      }
       step("claiming", tag)
       let lap = deps.now()
-      await joined.held.claimTag(grantToken, (stage) => {
+      const onStage = (stage: SignupStage) => {
+        if (stage === "ticket_prove") return step("proving", tag)
+        if (signingUp.get()?.step === "proving") step("claiming", tag)
         if (!isRegistrationStage(stage)) return
         const at = deps.now()
         deps.usage.signupEvent("onboarding_oxide_stage", { stage, prev_stage_ms: at - lap })
         lap = at
-      })
+      }
+      await joined.held.claimTag(grantToken, onStage, ticket?.marker)
       const signedUp = await publish(joined.held)
       joined = {}
       deps.usage.signupEvent("onboarding_completed", {
@@ -907,7 +961,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
-    signUp: () => signUp(deps.ceremony),
+    signUp: (params) => signUp(deps.ceremony, params?.link),
     async signUpOffered() {
       if (offeredAt === undefined) {
         offeredAt = deps.now()

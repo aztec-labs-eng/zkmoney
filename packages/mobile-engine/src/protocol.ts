@@ -114,7 +114,7 @@ export type * from "./protocol/withdraw"
  * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
  * marks a live entry read as its row opens.
  */
-export type ProtocolVersion = 40
+export type ProtocolVersion = 41
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

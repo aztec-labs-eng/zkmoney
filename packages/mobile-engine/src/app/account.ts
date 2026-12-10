@@ -34,6 +34,8 @@ import {
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { settleTicketClaim } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
+import { linkDeposit } from "@obsidion/wallet-features/paylink/linkDeposit"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
@@ -396,7 +398,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
-      async claimTag(grantToken, onStage) {
+      async claimTag(grantToken, onStage, ticket) {
         session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
@@ -405,6 +407,26 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           pubkeyHex: `0x${found.pubkeyHex}`,
         }
         const { askRules } = ctx.page.platform.registrationAsks
+        if (ticket) {
+          // The ticket pays the tag, and the link's claim pays the registration with the burn.
+          const outcome = await claimTag(
+            askRules,
+            session,
+            tag,
+            keys,
+            ctx.page.config,
+            wallet,
+            onStage,
+            false,
+            undefined,
+            undefined,
+            ticket,
+            linkDeposit(ticket),
+            "ticket",
+          )
+          if (outcome.kind === "pending") await settleTicketClaim(session, outcome)
+          return
+        }
         await claimTag(
           askRules,
           session,

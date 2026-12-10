@@ -9,10 +9,15 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
+  ticketSignupFunding,
   TxInFlightError,
+  UNREAD,
   type ArrivalGrid,
   type ChainTime,
+  type GoldenTicketOffer,
+  type QueryState,
   type ReadonlyStore,
+  type TicketSignupStash,
 } from "@obsidion/front-core/headless"
 import {
   decodeLinkFragment,
@@ -33,11 +38,30 @@ import {
   watchLink,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { ticketSignupCommitted } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { ticketSignupMarker } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
+import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
+import { linkBaseUnits } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
+import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
+import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
+import {
+  ticketSplitFigures,
+  ticketSplitSchedule,
+} from "@obsidion/wallet-features/paylink/ticketSplit"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
 import { parseUnits } from "viem"
-import type { EngineFailure, LinkClaim, LinkClaimRun, Sent } from "../protocol"
+import type {
+  EngineFailure,
+  LinkAmount,
+  LinkClaim,
+  LinkClaimRun,
+  LinkSignUp,
+  Sent,
+} from "../protocol"
 import { lookUpShortLink, type HeldLink } from "./links"
 import type { MobilePage } from "./session"
 
@@ -65,8 +89,13 @@ export interface LinkClaims {
   view: ReadonlyStore<LinkClaim | undefined>
   /** What a claim of the shown link moves, for its payment's run: the amount and who sent it. */
   about(): { amount: string; tag?: string }
-  /** Claims the shown paylink `id` to the signed-in account. Resolves once it is in a block. */
+  /**
+   * Claims the shown paylink `id` to the signed-in account. Resolves once it is in a block. A link
+   * whose ticket signed the account up pays its registration with the claim.
+   */
   claim(id: string): Promise<Sent>
+  /** The marker a sign-up from the shown paylink `id` stashes, while its `signUp` offers a ticket. */
+  ticket(id: string): TicketSignupStash
   /** Reads the shown paylink `id` again in the account's Session, once the reads missed its note. */
   readAgain(id: string): void
   close(): void
@@ -81,6 +110,84 @@ export interface LinkRead
   held: HeldLink
   refused?: LinkClaim["refused"]
   claim?: LinkClaimRun
+  /** The link's full fragment, once a short link's lookup gave it. */
+  fragment?: string
+  /** What decides a sign-up's offer while nobody is signed in. */
+  visitor?: VisitorReads
+}
+
+/** The reads a sign-up's offer takes, as the web's visitor page reads them. */
+export interface VisitorReads {
+  ticketOffer: QueryState<GoldenTicketOffer | null>
+  /** The link's voucher read, once its status reads are over. */
+  voucher?: QueryState<number>
+  /** This phone saw the link's ticket refused as spent. */
+  spent: boolean
+  /** The active deployment's withdrawal fee, which the claim's burn pays. */
+  withdrawalFee?: bigint
+}
+
+const amountOf = (atomic: bigint | string, decimals: number): LinkAmount => ({
+  atomic: atomic.toString(),
+  symbol: WALLET_TOKEN_SYMBOL,
+  decimals,
+})
+
+/**
+ * What a sign-up from the link offers, by wallet-features' `visitorChoice`, and the marker of its
+ * ticket. Undefined while the page reads what decides it.
+ */
+export function linkSignUp(
+  read: LinkRead,
+  decimals: number,
+): { view: LinkSignUp; marker?: TicketSignupStash } | undefined {
+  const { link, visitor, fragment } = read
+  if (!link || !visitor || !fragment || read.refused || link.status !== "unclaimed")
+    return undefined
+  if (offerFailed(visitor.ticketOffer)) return { view: { offer: "unread" } }
+  const amount = linkBaseUnits(link.amount, decimals)
+  const choice = visitorChoice({
+    offered: shownOffer(visitor.ticketOffer),
+    spent: visitor.spent,
+    voucher: visitor.voucher ?? UNREAD.get(),
+    unclaimed: true,
+    amount,
+    withdrawal: undefined,
+    cashOut: false,
+    resumable: false,
+  })
+  const { offer, eligibility } = choice
+  if (choice.failed) return { view: { offer: "unread" } }
+  if (offer === undefined || !choice.known) return undefined
+  if (!choice.canCashOut || offer === null) return { view: { offer: "none" } }
+  if (eligibility === "below_threshold")
+    return { view: { offer: "belowThreshold", minimum: amountOf(offer.threshold, decimals) } }
+  if (eligibility !== "eligible") return undefined
+  const marker = ticketSignupMarker({
+    fragment,
+    link,
+    amount,
+    offer,
+    paid: false,
+    pastUser: false,
+    waived: false,
+  })
+  const figures = ticketSplitFigures({
+    stash: marker,
+    schedule: ticketSplitSchedule(marker, undefined),
+    withdrawalFee: visitor.withdrawalFee,
+    beforePasskey: true,
+    waived: true,
+  })
+  const quote = figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
+  return {
+    view: {
+      offer: "ticket",
+      ...(quote && { fee: amountOf(quote.burn, decimals) }),
+      ...(quote?.youReceive !== undefined && { receive: amountOf(quote.youReceive, decimals) }),
+    },
+    marker,
+  }
 }
 
 /** The chain's time, and when the phone heard it. */
@@ -125,6 +232,7 @@ export function linkClaimView(
   const { link, offeredWait: wait } = offer
   const decimals = network === undefined ? undefined : tokenDecimalsForNetwork(network)
   const until = link?.claimableUntil
+  const signUp = !signedIn && decimals !== undefined ? linkSignUp(read, decimals) : undefined
   return {
     id: read.held.id,
     ...(read.refused && { refused: read.refused }),
@@ -147,6 +255,7 @@ export function linkClaimView(
     ...(time && until != null && { closesAt: toSecond(time.at + (until - time.seconds) * 1000) }),
     signedIn,
     ...(read.claim && { claim: read.claim }),
+    ...(signUp && { signUp: signUp.view }),
   }
 }
 
@@ -183,6 +292,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
   let started: Promise<string> | undefined
   let reading: { id: string; page?: MobilePage; account?: ClaimAccount } | undefined
   let stop = () => {}
+  /** Reads again what decides a sign-up's offer, while nobody is signed in. */
+  let readVisitorAgain: (() => void) | undefined
 
   const update = (id: string, patch: Partial<LinkRead>) => {
     const r = read.get()
@@ -212,7 +323,7 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       const refused = emailLocked ? "emailLocked" : "unreadable"
       return set({ refused, readSettled: true })
     }
-    set({ link, seedOnly: readBefore(page, fragment) })
+    set({ link, seedOnly: readBefore(page, fragment), fragment })
     const hear = () => {
       const time = page.chainClock.get()
       if (time) chain.set({ ...time, at: deps.now() })
@@ -226,6 +337,36 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     hear()
     place()
     if (!account) {
+      const full = fragment
+      const visitor = (patch: Partial<VisitorReads>) => {
+        const current = read.get()?.visitor
+        if (current) set({ visitor: { ...current, ...patch } })
+      }
+      /** Takes `store`'s value now and on each change. */
+      const follow = <T>(store: ReadonlyStore<T>, patch: (value: T) => Partial<VisitorReads>) => {
+        const take = () => visitor(patch(store.get()))
+        signal.addEventListener("abort", store.subscribe(take))
+        take()
+      }
+      set({ visitor: { ticketOffer: page.ticketOffer.get(), spent: false } })
+      follow(page.ticketOffer, (ticketOffer) => ({ ticketOffer }))
+      follow(page.ticketKeys, (keys) => ({ spent: ticketKnownSpent(keys, full) }))
+      follow(page.chain.activeWithdrawalExecutor, (s) => ({
+        withdrawalFee: s.status === "ready" ? s.value.fee : undefined,
+      }))
+      // The voucher read waits for the status reads, with the token they found, as the web's does.
+      let voucher: ReturnType<MobilePage["linkVouchers"]> | undefined
+      const holdVoucher = () => {
+        const link = read.get()?.link
+        if (voucher || signal.aborted || link?.status !== "unclaimed") return
+        const entry = page.linkVouchers(full, link.tokenAddress, VOUCHER_ANSWER_MS)
+        voucher = entry
+        follow(entry, (state) => ({ voucher: state }))
+      }
+      readVisitorAgain = () => {
+        page.ticketOffer.refresh()
+        voucher?.refresh()
+      }
       signal.addEventListener(
         "abort",
         watchLink(
@@ -233,7 +374,10 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
           fragment,
           (fresh) => set({ link: fresh, seedOnly: false }),
           (e) => page.platform.errors.report(e, "paylink:status"),
-          (noteRead) => set({ readSettled: true, noteMissed: !noteRead }),
+          (noteRead) => {
+            set({ readSettled: true, noteMissed: !noteRead })
+            holdVoucher()
+          },
         ),
       )
       return
@@ -279,6 +423,7 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       return
     stop()
     flow = undefined
+    readVisitorAgain = undefined
     reading = held && { id: held.id, ...(page && { page }), ...(account && { account }) }
     if (!held) {
       read.set(undefined)
@@ -317,7 +462,11 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         throw new WalletError("invariant", "the page shows no paylink by that id")
       if (!flow) throw new WalletError("invariant", "no account is signed in to claim to")
       started = undefined
-      const claiming = flow.claim(false, Promise.resolve()) ? started : undefined
+      // A link whose ticket signed this account up pays its registration with the burn.
+      const fragment = read.get()?.fragment
+      const account = deps.account.get()
+      const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
+      const claiming = flow.claim(funds, Promise.resolve()) ? started : undefined
       if (!claiming) throw new WalletError("invariant", "the paylink can't be claimed now")
       update(id, { claim: { state: "running" } })
       try {
@@ -335,9 +484,19 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         throw e
       }
     },
+    ticket(id) {
+      const r = read.get()
+      const network = deps.page.get()?.config.network
+      if (r?.held.id !== id || network === undefined)
+        throw new WalletError("invariant", "the page shows no paylink by that id")
+      const marker = linkSignUp(r, tokenDecimalsForNetwork(network))?.marker
+      if (!marker) throw new WalletError("invariant", "the shown paylink offers no ticket")
+      return marker
+    },
     readAgain(id) {
       if (read.get()?.held.id !== id)
         throw new WalletError("invariant", "the page shows no paylink by that id")
+      if (readVisitorAgain) return readVisitorAgain()
       if (!flow) throw new WalletError("invariant", "the page runs no claim flow of the paylink")
       flow.retryRead()
     },
