@@ -34,7 +34,6 @@ export {
 } from "./refundRevert"
 export {
   checkSpentViaPaylinkService,
-  demotePaylinkClaim,
   markPaylinkMigrated,
   sweepLinks,
 } from "./PaylinkClaimReconciler"

@@ -27,16 +27,6 @@ export type AddressRoute = {
   | { kind: "fixed-request"; decimals: number; requestedAtomic: bigint; feeAtomic: bigint }
   /** A request with no amount. */
   | { kind: "open-request"; decimals: number; feeAtomic: bigint }
-  /**
-   * A registration deposit: the sweep takes the schedule fee (which includes the relayer's fee)
-   * before crediting the rest.
-   */
-  | {
-      kind: "registration"
-      decimals: number
-      askAtomic?: bigint
-      scheduleFeeAtomic?: bigint
-    }
 )
 
 export interface AmountBasis {
@@ -60,16 +50,6 @@ export function addressAmountBasis(route: AddressRoute): AmountBasis {
       }
     case "open-request":
       return { deductionAtomic: route.feeAtomic }
-    case "registration": {
-      const { askAtomic, scheduleFeeAtomic: deductionAtomic } = route
-      const creditAtomic =
-        askAtomic === undefined || deductionAtomic === undefined
-          ? undefined
-          : askAtomic > deductionAtomic
-          ? askAtomic - deductionAtomic
-          : 0n
-      return { sendAtomic: askAtomic, creditAtomic, deductionAtomic }
-    }
   }
 }
 

@@ -1,21 +1,15 @@
-import { describe, expect, it, vi } from "vitest"
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-
-const EXPECTED_SIPA = "0x" + "88".repeat(20)
-vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  computeStealthRecipientHash: vi.fn(async () => new Fr(8)),
-  deriveRecoveryAddress: vi.fn(() => EthAddress.fromString("0x" + "99".repeat(20))),
-  computeSIPAAddress: vi.fn(() => EthAddress.fromString(EXPECTED_SIPA)),
-}))
 
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeStealthRecipientHash, deriveRecoveryAddress } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
@@ -70,13 +64,21 @@ describe("deriveRefundableSipaSources", () => {
       tuple: tuple() as never,
     })
 
+    const recipientCommitment = await computeStealthRecipientHash(secret, RECIPIENT)
     expect(sources).toEqual([
       {
-        sipaAddress: EXPECTED_SIPA,
+        sipaAddress: computeLegacySIPAAddress({
+          sipaFactory: SIPA_FACTORY,
+          implementation: IMPLEMENTATION,
+          intentHash: keccak256(recipientCommitment.toBuffer()),
+          resweepable: true,
+          rollupVersion: 5n,
+          recoveryAddress: deriveRecoveryAddress(STEALTH_KEY, secret),
+        }).toString(),
         recipientL2Address: RECIPIENT.toString(),
         messageSecret: secret.toString(),
-        // The commitment the (mocked) stealth hash gives, which its sweeps deposit to.
-        recipientCommitment: new Fr(8).toString(),
+        // The commitment its sweeps deposit to.
+        recipientCommitment: recipientCommitment.toString(),
       },
     ])
   })
