@@ -108,6 +108,11 @@ describe("POST /error-reports on Postgres", () => {
                'Mozilla/5.0', ${snapshot("2026-08-03T10:47:12.345Z")}),
               ('unparsed', 'x', 'staging', '2026-08-03T10:00:00Z', '2026-08-03T10:00:00Z', NULL, NULL,
                NULL, ${snapshot("yesterday")}),
+              ('agent only', 'x', 'staging', '2026-08-03T10:00:00Z', '2026-08-03T10:00:00Z', NULL, NULL,
+               NULL, ${snapshot("2026-08-03T10:00:00.000Z")}),
+              ('odd shapes', 'x', 'staging', ${exact}, ${exact}, NULL, NULL,
+               NULL, '{"takenAt":"2026-08-03T10:47Z","device":["userAgent"]}'),
+              ('not an object', 'x', 'staging', ${exact}, ${exact}, NULL, NULL, NULL, '[1]'),
               ('legacy', 'x', NULL, ${exact}, ${exact}, NULL, NULL,
                'Mozilla/5.0', ${snapshot("2026-08-03T10:47:12.345Z")})`,
     )
@@ -144,6 +149,21 @@ describe("POST /error-reports on Postgres", () => {
         user_agent: null,
         diagnostics: { reference: "ABCD-2345", device: { maxTouchPoints: 5 } },
       },
+      {
+        title: "agent only",
+        user_agent: null,
+        diagnostics: {
+          reference: "ABCD-2345",
+          takenAt: "2026-08-03T10:00:00.000Z",
+          device: { maxTouchPoints: 5 },
+        },
+      },
+      {
+        title: "odd shapes",
+        user_agent: null,
+        diagnostics: { takenAt: "2026-08-03T10:00:00.000Z", device: ["userAgent"] },
+      },
+      { title: "not an object", user_agent: null, diagnostics: [1] },
     ])
     expect((await pool.query(legacy)).rows).toEqual(before)
   })
