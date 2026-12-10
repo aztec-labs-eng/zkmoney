@@ -20,6 +20,11 @@ export function PastUserAddressInput(props: {
   state: LookupState
   /** The connected wallet: the eligible card asks to connect it when it is a different one. */
   connected: boolean
+  /**
+   * The screening of a listed address: only a cleared one shows as eligible, and a refused one
+   * shows neither the tick nor the card.
+   */
+  verdict: "checking" | "cleared" | "refused"
   onAddress: (address: string) => void
   /** Runs the lookup again after it failed; the same address pasted again changes nothing. */
   onRetry?: () => void
@@ -41,6 +46,9 @@ export function PastUserAddressInput(props: {
   // A complete address shows truncated; clicking it hands editing back.
   const showRaw = !ADDRESS_RE.test(address) || editing
   const bad = state.kind === "not-found" || state.kind === "error" || state.kind === "invalid"
+  const eligible = state.kind === "found" && props.verdict === "cleared"
+  const spinning =
+    state.kind === "loading" || (state.kind === "found" && props.verdict === "checking")
 
   return (
     <div className="ww-verify-field">
@@ -80,9 +88,9 @@ export function PastUserAddressInput(props: {
             <FormattedAddress address={address} />
           </button>
         )}
-        {state.kind === "loading" && <GradientSpinner size={18} />}
-        {state.kind === "found" && <Icon name="check" size={20} color="var(--accent-green)" />}
-        {address && state.kind !== "loading" && state.kind !== "found" && (
+        {spinning && <GradientSpinner size={18} />}
+        {eligible && <Icon name="check" size={20} color="var(--accent-green)" />}
+        {address && !spinning && !eligible && (
           <button
             type="button"
             className="zkm-btn-reset ww-verify-field__clear"
@@ -114,7 +122,7 @@ export function PastUserAddressInput(props: {
           </button>
         </p>
       )}
-      {state.kind === "found" && (
+      {eligible && (
         <div className="ww-verify-field__eligible">
           <b>{props.connected ? copy.ready : copy.connect}</b>
           <span>{copy.eligible}</span>

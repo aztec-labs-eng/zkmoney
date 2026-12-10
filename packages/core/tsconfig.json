@@ -19,7 +19,8 @@
     "src/oxide/manifestEntriesCli.ts",
     "src/oxide/profileHoldingsCli.ts",
     "src/text/index.ts",
-    "src/errors/index.ts"
+    "src/errors/index.ts",
+    "src/passkeyTelemetry/index.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

@@ -116,7 +116,10 @@ export interface OperationBase {
   readAt?: number
   /** Cleared from the notifications panel. */
   dismissedAt?: number
-  /** Its block is final: no reorg reopens it. */
+  /**
+   * The chain can no longer change its fate: a settled one's block is final, or a failed one's
+   * transaction can no longer be included. No reorg reopens it.
+   */
   finalized?: boolean
 }
 
@@ -200,7 +203,7 @@ export function operationTransition(
       return next
     }
     case "finalized":
-      return r.state === "settled" && !r.finalized ? { ...r, finalized: true } : undefined
+      return ended(r) && !r.finalized ? { ...r, finalized: true } : undefined
     case "noted":
       return r.kind && !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)

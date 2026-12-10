@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
 import { openActivity } from "../../utils/transferFixture"
-import { demotePaylinkClaim } from "../../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createPaylinks } from "../../../src/engine/paylinks/paylinks"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -400,6 +399,7 @@ describe("saving", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -576,6 +576,7 @@ describe("notificationStamps and claimReversalReports", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -608,6 +609,7 @@ describe("notificationStamps and claimReversalReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
@@ -681,11 +683,15 @@ describe("notificationStamps and claimReversalReports", () => {
     )
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
+    const unclaim = async () => {
+      const link = (await paylinks.byHash("0xp"))!
+      return paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })
+    }
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", paylinks)).rejects.toMatchObject({ code: "unknown" })
+    await expect(unclaim()).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
-    expect(await demotePaylinkClaim("0xp", paylinks)).toBe(true)
+    expect(await unclaim()).toBeDefined()
     await vi.waitFor(() =>
       expect(n.events.get().get(reversal)).toMatchObject({
         kind: "claimReversed",
@@ -713,6 +719,7 @@ describe("backupAddEndingReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })

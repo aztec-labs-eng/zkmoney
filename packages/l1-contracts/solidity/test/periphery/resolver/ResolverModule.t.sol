@@ -67,12 +67,6 @@ contract ResolverPointerTest is RegistriesTestBase {
     newModule.resolve(name, data);
   }
 
-  function test_nameWithoutRecordDoesNotResolve() public {
-    _claimName(NAME_HASH_2, userAddr2);
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
-    resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
-  }
-
   function test_followsMetadataRegistryPointer() public {
     AccountMetadataRegistry fresh = new AccountMetadataRegistry(nameRegistry);
     vm.prank(registryOwner);

@@ -76,16 +76,14 @@ function reader(
 
 describe("isSpent", () => {
   it("reads $isWithdrawalSpent on the portal", async () => {
-    const readContract = vi.fn(async () => true)
+    // Our portal has spent WID_A only.
+    const readContract = async (read: { address: Hex; functionName: string; args: [Hex] }) =>
+      read.address.toLowerCase() === PORTAL.toLowerCase() &&
+      read.functionName === "$isWithdrawalSpent" &&
+      read.args[0] === WID_A
     const client = { readContract } as unknown as PublicClient
     expect(await reader(client).isSpent(WID_A)).toBe(true)
-    expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: PORTAL.toLowerCase(),
-        functionName: "$isWithdrawalSpent",
-        args: [WID_A],
-      }),
-    )
+    expect(await reader(client).isSpent(WID_B)).toBe(false)
   })
 
   it("propagates RPC errors (loud, not swallowed)", async () => {

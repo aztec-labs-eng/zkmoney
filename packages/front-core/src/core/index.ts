@@ -1,5 +1,7 @@
 export * from "./handshake"
 export * from "./paymentRequest"
+export * from "./payDetails"
+export * from "./split"
 export * from "./failureReason"
 export * from "./txContactResolution"
 export * from "./migration"

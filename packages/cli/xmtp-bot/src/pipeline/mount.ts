@@ -31,6 +31,7 @@ import {
   resolveTagViaRegistry,
   WalletError,
   type RegistryTagResolution,
+  tagVouched,
 } from "@obsidion/front-core/headless"
 import { createTransferEventSource } from "@obsidion/sdk"
 import type { Network } from "@obsidion/sdk"
@@ -185,7 +186,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
             (e) =>
               e.tag &&
               (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-              e.address.toLowerCase() === needle,
+              e.address.toLowerCase() === needle &&
+              tagVouched(e),
           )
           return match?.tag ? { tag: match.tag } : null
         } catch {
@@ -227,6 +229,10 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     cancel: (requestId) => requests.markCancelReceived(requestId),
     remind: (requestId, requesterTag, sentAt) =>
       requests.markReminderReceived(requestId, { from: requesterTag, sentAt, now: Date.now() }),
+    claimPaidAnotherWay: (requestId, method, sentAt) =>
+      requests.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? Date.now(), Date.now())),
+    setDepositAddress: (requestId, sipaAddress) =>
+      requests.setDepositAddress(requestId, sipaAddress),
   }
 
   const driver = new XmtpInboxReceiverDriver({

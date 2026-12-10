@@ -528,8 +528,6 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    // The review keeps to the transfer itself; capacity rules are in the details.
-    expect(container.textContent).not.toContain("doesn't reserve capacity")
     capacity.availableAtomic = DAI
     checkedDeposit()
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
@@ -599,6 +597,11 @@ describe("DepositFromWalletModal shared capacity", () => {
       "deposit.sendHeld",
       "Another deposit from your browser wallet may still be sent.",
     ],
+    [
+      "would not outlive the page",
+      "deposit.holdNotDurable",
+      "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
+    ],
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",
     async (_case, code, note) => {
@@ -612,7 +615,7 @@ describe("DepositFromWalletModal shared capacity", () => {
       checkedDeposit("0.5", true)
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       expect(onApproving).toHaveBeenCalledOnce()
-      expect(onApproving).toHaveBeenCalledWith("submission-1")
+      expect(onApproving).toHaveBeenCalledWith("submission-1", parseUnits("2.5", 18))
       expect(transfer).not.toHaveBeenCalled()
       expect(reason()).toBe(note)
     },

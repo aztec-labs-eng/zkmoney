@@ -349,7 +349,12 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
     const file = (key: string) => join(dir, encodeURIComponent(key))
     const storage = {
-      getItem: async (key: string) => readFile(file(key), "utf8").catch(() => null),
+      // A key never written reads as absent.
+      getItem: async (key: string) =>
+        readFile(file(key), "utf8").catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null
+          throw error
+        }),
       setItem: async (key: string, value: string) => writeFile(file(key), value),
     }
     const frozenSource = source?.frozen
@@ -553,7 +558,9 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
         throw new Error(record.error?.detail ?? record.error?.code)
       if (record?.subscriptionTx || record?.allowance === "registered") return true
       // Blocks that take in the notification's L1-to-L2 message.
-      await debug.warpL2TimeAtLeastBy(1).catch(() => {})
+      await debug
+        .warpL2TimeAtLeastBy(1)
+        .catch((error: unknown) => console.warn("Warping L2 time failed", error))
       return undefined
     }, 600_000)
     if (mode === "subscribed-first") {

@@ -30,14 +30,15 @@ import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/Sh
 export function SharePaylinkModal({
   request,
   requesterTag,
-  payer,
+  paidBy,
   justCreated = false,
   onCancel,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
-  payer?: { displayName: string }
+  /** Who paid a fulfilled link: its zk.money payer, or the way its payer said they paid. */
+  paidBy?: string
   /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
   /** Offers Cancel beside Share on an unpaid link. */
@@ -94,9 +95,11 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            <GradientText size={50} weight={700}>
-              {amountLabel}
-            </GradientText>
+            {request.amount > 0 && (
+              <GradientText size={50} weight={700}>
+                {amountLabel}
+              </GradientText>
+            )}
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
               <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
@@ -156,8 +159,8 @@ export function SharePaylinkModal({
           {status.active && expiry && (
             <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
+          {paidBy && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
           )}
         </div>
       </div>

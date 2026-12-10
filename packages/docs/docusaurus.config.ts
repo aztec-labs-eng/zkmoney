@@ -111,7 +111,7 @@ const config: Config = {
       }),
   ],
 
-  clientModules: ["./src/docsHostRoot.ts"],
+  clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 
   themeConfig: {
     colorMode: { defaultMode: "dark", disableSwitch: true, respectPrefersColorScheme: false },
