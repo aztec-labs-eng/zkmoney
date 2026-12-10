@@ -1,4 +1,4 @@
-import type { EngineFailure, LinkClaim } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkAmount, LinkClaim } from "@obsidion/mobile-engine/protocol"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
 import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
 
@@ -24,6 +24,11 @@ export type ClaimStep =
    */
   | { kind: "ready"; waitsForLast: boolean }
   | SignedOutStep
+  /**
+   * No account on the phone, and the link's golden ticket pays for one: Create account. `receive`
+   * is what lands in the account, once priced.
+   */
+  | { kind: "signUp"; receive?: LinkAmount }
   | { kind: "claiming"; beat: SheetBeat }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
@@ -71,6 +76,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   const signedOut = signedOutStep(view, context.remembered)
+  if (signedOut?.kind === "noAccount" && view.signUp?.offer === "ticket")
+    return { kind: "signUp", ...(view.signUp.receive && { receive: view.signUp.receive }) }
   if (signedOut) return signedOut
   if (view.noteMissed) return { kind: "unread" }
   if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }

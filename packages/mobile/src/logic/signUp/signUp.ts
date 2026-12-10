@@ -13,12 +13,25 @@ export interface SignUp {
   closed?: true
   /** The last try failed. */
   failure?: EngineFailure
+  /** The id of the shown paylink whose golden ticket pays the new account's @tag. */
+  link?: string
 }
 
 /** The sheet is up, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
 
-const ORDER: readonly SignUpStep[] = ["waiting", "drawing", "creating", "opening", "claiming"]
+const ORDER: readonly SignUpStep[] = [
+  "waiting",
+  "drawing",
+  "creating",
+  "opening",
+  "proving",
+  "claiming",
+]
+
+/** From `opening` on, the page holds the account until its tag is claimed. */
+const opened = (step: SignUpStep | undefined) =>
+  step !== undefined && ORDER.indexOf(step) >= ORDER.indexOf("opening")
 
 /** The sign-up once the page posts `step`. The same object when nothing moved, so a screen can set it as it draws. */
 export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
@@ -31,14 +44,19 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
  * Whether the sheet may close. Not while a try runs, and not once the page opened the account: the
  * page holds that account until its tag is claimed, so it can't log in to another one before then.
  */
-export const closable = ({ busy, reached }: SignUp): boolean => !busy && reached !== "claiming"
+export const closable = ({ busy, reached }: SignUp): boolean =>
+  !busy && reached !== "proving" && reached !== "claiming"
 
-/** A try asked: the last try's words go, and the step it reached stays. */
-export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })
+/** A try asked: the last try's words go, and the step it reached and the link stay. */
+export const trying = ({ reached, link }: SignUp): SignUp => ({
+  busy: true,
+  ...(reached && { reached }),
+  ...(link && { link }),
+})
 
 /** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp({ reached }: SignUp, failure: EngineFailure): SignUp {
-  const kept = { busy: false, ...(reached && { reached }) }
+export function afterSignUp({ reached, link }: SignUp, failure: EngineFailure): SignUp {
+  const kept = { busy: false, ...(reached && { reached }), ...(link && { link }) }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }
 
@@ -61,5 +79,5 @@ export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   if (!failure) return undefined
   if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
   if (failure.refusal) return { kind: "refused", failure }
-  return { kind: reached === "opening" || reached === "claiming" ? "saved" : "failed", failure }
+  return { kind: opened(reached) ? "saved" : "failed", failure }
 }

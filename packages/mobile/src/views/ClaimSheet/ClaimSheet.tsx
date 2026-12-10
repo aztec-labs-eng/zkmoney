@@ -21,6 +21,7 @@ export function ClaimSheet({
   remembered,
   signingIn,
   onLogIn,
+  onSignUp,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -86,6 +87,7 @@ export function ClaimSheet({
         onClaim={() => void claim()}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
+        onSignUp={onSignUp}
         onClose={onClose}
       />
     </LinkSheetFrame>
@@ -103,6 +105,7 @@ function Body({
   onClaim,
   onReadAgain,
   onLogIn,
+  onSignUp,
   onClose,
 }: {
   step: ClaimStep
@@ -115,6 +118,7 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
+  onSignUp: (() => void) | undefined
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -170,6 +174,21 @@ function Body({
         <>
           {step.waitsForLast && <NoteLine icon="clock" label={copy.beat.landing} />}
           <Button title={claimTitle} isDisabled={step.waitsForLast} onPress={onClaim} />
+        </>
+      )
+    case "signUp":
+      return (
+        <>
+          <NoteLine icon="info" label={copy.signUp.body} />
+          {step.receive && (
+            <NoteLine
+              icon="clock"
+              label={fill(copy.signUp.receive, {
+                amount: exactDollars(step.receive.atomic, step.receive.decimals),
+              })}
+            />
+          )}
+          <Button title={copy.signUp.button} isDisabled={!onSignUp} onPress={() => onSignUp?.()} />
         </>
       )
     case "logIn":

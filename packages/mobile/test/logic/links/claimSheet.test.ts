@@ -15,6 +15,7 @@ const SHUT: LinkClaim = {
   signedIn: true,
 }
 const OPEN: LinkClaim = { ...SHUT, open: true }
+const RECEIVE = { atomic: "24000000000000000000", symbol: "DAI", decimals: 18 }
 const context: ClaimContext = { payment: undefined, remembered: true, asking: false }
 const FAILURE = { code: "unknown" } as const
 const PROVING: EnginePayment = { kind: "claimPaylink", amount: "25", since: NOW, step: "proving" }
@@ -29,6 +30,17 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [{ ...OPEN, status: "retired" }, {}, { kind: "gone", reason: "retired" }],
     [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "noAccount" }],
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "ticket", receive: RECEIVE } },
+      { remembered: false },
+      { kind: "signUp", receive: RECEIVE },
+    ],
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "belowThreshold", minimum: RECEIVE } },
+      { remembered: false },
+      { kind: "noAccount" },
+    ],
+    [{ ...OPEN, signedIn: false, signUp: { offer: "ticket" } }, {}, { kind: "logIn" }],
     [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
     [SHUT, {}, { kind: "checking" }],
     [OPEN, {}, { kind: "ready", waitsForLast: false }],

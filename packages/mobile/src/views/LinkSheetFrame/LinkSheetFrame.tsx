@@ -16,6 +16,8 @@ export interface LinkSheetProps {
   /** A sign-in runs. */
   signingIn: boolean
   onLogIn(): void
+  /** Creates an account the paylink's golden ticket pays for. */
+  onSignUp?(): void
   onClose(): void
 }
 

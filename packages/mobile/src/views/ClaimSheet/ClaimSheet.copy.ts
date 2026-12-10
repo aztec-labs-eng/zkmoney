@@ -24,6 +24,13 @@ export const copy = {
     body: "Log in as @{tag} to claim this paylink to your wallet.",
     button: "Log in",
   },
+  /** No account on the phone, and the paylink's golden ticket pays for one. */
+  signUp: {
+    body: "This paylink pays for your zk.money account. No deposit needed.",
+    /** `{amount}` is what lands in the new account. */
+    receive: "You receive {amount} once the paylink opens.",
+    button: "Create account",
+  },
   noAccount: {
     body: "Open this paylink in your browser to claim it on zk.money.",
     /** Scanned or pasted: there is no link to hand to the browser. */

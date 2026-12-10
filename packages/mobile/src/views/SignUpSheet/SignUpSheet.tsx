@@ -35,16 +35,17 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
   const words = failed && (failed.kind === "saved" ? copy.saved : copy.failed)
+  const busy = signUp.reached === "proving" ? copy.paylink.proving : copy.creating
   return (
     <Sheet onClose={onClose}>
       <SheetHead
         mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
-        title={copy.title}
-        subtitle={copy.line}
+        title={signUp.link ? copy.paylink.title : copy.title}
+        subtitle={signUp.link ? copy.paylink.line : copy.line}
       />
       <View style={styles.actions}>
         <Button
-          title={signUp.busy ? copy.creating : trouble ? copy.tryAgain : copy.continue}
+          title={signUp.busy ? busy : trouble ? copy.tryAgain : copy.continue}
           busy={signUp.busy}
           isDisabled={!canAsk}
           onPress={onContinue}

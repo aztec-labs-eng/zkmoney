@@ -68,4 +68,15 @@ test("the sheet closes until the page opens the account, and stays up from then 
   const claiming = afterSignUp(reach(trying(OFFERED), "claiming"), DOWN)
   assert.equal(closable(claiming), false)
   assert.equal(closable(afterSignUp(trying(claiming), DOWN)), false)
+  assert.equal(closable(afterSignUp(reach(trying(OFFERED), "proving"), DOWN)), false)
+})
+
+test("a sign-up from a paylink keeps its link over every try, and its proof follows the account", () => {
+  const fromLink = { ...OFFERED, link: "l1" }
+  const proving = reach(trying(fromLink), "proving")
+  assert.equal(proving.link, "l1")
+  assert.equal(reach(proving, "opening"), proving)
+  const failed = afterSignUp(proving, DOWN)
+  assert.equal(failed.link, "l1")
+  assert.deepEqual(troubleOf(failed), { kind: "saved", failure: DOWN })
 })

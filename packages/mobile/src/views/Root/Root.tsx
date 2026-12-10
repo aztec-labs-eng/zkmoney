@@ -395,7 +395,7 @@ export function Root({
     setSignIn(IDLE)
     toWallet()
     setSignUp(trying(signUp))
-    const reply = await engine.requestCreating("signUp", null)
+    const reply = await engine.requestCreating("signUp", signUp.link ? { link: signUp.link } : null)
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
       return
@@ -687,12 +687,14 @@ export function Root({
   // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
   const linkSheet = claiming &&
     !claiming.carried &&
+    !signUp?.link &&
     state?.signIn?.step !== "needsTag" && {
       engine,
       link: claiming,
       remembered: last?.tag,
       signingIn: !!state?.signIn,
       onLogIn: () => void onSignIn(last?.credentialId),
+      onSignUp: () => setSignUp({ ...OFFERED, link: claiming.id }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =
