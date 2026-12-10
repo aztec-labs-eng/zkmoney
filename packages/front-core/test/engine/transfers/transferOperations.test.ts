@@ -373,6 +373,36 @@ describe("the reorg monitor: operations", () => {
     expect(await finalized()).toEqual(ids.map(() => true))
   })
 
+  it("resumes after the last one it read, though that one has left the walk since", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    const ids = Array.from({ length: 2 * REORG_BACKLOG }, (_, i) => `op-${i}`)
+    for (const [i, operationId] of ids.entries()) {
+      await operations.begin(sendOp({ operationId }))
+      await operations.apply(operationId, { type: "sent", txHash: `0x${i}` })
+      await operations.apply(operationId, { type: "settled", at: old + i })
+    }
+    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
+    const read: string[] = []
+    const node = {
+      getTxReceipt: async (txHash: string) => {
+        read.push(txHash)
+        return { status: TxStatus.PROVEN, executionResult: TxExecutionResult.SUCCESS }
+      },
+    }
+
+    await monitor.runPass({ node, networkId: "net" })
+    await operations.apply(`op-${REORG_BACKLOG - 1}`, { type: "finalized" })
+    read.length = 0
+    await monitor.runPass({ node, networkId: "net" })
+    expect(read.sort()).toEqual(
+      ids
+        .slice(REORG_BACKLOG)
+        .map((_, i) => `0x${REORG_BACKLOG + i}`)
+        .sort(),
+    )
+  })
+
   it("reopens an old failed one that landed, and ends one the chain can no longer include", async () => {
     const { operations } = open()
     const old = Date.now() - 2 * DAY

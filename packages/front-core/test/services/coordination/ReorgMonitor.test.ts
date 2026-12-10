@@ -444,11 +444,14 @@ describe("ReorgMonitor.runPass", () => {
     const LANDED = "0x" + "a1".repeat(32)
     const EXPIRED = "0x" + "a2".repeat(32)
     const LAGGED = "0x" + "a3".repeat(32)
-    const old = Date.now() - REORG_MARGIN_MS - 1
-    for (const [txHash, status] of [
-      [LANDED, "failed"],
-      [EXPIRED, "failed"],
-      [LAGGED, "success"],
+    const DEADLINE = "0x" + "a4".repeat(32)
+    const old = Date.now() - 2 * REORG_MARGIN_MS
+    for (const [txHash, status, timestamp] of [
+      [LANDED, "failed", old],
+      [EXPIRED, "failed", old],
+      [LAGGED, "success", old],
+      // Failed long ago, its lifetime ended a moment ago: a landing just before it may not show yet.
+      [DEADLINE, "failed", Date.now() - REORG_MARGIN_MS - 1],
     ] as const) {
       await transfers.record({
         id: txHash,
@@ -456,7 +459,7 @@ describe("ReorgMonitor.runPass", () => {
         action: "send",
         token: sampleToken(),
         amountAtomic: 0n,
-        timestamp: old,
+        timestamp,
         status,
         txHash,
         to: "0xr",
@@ -471,11 +474,13 @@ describe("ReorgMonitor.runPass", () => {
     chain.script(EXPIRED, { status: TxStatus.DROPPED })
     // A replica that has not caught up reads a settled payment as dropped.
     chain.script(LAGGED, { status: TxStatus.DROPPED })
+    chain.script(DEADLINE, { status: TxStatus.DROPPED })
 
     await runPass(deps)
     expect((await rowByHash(LANDED)).status).toBe("success")
     expect((await rowByHash(EXPIRED)).tier).toBe(TxStatus.DROPPED)
     expect((await rowByHash(LAGGED)).status).toBe("failed")
+    expect((await rowByHash(DEADLINE)).tier).not.toBe(TxStatus.DROPPED)
 
     chain.script(LAGGED, {
       status: TxStatus.PROPOSED,

@@ -103,11 +103,12 @@ export const REORG_BACKLOG = 32
 const DROPPED_SETTLE_MS = 5 * 60_000
 
 /**
- * Whether a failed transaction that reads dropped can no longer be included: its lifetime from
- * `startedAt` has passed, and it has read dropped for the settle window since `failedAt`.
+ * Whether a failed transaction that reads dropped can no longer be included: the settle window has
+ * passed since its lifetime from `startedAt` ended and since it failed at `failedAt`, so a replica
+ * trailing by blocks has seen a landing just before the deadline.
  */
 const cannotLand = (startedAt: number, failedAt: number | undefined, now: number) =>
-  now >= startedAt + REORG_MARGIN_MS && now >= (failedAt ?? 0) + DROPPED_SETTLE_MS
+  now >= Math.max(startedAt + REORG_MARGIN_MS, failedAt ?? 0) + DROPPED_SETTLE_MS
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
@@ -119,7 +120,7 @@ export class ReorgMonitor {
 
   /** The last older row and operation a pass read, where the next one resumes; none starts over. */
   private rowsAfter: Transaction | undefined
-  private opsAfter: string | undefined
+  private opsAfter: OperationRecord | undefined
 
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
@@ -196,16 +197,19 @@ export class ReorgMonitor {
             (r.state === "settled" || r.state === "failed"),
         )
       const recent = ended.filter((r) => (r.endedAt ?? 0) >= since)
-      const backlog = ended
-        .filter((r) => (r.endedAt ?? 0) < since)
-        .sort(
-          (a, b) =>
-            (a.endedAt ?? 0) - (b.endedAt ?? 0) || a.operationId.localeCompare(b.operationId),
-        )
-      const from = backlog.findIndex((r) => r.operationId === this.opsAfter) + 1
+      const byEnd = (a: OperationRecord, b: OperationRecord) =>
+        (a.endedAt ?? 0) - (b.endedAt ?? 0) || a.operationId.localeCompare(b.operationId)
+      const backlog = ended.filter((r) => (r.endedAt ?? 0) < since).sort(byEnd)
+      // Resumes by order, so the last one read may have left the list since.
+      const after = this.opsAfter
+      const from = after
+        ? Math.max(
+            0,
+            backlog.findIndex((r) => byEnd(r, after) > 0),
+          )
+        : 0
       const older = backlog.slice(from, from + REORG_BACKLOG)
-      this.opsAfter =
-        older.length === REORG_BACKLOG ? older[older.length - 1].operationId : undefined
+      this.opsAfter = older.length === REORG_BACKLOG ? older[older.length - 1] : undefined
       for (const op of [...recent, ...older]) {
         push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
       }
