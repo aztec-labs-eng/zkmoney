@@ -198,6 +198,7 @@ const deps = (node: object = { getContract: async () => ({}) }) => {
             note: {
               ...ESCROW_NOTE,
               data: packPaylinkData(noteRead.note.amount, 0n, 2_000_000_000n),
+              token_address: AztecAddress.fromStringUnsafe(noteRead.note.tokenAddress.toString()),
             },
           })
         : noteRead.hangs
@@ -714,7 +715,11 @@ describe("a claim after its link's view", () => {
     page.escrowRead = escrowReads(openTestSession().page.query, async (_fragment, held) => {
       if (!answers) return held ?? Promise.reject(new Error("PXE busy"))
       return {
-        note: { ...ESCROW_NOTE, data: packPaylinkData(amount, 0n, 2_000_000_000n) },
+        note: {
+          ...ESCROW_NOTE,
+          data: packPaylinkData(amount, 0n, 2_000_000_000n),
+          token_address: AztecAddress.fromStringUnsafe(SWAP_TUPLE.l2Token),
+        },
         deposit: { from: "0xcreator", meta: [], memo: "lunch" },
       }
     })
