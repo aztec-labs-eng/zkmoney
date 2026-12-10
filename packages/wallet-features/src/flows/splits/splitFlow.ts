@@ -47,6 +47,10 @@ export interface SplitFlow {
    */
   add(typed: string): Promise<boolean>
   remove(place: number): void
+  /** Gives a named or open place a typed name; an empty one opens it to anyone. */
+  rename(place: number, name: string): void
+  /** The entry being typed changed. */
+  typing(): void
   /** Custom amounts, each starting at its even share. */
   custom(): void
   /** Sets every custom amount back to its even share. */
@@ -114,6 +118,8 @@ export function openSplitFlow(
       return true
     },
     remove: (place) => dispatch({ type: "remove", place }),
+    rename: (place, name) => dispatch({ type: "rename", place, name }),
+    typing: () => dispatch({ type: "typing" }),
     custom: evenAmounts,
     even: evenAmounts,
     setAmount: (place, value) => dispatch({ type: "amount", place, value }),

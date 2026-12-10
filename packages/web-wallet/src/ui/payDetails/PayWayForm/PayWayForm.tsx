@@ -22,6 +22,7 @@ export function PayWayForm({
   onChange,
   shake,
   onShaken,
+  saved = false,
 }: {
   draft: PayWayDraft
   problems: PayMethodProblems
@@ -29,6 +30,8 @@ export function PayWayForm({
   /** A field still empty that Save points at: it shakes and takes focus. */
   shake?: PayMethodField
   onShaken?: () => void
+  /** A saved way: its app or country is in the page title and doesn't change, so the form hides it. */
+  saved?: boolean
 }) {
   const focus = (el: HTMLElement | null) => el?.focus()
   const box = (key: PayMethodField) => ({
@@ -88,7 +91,7 @@ export function PayWayForm({
   if (draft.kind === "app")
     return (
       <div className="ww-request-form">
-        <AppField value={draft.app} onChange={(app) => onChange({ ...draft, app })} />
+        {!saved && <AppField value={draft.app} onChange={(app) => onChange({ ...draft, app })} />}
         {field("handle", copy.handle, draft.handle, (handle) => onChange({ ...draft, handle }))}
       </div>
     )
@@ -96,20 +99,21 @@ export function PayWayForm({
   const formats = bankFormatsFor(draft.country)
   return (
     <div className="ww-request-form">
-      {select(
-        copy.country,
-        draft.country,
-        (country) => onChange(draftInCountry(draft, country)),
-        <>
-          {!draft.country && <option value="">{copy.pickCountry}</option>}
-          {countries.map(({ code, name }) => (
-            <option key={code} value={code}>
-              {name}
-            </option>
-          ))}
-        </>,
-        "country",
-      )}
+      {!saved &&
+        select(
+          copy.country,
+          draft.country,
+          (country) => onChange(draftInCountry(draft, country)),
+          <>
+            {!draft.country && <option value="">{copy.pickCountry}</option>}
+            {countries.map(({ code, name }) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </>,
+          "country",
+        )}
       {problem("country") && <span className="zkm-field__error">{problem("country")}</span>}
       {formats.length > 1 &&
         select(

@@ -60,6 +60,10 @@ export type SplitScreenEvent =
   | { type: "add"; payer: NamedPayer }
   | { type: "refused"; refusal: AddRefusal }
   | { type: "remove"; place: number }
+  /** A named or open place takes a typed name; an empty one opens the place to anyone. */
+  | { type: "rename"; place: number; name: string }
+  /** The entry being typed changed, so the last refusal no longer applies. */
+  | { type: "typing" }
   /** Custom amounts, each one starting at what the even split gave it. */
   | { type: "custom"; each: string; mine: string }
   | { type: "amount"; place: number; value: string }
@@ -126,6 +130,15 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       const rest = places.filter((_, i) => i !== e.place)
       return { ...s, places: s.custom ? rest : [...rest, OPEN] }
     }
+    case "rename": {
+      const place = places[e.place]
+      const name = e.name.trim()
+      if (!place || "tag" in place.payer || (name && !isSplitName(name))) return s
+      const payer: SplitPayer = name ? { name } : { open: true }
+      return { ...s, places: places.map((p, i) => (i === e.place ? { ...p, payer } : p)) }
+    }
+    case "typing":
+      return s.refusal ? { ...s, refusal: undefined } : s
     case "custom":
       return {
         ...s,

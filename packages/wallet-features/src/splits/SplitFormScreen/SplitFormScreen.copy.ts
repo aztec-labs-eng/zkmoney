@@ -24,6 +24,7 @@ export default {
   openPlaceNote: "Anyone with the link",
   remove: "Remove {name}",
   amountFor: "Amount for {name}",
+  nameFor: "Name for {name}",
   addPlaceholder: "Add a name or @tag",
   yourContacts: "Your contacts",
   /** Under the contacts that match what was typed, when none is that exact tag. */

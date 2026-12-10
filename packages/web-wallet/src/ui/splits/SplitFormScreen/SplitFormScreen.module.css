@@ -149,8 +149,10 @@
   line-height: 16px;
   color: var(--text-secondary);
 }
-/* Fill in sits under the amount, clear of the remove button beside it. */
+/* Fill in sits under the amount, clear of the remove button beside it, 8px below the row's field
+   and 8px above the next row. */
 .fill {
+  margin: -6px 0 var(--space-8);
   padding-right: 28px;
 }
 .hint {

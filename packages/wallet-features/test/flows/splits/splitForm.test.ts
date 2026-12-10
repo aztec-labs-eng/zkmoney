@@ -145,3 +145,18 @@ it("shows every saved way until one is switched off, and only ways still saved",
   const back = run(s, { type: "way", id: 2, on: true, saved: [1, 2, 3] })
   expect(shownWays(back, [1, 2, 3])).toEqual([1, 2, 3])
 })
+
+it("renames a named or open place, keeps a typed @ as a name, and opens a place left empty", () => {
+  const s = run(base, { type: "add", payer: { tag: "ada" } }, { type: "more" })
+  const named = run(s, { type: "rename", place: 1, name: " @t " })
+  expect(named.places[1]!.payer).toEqual({ name: "@t" })
+  expect(run(named, { type: "rename", place: 1, name: "" }).places[1]!.payer).toEqual({
+    open: true,
+  })
+  expect(run(s, { type: "rename", place: 0, name: "Ada" })).toBe(s)
+})
+
+it("drops the last refusal once the entry changes", () => {
+  const refused = run(base, { type: "refused", refusal: "unregistered" })
+  expect(run(refused, { type: "typing" }).refusal).toBeUndefined()
+})

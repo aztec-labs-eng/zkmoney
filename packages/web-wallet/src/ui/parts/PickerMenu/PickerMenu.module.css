@@ -32,3 +32,7 @@
 .hang .menu > * {
   gap: 0;
 }
+/* The search box is a rounded field inset 8px inside the menu. */
+.hang .menu > * > label {
+  margin: 8px;
+}

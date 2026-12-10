@@ -111,26 +111,16 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
           onChange={(draft) => setEditingState({ ...editing, draft })}
           shake={shake}
           onShaken={() => setShake(undefined)}
+          saved={!!saved}
         />
         {failure && <span className="ww-receive__error">{failure}</span>}
         <div className={styles.actions}>
-          {removable ? (
-            <PrimaryGradientButton
-              title={copy.remove}
-              buttonStyle="danger"
-              isDisabled={busy}
-              onClick={() =>
-                void save((newest) => ({ details: withoutPayWay(newest ?? details!, editing.id!) }))
-              }
-            />
-          ) : (
-            <PrimaryGradientButton
-              title={copy.cancel}
-              buttonStyle="secondary"
-              isDisabled={busy}
-              onClick={close}
-            />
-          )}
+          <PrimaryGradientButton
+            title={copy.cancel}
+            buttonStyle="secondary"
+            isDisabled={busy}
+            onClick={close}
+          />
           <PrimaryGradientButton
             title={copy.save}
             isLoading={busy}
@@ -139,8 +129,15 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
           />
         </div>
         {removable && (
-          <TextLink className={styles.cancel} disabled={busy} onClick={close}>
-            {copy.cancel}
+          <TextLink
+            className={styles.remove}
+            leadingIcon="trash"
+            disabled={busy}
+            onClick={() =>
+              void save((newest) => ({ details: withoutPayWay(newest ?? details!, editing.id!) }))
+            }
+          >
+            {copy.remove}
           </TextLink>
         )}
       </div>,

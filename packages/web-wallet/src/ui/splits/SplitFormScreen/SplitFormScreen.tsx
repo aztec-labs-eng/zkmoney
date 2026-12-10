@@ -46,6 +46,7 @@ import { useBack, useCountryName } from "../../parts/hooks"
 import { useMenuKeys } from "../../parts/useMenuKeys"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
+import { PayeeName } from "../PayeeName/PayeeName"
 import { payWayLogo } from "../../parts/payAppLogos"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import styles from "./SplitFormScreen.module.css"
@@ -97,7 +98,10 @@ export function SplitFormScreen() {
   const addKeys = useMenuKeys(suggestionList, {
     value: typed,
     onEnter: () => void add(typed),
-    onClear: () => setTyped(""),
+    onClear: () => {
+      setTyped("")
+      flow.typing()
+    },
   })
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: s.decimals ?? 0 })
   const failure =
@@ -201,7 +205,7 @@ export function SplitFormScreen() {
     <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={32} />
   )
 
-  const payeeRow = (leading: ReactNode, title: string, line: string, trailing?: ReactNode) => (
+  const payeeRow = (leading: ReactNode, title: ReactNode, line: string, trailing?: ReactNode) => (
     <div className={styles.payee}>
       {leading}
       <span className={styles.who}>
@@ -238,7 +242,16 @@ export function SplitFormScreen() {
           ) : (
             avatar(title, tag)
           ),
-          title,
+          tag ? (
+            title
+          ) : (
+            <PayeeName
+              value={"name" in payer ? payer.name : ""}
+              placeholder={copy.openPlace}
+              label={fmt(copy.nameFor, { name: title })}
+              onCommit={(name) => flow.rename(i, name)}
+            />
+          ),
           line,
           <>
             {s.custom &&
@@ -296,7 +309,10 @@ export function SplitFormScreen() {
           placeholder={copy.addPlaceholder}
           disabled={full}
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            flow.typing()
+          }}
           onKeyDown={addKeys}
         />
         {query && !full && addButton(typed)}
