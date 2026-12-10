@@ -1,4 +1,5 @@
 import type { IconName, TextTone } from "@obsidion/mobile-ds"
+import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Card,
@@ -28,6 +29,8 @@ interface Props {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hidden: boolean
   onHide(hidden: boolean): void
+  /** A new account's setup card, under Receive and Send. */
+  notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
   /** Send waits for the balance. */
@@ -53,13 +56,14 @@ export function accountsHead(
 }
 
 /**
- * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, and
- * the accounts, each with its figure, which opens its tab.
+ * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, a
+ * new account's setup card, and the accounts, each with its figure, which opens its tab.
  */
 export function AccountsScreen({
   account,
   hidden,
   onHide,
+  notice,
   receive,
   send,
   onReceive,
@@ -74,6 +78,7 @@ export function AccountsScreen({
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
         <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
       </BalanceHead>
+      {notice}
       <View style={styles.section}>
         <Text variant="section" accessibilityRole="header">
           {copy.accounts}
