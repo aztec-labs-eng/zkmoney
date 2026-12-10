@@ -9,10 +9,8 @@ import initABI, {
   abiEncode,
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { UltraHonkBackend } from "@aztec-foundation/bb.js"
-import type { VerifierTarget } from "@aztec-foundation/bb.js"
+import type { Barretenberg, VerifierTarget } from "@aztec-foundation/bb.js"
 import { WalletError } from "@obsidion/core/errors"
-import { proverBackend } from "./barretenberg"
-import type { IosSettings } from "./barretenberg"
 
 export interface NoirCircuit {
   bytecode: string
@@ -26,13 +24,20 @@ export const initNoirWasm = (): Promise<void> =>
 /** The witness wasm a proof waits for. */
 export type NoirWasm = () => Promise<void>
 
+/**
+ * bb.js's instance a proof runs on, which its front starts with its own options: the page's
+ * instance, which its PXE prover shares, or a worker's. Every call gives the instance the first
+ * call started, and the prover never destroys it.
+ */
+export type NoirBackend = () => Promise<Barretenberg>
+
 /** A proof's laps, each reported with the ms since the proof started. */
 export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
 type OnLap = (lap: NoirProofLap, ms: number) => void
 
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
-export function warmNoirProver(wasm: NoirWasm): Promise<void> {
-  return Promise.all([wasm(), proverBackend()]).then(() => undefined)
+export function warmNoirProver(wasm: NoirWasm, backend: NoirBackend): Promise<void> {
+  return Promise.all([wasm(), backend()]).then(() => undefined)
 }
 
 /** A failed assert as the circuit's own message, when its ABI names one; else the error as thrown. */
@@ -56,15 +61,15 @@ export async function proveNoirCircuit(
   label: string,
   {
     wasm,
+    backend,
     now,
     onLap,
-    ios,
     verifierTarget,
   }: {
     wasm: NoirWasm
+    backend: NoirBackend
     now: () => number
     onLap?: OnLap
-    ios?: IosSettings
     verifierTarget?: VerifierTarget
   },
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
@@ -89,9 +94,9 @@ export async function proveNoirCircuit(
     throw circuitError(circuit, err)
   })
   step("witness", "witness solved")
-  const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend(ios))
+  const honk = new UltraHonkBackend(circuit.bytecode, await backend())
   step("backend", "backend ready")
-  const result = await backend.generateProof(compressWitness(solved), { verifierTarget })
+  const result = await honk.generateProof(compressWitness(solved), { verifierTarget })
   console.log(`[${label}] proof in ${lap("proof")}ms`)
   return result
 }

@@ -10,7 +10,8 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js"
     },
-    "./artifacts/target/resolver_circuit/*": "./src/artifacts/target/resolver_circuit/*"
+    "./artifacts/target/resolver_circuit/*": "./src/artifacts/target/resolver_circuit/*",
+    "./artifacts/target/golden_ticket/*": "./src/artifacts/target/golden_ticket/*"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -b",

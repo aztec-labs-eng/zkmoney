@@ -1,43 +1,46 @@
 /**
- * In-browser prover for the golden ticket circuit (`packages/contracts/circuits/golden_ticket`).
- * Same machinery as the zkJWT prover: ACVM/noirc_abi `web/` WASM builds for the witness, bb.js
- * UltraHonk for the proof. Default verifier target on both sides; the account-service verifies with
- * the key pinned in `@obsidion/core`.
+ * In-browser prover for the golden ticket circuit (`packages/contracts/circuits/golden_ticket`), on
+ * `proveNoirCircuit`. Default verifier target on both sides; the account-service verifies with the
+ * key pinned in `@obsidion/core`.
  */
-import type { GoldenTicketProver, PlatformTelemetry } from "@obsidion/front-core"
+import type { GoldenTicketProver, PlatformTelemetry } from "../engine/page/page"
 import {
   proveNoirCircuit,
   warmNoirProver,
+  type NoirBackend,
   type NoirCircuit,
   type NoirProofLap,
   type NoirWasm,
 } from "./noirProver"
 
 const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
-  const m = await import("../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json")
+  const m = await import("@obsidion/contracts/artifacts/target/golden_ticket/golden_ticket.json")
   return (m.default ?? m) as unknown as NoirCircuit
 }
 
 type Telemetry = Pick<PlatformTelemetry, "onboardingEvent">
 
 /**
- * The page's golden ticket prover, over its witness wasm; each proof reports on `telemetry`, timed
- * on the page's `now`.
+ * The page's golden ticket prover, over its witness wasm and its bb.js instance; each proof reports
+ * on `telemetry`, timed on the page's `now`.
  */
 export function browserGoldenTicketProver(
   wasm: NoirWasm,
+  backend: NoirBackend,
   telemetry: Telemetry,
   now: () => number,
 ): GoldenTicketProver {
   return {
-    warm: () => Promise.all([goldenTicketCircuit(), warmNoirProver(wasm)]).then(() => undefined),
-    prove: (inputs) => proveGoldenTicketInBrowser(inputs, wasm, telemetry, now),
+    warm: () =>
+      Promise.all([goldenTicketCircuit(), warmNoirProver(wasm, backend)]).then(() => undefined),
+    prove: (inputs) => proveGoldenTicketInBrowser(inputs, wasm, backend, telemetry, now),
   }
 }
 
 async function proveGoldenTicketInBrowser(
   inputs: Record<string, unknown>,
   wasm: NoirWasm,
+  backend: NoirBackend,
   telemetry: Telemetry,
   now: () => number,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
@@ -48,6 +51,7 @@ async function proveGoldenTicketInBrowser(
   try {
     const result = await proveNoirCircuit(circuit, inputs, "golden-ticket", {
       wasm,
+      backend,
       now,
       onLap: (lap, ms) => (laps[lap] = ms),
     })
