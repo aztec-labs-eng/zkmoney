@@ -9,7 +9,14 @@ import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/ac
 import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
-import { closeTestSession, pageRoot, openedTestSession } from "../../support/page"
+import {
+  closeTestSession,
+  pageRoot,
+  openedTestSession,
+  reloadDevice,
+  seedDeviceKeys,
+  testCore,
+} from "../../support/page"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
@@ -83,13 +90,9 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
 const { ExternalWalletPayModal } = await import("../../../src/ui/requests/ExternalWalletPayModal")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { openTestSession } = await import("../../support/session")
-beforeEach(
-  () =>
-    void openTestSession({
-      capacity: capacityFake,
-      primed: { tuple: { token: L1_TOKEN } as never },
-    }),
-)
+const openSession = () =>
+  openTestSession({ capacity: capacityFake, primed: { tuple: { token: L1_TOKEN } as never } })
+beforeEach(() => void openSession())
 afterEach(closeTestSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
@@ -276,10 +279,14 @@ describe("ExternalWalletPayModal limits", () => {
   describe("pay with wallet", () => {
     const sendOpen = () => document.querySelector("[data-testid='wallet-send']")
     const unresolved = () => document.querySelector("[data-testid='request-unresolved']")
-    /** Reopens the wallet database; a persistent one outlives the page, as OPFS does. */
+    /** Reopens the session over a wallet database that does or does not outlive the page. */
     const reopenStore = async (persistent: boolean) => {
+      closeTestSession()
+      // The closed session's queued reads land before the store closes under them.
+      await testCore().database.write(async () => {})
       await closeWalletStore()
       await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent })
+      openSession()
     }
     beforeEach(() => reopenStore(true))
     /** Approves a send of `sent` from the wallet sheet the method step opens, then leaves. */
@@ -317,6 +324,20 @@ describe("ExternalWalletPayModal limits", () => {
       await mount(packet("100"), { ...moved(packet("100")), sipaAddress: `0x${"cc".repeat(20)}` })
       expect(unresolved()).not.toBeNull()
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
+    })
+
+    it("warns on a reopened link an older build held at the link's own address, until Pay again", async () => {
+      const network = openedTestSession()!.page.config.network
+      await seedDeviceKeys({
+        unresolvedPayments: JSON.stringify({ [`${network}:${SIPA}`]: { at: 1, submission: "s1" } }),
+      })
+      await reloadDevice()
+      await mount(packet("100"), moved(packet("100")))
+      expect(unresolved()).not.toBeNull()
+      await click(buttonNamed("Pay again")!)
+      await act(async () => root.render(<></>))
+      await mount(packet("100"), moved(packet("100")))
+      expect(unresolved()).toBeNull()
     })
 
     it("warns on a reopened link whatever spelling of its request id the link carries", async () => {
