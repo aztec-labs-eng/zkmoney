@@ -123,6 +123,9 @@ export function buildExecutorBridgeOut(
 /** Where a simulated route sends what it deposits; only nonzero matters. */
 const SIMULATION_ADDRESS: Address = `0x${"0b".repeat(20)}`
 
+/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
+const SIMULATION_TIP = 1n
+
 /**
  * Prices a bridge-out of `amount`: the release's tip, by simulating the route on the executor,
  * then Across's fee on what the conversion deposits after the fee and the tip.
@@ -161,7 +164,13 @@ export async function quoteExecutorBridgeOut(
     chainId: args.chainId,
     recipient: SIMULATION_ADDRESS,
     acrossFee: ceiling.acrossFee,
-    conversionMinOut: 1n,
+    // The floor the burn will carry, so a pool that pays less refuses the quote, not the release.
+    conversionMinOut: bridgeOutConversionMinOut({
+      amount: args.amount,
+      proverTip: args.proverTip,
+      fee: args.fee,
+      relayerTip: SIMULATION_TIP,
+    }),
     refundTo: SIMULATION_ADDRESS,
   })
   const tip = await routeTip(client, eth, PAR_TIP_TOKEN, () =>
@@ -174,8 +183,7 @@ export async function quoteExecutorBridgeOut(
         ...route,
         transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
       },
-      // A nonzero tip, so the measured gas counts the tip's transfer.
-      { executed: args.amount - args.proverTip, relayerTip: 1n },
+      { executed: args.amount - args.proverTip, relayerTip: SIMULATION_TIP },
     ),
   )
   const priced = funding(tip.relayerTip)
