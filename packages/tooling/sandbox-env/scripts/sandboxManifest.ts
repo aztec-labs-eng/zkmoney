@@ -318,6 +318,7 @@ export function sandboxDeployment(
     accountServiceUrl: meta.accountServiceUrl,
     bridges: bridges.map((bridge) => ({
       portal: bridge.portal,
+      key: bridge.key,
       bridgeId: bridgeId(bridge.key, label),
       deployedAtBlock: bridge.deployedAtBlock ?? meta.deployedAtBlock,
       token: bridge.token,

@@ -427,9 +427,11 @@ describe("a deployment with two bridges", () => {
       enclaveUrl: dai.enclaveUrl,
       l2Broadcaster: dai.l2Broadcaster,
       plainWithdrawalExecutor: A("5a"),
+      bridgeKey: "susds",
       bridgeId: "brg-susds-sandbox",
       features: dai.features,
     })
+    expect(dai.bridgeKey).toBe("dai")
     expect(sky.skyEscrowFactory).toBeUndefined()
     expect(sky.features).toEqual([
       {
