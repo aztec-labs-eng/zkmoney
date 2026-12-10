@@ -23,12 +23,10 @@
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass keeps
  * rescanning instead of idling, which re-triggers the very sync that advances the anchor. An anchor
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
- * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A
- * registry outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS`
- * failures the registry lookup — the only shed-able dependency — is dropped and the row is written
- * with the raw sender address, because PXE already validated the event itself: it must be recorded,
- * never skipped. Each pass rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash
- * dedup makes that free).
+ * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. An
+ * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's
+ * cursor, so the pass reads short and the Task's backoff retries the range. Each pass rescans
+ * `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes that free).
  *
  * Every await that leaves the device is bounded by a timeout and ends when the pass is aborted, so
  * no hung RPC or registry fetch can wedge a pass or outlive it. A catch-up read gets a longer
@@ -82,8 +80,6 @@ export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const CURSOR_PREFIX = "acct/transferScanCursor/"
-/** Failed ingests for one txHash before attribution degrades to the raw sender address. */
-const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
@@ -177,8 +173,6 @@ export class TransferEventScanner {
   private readonly opts: TransferEventScannerOptions
   private readonly sourceTimeoutMs: number
   private readonly catchUpTimeoutMs: number
-  /** Failed ingest attempts per row id; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
-  private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
 
@@ -400,12 +394,9 @@ export class TransferEventScanner {
         complete = false
         continue
       }
-      const id = transferRowId(event.txHash, place)
-      const attempts = this.ingestAttempts.get(id) ?? 0
-      const degraded = attempts >= MAX_INGEST_ATTEMPTS
       const ingested = await bestEffort(
         "scan.incomplete",
-        this.ingest(event, place, ctx, action, degraded, signal)
+        this.ingest(event, place, ctx, action, signal)
           .then((write) => ({ write }))
           .catch((error: unknown) => {
             throw new WalletError("scan.incomplete", event.txHash, { cause: error })
@@ -413,13 +404,11 @@ export class TransferEventScanner {
       )
       if (!ingested) {
         if (signal?.aborted) return { complete: false, writes: [] }
-        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
-        this.ingestAttempts.set(id, attempts + 1)
+        // Hold the cursor: the next pass reads the event again.
         complete = false
         continue
       }
       if (ingested.write) writes.push(ingested.write)
-      this.ingestAttempts.delete(id)
     }
     return { complete, writes }
   }
@@ -470,7 +459,6 @@ export class TransferEventScanner {
     place: number,
     ctx: TransferScanContext,
     action: "send" | "receive",
-    degraded: boolean,
     signal: AbortSignal | undefined,
   ): Promise<Filing | undefined> {
     const store = this.opts.transactionStore
@@ -530,14 +518,10 @@ export class TransferEventScanner {
 
     const counterparty =
       action === "receive"
-        ? await this.bounded(
-            this.attributeSender(event, ctx, degraded),
-            "attributeCounterparty",
-            signal,
-          )
+        ? await this.bounded(this.attributeSender(event, ctx), "attributeCounterparty", signal)
         : event.to
     if (action === "send") {
-      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient", signal)
+      await this.bounded(this.adoptRecipient(event, ctx), "adoptRecipient", signal)
     }
     const timestamp = await this.timestampOf(event, signal)
     // The awaits above can outlive a stop; never write once the pass is stopped.
@@ -587,17 +571,15 @@ export class TransferEventScanner {
    * Display attribution: a saved contact's tag wins, when the Registry vouched for it; else the
    * claimed tag, only when the registry resolves it to the on-chain sender (then auto-added as a
    * contact); else the raw address.
-   * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
-   * registry entirely and settles for the raw address after repeated deferrals.
+   * A resolver transport failure throws so the caller defers.
    */
   private async attributeSender(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
-    degraded: boolean,
   ): Promise<string> {
     const contact = await bestEffort("unknown", this.opts.contacts.findByL2Address(event.from))
     if (contact?.tag) return contact.tag
-    if (!event.senderTag || degraded) return event.from
+    if (!event.senderTag) return event.from
     const adopted = await this.adoptTag(event.senderTag, event.from, ctx)
     return adopted ? event.senderTag : event.from
   }
@@ -610,9 +592,8 @@ export class TransferEventScanner {
   private async adoptRecipient(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
-    degraded: boolean,
   ): Promise<void> {
-    if (!event.recipientTag || degraded) return
+    if (!event.recipientTag) return
     const contact = await bestEffort("unknown", this.opts.contacts.findByL2Address(event.to))
     if (contact?.tag) return
     await this.adoptTag(event.recipientTag, event.to, ctx)
