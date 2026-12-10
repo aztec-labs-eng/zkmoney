@@ -53,7 +53,7 @@ Account:
 
 The upgrade is free. The account update pays no fee, and a migration subsidy contract pays the relayer that sends each batch to Ethereum. Each batch arrives in full. The subsidy's owner can withdraw its funds, and the wallet sends a batch only while the subsidy pays the relayer.
 
-Each batch is a public Ethereum transaction that shows the amount it migrates. A relayer sends it, not an Ethereum address of the user. See [Privacy](/docs/privacy).
+Each batch is a public Ethereum transaction that shows the amount it migrates. See [Privacy](/docs/privacy).
 
 ## Withdraw instead, or do nothing
 
