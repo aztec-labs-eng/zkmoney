@@ -221,6 +221,73 @@ describe("a refunded batch whose carrier never landed", () => {
 })
 
 describe("a run's completion", () => {
+  it("observes a sent batch across redeployment without rebinding or sending it", async () => {
+    const f = await fixture()
+    const sent = { ...f.first(), binding: "retired deployment" }
+    f.saved.set("remaining-0", sent)
+    f.chain.claimed = AMOUNT - 1n
+    f.receipts.set(CARRIER, CHECKPOINTED)
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("waiting")
+    f.chain.claimed = AMOUNT
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("complete")
+    expect(f.first()).toMatchObject({ ...sent, received: true, announced: true })
+  })
+
+  it("repairs only a refunded batch's missing announcement, on the host's send gate", async () => {
+    const f = await fixture()
+    const sent = { ...f.first(), binding: "retired deployment" }
+    f.saved.set("remaining-0", sent)
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("repair")
+    const hashes: string[] = []
+    await f.source.repairSubmitted(undefined, (step) =>
+      step("repair", async (hash) => {
+        hashes.push(hash)
+      }),
+    )
+    expect(hashes).toEqual([ANNOUNCEMENT])
+    expect(f.first()).toMatchObject({ broadcastTx: CARRIER, announcementTx: ANNOUNCEMENT })
+  })
+
+  it("does not re-prove an ambiguous refund with no exact saved operation", async () => {
+    const f = await fixture()
+    f.chain.refunded = false
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
+    await f.source.repairSubmitted()
+    expect(f.first().broadcastTx).toBe(CARRIER)
+  })
+
+  it("does not spend sponsorship when the missing announcement lands while waiting for the send gate", async () => {
+    const f = await fixture()
+    await f.source.repairSubmitted(undefined, (step) => {
+      f.receipts.set(CARRIER, CHECKPOINTED)
+      return step()
+    })
+    expect(f.first()).toMatchObject({ broadcastTx: CARRIER, announced: true })
+    expect(f.first().announcementTx).toBeUndefined()
+  })
+
+  it("replans an unsubmitted batch only after the submitted batch has settled", async () => {
+    const f = await fixture()
+    const unsent = await f.batch(300_001, { hashBeforeSend: true })
+    f.saved.set("remaining-1", unsent)
+    f.receipts.set(CARRIER, CHECKPOINTED)
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("waiting")
+    f.chain.claimed = AMOUNT
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("replan")
+    expect(f.saved.get("remaining-1")).toEqual(unsent)
+  })
+
+  it("preserves a possible send with no carrier hash, even beside a fully settled batch", async () => {
+    const f = await fixture()
+    f.chain.claimed = AMOUNT
+    f.receipts.set(CARRIER, CHECKPOINTED)
+    f.saved.set("remaining-1", await f.batch(300_001))
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
+    expect(f.saved.get("remaining-1")?.abandoned).toBeUndefined()
+    f.saved.clear()
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
+  })
+
   it.each<[string, Receipt, Receipt | undefined, boolean]>([
     ["a carrier on L1", CHECKPOINTED, undefined, true],
     ["a carrier in a proposed block", PROPOSED, undefined, false],

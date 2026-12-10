@@ -60,6 +60,11 @@ export type MigrationSendGate = <T>(
   step: (operationId?: string, sent?: (txHash: string) => Promise<void>) => Promise<T>,
 ) => Promise<T>
 
+export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" | "unknown"
+
+/** `unknown` preserves the journal for recovery. Only `replan` releases the run for fresh approval. */
+export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "subscribe" }
+
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
 export interface MetadataMigrationSource {
   /** Includes source rollup, portal, asset and proof generation. */
@@ -92,6 +97,10 @@ export interface MetadataMigrationSource {
    */
   reconcileRemaining?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   remainingComplete(): Promise<boolean>
+  /** Follow the source journal without an executable plan, including a send started before its hash was saved. */
+  observeSubmitted?(sendStarted: boolean): Promise<SubmittedFundsState>
+  /** Reissue only a recoverable submission under the current route. Never plan an unsent batch. */
+  repairSubmitted?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /** What a run moves from here now, by the rules its batches apply. */
   quote?(): Promise<MigrationSourceQuote>
   /** Everything the source holds for the account. */
@@ -146,6 +155,8 @@ export interface MetadataMigrationServiceOptions
   signRecordUpdate(userOpHash: Hex, expectedStateHash: Hex): Promise<WebAuthnAuthArg>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
+  /** Saved direct refunds of the account. An ordinary receive SIPA cannot share their coordinates. */
+  reservedCoordinates?(): Promise<{ day: number; nonce: number }[]>
 }
 
 /** What a preparation saves before it signs, so resuming it asks for the same approvals. */
@@ -258,7 +269,9 @@ export class MetadataMigrationService {
     if (BigInt(info.rollupVersion) !== o.destination.rollupVersion) {
       throw new Error("The wallet is connected to a different destination rollup")
     }
-    const saved: Draft = draft ? (JSON.parse(draft) as Draft) : migrationSipaCoordinates()
+    const saved: Draft = draft
+      ? (JSON.parse(draft) as Draft)
+      : migrationSipaCoordinates(Date.now(), await o.reservedCoordinates?.())
     if (!draft) await saveDraft?.(JSON.stringify(saved))
     const sourceState = await o.source.state()
     const plan = async (extra: Pick<Plan, "recoveryOnly" | "recordUpdate">): Promise<string> =>
@@ -473,7 +486,7 @@ export class MetadataMigrationService {
     })
   }
 
-  private async attestation(fromBlock: bigint) {
+  private async attestation(fromBlock?: bigint) {
     const o = this.options
     const info = await o.wallet.node.getNodeInfo()
     const nameHash = await readNameOf(o.client, o.destination.nameRegistry, o.owner)
@@ -488,7 +501,7 @@ export class MetadataMigrationService {
         rollupVersion: info.rollupVersion,
         l1ChainId: Number(o.destination.chainId),
       },
-      { fromBlock },
+      { fromBlock: fromBlock ?? (await o.wallet.node.getL1Constants()).l1StartBlock },
     )
     return { message, nameHash }
   }
@@ -567,6 +580,77 @@ export class MetadataMigrationService {
     }
   }
 
+  /** Observe durable submissions against today's destination. This never restores a plan, proves or sends. */
+  async observeSubmitted(record: {
+    bootstrapTx?: string
+    subscriptionTx?: string
+    fundsSent?: boolean
+  }): Promise<SubmittedMigrationObservation> {
+    const o = this.options
+    const receipt = (hash?: string) =>
+      hash ? o.wallet.node.getTxReceipt(TxHash.fromString(hash)) : undefined
+    const [metadata, recurring, bootstrap, subscription] = await Promise.all([
+      readMetadataDestinationState(o.client, o.destination, o.owner),
+      this.recurring(),
+      receipt(record.bootstrapTx),
+      receipt(record.subscriptionTx),
+    ])
+    const current = metadata === userRecordStateHash(o.record)
+    const funds = await o.source.observeSubmitted?.(!!record.fundsSent)
+    if (record.fundsSent && funds === undefined) return { kind: "unknown" }
+    if (current && recurring) {
+      return { kind: funds ?? ((await o.source.remainingComplete()) ? "complete" : "waiting") }
+    }
+    if (funds === "unknown") return { kind: "unknown" }
+    if (this.fundsOnly || this.separateAsset()) return { kind: "waiting" }
+
+    const finallyReverted = (tx: typeof bootstrap) =>
+      tx?.status === TxStatus.FINALIZED && tx.executionResult === TxExecutionResult.REVERTED
+    if (record.subscriptionTx && !recurring && !finallyReverted(subscription)) {
+      return {
+        kind:
+          !subscription ||
+          subscription.status === TxStatus.DROPPED ||
+          subscription.status === TxStatus.FINALIZED
+            ? "unknown"
+            : "waiting",
+      }
+    }
+    if (current && !recurring) {
+      const { message, nameHash } = await this.attestation()
+      if (message?.status === "ready")
+        return { kind: await this.registrationStep(o.registrationKeyProof(nameHash).keyWitness) }
+      if (message) return { kind: "waiting" }
+    }
+    // An included carrier can still be waiting for its L1 record update. A dropped one can land later.
+    if (record.bootstrapTx && !finallyReverted(bootstrap)) {
+      return {
+        kind:
+          !bootstrap ||
+          bootstrap.status === TxStatus.DROPPED ||
+          bootstrap.status === TxStatus.FINALIZED
+            ? "unknown"
+            : "waiting",
+      }
+    }
+    const spent = await claimFpcIdentitySubscribed(
+      o.wallet.node,
+      o.bootstrap.fpcAddress,
+      o.owner,
+      o.bootstrap.railId,
+    )
+    return {
+      kind:
+        (spent && !recurring) || funds === "waiting" || funds === "repair" ? "unknown" : "replan",
+    }
+  }
+
+  /** Repair a known refund submission only while the destination account can sponsor it. */
+  async repairSubmitted(signal?: AbortSignal, gate?: MigrationSendGate) {
+    signal?.throwIfAborted()
+    if (await this.bootstrapSkipped()) await this.options.source.repairSubmitted?.(signal, gate)
+  }
+
   private async txState(
     hash?: string,
   ): Promise<"unknown" | "pending" | "included" | "reverted" | "dropped" | undefined> {
@@ -589,46 +673,70 @@ export class MetadataMigrationService {
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void> {
-    const o = this.options
     const plan = await this.restore(raw)
+    await this.sendSubscription(plan, BigInt(plan.fromBlock), onTxHash, operationId)
+  }
+
+  /** Subscribe after observing a landed setup, without reusing its payload or coordinates. */
+  async subscribeSubmitted(onTxHash: (txHash: string) => Promise<void>, operationId?: string) {
+    const coordinates = migrationSipaCoordinates(
+      Date.now(),
+      await this.options.reservedCoordinates?.(),
+    )
+    await this.sendSubscription(coordinates, undefined, onTxHash, operationId)
+  }
+
+  private async registrationStep(
+    keyWitness: Uint8Array,
+  ): Promise<"subscribe" | "waiting" | "unknown"> {
+    const o = this.options
+    const subscribed = (block?: BlockParameter) =>
+      claimFpcRegistrationSubscribed(
+        o.wallet.node,
+        o.registered.fpcAddress,
+        keyWitness,
+        o.registered.railId,
+        block,
+      )
+    if (!(await subscribed())) return "subscribe"
+    const { value } = await o.wallet.getSnapshot(async () => ({
+      held: await hasClaimFpcSubscription(
+        o.wallet,
+        o.registered.fpcAddress,
+        o.registered.fpcArtifact,
+        o.registered.user,
+        o.registered.railId,
+      ),
+      seen: await subscribed(await (await o.wallet.pxe.getSyncedBlockHeader()).hash()),
+    }))
+    return value.held || !value.seen ? "waiting" : "unknown"
+  }
+
+  private async sendSubscription(
+    { day, nonce }: Draft,
+    fromBlock: bigint | undefined,
+    onTxHash: (txHash: string) => Promise<void>,
+    operationId?: string,
+  ) {
+    const o = this.options
     if (
       (await readMetadataDestinationState(o.client, o.destination, o.owner)) !==
       userRecordStateHash(o.record)
     ) {
       throw new Error("Destination metadata changed before sponsorship activation")
     }
-    const { message, nameHash } = await this.attestation(BigInt(plan.fromBlock))
+    const { message, nameHash } = await this.attestation(fromBlock)
     if (message?.status !== "ready")
       throw new Error("The registration attestation is not available to subscribe")
     const keyProof = o.registrationKeyProof(nameHash)
-    const subscribed = (block?: BlockParameter) =>
-      claimFpcRegistrationSubscribed(
-        o.wallet.node,
-        o.registered.fpcAddress,
-        keyProof.keyWitness,
-        o.registered.railId,
-        block,
-      )
-    if (await subscribed()) {
-      // The note and the subscription are read at one anchor.
-      const { value } = await o.wallet.getSnapshot(async () => ({
-        held: await hasClaimFpcSubscription(
-          o.wallet,
-          o.registered.fpcAddress,
-          o.registered.fpcArtifact,
-          o.registered.user,
-          o.registered.railId,
-        ),
-        seen: await subscribed(await (await o.wallet.pxe.getSyncedBlockHeader()).hash()),
-      }))
-      // An anchor that has not seen the subscription reads again on a later pass.
-      if (value.held || !value.seen) return
+    const step = await this.registrationStep(keyProof.keyWitness)
+    if (step === "waiting") return
+    if (step === "unknown")
       throw new Error(
         "The account's key already subscribed on the registered rail, and this wallet holds no subscription note for the account",
       )
-    }
     // ClaimFPC requires at least one real batched call: publish the ordinary receive SIPA.
-    const innerCalls = await this.receiveCalls(plan.day, plan.nonce)
+    const innerCalls = await this.receiveCalls(day, nonce)
     const payload = await buildClaimSubscribePayload({
       ...o.registered,
       innerCalls,
