@@ -44,6 +44,9 @@ import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
 import { PayeeName } from "../PayeeName/PayeeName"
 import styles from "./SplitFormScreen.module.css"
 
+/** Dev demo: the demo has no node to read the token from, so the form takes its USDC's decimals. */
+const DEMO_DECIMALS = 6
+
 /**
  * Split a bill, routed at /splits/new: the bill and who pays what, then how they can pay. Create
  * link saves the split and opens its page.
@@ -65,14 +68,17 @@ export function SplitFormScreen() {
       opened: ({ index, unsent }: { index: number; unsent: readonly number[] }) =>
         navigate(`/splits/${index}`, {
           replace: true,
-          state: { unsent } satisfies SplitLocationState,
+          state: { unsent, created: true } satisfies SplitLocationState,
         }),
     },
     (latest) =>
       openSplitFlow(
         {
           create: (split) => createSplit(session, split),
-          decimals: (signal) => tokenDecimals(session, signal),
+          decimals: (signal) =>
+            import.meta.env.DEV && session.page.demo.active()
+              ? Promise.resolve(DEMO_DECIMALS)
+              : tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
           typeAhead: async (tag) =>
             (await resolveTagViaRegistry(session.page, tag)).status === "resolved",
@@ -293,6 +299,7 @@ export function SplitFormScreen() {
               <IconCircle name="user-unfollow" size={32} glyphSize={16} />
               <span className={styles.who}>
                 <b>{fmt(copy.refusals.unregistered, { tag: unregistered })}</b>
+                <small>{copy.fullTag}</small>
               </span>
             </div>
           )}

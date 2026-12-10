@@ -17,13 +17,28 @@ import {
 } from "./splitForm"
 import type { CreatedSplit, NewSplit } from "./splits"
 
-/** The account token's decimals, once its Service is ready. */
+/**
+ * The account token's decimals, once its Service is ready. A build or read that fails waits for the
+ * Service's next build instead of giving up, so a form opened while the wallet starts fills in.
+ */
 export async function tokenDecimals(
   session: Pick<Session, "token">,
   signal: AbortSignal,
 ): Promise<number> {
-  if (!session.token) throw new WalletError("wallet.notReady", "no token yet")
-  return (await (await session.token.ready(signal)).fetchTokenInformation()).decimals
+  const token = session.token
+  if (!token) throw new WalletError("wallet.notReady", "no token yet")
+  for (;;) {
+    try {
+      return (await (await token.ready(signal)).fetchTokenInformation()).decimals
+    } catch (e) {
+      if (signal.aborted) throw e
+    }
+    await new Promise<void>((resolve) => {
+      const done = () => (off(), signal.removeEventListener("abort", done), resolve())
+      const off = token.subscribe(done)
+      signal.addEventListener("abort", done)
+    })
+  }
 }
 
 export interface SplitInputs {
@@ -180,7 +195,7 @@ export function openSplitFlow(
     start(signal) {
       void deps.decimals(signal).then(
         (decimals) => dispatch({ type: "token", decimals }),
-        () => dispatch({ type: "failed", failure: { code: "wallet.notReady" } }),
+        () => signal.aborted || dispatch({ type: "failed", failure: { code: "wallet.notReady" } }),
       )
     },
   }

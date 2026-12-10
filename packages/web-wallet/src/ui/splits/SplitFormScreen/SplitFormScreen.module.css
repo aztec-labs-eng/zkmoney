@@ -151,6 +151,11 @@
   gap: var(--space-12);
   padding: var(--space-8);
 }
+/* The one row whose title steps back: it reports a miss, not someone to pick. */
+.unregistered .who b {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
 /* Your share has no remove, so this keeps its amount in line with the others. */
 .clearSpace {
   width: 16px;

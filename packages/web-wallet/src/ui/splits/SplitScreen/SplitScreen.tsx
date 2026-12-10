@@ -47,10 +47,12 @@ import styles from "./SplitScreen.module.css"
 export function SplitScreen() {
   const index = Number(useParams().index)
   const navigate = useNavigate()
-  const back = useBack(REQUESTS_PATH)
+  const historyBack = useBack(REQUESTS_PATH)
   const session = useSession()
   const { contacts } = useContactDirectory()
-  const unsent = (useLocation().state as SplitLocationState | null)?.unsent ?? []
+  const routed = useLocation().state as SplitLocationState | null
+  const unsent = routed?.unsent ?? []
+  const back = routed?.created ? () => navigate(REQUESTS_PATH, { replace: true }) : historyBack
   const { record, view, loaded } = useSplitPage(session, index)
   const flow = useScreenFlow(
     { cancelled: () => navigate(REQUESTS_PATH, { replace: true }) },

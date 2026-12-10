@@ -18,4 +18,6 @@ export interface ReceiveLocationState {
 /** The route state a new split's page opens with: the tagged shares whose request wasn't sent. */
 export interface SplitLocationState {
   unsent: readonly number[]
+  /** The form just created the split, so Back leaves for Requests rather than the form's opener. */
+  created?: boolean
 }

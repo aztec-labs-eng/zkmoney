@@ -518,6 +518,10 @@
   font: inherit;
   text-align: inherit;
 }
+/* A disabled button takes no press, so the pointer stays the arrow. */
+.zkm-btn-reset:disabled {
+  cursor: default;
+}
 
 /* Press feedback: slight shrink + dim. Subtle so a press on a wide row cannot pull edge
    content out from under the pointer before release. */

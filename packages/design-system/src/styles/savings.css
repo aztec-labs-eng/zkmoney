@@ -218,6 +218,7 @@
 }
 .zkm-stepper__step:disabled {
   opacity: 0.4;
+  cursor: default;
 }
 @media (hover: hover) {
   button.zkm-stepper__step:hover:not(:disabled) {
