@@ -2,7 +2,8 @@
  * The FAQ is structured content: a list of question/answer entries in content/faq.json rather
  * than a markdown file. Adding, removing or reordering a question is an edit to one entry. The
  * list is rendered to markdown here so the page goes through the same pipeline, sidebar and link
- * check as every other doc.
+ * check as every other doc. The page opens with a contents list, and each question heading carries
+ * its entry id as an explicit anchor so a contents link survives a reworded question.
  */
 export type FaqStatus = "draft" | "published"
 export const FAQ_STATUSES: readonly FaqStatus[] = ["draft", "published"]
@@ -73,18 +74,34 @@ export function visibleFaq(entries: FaqEntry[], { showDrafts }: FaqRenderOptions
 const DRAFT_LABEL = '<span class="dlw-doc-draft">Draft</span>'
 const DRAFT_NOTE =
   '_Entries marked "Draft" are not yet published and do not appear on the live site._'
+const INTRO = "Answers to common questions about zk.money."
+
+/** A question heading with its stable anchor. The id is explicit so a reworded question keeps it. */
+function heading(entry: FaqEntry): string {
+  const label = entry.status === "draft" ? ` ${DRAFT_LABEL}` : ""
+  return `## ${entry.question}${label} {#${entry.id}}`
+}
+
+/** One link per visible question, in the order the page renders them. */
+function contents(visible: FaqEntry[]): string {
+  return visible
+    .map((entry) => {
+      const label = entry.status === "draft" ? ` ${DRAFT_LABEL}` : ""
+      return `- [${entry.question}](#${entry.id})${label}`
+    })
+    .join("\n")
+}
 
 /**
- * One markdown document: the page title, then each visible question as a section. Drafts are
- * filtered here, so no caller can render one on a production build by accident; on a preview each
- * draft heading carries a label and the page opens with a note saying so.
+ * One markdown document: the page title, an intro, a contents list, then each visible question as
+ * a section. Drafts are filtered here, so no caller can render one on a production build by
+ * accident; on a preview each draft heading and contents entry carries a label and the page opens
+ * with a note saying so.
  */
 export function faqMarkdown(entries: FaqEntry[], options: FaqRenderOptions): string {
   const visible = visibleFaq(entries, options)
-  const sections = visible.map((entry) => {
-    const label = entry.status === "draft" ? ` ${DRAFT_LABEL}` : ""
-    return `## ${entry.question}${label}\n\n${entry.answer}`
-  })
+  if (visible.length === 0) return "# FAQ\n"
+  const sections = visible.map((entry) => `${heading(entry)}\n\n${entry.answer}`)
   const note = visible.some((entry) => entry.status === "draft") ? [DRAFT_NOTE] : []
-  return ["# FAQ", ...note, ...sections].join("\n\n") + "\n"
+  return ["# FAQ", INTRO, ...note, contents(visible), ...sections].join("\n\n") + "\n"
 }
