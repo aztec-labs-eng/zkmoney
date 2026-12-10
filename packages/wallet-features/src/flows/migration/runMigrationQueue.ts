@@ -145,7 +145,7 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
         options.signal.aborted
       )
         return false
-      options.onArriving(job)
+      if (record.phase === "arriving") options.onArriving(job)
     } finally {
       unsubscribe()
     }

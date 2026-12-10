@@ -197,8 +197,8 @@ export function UpgradeChoose(props: {
 /** 2 · Sign: the sheet over 1 or S1. */
 export function UpgradeSign(props: {
   balance: UpgradeBalance
-  /** Passkey approvals the upgrade asks for, and how many a stopped run saved. */
-  approvals: { approved: number; total: number }
+  /** How many approvals the upgrade needs, if a fresh plan has been quoted. */
+  approvals?: number
   /** The figures are not read yet, or another flow runs. */
   disabled: boolean
   updateOnly?: boolean
@@ -209,7 +209,7 @@ export function UpgradeSign(props: {
   return (
     <MoveFundsSheet
       figures={props.updateOnly ? undefined : figures(props.balance)}
-      approvals={props.approvals.total - props.approvals.approved}
+      approvals={props.approvals}
       disabled={props.disabled}
       onConfirm={props.onSign}
       onClose={props.onClose}
@@ -253,10 +253,9 @@ export function UpgradePreparing(props: {
       banner={{ tone: "warn", ...upgradingCopy.keepOpen }}
       header={moving(props)}
       steps={runSteps(props.steps, props.waitReason, props.updateOnly)}
-      footer={upgradingCopy.footer}
       overlay={
         props.leaving ? (
-          <LeaveSheet sending={props.sending} onStay={props.onStay} onStop={props.onLeave} />
+          <LeaveSheet onStay={props.onStay} onStop={props.onLeave} />
         ) : (
           !props.sending && (
             <WorkingSheet
@@ -272,7 +271,7 @@ export function UpgradePreparing(props: {
   )
 }
 
-/** 4 Upgrading once the sends no longer need this tab. */
+/** 4 Upgrading while the wallet waits for settlement. */
 export function UpgradeMoving(props: {
   balance: UpgradeBalance
   ring: UpgradeRing
@@ -295,20 +294,10 @@ export function UpgradeMoving(props: {
       tip={upgradingCopy.tip}
       spin
       title={upgradingCopy.title}
-      body={
-        props.waitReason ??
-        (longer
-          ? upgradingCopy.longerBody
-          : props.updateOnly
-          ? upgradingCopy.updateBody
-          : upgradingCopy.body)
-      }
-      banner={
-        longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
-      }
+      body={props.waitReason ?? (props.updateOnly ? upgradingCopy.updateBody : upgradingCopy.body)}
+      banner={longer ? { tone: "warn", ...upgradingCopy.longer } : undefined}
       header={moving(props)}
       steps={runSteps(props.steps, props.waitReason, props.updateOnly)}
-      footer={upgradingCopy.sentFooter}
       notify
     />
   )
