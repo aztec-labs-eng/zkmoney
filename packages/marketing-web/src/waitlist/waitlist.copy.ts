@@ -37,7 +37,7 @@ export default {
   },
   closing: {
     title: "Be first in line.",
-    lede: "Limited availability. Be early.",
+    lede: "Limited availability.",
   },
   footer: {
     label: "Legal",
