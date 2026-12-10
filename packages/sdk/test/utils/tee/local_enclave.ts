@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@804921b9 `yarn-project/end-to-end/src/test_utils/tee/local_enclave.ts`.
+// VENDORED from oxide@199d6c67 `yarn-project/end-to-end/src/test_utils/tee/local_enclave.ts`.
 //
 // `@oxide/end-to-end` is test-internal and not in this workspace, so obsidion cannot import
 // `LocalEnclave` from it. Re-sync this file on the next oxide bump.
@@ -10,35 +10,31 @@ import type {
   RegisteredSignTokenOperationOutput,
   RegisteredTeeSigner,
 } from "@oxide/oxide-client/types.js"
+import type { TeePublicKey } from "@oxide/oxide-lib/tee_lms.js"
 import type {
   EnclaveIdentity,
+  EncryptionPublicKey,
   FrozenDepositsRefundFinalizationInput,
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
-  P256PublicKey,
-  SecpPublicKey,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
 } from "@oxide/oxide-lib/types.js"
-import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import type { LocalTeeSigner } from "@oxide/tee-enclave/local_tee_signer.js"
 
 /** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
 export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   constructor(readonly signer: LocalTeeSigner, readonly registrationLeafIndex: bigint) {}
 
-  get publicKey(): SecpPublicKey {
+  get publicKey(): TeePublicKey {
     return this.signer.publicKey
   }
 
-  get ethAddress(): EthAddress {
-    return this.signer.ethAddress
-  }
-
-  get encryptionPublicKey(): P256PublicKey {
+  get encryptionPublicKey(): EncryptionPublicKey {
     return this.signer.encryptionPublicKey
   }
 

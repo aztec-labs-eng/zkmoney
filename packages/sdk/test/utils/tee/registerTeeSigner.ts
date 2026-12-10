@@ -6,8 +6,8 @@
  *   2. Stage the Nitro CA intermediates, the leaf cert and the COSE-Sign1 verify on the registry's
  *      cert manager and validator. Under EIP-7883 per-tx gas limits the attestation cannot be
  *      verified inline in `registerTee`, which then checks it against the staged state.
- *   3. `registerTee(tbs, signature, pubX, pubY, encX, encY)` records the keys and sends the
- *      registration message to L2. The registry derives the eth address from the secp256k1 key.
+ *   3. `registerTee(tbs, signature, lmsKey, encKeyHash)` records the keys and sends the
+ *      registration message to L2. The hash of the LMS key is the TEE id.
  *
  * The registry accepts only the PCR0 it was deployed with. A signer is usable once its registration
  * message is in the L1->L2 message tree: {@link awaitTeeRegistrationMessage}.
@@ -98,7 +98,8 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   await teeRegistry.verifyTeeAttestationHash(attestationTbs, staged)
   await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged)
 
-  logger.info(`Registering TEE ${signer.ethAddress}`)
+  const teeId = signer.publicKey.teeId()
+  logger.info(`Registering TEE ${teeId}`)
   // registerTee sends an Inbox message. A tx mined in a later second than its estimate opens a new
   // Inbox bucket and needs about 40k more gas, so pad the estimate.
   const call = {
@@ -108,10 +109,8 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     args: [
       `0x${attestationTbs.toString("hex")}`,
       `0x${signature.toString("hex")}`,
-      signer.publicKey.x.toString() as Hex,
-      signer.publicKey.y.toString() as Hex,
-      signer.encryptionPublicKey.x.toString() as Hex,
-      signer.encryptionPublicKey.y.toString() as Hex,
+      signer.publicKey.toString(),
+      signer.encryptionPublicKey.hash().toString() as Hex,
     ],
   } as const
   const l1 = params.l1Client
@@ -120,7 +119,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const receipt = await l1.waitForTransactionReceipt({ hash })
   if (receipt.status !== "success")
     throw new Error(`registerTee ${hash} reverted (gasUsed ${receipt.gasUsed}/${gas})`)
-  const registration = await teeRegistry.getRegistrationMessage(signer.ethAddress)
+  const registration = await teeRegistry.getRegistrationMessage(teeId)
   logger.info(`TEE registered at leaf ${registration.leafIndex}`)
   return registration
 }

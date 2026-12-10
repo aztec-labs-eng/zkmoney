@@ -1,9 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@bd42c7c `yarn-project/end-to-end-oxide/src/test_utils/deploy_test_cert_manager.ts`.
+// VENDORED from oxide@199d6c67 `yarn-project/end-to-end/src/test_utils/tee/deploy_test_cert_manager.ts`.
 //
-// Upstream made the `@oxide/end-to-end-oxide` package un-exported (test-internal), so obsidion can no
-// longer import `deployTestCertManager` / `TestCertManagerRootArgs` from it. Vendored alongside
-// `gen_test_attestation.ts`; the `./gen_test_attestation.js` import stays a sibling reference. Its
+// Vendored alongside `gen_test_attestation.ts`; the `./gen_test_attestation.js` import stays a sibling reference.
 // Re-sync on the next oxide bump.
 // ─────────────────────────────────────────────────────────────────────────────
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"

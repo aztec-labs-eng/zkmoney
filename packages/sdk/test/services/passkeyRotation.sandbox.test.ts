@@ -58,7 +58,7 @@ import {
 import { buildAddPasskeyUserOp } from "@obsidion/app-client/add_passkey.js"
 import { encodeOperationExecute } from "@obsidion/app-client/l1_operation_quote.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { LocalTeeSigner } from "@oxide/tee-enclave/local_tee_signer.js"
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -555,12 +555,7 @@ beforeAll(async () => {
     relayerWallet,
     publicClient,
     wiring,
-    {
-      pubKeyX: teeSigner.publicKey.x,
-      pubKeyY: teeSigner.publicKey.y,
-      ethAddress: teeSigner.ethAddress,
-      encryptionPublicKey: teeSigner.encryptionPublicKey,
-    },
+    teeSigner,
     {
       relayerPrivateKey,
       l1Chain: foundry,

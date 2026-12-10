@@ -331,7 +331,6 @@ describe("planPayout of a stablecoin payout", () => {
       amount,
       proverTip: 0n,
       randomness: Fr.ZERO,
-      withdrawalSignature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
       userPayload: operation.userPayload,
     }
     // The broadcast's arguments: the request's target, payout token, calldata and condition.

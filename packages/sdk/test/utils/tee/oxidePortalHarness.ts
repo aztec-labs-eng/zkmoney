@@ -2,7 +2,6 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import type { SipaGeneration } from "@obsidion/core/types"
 import {
   addForwardingTableRow,
@@ -40,7 +39,7 @@ import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
-import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
+import type { EnclaveIdentity } from "@oxide/oxide-lib/types.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import {
   erc20Abi,
@@ -112,12 +111,7 @@ export function aztecL1WiringFromNodeInfo(nodeInfo: {
   }
 }
 
-export interface TEEDraftKeys {
-  pubKeyX: Buffer32
-  pubKeyY: Buffer32
-  ethAddress: EthAddress
-  encryptionPublicKey: P256PublicKey
-}
+export type TEEDraftKeys = EnclaveIdentity
 
 /**
  * Registration payment policy (registration-by-deposit). Given, the harness deploys a fresh
@@ -234,10 +228,8 @@ export async function deploySandboxOxidePortalStack(
   }
 
   const fixture = generateTestAttestation({
-    pubKeyX: teeKeys.pubKeyX,
-    pubKeyY: teeKeys.pubKeyY,
-    encPubKeyX: teeKeys.encryptionPublicKey.x,
-    encPubKeyY: teeKeys.encryptionPublicKey.y,
+    publicKey: teeKeys.publicKey,
+    encryptionPublicKey: teeKeys.encryptionPublicKey,
     timestampMillis: options.l1ChainTimestampMillis,
   })
 

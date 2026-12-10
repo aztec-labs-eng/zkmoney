@@ -20,52 +20,52 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 659123,
   },
   "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]": {
-    daGas: 4224,
-    l2Gas: 595300,
+    daGas: 7936,
+    l2Gas: 638000,
   },
   "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
     daGas: 3328,
     l2Gas: 850738,
   },
   "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 3232,
-    l2Gas: 829301,
+    daGas: 5248,
+    l2Gas: 839301,
   },
   "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_pair_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
     daGas: 3424,
     l2Gas: 872175,
   },
   "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]": {
-    daGas: 3648,
-    l2Gas: 599600,
+    daGas: 8576,
+    l2Gas: 681700,
   },
   "sponsor[authorize_intents,paylink_direct.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]": {
-    daGas: 7776,
-    l2Gas: 727100,
+    daGas: 11488,
+    l2Gas: 769800,
   },
   "sponsor[authorize_intents,paylink_direct.deposit,link_locator.announce,oxide_token.publish_da]": {
-    daGas: 6592,
-    l2Gas: 687700,
+    daGas: 10304,
+    l2Gas: 730400,
   },
   "sponsor[authorize_intents,paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 2560,
-    l2Gas: 840011,
+    daGas: 5248,
+    l2Gas: 874286,
   },
   "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]": {
-    daGas: 3584,
-    l2Gas: 868410,
+    daGas: 6208,
+    l2Gas: 900185,
   },
   "sponsor[authorize_intents,paylink_email.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]": {
-    daGas: 7776,
-    l2Gas: 727100,
+    daGas: 11488,
+    l2Gas: 769800,
   },
   "sponsor[authorize_intents,paylink_email.deposit,link_locator.announce,oxide_token.publish_da]": {
-    daGas: 6592,
-    l2Gas: 687700,
+    daGas: 10304,
+    l2Gas: 730400,
   },
   "sponsor[authorize_intents,test_token.transfer]": {
-    daGas: 3264,
-    l2Gas: 617300,
+    daGas: 3872,
+    l2Gas: 645000,
   },
   "sponsor[authorize_intents]": {
     daGas: 1408,
@@ -104,24 +104,24 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 690612,
   },
   "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 1952,
-    l2Gas: 752451,
+    daGas: 4640,
+    l2Gas: 786726,
   },
   "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 3744,
-    l2Gas: 812526,
+    daGas: 9216,
+    l2Gas: 956951,
   },
   "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 4416,
-    l2Gas: 867263,
+    daGas: 9888,
+    l2Gas: 1011688,
   },
   "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,oxide_token.publish_da]": {
-    daGas: 7872,
-    l2Gas: 1001688,
+    daGas: 9888,
+    l2Gas: 1011688,
   },
   "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 1952,
-    l2Gas: 787436,
+    daGas: 4640,
+    l2Gas: 821711,
   },
   "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]": {
     daGas: 1408,
@@ -136,8 +136,8 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 693112,
   },
   "subscribe[registration,authorize_intents,test_token.transfer]": {
-    daGas: 5568,
-    l2Gas: 677700,
+    daGas: 6112,
+    l2Gas: 680200,
   },
   "subscribe[registration,authorize_intents]": {
     daGas: 1408,

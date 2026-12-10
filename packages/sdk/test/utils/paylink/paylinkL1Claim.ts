@@ -11,11 +11,11 @@ import {
   extractMetadata,
   extractRequiredNullifiers,
   extractTeeNotes,
+  extractTxSignature,
   extractWithdrawalMessageHashes,
 } from "@oxide/oxide-lib/da_extractors.js"
-import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
-import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
-import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
+import { buildTxSignedMessage } from "@oxide/tee-enclave/digest.js"
+import { lmsVerify } from "@oxide/tee-enclave/lms.js"
 
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
@@ -47,7 +47,7 @@ export type L1ClaimWithdrawal = {
   proverTip: bigint
   relayerTip: bigint
   messageHash: Fr
-  /** True when the withdrawal signature verifies against the enclave key over the rebuilt operation digest. */
+  /** True when the tx's LMS signature verifies against the enclave key and covers this withdrawal. */
   signedByEnclave: boolean
 }
 
@@ -88,10 +88,10 @@ export async function readEscrowL1Claim(
 }
 
 /**
- * Check each withdrawal is the one the enclave signed: rebuild the operation digest from the DA logs
- * (anchor block hash, required nullifiers, TEE notes, withdrawal message hashes) and verify the
- * withdrawal signature against the sandbox enclave key. This is the attestation the enclave re-checks
- * at finalization, so a zeroed or wrong-digest signature fails here instead of on production.
+ * Check each withdrawal is one the enclave signed: rebuild the tx's signed message from the DA logs
+ * (anchor block hash, required nullifiers, TEE notes, withdrawal message hashes) and verify the tx's
+ * LMS signature against the sandbox enclave key. This is the attestation the enclave re-checks at
+ * finalization, so a missing or wrong signature fails here instead of on production.
  */
 async function describeWithdrawals(
   sandbox: ClaimSandbox,
@@ -103,31 +103,32 @@ async function describeWithdrawals(
   const indexed = await node.getTxEffect(txHash)
   if (!indexed) throw new Error(`tx effect not indexed for ${txHash}`)
   const effect = indexed.data
-  const [metadata, requiredNullifiers, siloedNoteHashes, withdrawalMessageHashes] =
+  const [metadata, requiredNullifiers, siloedNoteHashes, withdrawalMessageHashes, txSignature] =
     await Promise.all([
       extractMetadata(effect, token),
       extractRequiredNullifiers(effect, token),
       extractTeeNotes(effect, token),
       extractWithdrawalMessageHashes(effect, token),
+      extractTxSignature(effect, token),
     ])
-  const { x, y } = sandbox.localTeeSigner.publicKey
-  const pub = Buffer.concat([Buffer.from([0x04]), x.toBuffer(), y.toBuffer()])
+  // The enclave signs the whole tx once, and its withdrawal message hashes with it.
+  const txSignedByEnclave = lmsVerify(
+    sandbox.localTeeSigner.publicKey.toBuffer(),
+    buildTxSignedMessage({
+      anchorBlockHash: metadata.anchorBlockHash,
+      tokenAddress: token,
+      l1Portal: portal.l1Portal,
+      teeRegistry: portal.teeRegistry,
+      requiredNullifiers,
+      siloedNoteHashes,
+      withdrawalMessageHashes,
+    }),
+    txSignature,
+  )
   return Promise.all(
     withdrawals.map(async ({ finalizationData: data, messageHash }) => {
-      const digest = await buildWithdrawalOperationDigest({
-        anchorBlockHash: metadata.anchorBlockHash,
-        tokenAddress: token,
-        l1Portal: portal.l1Portal,
-        teeRegistry: portal.teeRegistry,
-        requiredNullifiers,
-        siloedNoteHashes,
-        withdrawalMessageHashes,
-        messageHash,
-      })
-      const { r, s } = k1NoteSignatureToRS(data.withdrawalSignature)
-      const nonZero = !(r.toBuffer().every((b) => b === 0) && s.toBuffer().every((b) => b === 0))
       const signedByEnclave =
-        nonZero && verifyEcdsa(Buffer.concat([r.toBuffer(), s.toBuffer()]), digest.toBuffer(), pub)
+        txSignedByEnclave && withdrawalMessageHashes.some((hash) => hash.equals(messageHash))
       const { recipient, relayerTip } = decodeWalletWithdrawalPayload(data.userPayload)
       return {
         executor: data.executor,

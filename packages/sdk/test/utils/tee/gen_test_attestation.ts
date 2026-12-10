@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 // ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@bd42c7c `yarn-project/end-to-end-oxide/src/test_utils/gen_test_attestation.ts`.
+// VENDORED from oxide@199d6c67 `yarn-project/end-to-end/src/test_utils/tee/gen_test_attestation.ts`.
 //
-// Upstream made the `@oxide/end-to-end-oxide` package un-exported (test-internal), so obsidion can
-// no longer import `generateTestAttestation` / `TestAttestationFixture` / `RootArgs` /
-// `deployTestCertManager` from it. We vendor the test-only attestation generator here, mirroring the
-// `packages/sdk/src/oxide/` vendoring rationale. Re-sync this file (and its sibling
+// `@oxide/end-to-end` is test-internal and not in this workspace, so obsidion cannot import
+// `generateTestAttestation` / `TestAttestationFixture` / `RootArgs` from it. Re-sync this file (and its sibling
 // `deploy_test_cert_manager.ts`) on the next oxide bump.
 // ─────────────────────────────────────────────────────────────────────────────
 // gen_test_attestation.ts — produce a fake-Nitro attestation document signed by a self-issued
@@ -25,28 +23,25 @@
 //         <out>/root_args.json         — TestCertManager constructor args (constants of the test root)
 //         <out>/summary.json           — Signing keys + PCR0 + timestamp + user_data + cabundleCount
 //
-// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end-oxide).
-// From `yarn-project/end-to-end-oxide/`:
+// Compiled to `dest/src/test_utils/tee/gen_test_attestation.js` (inside @oxide/end-to-end).
+// From `yarn-project/end-to-end/`:
 //
-//   node dest/src/test_utils/gen_test_attestation.js \
+//   node dest/src/test_utils/tee/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
-//     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
-//     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
-//     [--encPubKeyX 0x...32-byte...]    (default: random 32 bytes)
-//     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
+//     [--publicKey 0x...48-byte...]     (default: an LMS key with a random identifier and root; mirrored to L2)
+//     [--encryptionPublicKey 0x...1665-byte...] (default: random 1665 bytes)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
-// fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
-// into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
-// `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
+// on-chain validator (and the TS verifier) bind the exact same 92-byte preimage. Portal-context
+// fields (portal, chainId, l2Token, rollupVersion) are intentionally absent — they're compiled
+// into the enclave image, so PCR0 already commits to them. The TEE id, the `TeeRegistry.$teeKeys`
+// storage key, is the keccak of the LMS public key.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
-import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 
 import {
   cborArray,
@@ -54,13 +49,12 @@ import {
   cborText,
   cborUint,
 } from "@oxide/oxide-lib/attestation/nitro_attestation/parsers.js"
-import {
-  computeAttestationUserData,
-  ethAddressFromSecpPublicKey,
-} from "@oxide/oxide-lib/attestation/user_data.js"
+import { computeAttestationUserData } from "@oxide/oxide-lib/attestation/user_data.js"
+import { EncryptionPublicKey } from "@oxide/oxide-lib/encryption.js"
+import { LMS_IDENTIFIER_LENGTH, LMS_ROOT_LENGTH, TeePublicKey } from "@oxide/oxide-lib/tee_lms.js"
 
 import { execFileSync } from "node:child_process"
-import { createHash, createSign } from "node:crypto"
+import { createHash, createSign, randomBytes } from "node:crypto"
 import {
   existsSync,
   mkdirSync,
@@ -121,6 +115,37 @@ keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 `
 }
 
+/** Minimal `openssl ca` config. Signing goes through `ca` (not `x509 -req`/`req -x509`) because
+ *  only `ca` accepts an arbitrary `-startdate` on the OpenSSL 3.0 CI runners; `-not_before`
+ *  needs 3.4+. `unique_subject = no` lets the canonical-R/S retry loop re-issue the same CSR. */
+function caCnf(dir: string): string {
+  return `
+[ca]
+default_ca = ca_default
+
+[ca_default]
+database = ${dir}/index.txt
+new_certs_dir = ${dir}/newcerts
+rand_serial = yes
+unique_subject = no
+email_in_dn = no
+default_md = sha384
+policy = policy_any
+
+[policy_any]
+commonName = supplied
+`
+}
+
+/** Set up the throwaway `openssl ca` working dir inside `work`; returns the ca config path. */
+function makeCaDir(work: string): string {
+  mkdirSync(`${work}/newcerts`)
+  writeFileSync(`${work}/index.txt`, "")
+  const cnfPath = `${work}/ca.cnf`
+  writeFileSync(cnfPath, caCnf(work))
+  return cnfPath
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────────────────────────────────────
@@ -128,15 +153,10 @@ keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 export interface TestAttestationOptions {
   /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number
-  /** Secp256k1 pubkey X (32 bytes big-endian). Defaults to a coordinate from a fresh secp256k1
-   *  keypair so the fixture has a real on-curve point. Must be supplied together with `pubKeyY`. */
-  pubKeyX?: Buffer32
-  /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
-  pubKeyY?: Buffer32
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyX?: Buffer32
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyY?: Buffer32
+  /** The enclave's LMS public key. Defaults to a key with a random identifier and root. */
+  publicKey?: TeePublicKey
+  /** MLKEM1024-P384 encryption pubkey (1665 bytes). Defaults to random bytes. */
+  encryptionPublicKey?: EncryptionPublicKey
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
    *  `Buffer48`, so this stays as a raw `Buffer`.) */
   pcr0?: Buffer
@@ -145,8 +165,6 @@ export interface TestAttestationOptions {
    *  on-chain `StaleTEEAttestation` check (which compares against `block.timestamp`, not
    *  wall-clock) sees a fresh attestation. */
   timestampMillis?: number
-  /** Reuse a chain already deployed on L1 so a second enclave attests under the same root. */
-  chain?: TestCertChain
 }
 
 /**
@@ -168,13 +186,12 @@ export interface Summary {
   timestampMillis: number
   moduleId: string
   pcr0: Buffer
-  teePubKeyX: Buffer32
-  teePubKeyY: Buffer32
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `OxidePortal.sol::registerTee`
-   *  uses on L1. Kept in the summary for human-readable test fixtures. */
-  teeEthAddress: EthAddress
-  encPubKeyX: Buffer32
-  encPubKeyY: Buffer32
+  teePublicKey: TeePublicKey
+  /** The keccak of `teePublicKey`, as `TEERegistrationLib.sol::teeId` computes it on L1. */
+  teeId: Buffer32
+  encryptionPublicKey: EncryptionPublicKey
+  /** The SHA-256 of `encryptionPublicKey`, which `user_data` and `TeeRegistry` commit to. */
+  encKeyHash: Buffer32
   userData: Buffer32
   rootCertNotAfter: number
   rootCertHash: Buffer32
@@ -189,14 +206,12 @@ export interface TestAttestationFixture {
   cabundleDers: Buffer[]
   rootArgs: RootArgs
   summary: Summary
-  /** The chain (with signing keys) this fixture was minted under; pass it back to attest another enclave. */
-  chain: TestCertChain
 }
 
-/** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
- *  approved-PCR0 allowlist entry stays valid across enclave restarts. The exact bytes don't
- *  matter — `MockNitroValidator` doesn't care about PCR0 content, only that the operator
- *  pre-allowlists `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
+/** PCR0 measurement used by the local-mode TEE. Stable across calls so the `TeeRegistry`'s
+ *  PCR0 stays valid across enclave restarts. The exact bytes don't matter. `MockNitroValidator`
+ *  ignores PCR0 content, and the `TeeRegistry` only needs to be deployed with
+ *  `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
 export const LOCAL_DEV_PCR0 = sha384(Buffer.from("oxide-test-pcr0"))
 
 export interface TestCertChain {
@@ -226,6 +241,23 @@ export interface TestCertChain {
 export interface GenerateTestCertChainOptions {
   /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number
+  /**
+   * `notBefore` for every cert in the chain, in epoch millis. Defaults to wall-clock now.
+   * Callers validating the chain against a chain clock that trails wall-clock (a sandbox anvil
+   * whose L1 time is driven by the aztec slot schedule) must pass the chain time so the certs
+   * are valid at the block timestamps `assertCertificateTime` checks against — otherwise
+   * `registerTee` reverts "certificate not valid yet".
+   */
+  notBeforeMillis?: number
+}
+
+/** Format epoch millis as an openssl ASN.1 generalized time (`YYYYMMDDHHMMSSZ`) for `-startdate`. */
+function opensslNotBefore(ms: number): string {
+  return new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace("T", "")
+    .replace(/\.\d+Z$/, "Z")
 }
 
 /**
@@ -241,19 +273,34 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
     throw new Error(`cabundleCount must be a non-negative integer (got ${cabundleCount})`)
   }
 
+  const notBefore = opensslNotBefore(opts.notBeforeMillis ?? Date.now())
+
   const work = mkdtempSync(join(tmpdir(), "oxide-attestation-"))
   try {
+    const caCnfPath = makeCaDir(work)
+
     // 1. Root: P-384 self-signed, BasicConstraints CA:TRUE, KeyUsage keyCertSign
     writeFileSync(`${work}/root.cnf`, ROOT_CNF)
     runOpenssl(["ecparam", "-name", "secp384r1", "-genkey", "-noout", "-out", `${work}/root.key`])
     // prettier-ignore
     runOpenssl([
-      'req', '-x509', '-new',
+      'req', '-new',
       '-key', `${work}/root.key`,
       '-config', `${work}/root.cnf`,
-      '-extensions', 'v3_ca',
-      '-days', '3650',
       '-sha384',
+      '-out', `${work}/root.csr`,
+    ]);
+    // prettier-ignore
+    runOpenssl([
+      'ca', '-batch', '-notext', '-selfsign',
+      '-config', caCnfPath,
+      '-keyfile', `${work}/root.key`,
+      '-in', `${work}/root.csr`,
+      '-extfile', `${work}/root.cnf`,
+      '-extensions', 'v3_ca',
+      '-startdate', notBefore,
+      '-days', '3650',
+      '-md', 'sha384',
       '-out', `${work}/root.pem`,
     ]);
 
@@ -286,15 +333,16 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       ]);
       // prettier-ignore
       runOpensslSignCertWithCanonicalRS([
-        'x509', '-req',
+        'ca', '-batch', '-notext',
+        '-config', caCnfPath,
+        '-cert', parentPem,
+        '-keyfile', parentKey,
         '-in', `${work}/int_${i}.csr`,
-        '-CA', parentPem,
-        '-CAkey', parentKey,
-        '-CAcreateserial',
         '-extfile', cnfPath,
         '-extensions', 'v3_ca',
+        '-startdate', notBefore,
         '-days', '3650',
-        '-sha384',
+        '-md', 'sha384',
         '-out', `${work}/int_${i}.pem`,
       ], `${work}/int_${i}.pem`);
       cabundlePems.push(readFileSync(`${work}/int_${i}.pem`))
@@ -317,15 +365,16 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
     ]);
     // prettier-ignore
     runOpensslSignCertWithCanonicalRS([
-      'x509', '-req',
+      'ca', '-batch', '-notext',
+      '-config', caCnfPath,
+      '-cert', parentPem,
+      '-keyfile', parentKey,
       '-in', `${work}/leaf.csr`,
-      '-CA', parentPem,
-      '-CAkey', parentKey,
-      '-CAcreateserial',
       '-extfile', `${work}/leaf.cnf`,
       '-extensions', 'v3_leaf',
+      '-startdate', notBefore,
       '-days', '3650',
-      '-sha384',
+      '-md', 'sha384',
       '-out', `${work}/leaf.pem`,
     ], `${work}/leaf.pem`);
 
@@ -450,9 +499,9 @@ export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
     mkdirSync(cabundleDir, { recursive: true })
     for (let i = 0; i < chain.cabundlePems.length; i++) {
       const idx = String(i).padStart(2, "0")
-      writeFileSync(join(cabundleDir, `${idx}.pem`), chain.cabundlePems[i]!)
-      writeFileSync(join(cabundleDir, `${idx}.key`), chain.cabundleKeys[i]!, { mode: 0o600 })
-      writeFileSync(join(cabundleDir, `${idx}.der`), chain.cabundleDers[i]!)
+      writeFileSync(join(cabundleDir, `${idx}.pem`), chain.cabundlePems[i])
+      writeFileSync(join(cabundleDir, `${idx}.key`), chain.cabundleKeys[i], { mode: 0o600 })
+      writeFileSync(join(cabundleDir, `${idx}.der`), chain.cabundleDers[i])
     }
   }
   writeFileSync(
@@ -533,23 +582,11 @@ export function loadCertChainFromDir(dir: string): TestCertChain {
  * persistent chain (the local enclave) should call those two directly.
  */
 export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
-  if (Boolean(opts.pubKeyX) !== Boolean(opts.pubKeyY)) {
-    throw new Error("pubKeyX and pubKeyY must be supplied together")
-  }
-
-  let publicKeyX: Buffer32
-  let publicKeyY: Buffer32
-  if (opts.pubKeyX && opts.pubKeyY) {
-    publicKeyX = opts.pubKeyX
-    publicKeyY = opts.pubKeyY
-  } else {
-    const fresh = freshSecpPubKey()
-    publicKeyX = fresh.x
-    publicKeyY = fresh.y
-  }
-  const encPubKeyX = opts.encPubKeyX ?? Buffer32.random()
-  const encPubKeyY = opts.encPubKeyY ?? Buffer32.random()
-  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY })
+  const publicKey =
+    opts.publicKey ??
+    new TeePublicKey(randomBytes(LMS_IDENTIFIER_LENGTH), randomBytes(LMS_ROOT_LENGTH))
+  const encryptionPublicKey =
+    opts.encryptionPublicKey ?? new EncryptionPublicKey(randomBytes(EncryptionPublicKey.SIZE))
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0
   // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
   // which rounds up to the next whole second. Without this margin the embedded COSE timestamp can
@@ -557,13 +594,18 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   // warped L1 chain pass an explicit `timestampMillis` and override this.
   const timestampMillis = opts.timestampMillis ?? Date.now() + 2_000
 
-  const chain = opts.chain ?? generateTestCertChain({ cabundleCount: opts.cabundleCount })
+  // Issue the certs `notBefore` an hour before the attestation timestamp so they are already
+  // valid at the (behind-wall-clock, monotonically-advancing) L1 block timestamps that
+  // `registerTee` validates the chain against. The COSE timestamp still sits at `timestampMillis`,
+  // comfortably inside the leaf's validity window.
+  const chain = generateTestCertChain({
+    cabundleCount: opts.cabundleCount,
+    notBeforeMillis: timestampMillis - 60 * 60 * 1000,
+  })
 
   const userData = computeAttestationUserData({
-    publicKeyX,
-    publicKeyY,
-    encPubKeyX,
-    encPubKeyY,
+    publicKey,
+    encryptionPublicKey,
   })
 
   const attestationCose = signCoseAttestation(chain, {
@@ -577,11 +619,10 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     timestampMillis,
     moduleId: "see attestation.cose",
     pcr0,
-    teePubKeyX: publicKeyX,
-    teePubKeyY: publicKeyY,
-    teeEthAddress: ethAddress,
-    encPubKeyX,
-    encPubKeyY,
+    teePublicKey: publicKey,
+    teeId: publicKey.teeId(),
+    encryptionPublicKey,
+    encKeyHash: encryptionPublicKey.hash(),
     userData: Buffer32.fromBuffer(userData),
     rootCertNotAfter: chain.rootArgs.notAfter,
     rootCertHash: chain.rootArgs.certHash,
@@ -595,7 +636,6 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     cabundleDers: chain.cabundleDers,
     rootArgs: chain.rootArgs,
     summary,
-    chain,
   }
 }
 
@@ -632,7 +672,7 @@ export function writeTestAttestation(
   for (let i = 0; i < fixture.cabundleDers.length; i++) {
     writeFileSync(
       join(out, "cabundle", `${String(i).padStart(2, "0")}.der`),
-      fixture.cabundleDers[i]!,
+      fixture.cabundleDers[i],
     )
   }
   writeFileSync(
@@ -675,10 +715,10 @@ function buildReadme(
   const cabundleTable = cabundleCount > 0 ? cabundleRows + "\n" : ""
 
   // Script path relative to the cwd the user actually invoked node from. The script lives at
-  // `<repo>/yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js`, so 5 `..` from
+  // `<repo>/yarn-project/end-to-end/dest/src/test_utils/tee/gen_test_attestation.js`, so 7 `..` from
   // the script file gives the repo root — which we use to display the cwd in a stable form.
   const scriptPath = fileURLToPath(import.meta.url)
-  const repoRoot = resolve(scriptPath, "..", "..", "..", "..", "..")
+  const repoRoot = resolve(scriptPath, "..", "..", "..", "..", "..", "..", "..")
   const cwdAbs = resolve(ctx.cwd)
   const cwdRel = relative(repoRoot, cwdAbs)
   // If cwd is inside the repo, show the repo-relative path (or `.` for the repo root itself);
@@ -697,13 +737,13 @@ function buildReadme(
   return `# Auto-generated test attestation fixture
 
 **Everything in this directory is generated by
-\`yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js\`.** Do not edit any of the files
+\`yarn-project/end-to-end/dest/src/test_utils/tee/gen_test_attestation.js\`.** Do not edit any of the files
 by hand — re-run the script if you need a fresh fixture.
 
 ## How to regenerate
 
 After \`yarn-project/bootstrap.sh build\` (so the script is compiled to
-\`dest/fixtures/gen_test_attestation.js\`), from \`${cwdLabel}\`:
+\`dest/src/test_utils/tee/gen_test_attestation.js\`), from \`${cwdLabel}\`:
 
 \`\`\`sh
 rm -rf ${ctx.outArg}
@@ -717,13 +757,12 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The signing pubkey (\`teePubKeyX/Y\`), P-256 encryption key (\`encPubKeyX/Y\`), and PCR0 default to
-fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKeyX\`/\`--encPubKeyY\`/\`--pcr0\` to
-pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
-keccak.
+The LMS signing key (\`teePublicKey\`), MLKEM1024-P384 encryption key (\`encryptionPublicKey\`), and PCR0 default
+to fresh values on each run; pass \`--publicKey\`/\`--encryptionPublicKey\`/\`--pcr0\` to
+pin them. The TEE id (\`teeId\`) is always the keccak of the signing key.
 
-The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, encPubKeyX, encPubKeyY)\` —
-portal-context fields (portal, chainId, l2Portal, rollupVersion) are intentionally NOT bound, because the
+The generated \`user_data\` only commits to \`(domain, publicKey, sha256(encryptionPublicKey))\` —
+portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
 fixture.
@@ -761,11 +800,10 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     timestampMillis: s.timestampMillis.toString(),
     moduleId: s.moduleId,
     pcr0: "0x" + s.pcr0.toString("hex"),
-    teePubKeyX: s.teePubKeyX.toString(),
-    teePubKeyY: s.teePubKeyY.toString(),
-    teeEthAddress: s.teeEthAddress.toString(),
-    encPubKeyX: s.encPubKeyX.toString(),
-    encPubKeyY: s.encPubKeyY.toString(),
+    teePublicKey: s.teePublicKey.toString(),
+    teeId: s.teeId.toString(),
+    encryptionPublicKey: s.encryptionPublicKey.toString(),
+    encKeyHash: s.encKeyHash.toString(),
     userData: s.userData.toString(),
     rootCertNotAfter: s.rootCertNotAfter,
     rootCertHash: s.rootCertHash.toString(),
@@ -786,17 +824,13 @@ function main(): void {
   const args = parseArgs(argv.slice(2))
   const opts: TestAttestationOptions = {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
-    pubKeyX: args.pubKeyX
-      ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, "--pubKeyX"))
+    publicKey: args.publicKey
+      ? TeePublicKey.fromBuffer(parseHex(args.publicKey, 48, "--publicKey"))
       : undefined,
-    pubKeyY: args.pubKeyY
-      ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, "--pubKeyY"))
-      : undefined,
-    encPubKeyX: args.encPubKeyX
-      ? new Buffer32(parseHex(args.encPubKeyX, 32, "--encPubKeyX"))
-      : undefined,
-    encPubKeyY: args.encPubKeyY
-      ? new Buffer32(parseHex(args.encPubKeyY, 32, "--encPubKeyY"))
+    encryptionPublicKey: args.encryptionPublicKey
+      ? new EncryptionPublicKey(
+          parseHex(args.encryptionPublicKey, EncryptionPublicKey.SIZE, "--encryptionPublicKey"),
+        )
       : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, "--pcr0") : undefined,
   }
@@ -813,7 +847,7 @@ function main(): void {
     writeTestAttestation(args.out, fixture, { extraFlags, cwd: process.cwd(), outArg: args.out })
     console.log(`Wrote ${args.out}/attestation.cose (${fixture.attestationCose.length} bytes)`)
     console.log(`user_data:        ${fixture.summary.userData.toString()}`)
-    console.log(`tee eth addr:     ${fixture.summary.teeEthAddress.toString()}`)
+    console.log(`tee id:           ${fixture.summary.teeId.toString()}`)
     console.log(`root cert hash:   ${fixture.summary.rootCertHash.toString()}`)
     console.log(
       `root notAfter:    ${fixture.summary.rootCertNotAfter}` +
@@ -834,7 +868,7 @@ function main(): void {
 function parseArgs(arr: string[]): Record<string, string> {
   const o: Record<string, string> = {}
   for (let i = 0; i < arr.length; i++) {
-    const a = arr[i]!
+    const a = arr[i]
     if (!a.startsWith("--")) {
       bail(`unexpected positional arg: ${a}`)
     }
@@ -938,24 +972,12 @@ function runOpensslSignCertWithCanonicalRS(args: string[], outPath: string): voi
     }
   }
   throw new Error(
-    `openssl x509 -req emitted a non-48-byte R/S on every one of ${MAX_ATTEMPTS} attempts — extraordinarily unlikely; rerun the test.`,
+    `openssl ca emitted a non-48-byte R/S on every one of ${MAX_ATTEMPTS} attempts — extraordinarily unlikely; rerun the test.`,
   )
 }
 
 function sha384(buf: Buffer): Buffer {
   return createHash("sha384").update(buf).digest()
-}
-
-/** Mint a fresh secp256k1 keypair via openssl and return the pubkey as 32-byte (X, Y). */
-function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
-  const work = mkdtempSync(join(tmpdir(), "oxide-tee-"))
-  try {
-    runOpenssl(["ecparam", "-name", "secp256k1", "-genkey", "-noout", "-out", `${work}/tee.pem`])
-    const ethPub = pemPubXYFromPriv(`${work}/tee.pem`)
-    return { x: Buffer32.fromBuffer(ethPub.x), y: Buffer32.fromBuffer(ethPub.y) }
-  } finally {
-    rmSync(work, { recursive: true, force: true })
-  }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -997,7 +1019,7 @@ function encodePayload({
 }): Buffer {
   const pcrEntries: Buffer[][] = []
   for (let i = 0; i < 16; i++) {
-    pcrEntries.push([cborUint(0, i), cborBytes(pcrs[i]!)])
+    pcrEntries.push([cborUint(0, i), cborBytes(pcrs[i])])
   }
   return cborMap([
     [cborText("module_id"), cborText(moduleId)],
@@ -1010,23 +1032,6 @@ function encodePayload({
     [cborText("user_data"), cborBytes(userData)],
     [cborText("nonce"), cborNull()],
   ])
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
-// secp256k1 helper: extract X || Y from a `EC PRIVATE KEY` PEM file.
-// ──────────────────────────────────────────────────────────────────────────────
-
-function pemPubXYFromPriv(pemPath: string): { x: Buffer; y: Buffer } {
-  // openssl ec -in priv.pem -pubout -outform DER  -> SubjectPublicKeyInfo
-  // Inside SPKI: SEQUENCE { algo, BIT STRING { 00 04 X Y } }
-  const spkiDer = runOpenssl(["ec", "-in", pemPath, "-pubout", "-outform", "DER"])
-  const spki = parseTLV(spkiDer, 0)
-  // children: SEQUENCE algorithm, BIT STRING subjectPublicKey
-  const algo = parseTLV(spkiDer, spki.contentOff)
-  const bs = parseTLV(spkiDer, spki.contentOff + algo.totalLen)
-  const end = bs.contentOff + bs.len
-  // For secp256k1 / P-256 the curve produces 32-byte coords (64 bytes total).
-  return { x: spkiDer.slice(end - 64, end - 32), y: spkiDer.slice(end - 32, end) }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1076,8 +1081,8 @@ interface TLV {
 }
 
 function parseTLV(buf: Buffer, off: number): TLV {
-  const tag = buf[off]!
-  const lenByte = buf[off + 1]!
+  const tag = buf[off]
+  const lenByte = buf[off + 1]
   let len: number
   let lenLen: number
   if (lenByte < 0x80) {
@@ -1087,7 +1092,7 @@ function parseTLV(buf: Buffer, off: number): TLV {
     const n = lenByte & 0x7f
     len = 0
     for (let i = 0; i < n; i++) {
-      len = (len << 8) | buf[off + 2 + i]!
+      len = (len << 8) | buf[off + 2 + i]
     }
     lenLen = 1 + n
   }

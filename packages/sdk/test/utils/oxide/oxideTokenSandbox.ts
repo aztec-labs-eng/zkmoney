@@ -21,7 +21,7 @@ import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
-import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { LocalTeeSigner } from "@oxide/tee-enclave/local_tee_signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
@@ -147,15 +147,7 @@ export async function tryDeploySandboxTeePortalStack(
     relayerWallet,
     publicClient,
     l1Wiring,
-    {
-      pubKeyX: teeSigner.publicKey.x,
-      pubKeyY: teeSigner.publicKey.y,
-      // ethAddress is derived on-chain from the secp pubkey; TEEDraftKeys keeps
-      // the field for the post-registration eth-address lookup helpers, but the
-      // fixture no longer takes it as a separate input.
-      ethAddress: teeSigner.ethAddress,
-      encryptionPublicKey: teeSigner.encryptionPublicKey,
-    },
+    teeSigner,
     {
       relayerPrivateKey,
       l1Chain: foundry,
