@@ -1,6 +1,9 @@
 import type { EngineFailure, LinkSplit, SignUpStep } from "@obsidion/mobile-engine/protocol"
 
-/** Where the app's sign-up stands, from Create an account on. Its sheet is up while it is set. */
+/**
+ * Where the app's sign-up stands, from Create an account on, until its account opens or the person
+ * leaves it for another way in.
+ */
 export interface SignUp {
   /** A try runs: the page draws the @tag, the passkey sheet is up, or the page opens the account. */
   busy: boolean
@@ -37,7 +40,7 @@ export interface LinkReview {
  */
 export type LinkSignUpOffer = "ticket" | "paid" | "none"
 
-/** The sheet is up, and nothing has run. */
+/** Create an account was tapped, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
 
 const ORDER: readonly SignUpStep[] = [
@@ -61,8 +64,9 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
 }
 
 /**
- * Whether the sheet may close. Not while a try runs, and not once the page opened the account: the
- * page holds that account until its tag is claimed, so it can't log in to another one before then.
+ * Whether the person may leave the sign-up for another way in. Not while a try runs, and not once
+ * the page opened the account: the page holds that account until its tag is claimed, so it can't
+ * log in to another one before then.
  */
 export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
@@ -76,7 +80,7 @@ export const trying = ({ reached, link, linkOffer, split }: SignUp): SignUp => (
   ...(split && { split }),
 })
 
-/** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
+/** Where a failed try leaves the sign-up. The page fails a closed passkey sheet as `aborted`. */
 export function afterSignUp(
   { reached, link, linkOffer, split }: SignUp,
   failure: EngineFailure,
@@ -94,7 +98,10 @@ export function afterSignUp(
 /** The sign-up's @tag can no longer change: a try runs, or the passkey exists, named for its tag. */
 export const tagLocked = ({ busy, reached }: SignUp): boolean => busy || opened(reached)
 
-/** What the sheet says once a try ended without an account. */
+/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
+export const passkeySaved = ({ reached }: SignUp): boolean => opened(reached)
+
+/** What the welcome says once a try ended without an account. */
 export type SignUpTrouble =
   | { kind: "closed" }
   /** The phone has no screen lock, so no passkey sheet came up. Nothing to report. */
@@ -109,9 +116,9 @@ export type SignUpTrouble =
 export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   if (signUp.busy) return undefined
   if (signUp.closed) return { kind: "closed" }
-  const { failure, reached } = signUp
+  const { failure } = signUp
   if (!failure) return undefined
   if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
   if (failure.refusal) return { kind: "refused", failure }
-  return { kind: opened(reached) ? "saved" : "failed", failure }
+  return { kind: passkeySaved(signUp) ? "saved" : "failed", failure }
 }

@@ -25,7 +25,7 @@ import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
 import { copy as wayIn } from "../WayInSheet/WayInSheet.copy"
-import { copy } from "./SignUpSheet.copy"
+import { copy } from "./LinkSignUpSheet.copy"
 import { useTagPick } from "./useTagPick"
 
 interface Props {
@@ -77,8 +77,11 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
   )
 }
 
-/** Paper's O2 over Wallet: create the account first, with a passkey the phone saves. */
-export function SignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
+/**
+ * A sign-up from a paylink, over the welcome: the paylink, the @tag its golden ticket pays for, and
+ * Continue, which saves the account's passkey. The claim sheet takes over once the account opens.
+ */
+export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
   const picksTag = signUp.linkOffer === "ticket"
   const pick = useTagPick(engine, picksTag)
@@ -88,22 +91,16 @@ export function SignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Pro
   const ready = !picksTag || locked || tagPickable(verdict)
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
-  const words = failed && (failed.kind === "saved" ? copy.saved : copy.failed)
+  const words = failed && (failed.kind === "saved" ? wayIn.signUpSaved : wayIn.signUpFailed)
   const busy = signUp.reached === "proving" ? copy.paylink.proving : copy.creating
   return (
     <Sheet onClose={onClose}>
       <SheetHead
         mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
-        title={signUp.link ? copy.paylink.title : copy.title}
-        subtitle={
-          !signUp.link
-            ? copy.line
-            : signUp.linkOffer === "none"
-            ? copy.paylink.claimAfter
-            : copy.paylink.line
-        }
+        title={copy.paylink.title}
+        subtitle={signUp.linkOffer === "none" ? copy.paylink.claimAfter : copy.paylink.line}
       />
-      {signUp.link && signUp.linkOffer && signUp.linkOffer !== "none" && (
+      {signUp.linkOffer && signUp.linkOffer !== "none" && (
         <SignUpSteps step={picksTag && !locked && !signUp.busy ? 1 : 2} />
       )}
       {signUp.link && <PaylinkLines engine={engine} id={signUp.link} />}

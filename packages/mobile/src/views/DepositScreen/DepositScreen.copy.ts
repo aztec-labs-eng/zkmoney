@@ -1,6 +1,6 @@
 /**
  * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
- * `{sent}` and `{credited}` figures.
+ * `{sent}` and `{credited}` figures, `{tab}` the name of a tab in the tab bar.
  */
 export const copy = {
   title: "Add money",
@@ -10,11 +10,11 @@ export const copy = {
   copy: "Copy address",
   copyAgain: "Copy address again",
   copied: "Copied",
-  backToWallet: "Back to wallet",
+  backTo: "Back to {tab}",
   minutes: "About {minutes} min",
   minutesLeft: "About {minutes} min left",
   arrivesIn: "Arrives in",
-  fee: "Fee",
+  fee: "Deposit fee",
   limits: "Min · Max",
   /** `{min}` and `{max}` are the least and most one deposit moves. */
   limitsValue: "{min} · {max}",
@@ -41,7 +41,7 @@ export const copy = {
     },
   },
   /** Before the sweep names the figure. */
-  addedNoFigure: "Funds added",
+  addedNoFigure: "Money added",
   steps: {
     received: "Received on {network}",
     moving: "Moving it to zk.money",

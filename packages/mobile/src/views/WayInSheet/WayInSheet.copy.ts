@@ -1,9 +1,12 @@
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 
-/** `{tag}` is a tag without its @. */
+/**
+ * The way in's words: the welcome screen's (src/views/WelcomeScreen/) and the sheets that rise over
+ * it. `{tag}` is a tag without its @.
+ */
 export const copy = {
   welcomeBack: "Welcome back, @{tag}",
-  logInLine: "With the passkey on this phone",
+  logInLine: "Log in with the passkey on this phone",
   logInAs: "Log in as @{tag}",
   /** Welcome back's button that asks again, by how the phone checks its owner. */
   unlock: {
@@ -57,9 +60,9 @@ export const copy = {
     open: "Open zk.money",
   },
   tryAgain: "Try again",
-  /** The landing's title and lead, over a phone that remembers no account. */
+  /** The welcome's title and lead, on a phone that remembers no account. */
   title: "Money that moves privately",
-  lead: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
+  lead: "Send, receive and save. Your balance and activity are private by default.",
   logIn: "Log in",
   create: "Create an account",
   noPasskey: "No zk.money passkey on this phone",
@@ -85,6 +88,12 @@ export const copy = {
     cancel: "Cancel",
     wrong: "That isn't this account's @tag.",
   },
+  /** A sign-up that failed before the phone saved its passkey. */
+  signUpFailed: "We couldn't create your account.",
+  /** A sign-up that failed after the phone saved its passkey, which the next try reuses. */
+  signUpSaved: "Your passkey is saved, but we couldn't finish your account.",
+  /** Back to Welcome back from the first run the person chose there. */
+  back: "Back",
   /** The demo's link, when the way in offers one in place of the hold on the title. */
   demo: "Try the demo",
   /** After a sign-out whose delete failed. */
