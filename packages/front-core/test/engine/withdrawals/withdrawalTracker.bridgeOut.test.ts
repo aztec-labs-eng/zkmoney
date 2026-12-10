@@ -50,6 +50,8 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
 })!
 const ESCROW = predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS)
 const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
+/** A log of `txHash` at the window's first position. */
+const logged = (txHash: Hex) => ({ txHash, blockNumber: 1n, logIndex: 0 })
 
 const DEPLOYMENT: WithdrawalDeployment = {
   portal: ("0x" + "aa".repeat(20)) as Hex,
@@ -87,8 +89,8 @@ function makeEscrowReader(): SwapEscrowReader {
     tokenBalance: vi.fn(async () => 0n),
     isDeployed: vi.fn(async () => false),
     deploySimulates: vi.fn(async () => true),
-    executedTxHash: vi.fn(async () => undefined),
-    recoveredTxHash: vi.fn(async () => undefined),
+    executedLog: vi.fn(async () => undefined),
+    recoveredLog: vi.fn(async () => undefined),
   }
 }
 
@@ -166,7 +168,7 @@ describe("withdrawal tracker bridge-out", () => {
     const ran = await releasedBridge(reader, status, fill)
     ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
     ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-    ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+    ;(reader.executedLog as ReturnType<typeof vi.fn>).mockResolvedValue(logged(EXEC_TX))
     await ran.tracker.syncOnce()
     return { ...ran, reader }
   }
@@ -217,9 +219,12 @@ describe("withdrawal tracker bridge-out", () => {
       phase: "recoverable",
       phaseEnteredAt: parked.phaseEnteredAt,
     })
-    ;(reader.recoveredTxHash as ReturnType<typeof vi.fn>).mockResolvedValue({
-      txHash: FILL_TX,
+    ;(reader.recoveredLog as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...logged(FILL_TX),
+      blockNumber: 2n,
       target: RECIPIENT,
+      token: ACROSS_ARGS.acrossInputToken,
+      amount: 499_000_000n,
     })
     await tracker.syncOnce()
     expect(await store.get("w1")).toMatchObject({

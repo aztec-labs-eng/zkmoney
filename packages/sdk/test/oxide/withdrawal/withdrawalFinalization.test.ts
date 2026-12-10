@@ -220,6 +220,41 @@ describe("recoveryIn", () => {
   })
 })
 
+describe("releaseIn", () => {
+  const released = (portal: Hex, flow: number, nullifier: Hex, logIndex: number) => ({
+    address: portal,
+    topics: encodeEventTopics({
+      abi: OxidePortalAbi,
+      eventName: "WithdrawalOrRefund",
+      args: { flow, nullifier, executor: EXECUTOR },
+    }),
+    data: encodeAbiParameters([{ type: "uint256" }], [1_000n]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex,
+  })
+  const receipt = (logs: ReturnType<typeof released>[]) =>
+    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+
+  it("places the portal's release of the withdrawal in the tx, past another portal's and another flow's", async () => {
+    const client = receipt([
+      released(OTHER_PORTAL, Flow.Withdrawal, WID_A, 1),
+      released(PORTAL, Flow.FrozenNotesRefund, WID_A, 2),
+      released(PORTAL, Flow.Withdrawal, WID_B, 3),
+      released(PORTAL, Flow.Withdrawal, WID_A, 4),
+    ])
+    expect(await reader(client).releaseIn!(TX1, WID_A)).toEqual({ blockNumber: 7n, logIndex: 4 })
+    expect(await reader(receipt([])).releaseIn!(TX1, WID_A)).toBeUndefined()
+  })
+
+  it("propagates RPC errors", async () => {
+    const down = {
+      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
+    } as unknown as PublicClient
+    await expect(reader(down).releaseIn!(TX1, WID_A)).rejects.toThrow("rpc down")
+  })
+})
+
 describe("gasShareIn", () => {
   const WETH = MAINNET_WETH.toString() as Hex
   const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])

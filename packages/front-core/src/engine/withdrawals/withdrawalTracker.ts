@@ -55,6 +55,7 @@ import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
+  type L1LogPosition,
   type ObsidionWallet,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
@@ -62,7 +63,12 @@ import {
 import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { BridgeOutTracking } from "../../core/services/bridge/bridgeOutProvider"
-import { escrowLeg, escrowRunCall, escrowRunPayee } from "../../core/services/bridge/escrowLeg"
+import {
+  escrowLeg,
+  escrowRelease,
+  escrowRunCall,
+  escrowRunPayee,
+} from "../../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
@@ -489,6 +495,21 @@ export function withdrawalStepper(
     }
   }
 
+  /** Where the record's release logged: read once from its tx, then kept on the record. */
+  const releaseOf = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
+    const kept = escrowRelease(record)
+    if (kept || !record.l1TxHash || !record.withdrawalId) return kept
+    const { reader } = bindingsFor(record)
+    const at = await reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
+    if (!at) return undefined
+    await patch(record.l2TxHash!, {
+      phase: record.phase,
+      releasedIn: { blockNumber: at.blockNumber.toString(), logIndex: at.logIndex },
+      reorgEpoch: record.reorgEpoch,
+    })
+    return at
+  }
+
   /**
    * The escrow leg of a swap record. The escrow's DAI is the ground truth: gone from a deployed
    * escrow means the swap ran or the user's recovery did, and the logs tell the two apart; still
@@ -506,11 +527,13 @@ export function withdrawalStepper(
 
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
-      // A failed log read throws and the step retries: read as "no log" it would misreport.
+      // A failed log read throws and the step retries: read as "no log" it would misreport. A run
+      // or recovery logged before the release moved someone else's DAI, not the withdrawal's.
       const factory = leg?.factory ?? record.swapEscrowFactory
+      const release = await releaseOf(record)
       const [executed, recovered] = await Promise.all([
-        factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
-        reader.recoveredTxHash(record.swapEscrow),
+        factory ? reader.executedLog(factory, record.swapEscrow, release) : undefined,
+        reader.recoveredLog(record.swapEscrow, { after: release }),
       ])
       // A bridge-out's escrow can run and then be recovered: its bridge refunds to the escrow.
       if (recovered && (!executed || record.bridgeOut)) {
@@ -529,7 +552,7 @@ export function withdrawalStepper(
         const bridging = await patch(l2TxHash, {
           phase: "bridging",
           phaseEnteredAt: now(),
-          swapExecuteTxHash: executed,
+          swapExecuteTxHash: executed.txHash,
           reorgEpoch: record.reorgEpoch,
         })
         await stepBridge(bridging)
@@ -537,7 +560,7 @@ export function withdrawalStepper(
       }
       await patch(l2TxHash, {
         phase: "done",
-        swapExecuteTxHash: executed ?? record.swapExecuteTxHash,
+        swapExecuteTxHash: executed?.txHash ?? record.swapExecuteTxHash,
         endTime: rebuiltSettledAt(record),
         reorgEpoch: record.reorgEpoch,
       })

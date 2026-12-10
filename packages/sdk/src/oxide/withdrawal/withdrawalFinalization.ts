@@ -23,6 +23,7 @@ import {
   type PublicClient,
 } from "viem"
 import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
+import type { L1LogPosition } from "../escrow/l1LogPosition.js"
 
 export interface ResolveL1TxHashOptions {
   /** Explicit scan bounds. Omitted → the last `maxLookbackBlocks` up to head. */
@@ -59,6 +60,11 @@ export interface WithdrawalFinalizationReader {
     executor: Address,
     withdrawalId: Hex,
   ): Promise<WithdrawalRecovery | undefined>
+  /**
+   * Where release tx `txHash` logs the portal's `WithdrawalOrRefund` for `withdrawalId`; undefined when it
+   * logs none. Propagates RPC errors: an escrow's run counts only when logged after it.
+   */
+  releaseIn?(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined>
 }
 
 /** A withdrawal its recovery account released to an address of its own, in the asset as is. */
@@ -186,6 +192,17 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       args: { withdrawalId },
     }).find((log) => isAddressEqual(log.address, executor))
     return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
+  }
+
+  async releaseIn(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const release = parseEventLogs({
+      abi: OxidePortalAbi,
+      eventName: "WithdrawalOrRefund",
+      logs,
+      args: { flow: WITHDRAWAL_FLOW, nullifier: withdrawalId },
+    }).find((log) => isAddressEqual(log.address, this.portal))
+    return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
   }
 
   async gasShareIn(txHash: Hex, executor: Address): Promise<bigint> {
