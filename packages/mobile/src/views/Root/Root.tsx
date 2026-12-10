@@ -460,14 +460,10 @@ export function Root({
         : from.linkOffer === "paid"
         ? from.chosenSplit
         : undefined
-    // A link that pays for the account is claimed at once; one with no voucher waits for the @tag.
+    // The account's own claim pays a link that pays for the account to it, and the review follows
+    // it. One with no voucher waits for the @tag.
     if (from.link && reply.value.tag && from.linkOffer !== "none")
-      setReview({
-        id: from.link,
-        tag: reply.value.tag,
-        autoClaim: true,
-        ...(split && { split }),
-      })
+      setReview({ id: from.link, tag: reply.value.tag, ...(split && { split }) })
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
@@ -790,10 +786,7 @@ export function Root({
           ...(split && { split }),
           ...(chosenSplit && { chosenSplit }),
         }),
-      ...(review && {
-        review,
-        onAutoClaimed: () => setReview((current) => current && { ...current, autoClaim: false }),
-      }),
+      ...(review && { review }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =

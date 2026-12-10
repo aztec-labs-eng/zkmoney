@@ -123,7 +123,8 @@ export type * from "./protocol/withdraw"
  * Version 45 adds `failureTrace`, a held failure's stack, for a development build to copy.
  * Version 46 adds the paid sign-up's `chosenSplit`, the split for a @tag the person picks.
  * Version 47 adds the account's `registrationOwed`, a registration that still waits for its
- * deposit.
+ * deposit, `LinkClaimRun.auto`, the account's own claim of a sign-up's link, which the claim sheet
+ * follows instead of claiming itself, a claimed run's `received`, and `LinkClaim.registering`.
  */
 export type ProtocolVersion = 47
 

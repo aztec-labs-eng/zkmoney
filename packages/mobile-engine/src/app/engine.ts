@@ -686,7 +686,14 @@ export function createEngine(deps: EngineDeps): Engine {
             createPaylink: payment(held, "createPaylink", held.bridged.payments.createPaylink),
             claimPaylink: payment(held, "claimPaylink", {
               flow: "paylink-claim",
-              run: ({ id }) => links.claim(id),
+              run: async ({ id }) => {
+                const sent = await links.claim(id)
+                // Wallet's notice says what the account got, which a claim that paid for the @tag
+                // leaves short of the paylink.
+                const amount = links.received(id)
+                if (amount) deps.payment.hear({ kind: "received", amount })
+                return sent
+              },
               about: links.about,
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),

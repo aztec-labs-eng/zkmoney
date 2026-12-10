@@ -41,16 +41,29 @@ export interface LinkAmount {
 }
 
 /** A claim of the shown paylink from this page. */
-export type LinkClaimRun =
-  /** It runs: `paymentRun` says which step. */
+export type LinkClaimRun = LinkClaimState & {
+  /**
+   * The account's own claim of a link that paid for its sign-up, as the web's Home makes it: no
+   * payment of the sheet's carries it, and `paymentRun` says nothing of it. It runs from when it
+   * is due, once the link's window opens, so the sheet offers no Claim of its own meanwhile.
+   */
+  auto?: true
+}
+
+/** Where a claim of the shown paylink stands. */
+export type LinkClaimState =
+  /** It runs: `paymentRun` says which step of the sheet's own claim. */
   | { state: "running" }
   /**
    * Its transaction may have reached the node, so the chain decides: the payment's Operation says
    * whether it lands. Claiming again could spend the link twice.
    */
   | { state: "sent" }
-  /** It landed in a block: the money is the account's. */
-  | { state: "claimed"; txHash: string }
+  /**
+   * It landed in a block: the money is the account's. `received` is what the account got when the
+   * claim also paid for its @tag: the paylink less the burn that paid the registration.
+   */
+  | { state: "claimed"; txHash: string; received?: LinkAmount }
   /** It failed, and the money stayed in the link. */
   | { state: "failed"; failure: EngineFailure }
 
@@ -139,6 +152,11 @@ export interface LinkClaim {
   /** An account is signed in on this page, which a claim pays. */
   signedIn: boolean
   claim?: LinkClaimRun
+  /**
+   * The @tag this link's claim paid for, without the @, while the network sweeps the registration's
+   * deposit: the tag registers once it does.
+   */
+  registering?: string
   /**
    * While nobody is signed in and the link is unclaimed, what a sign-up from it offers. Absent while
    * the page reads what decides it.

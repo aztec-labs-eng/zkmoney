@@ -11,6 +11,7 @@ import {
   backupAddEndingReports,
   balanceScope,
   bestEffort,
+  balanceMovingNow,
   fleetSignerConnector,
   broadcastState,
   chainClock,
@@ -636,10 +637,10 @@ const mobileFront =
       onSighted: () => sighted.set(true),
     }
     const rescan = rescanWithdrawals(rescanDeps)
-    // The web's automatic claim of the link that paid for this account's ticket signup. The claim
-    // sheet makes the same claim on its own once the sign-up ends, through `claimPaylink`, so this
-    // one never starts: two claims of one link race, and only the sheet's runs inside a request the
-    // app started, which a claim the account must sign needs.
+    // Claims the link that paid for this account's ticket signup, once the link's window opens. A
+    // voucher claim that burns through the escrow's `claim_with_withdrawal` asks for no passkey;
+    // one the account must sign is refused outside a request the app started, and the claim sheet's
+    // Claim is then its retry.
     const ticket = ticketClaim(
       {
         wallet: core.wallet,
@@ -661,7 +662,10 @@ const mobileFront =
       },
       {
         ...TICKET_CLAIM_IO,
-        open: async () => false,
+        // A balance move holds the claim, as on the web. The page reads no older version, so no
+        // upgrade lock holds it.
+        open: async ({ backupRotations }, address) =>
+          !(await balanceMovingNow(backupRotations, address)),
       },
     )
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)

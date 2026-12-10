@@ -27,15 +27,13 @@ export interface SignUp {
 }
 
 /**
- * Step three of a sign-up from the paylink `id`: the new account's @tag, which the sheet claims the
- * paylink to on its own, and the split that claim commits to when the paylink pays for the account.
+ * Step three of a sign-up from the paylink `id`: the new account's @tag, which the account's own
+ * claim pays the paylink to, and the split that claim commits to.
  */
 export interface LinkReview {
   id: string
   tag: string
   split?: LinkSplit
-  /** The claim runs on its own once the link opens, until it has run once. */
-  autoClaim: boolean
 }
 
 /**

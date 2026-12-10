@@ -28,6 +28,8 @@ export type PaymentEvent =
   | { kind: "lastSend"; waiting: boolean }
   /** A paylink's create named its link. */
   | { kind: "link"; url: string }
+  /** A paylink's claim landed, and it paid for the account's @tag: the account got `amount`. */
+  | { kind: "received"; amount: string }
   | { kind: "failed"; failure: EngineFailure }
   /**
    * The person closed the passkey sheet. Before a proof, the payment never ran; once it proves, a
@@ -96,6 +98,8 @@ export function paymentTransition(
       return { ...about, since: at, ...(event.waiting && { waitsForLast: true as const }) }
     case "link":
       return { ...current, url: event.url }
+    case "received":
+      return { ...current, amount: event.amount }
     case "aborted":
       if (current.step === "preparing" || current.step === "passkey") return undefined
       return { ...about, failure: event.failure }

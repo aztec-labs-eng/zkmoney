@@ -1,4 +1,9 @@
-import type { EngineFailure, LinkClaim, LinkSplit } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineFailure,
+  LinkAmount,
+  LinkClaim,
+  LinkSplit,
+} from "@obsidion/mobile-engine/protocol"
 import type { LinkSignUpOffer } from "../signUp/signUp.ts"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
 import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
@@ -35,6 +40,16 @@ export type ClaimStep =
   /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
   | { kind: "signUpUnread" }
   | { kind: "claiming"; beat: SheetBeat }
+  /**
+   * The account's own claim of a link that paid for its sign-up runs, as the web's Home makes it.
+   * No payment of the sheet's carries it, so Wallet shows none.
+   */
+  | { kind: "autoClaiming" }
+  /**
+   * The account's own claim landed. `received` is what the account got, and `registering` the @tag
+   * the claim paid for, while the network sweeps the registration's deposit.
+   */
+  | { kind: "claimed"; received?: LinkAmount; registering?: string }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
 
@@ -96,7 +111,14 @@ function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
 /** The sheet's step for `view`, the `linkClaim` Store's value. */
 export function claimStep(view: LinkClaim | undefined, context: ClaimContext): ClaimStep {
   if (!view) return { kind: "reading" }
-  const { claim } = view
+  const { claim, registering } = view
+  if (claim?.auto && claim.state === "claimed")
+    return {
+      kind: "claimed",
+      ...(claim.received && { received: claim.received }),
+      ...(registering && { registering }),
+    }
+  if (claim?.auto && claim.state !== "failed") return { kind: "autoClaiming" }
   if (claim?.state === "claimed" || claim?.state === "sent") return sentClaim(context.payment)
   if (claim?.state === "running" || context.asking) {
     const { payment } = context
@@ -109,6 +131,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (failure) return { kind: "failed", failure }
   if (view.refused) return { kind: "refused", reason: view.refused }
   if (view.reading) return { kind: "reading" }
+  // This account's claim paid for its @tag, and the tag registers.
+  if (registering) return { kind: "claimed", registering }
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   const signedOut = signedOutStep(view, context.remembered)

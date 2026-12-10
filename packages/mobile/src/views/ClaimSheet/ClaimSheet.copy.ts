@@ -49,6 +49,16 @@ export const copy = {
   },
   /** While the claim runs, as the pay sheet says it. */
   beat: paymentCopy.beat,
+  /** While the account's own claim of a paylink that paid for its @tag runs. */
+  claiming: "Claiming…",
+  /** The account's own claim landed. `{amount}` is what the account got. */
+  claimed: {
+    received: "Received {amount} from @{tag}",
+    receivedNoTag: "Received {amount}",
+    title: "Paylink claimed",
+    /** While the network sweeps the registration's deposit, as the web says it. `{tag}` is the new account's. */
+    registering: "Registering @{tag}. Waiting for the network to sweep the deposit.",
+  },
   taken: {
     title: "Already claimed",
     body: "Someone claimed this paylink, or the sender cancelled it. No money moved.",

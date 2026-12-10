@@ -19,6 +19,7 @@ import {
   type ArrivalGrid,
   type ChainTime,
   type GoldenTicketOffer,
+  type OperationRecord,
   type QueryState,
   type ReadonlyStore,
   type TicketSignupStash,
@@ -46,6 +47,12 @@ import {
   ticketSignupCommitted,
   ticketSignupContinuation,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import {
+  claimLinkId,
+  claimRefused,
+  ticketClaimGate,
+  ticketClaimView,
+} from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { ticketSignupMarker } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { linkBaseUnits } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
@@ -63,7 +70,7 @@ import {
 } from "@obsidion/wallet-features/paylink/ticketSplit"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import type {
   EngineFailure,
   LinkAmount,
@@ -107,6 +114,11 @@ export interface LinkClaims {
    */
   claim(id: string): Promise<Sent>
   /**
+   * What the last claim of the shown paylink `id` left the account, as decimal text, when it also
+   * paid for the account's @tag; undefined when it got the whole paylink.
+   */
+  received(id: string): string | undefined
+  /**
    * The marker a sign-up from the shown paylink `id` stashes while the link pays for the @tag,
    * its golden ticket or the tag's own price; null while it pays nothing toward the account.
    */
@@ -125,6 +137,8 @@ export interface LinkRead
   held: HeldLink
   refused?: LinkClaim["refused"]
   claim?: LinkClaimRun
+  /** The @tag the link's claim paid for, while the network sweeps the registration's deposit. */
+  registering?: string | undefined
   /** The link's full fragment, once a short link's lookup gave it. */
   fragment?: string
   /** What decides a sign-up's offer while nobody is signed in. */
@@ -311,6 +325,7 @@ export function linkClaimView(
     ...(time && until != null && { closesAt: toSecond(time.at + (until - time.seconds) * 1000) }),
     signedIn,
     ...(read.claim && { claim: read.claim }),
+    ...(read.registering && { registering: read.registering }),
     ...(signUp && { signUp: signUp.view }),
   }
 }
@@ -338,12 +353,44 @@ async function loaded(session: ClaimFlowSession) {
 /** How long a ticket sign-up's claim waits for its registration to be ready for it. */
 const ACTIVATION_MS = 60_000
 
-/** Where the ticket sign-up that `fragment` pays for stands, as its claim reads it. */
-function activation(session: ClaimFlowSession, fragment: string) {
+/** The ticket sign-up that `fragment` pays for, as its claim reads it. */
+function continuation(session: ClaimFlowSession, fragment: string) {
   const entered = session.account && valueOf(session.account)
   const address = entered ? entered.getAddress().toString() : undefined
   const burns = session.withdrawals.list.get().records
-  return ticketSignupContinuation(session, fragment, address, burns)?.activation.state
+  return ticketSignupContinuation(session, fragment, address, burns)
+}
+
+/** Where the ticket sign-up that `fragment` pays for stands, as its claim reads it. */
+const activation = (session: ClaimFlowSession, fragment: string) =>
+  continuation(session, fragment)?.activation.state
+
+/** The newest claim of the link `linkId` that began at or after `since`, as its Operation keeps it. */
+function lastClaim(records: readonly OperationRecord[], linkId: string | null, since: number) {
+  let last: Extract<OperationRecord, { kind: "paylink-claim" }> | undefined
+  for (const r of records)
+    if (r.kind === "paylink-claim" && r.payload.linkId === linkId && r.startedAt >= since)
+      if (!last || r.startedAt > last.startedAt) last = r
+  return last
+}
+
+/**
+ * What the claim `op` left the account, when it also paid for the account's @tag: its note, less
+ * the burn that paid the registration, which rides the claim's Operation.
+ */
+export function receivedBy(
+  session: Pick<ClaimFlowSession, "withdrawals" | "page">,
+  op: Extract<OperationRecord, { kind: "paylink-claim" }>,
+): LinkAmount | undefined {
+  const burn = session.withdrawals.list
+    .get()
+    .records.find((w) => w.operationId === op.operationId && w.intent === "registration")
+  const note = BigInt(op.payload.amountAtomic)
+  if (!burn?.rawAmount || note === 0n) return undefined
+  return amountOf(
+    note - BigInt(burn.rawAmount),
+    tokenDecimalsForNetwork(session.page.config.network),
+  )
 }
 
 /**
@@ -405,6 +452,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
   let stop = () => {}
   /** Reads again what decides a sign-up's offer, while nobody is signed in. */
   let readVisitorAgain: (() => void) | undefined
+  /** The account's own claim of the shown link, since its start or since the sheet first saw it. */
+  let auto: { id: string; since: number } | undefined
 
   const update = (id: string, patch: Partial<LinkRead>) => {
     const r = read.get()
@@ -515,6 +564,80 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       set({ link, seedOnly, readSettled, noteMissed })
     }
     signal.addEventListener("abort", claiming.state.subscribe(follow))
+    // The account's own claim of a link that paid for its sign-up, which the web's Home makes: the
+    // sheet follows it from when it is due until its Operation settles. Claim is the retry once it
+    // ended without the claim.
+    const { claims, operations, withdrawals, registrations } = account.session
+    const linkId = claimLinkId(fragment)
+    const followAuto = () => {
+      if (signal.aborted) return
+      const ticket = continuation(account.session, fragment)
+      const registering = ticket?.activation.state === "submitted" ? ticket.record.tag : undefined
+      const shown = read.get()?.claim
+      // The sheet's own claim, from its tap: its payment follows it.
+      if (shown && !shown.auto) return set({ registering })
+      const state = claims.state.get()
+      const records = operations.view.get().records
+      if (state.running.has(fragment)) {
+        if (auto?.id !== held.id) {
+          // A claim already at work when the sheet showed began with its Operation.
+          const op = lastClaim(records, linkId, 0)
+          const since = op?.state === "local" || op?.state === "sent" ? op.startedAt : deps.now()
+          auto = { id: held.id, since }
+        }
+        return set({ claim: { state: "running", auto: true }, registering })
+      }
+      if (auto?.id === held.id) {
+        const op = lastClaim(records, linkId, auto.since)
+        const refused = op?.state === "failed" && claimRefused(records, linkId)
+        const reason = state.reasons.get(fragment) ?? (refused ? op.failure?.code : undefined)
+        if (op?.state === "settled" && op.txHash) {
+          auto = undefined
+          const received = receivedBy(account.session, op)
+          return set({
+            claim: {
+              state: "claimed",
+              txHash: op.txHash,
+              auto: true,
+              ...(received && { received }),
+            },
+            registering,
+          })
+        }
+        if (op?.state === "sent") return set({ claim: { state: "sent", auto: true }, registering })
+        if (reason || refused) {
+          auto = undefined
+          const failure = deps.failed(new WalletError(reason ?? "tx.failed"))
+          return set({ claim: { state: "failed", failure, auto: true }, registering })
+        }
+        if (state.declined.has(fragment)) {
+          auto = undefined
+          return set({ claim: undefined, registering })
+        }
+        // A failure a later try may get past: the Session claims again after its backoff.
+        return set({ claim: { state: "running", auto: true }, registering })
+      }
+      // Due once the link's window opens, as the Session's own gate reads it.
+      const gate = ticketClaimGate({
+        activation: ticket?.activation.state,
+        link: read.get()?.link ?? null,
+        chainNow: chain.get()?.seconds,
+        open: true,
+      })
+      const due = ticketClaimView(gate, state, fragment, claimRefused(records, linkId))
+      if (due.kind === "claiming")
+        return set({ claim: { state: "running", auto: true }, registering })
+      set({ ...(shown?.state === "running" && { claim: undefined }), registering })
+    }
+    for (const store of [
+      claims.state,
+      operations.view,
+      withdrawals.list,
+      registrations.view,
+      chain,
+    ])
+      signal.addEventListener("abort", store.subscribe(followAuto))
+    signal.addEventListener("abort", claiming.state.subscribe(followAuto))
     signal.addEventListener(
       "abort",
       chain.subscribe(() => (inputs.chainNow = chain.get()?.seconds)),
@@ -522,6 +645,7 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     flow = claiming
     claiming.start(signal)
     follow()
+    followAuto()
   }
 
   /** Reads the shown link again when it, the page or the account changes. */
@@ -581,14 +705,19 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       if (held?.id !== id)
         throw new WalletError("invariant", "the page shows no paylink by that id")
       if (!flow) throw new WalletError("invariant", "no account is signed in to claim to")
+      const fragment = read.get()?.fragment
+      const account = deps.account.get()
+      const claims = account?.session.claims
+      if (fragment && claims?.state.get().running.has(fragment))
+        throw new WalletError("operation.running", "the account's own claim of the paylink runs")
       started = undefined
       // Running from the tap, through the waits for the account's records, so a sheet shown again
       // follows this claim instead of starting another.
       update(id, { claim: { state: "running" } })
+      // The tap is the claim: the account's own claim of a sign-up's link no longer starts.
+      if (fragment) claims?.decline(fragment)
       try {
         // A link whose ticket signed this account up pays its registration with the burn.
-        const fragment = read.get()?.fragment
-        const account = deps.account.get()
         if (fragment && account) await loaded(account.session)
         const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
         if (funds) await activated(account.session, fragment)
@@ -603,7 +732,11 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
           throw new WalletError("invariant", `the paylink can't be claimed now (${review})`)
         }
         const txHash = await claiming
-        update(id, { claim: { state: "claimed", txHash } })
+        const records = account?.session.operations.view.get().records ?? []
+        const op = records.find((r) => r.kind === "paylink-claim" && r.txHash === txHash)
+        const received =
+          account && op?.kind === "paylink-claim" ? receivedBy(account.session, op) : undefined
+        update(id, { claim: { state: "claimed", txHash, ...(received && { received }) } })
         return { txHash }
       } catch (e) {
         // The node may hold the claim, so the chain decides, and its Operation says how it ends.
@@ -615,6 +748,12 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         })
         throw e
       }
+    },
+    received(id) {
+      const r = read.get()
+      const claim = r?.held.id === id ? r.claim : undefined
+      if (claim?.state !== "claimed" || !claim.received) return undefined
+      return formatUnits(BigInt(claim.received.atomic), claim.received.decimals)
     },
     ticket(id) {
       const r = read.get()

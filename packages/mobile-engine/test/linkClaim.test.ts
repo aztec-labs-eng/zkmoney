@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest"
 import {
   linkClaimView,
   openLinkClaims,
+  receivedBy,
   type HeardTime,
   type LinkRead,
   type VisitorReads,
@@ -203,6 +204,17 @@ describe("linkClaimView", () => {
       { reading: false, amount: { atomic: (25n * 10n ** BigInt(DECIMALS)).toString() } },
     ],
     [
+      "the account's own claim that landed, and the @tag it paid for registering",
+      read({
+        readSettled: true,
+        link: link({ amount: "10", status: "claimed" }),
+        claim: { state: "claimed", txHash: "0x1", auto: true },
+        registering: "quiet-otter",
+      }),
+      true,
+      { claim: { state: "claimed", auto: true }, registering: "quiet-otter" },
+    ],
+    [
       "a missed note and a failed claim",
       read({
         readSettled: true,
@@ -260,6 +272,39 @@ describe("linkClaimView", () => {
     expect(view).not.toHaveProperty("opensAt")
     expect(view).not.toHaveProperty("closesAt")
     expect(view.status).toBe("unclaimed")
+  })
+})
+
+describe("what a claim left the account", () => {
+  const units = (whole: bigint, cents = 0n) =>
+    whole * 10n ** BigInt(DECIMALS) + cents * 10n ** BigInt(DECIMALS - 2)
+  const claim = {
+    kind: "paylink-claim",
+    operationId: "op-1",
+    payload: { amountAtomic: units(10n).toString() },
+  } as Parameters<typeof receivedBy>[1]
+  const session = (burns: object[]) =>
+    ({
+      withdrawals: { list: memoryStore({ records: burns }) },
+      page: { config: { network: NETWORK } },
+    } as unknown as Parameters<typeof receivedBy>[0])
+
+  it("is the paylink less the burn that paid the registration, which rides the claim", () => {
+    const burn = {
+      operationId: "op-1",
+      intent: "registration",
+      rawAmount: units(0n, 71n).toString(),
+    }
+    expect(receivedBy(session([burn]), claim)).toEqual({
+      atomic: units(9n, 29n).toString(),
+      symbol: "DAI",
+      decimals: DECIMALS,
+    })
+  })
+
+  it("says nothing for a claim that paid for no registration", () => {
+    const other = { operationId: "op-2", intent: "registration", rawAmount: "1" }
+    expect(receivedBy(session([other]), claim)).toBeUndefined()
   })
 })
 

@@ -144,3 +144,36 @@ test("keeps Claim off while the last payment has yet to land", () => {
     waitsForLast: false,
   })
 })
+
+test("follows the account's own claim of a sign-up's paylink, and shows what the account got", () => {
+  const received = dai("24290000000000000000")
+  const landed: LinkClaim = {
+    ...OPEN,
+    status: "claimed",
+    claim: { state: "claimed", txHash: "0x1", auto: true, received },
+    registering: "quiet-otter",
+  }
+  const cases: [LinkClaim, Partial<ClaimContext>, object][] = [
+    [{ ...OPEN, claim: { state: "running", auto: true } }, {}, { kind: "autoClaiming" }],
+    // Wallet carries no payment of it, so the sheet says it runs until it lands.
+    [
+      { ...OPEN, claim: { state: "sent", auto: true } },
+      { payment: PROVING },
+      { kind: "autoClaiming" },
+    ],
+    [landed, {}, { kind: "claimed", received, registering: "quiet-otter" }],
+    // A sheet shown again once the claim's run is gone still says the @tag registers.
+    [
+      { ...OPEN, status: "claimed", registering: "quiet-otter" },
+      {},
+      { kind: "claimed", registering: "quiet-otter" },
+    ],
+    [
+      { ...OPEN, claim: { state: "failed", failure: FAILURE, auto: true } },
+      {},
+      { kind: "failed", failure: FAILURE },
+    ],
+  ]
+  for (const [view, over, step] of cases)
+    assert.deepEqual(claimStep(view, { ...context, ...over }), step)
+})

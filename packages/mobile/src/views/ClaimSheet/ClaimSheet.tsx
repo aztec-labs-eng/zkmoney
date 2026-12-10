@@ -33,7 +33,6 @@ export function ClaimSheet({
   onLogIn,
   onSignUp,
   review,
-  onAutoClaimed,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -72,7 +71,13 @@ export function ClaimSheet({
   // A paylink that pays for the account leaves what its split says once the @tag and the network
   // are paid: the sheet's amount and its Claim say that, not the whole paylink.
   const split = reviewing?.split
-  const received = split ? exactDollars(split.balance.atomic, split.balance.decimals) : amount
+  // Once the account's own claim landed, what the account got, which the split only estimated.
+  const landed = step.kind === "claimed" ? step.received : undefined
+  const received = landed
+    ? exactDollars(landed.atomic, landed.decimals)
+    : split
+    ? exactDollars(split.balance.atomic, split.balance.decimals)
+    : amount
 
   const claim = async () => {
     const { id } = link
@@ -86,13 +91,6 @@ export function ClaimSheet({
     )
   }
 
-  // After a sign-up from this paylink, the claim runs on its own once the link opens, as on the web.
-  useEffect(() => {
-    if (!reviewing?.autoClaim || step.kind !== "ready" || step.waitsForLast) return
-    onAutoClaimed?.()
-    void claim()
-  })
-
   return (
     <LinkSheetFrame
       title={received ? signed(received, "in") : copy.title}
@@ -101,11 +99,12 @@ export function ClaimSheet({
       onClose={onClose}
     >
       {reviewing && <SignUpSteps step={3} />}
-      {split && <DetailRows rows={splitRows(split, amount)} />}
+      {split && step.kind !== "claimed" && <DetailRows rows={splitRows(split, amount)} />}
       <Body
         step={step}
         amount={received}
         tag={reviewing?.tag}
+        sender={view?.senderTag}
         remembered={remembered}
         now={now}
         signingIn={signingIn}
@@ -183,6 +182,7 @@ function Body({
   step,
   amount,
   tag,
+  sender,
   remembered,
   now,
   signingIn,
@@ -199,6 +199,8 @@ function Body({
   amount: string | undefined
   /** The @tag of the account a sign-up from this paylink opened: Claim names it. */
   tag: string | undefined
+  /** Who sent the paylink, without the @. */
+  sender: string | undefined
   remembered: string | undefined
   now: number
   signingIn: boolean
@@ -318,6 +320,31 @@ function Body({
       })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
+    case "autoClaiming":
+      return <Notice icon="link" title={copy.claiming} busy />
+    case "claimed": {
+      const { claimed } = copy
+      const title = !amount
+        ? claimed.title
+        : sender
+        ? fill(claimed.received, { amount, tag: sender })
+        : fill(claimed.receivedNoTag, { amount })
+      return (
+        <>
+          <Notice
+            icon="check"
+            tone="brand"
+            // The @tag registers on: Wallet holds every action until it has.
+            busy={!!step.registering}
+            title={step.received ? title : claimed.title}
+            {...(step.registering && {
+              body: fill(claimed.registering, { tag: step.registering }),
+            })}
+          />
+          {close}
+        </>
+      )
+    }
     case "failed": {
       const unregistered = step.failure.code === "registration.pending"
       return (
