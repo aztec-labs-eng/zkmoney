@@ -5,6 +5,7 @@ import {
   StalePlanError,
   type MigrationHalt,
   type MigrationSendGate,
+  type MetadataMigrationService,
 } from "@obsidion/sdk"
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
 import { within } from "../../engine/runtime/runtime"
@@ -41,9 +42,11 @@ export interface MetadataMigrationRecord {
   /** Hash of the source deployment, destination deployment, account, and resolver key. */
   binding: string
   phase: MetadataMigrationPhase
-  /** Signed public plan and derivation coordinates. Routing is re-derived and verified by the SDK. */
+  /** Matches the live controller's plan to the checkpoint it wrote under the storage lock. */
+  executionId?: string
+  /** Signed plan held by the live controller. */
   plan?: string
-  /** What an unfinished preparation saved before its approvals; resuming it asks for the same ones. */
+  /** Coordinates held while this controller prepares the plan. */
   draft?: string
   bootstrapTx?: string
   bootstrapStatus?: MigrationTxState
@@ -55,7 +58,7 @@ export interface MetadataMigrationRecord {
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
   /** The error repeats on a retry soon, and why. */
-  halt?: MigrationHalt
+  halt?: MigrationHalt | "submission"
   /** The phase the run was in when it first halted, for its report. */
   haltedIn?: MetadataMigrationPhase
   /** The user closed a passkey prompt, or it timed out. */
@@ -68,6 +71,8 @@ export interface MetadataMigrationRecord {
   waitReason?: ErrorCode[]
   /** A funds send of this run started, so funds may have left the source. */
   fundsSent?: boolean
+  /** Setup submissions reconciled before preparing a new plan. */
+  previousSetupTxs?: string[]
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -91,7 +96,11 @@ export interface MetadataMigrationObservation {
   complete: boolean
 }
 
-export interface MetadataMigrationSteps {
+export interface MetadataMigrationSteps
+  extends Pick<
+    MetadataMigrationService,
+    "observeSubmitted" | "subscribeSubmitted" | "repairSubmitted"
+  > {
   /**
    * The run moves only funds, and another run registers the account. Until the destination has
    * recurring sponsorship and current metadata, the run waits; it never stops for the user.
@@ -145,6 +154,10 @@ export interface MetadataMigrationSteps {
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
   return { id, binding, phase: "preparing", allowance: "unknown" }
+}
+
+export function hasMigrationSubmission(record: MetadataMigrationRecord): boolean {
+  return !!(record.fundsSent || record.bootstrapTx || record.subscriptionTx)
 }
 
 /**
@@ -219,6 +232,7 @@ export async function advanceMetadataMigration(
   persist: (record: MetadataMigrationRecord) => Promise<void>,
   {
     start = false,
+    interrupted = false,
     signal,
     observeOnly = false,
     promptless = false,
@@ -230,6 +244,7 @@ export async function advanceMetadataMigration(
     beforeApproval,
   }: {
     start?: boolean
+    interrupted?: boolean
     signal?: AbortSignal
     observeOnly?: boolean
     promptless?: boolean
@@ -263,28 +278,69 @@ export async function advanceMetadataMigration(
   let replacing = false
   try {
     const binding = await steps.binding()
-    if (binding !== record.binding) {
-      // What it sent under the old deployments: only a person can reconcile it.
-      if (!restartable(record))
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-        throw new MigrationHaltedError(
-          "account",
-          "The account or deployments changed after this upgrade sent a transaction",
+    if (interrupted || binding !== record.binding) {
+      if (record.halt === "reverted" || record.halt === "recipient") return record
+      const reset = {
+        plan: undefined,
+        draft: undefined,
+        error: undefined,
+        stale: undefined,
+        halt: undefined,
+        haltedIn: undefined,
+        refused: undefined,
+        approvals: undefined,
+      }
+      if (hasMigrationSubmission(record)) {
+        const submitted = await within(
+          steps.observeSubmitted(record),
+          "observe upgrade submissions",
+          {
+            ms: OBSERVE_MS,
+            signal,
+          },
         )
-      // No setup in flight binds it, so the user's start prepares it again for what is current.
-      if (!start || observeOnly) {
+        signal?.throwIfAborted()
+        if (submitted.kind !== "replan") {
+          if (submitted.kind === "unknown") {
+            await save({
+              ...reset,
+              phase: "needsAttention",
+              halt: "submission",
+              haltedIn: record.haltedIn ?? record.phase,
+            })
+          } else if (submitted.kind === "complete") {
+            await save({ ...reset, phase: "done", allowance: "registered", waitReason: undefined })
+          } else if (submitted.kind === "repair" && !prepareOnly) {
+            await save({ ...reset, phase: "arriving", waitReason: undefined })
+            await steps.repairSubmitted(signal, send)
+          } else if (submitted.kind === "subscribe" && !prepareOnly && !observeOnly) {
+            await save({ ...reset, phase: "subscribing" })
+            await send((operationId, sent) =>
+              steps.subscribeSubmitted(async (hash) => {
+                await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
+                await sent?.(hash)
+              }, operationId),
+            )
+          } else {
+            await save({ ...reset, phase: "waiting", waitReason: undefined })
+          }
+          return record
+        }
+      }
+      if (!start || observeOnly || promptless) {
         await save({
+          ...reset,
           phase: "needsApproval",
-          error: undefined,
-          stale: undefined,
-          halt: undefined,
-          haltedIn: undefined,
-          refused: undefined,
         })
         return record
       }
+      const previousSetupTxs = [
+        ...(record.previousSetupTxs ?? []),
+        ...[record.bootstrapTx, record.subscriptionTx].filter((hash): hash is string => !!hash),
+      ]
       record = {
         ...newMetadataMigration(record.id, binding),
+        ...(previousSetupTxs.length ? { previousSetupTxs } : {}),
         ...(record.fundsSent ? { fundsSent: true } : {}),
       }
       await persist(record)

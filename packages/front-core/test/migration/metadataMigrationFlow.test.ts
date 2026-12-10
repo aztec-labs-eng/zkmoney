@@ -28,6 +28,11 @@ function fixture() {
     prepare: vi.fn(async () => "signed-plan"),
     ready: vi.fn(async () => {}),
     observe: vi.fn(async () => ({ ...observed })),
+    observeSubmitted: async () => ({
+      kind: observed.bootstrapSpent && !observed.recurringSponsorship ? "unknown" : "replan",
+    }),
+    subscribeSubmitted: vi.fn(),
+    repairSubmitted: vi.fn(),
     broadcast: vi.fn(async (_plan, onTxHash) => {
       await onTxHash("bootstrap-hash")
       expect(stored.bootstrapTx).toBe("bootstrap-hash")
@@ -866,7 +871,7 @@ describe("shared metadata migration", () => {
     await drive({ start: true })
     expect(stored()).toMatchObject({
       phase: "needsAttention",
-      halt: "account",
+      halt: "submission",
       haltedIn: "awaitingMessages",
       binding: "bound-deployments",
       bootstrapTx: "bootstrap-hash",

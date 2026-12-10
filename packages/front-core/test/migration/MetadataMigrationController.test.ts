@@ -15,6 +15,9 @@ function fixture() {
   const steps: MetadataMigrationSteps = {
     binding: async () => "account-and-deployments",
     prepare: vi.fn(async () => "signed-plan"),
+    observeSubmitted: async () => ({ kind: "waiting" }),
+    subscribeSubmitted: vi.fn(),
+    repairSubmitted: vi.fn(),
     observe: async () => ({
       bootstrapSpent: false,
       metadataSettled: false,
