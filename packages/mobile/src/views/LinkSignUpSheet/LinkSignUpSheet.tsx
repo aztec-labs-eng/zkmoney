@@ -92,7 +92,7 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
   const tag = foldTag(pick.typed)
   // The passkey is named for the @tag, so it waits for the tag the field shows.
   const ready = (locked && pick.drawn !== undefined) || tagPickable(verdict)
-  /** Without a ticket, a tag other than the drawn one is the person's to pay for. */
+  /** Without a ticket, a tag other than the drawn one costs a chosen name's price. */
   const chosen = !ticket && verdict === "available"
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
@@ -136,7 +136,12 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
                 ? copy.paylink.tag.drawnPaid
                 : copy.paylink.tag.drawnOwn
               : chosen
-              ? fill(copy.paylink.tag.chosen, { tag })
+              ? fill(
+                  signUp.linkOffer === "paid"
+                    ? copy.paylink.tag.chosenPaid
+                    : copy.paylink.tag.chosen,
+                  { tag },
+                )
               : tagNote(verdict, tag)}
           </Text>
         )}

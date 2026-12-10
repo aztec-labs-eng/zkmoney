@@ -21,12 +21,14 @@ export const copy = {
       label: "Your @tag",
       drawing: "Picking a @tag for you…",
       drawn: "This paylink pays for any free @tag. Keep this one or type your own.",
-      /** No golden ticket applies: the paylink pays for the drawn @tag only. */
-      drawnPaid: "Keep this @tag and your paylink pays for it, or type your own.",
+      /** No golden ticket applies: the paylink pays for the drawn @tag, or the one typed. */
+      drawnPaid: "Your paylink pays for this @tag. Keep it or type your own.",
       /** The paylink pays nothing toward the account. */
       drawnOwn: "Keep this @tag or type your own.",
       /** No golden ticket applies, and the person typed a free @tag of their own. */
       chosen: "@{tag} is free. You pay for a chosen @tag with Add money once your account opens.",
+      /** The paylink pays a typed @tag's price, which is a chosen name's. */
+      chosenPaid: "@{tag} is free. Your paylink pays for it at the price of a chosen @tag.",
       empty: "Type the @tag you want.",
       checking: "Checking @{tag}…",
       available: "@{tag} is free.",

@@ -852,11 +852,10 @@ export function createEngine(deps: EngineDeps): Engine {
       else joined.picked = tag
     }
     if (!joined.creation) {
-      // A golden ticket pays for any free @tag, but the link's own price buys only the drawn one.
-      // A tag the person picked without a ticket is theirs to pay for, so the link pays nothing
-      // toward the account and is claimed to it after.
+      // As on the web, the link pays for the @tag the person keeps or picks: a golden ticket for any
+      // free tag, else the note pays the tag's own price, a picked tag's at a chosen name's price.
       const { offered } = joined
-      if (!offered || (offered.paid && joined.picked)) delete joined.ticket
+      if (!offered) delete joined.ticket
       else joined.ticket ??= { marker: offered }
     }
     const ticket = joined.ticket
