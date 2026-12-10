@@ -994,7 +994,7 @@ async function claimSponsoredLinkFlow(
   // The creator writes the note, its token included: a note in a token no deployment lists is
   // refused before the row names its amount. A token check that can't answer fails as one a later
   // try may get past.
-  const read = readLinkEscrow(stores.page.escrowRead(fragment)).then(async (found) => {
+  const reading = readLinkEscrow(stores.page.escrowRead(fragment)).then(async (found) => {
     if (!found) return found
     const tuple = deps.session.page.chain.paylinkTuple(found.note.token_address.toString()).read()
     await within(tuple, "token check", { ms: TOKEN_CHECK_TIMEOUT_MS }).catch((e: unknown) => {
@@ -1006,8 +1006,8 @@ async function claimSponsoredLinkFlow(
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's. The read is the
   // one the link's view made, so the claim reads neither the note nor the memo again.
-  const found = await claimNote(op, deps, params, prepare(read))
-  const note = found && buildPaylinkNoteView(found.note)
+  const read = await claimNote(op, deps, params, prepare(reading))
+  const note = read && buildPaylinkNoteView(read.note)
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
