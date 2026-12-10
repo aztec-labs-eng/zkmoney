@@ -38,6 +38,7 @@ import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/f
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { settleTicketClaim } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { linkDeposit } from "@obsidion/wallet-features/paylink/linkDeposit"
+import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
@@ -393,6 +394,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       registering: derived([session.registrations.view, session.identity], () =>
         isLogoutBlockedByRegistration(session),
       ),
+      registrationOwed: registrationOwed(session),
       unregistered: derived([session.registrations.view, session.identity], () => {
         if (isLogoutBlockedByRegistration(session)) return false
         const address = session.identity.get().value?.address.toLowerCase()

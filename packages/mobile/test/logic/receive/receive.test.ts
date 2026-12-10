@@ -9,6 +9,7 @@ import {
   linkCopied,
   onItsWay,
   paidRequest,
+  registrationHeld,
   requestLinkCode,
   searchTokens,
   testNetworkName,
@@ -50,6 +51,16 @@ test("an account is funded once it holds money or has moved some", () => {
   assert.equal(funded(account("0", [landed], false)), true)
   assert.equal(funded(account("0", [], false)), false)
   assert.equal(funded(undefined), false)
+})
+
+test("holds an account while its @tag registers, unless the registration still owes its deposit", () => {
+  const registering = (held: WalletAccount) => ({ ...held, registering: true as const })
+  const owed = (held: WalletAccount) => ({ ...registering(held), registrationOwed: true as const })
+  assert.equal(registrationHeld(registering(account("9", [transfer]))), true)
+  assert.equal(registrationHeld(registering(account("0", []))), true)
+  assert.equal(registrationHeld(owed(account("0", []))), false)
+  assert.equal(registrationHeld(account("9", [transfer])), false)
+  assert.equal(registrationHeld(undefined), false)
 })
 
 test("a deposit on its way is no money yet", () => {

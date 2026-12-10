@@ -122,8 +122,10 @@ export type * from "./protocol/withdraw"
  * applies.
  * Version 45 adds `failureTrace`, a held failure's stack, for a development build to copy.
  * Version 46 adds the paid sign-up's `chosenSplit`, the split for a @tag the person picks.
+ * Version 47 adds the account's `registrationOwed`, a registration that still waits for its
+ * deposit.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -169,6 +171,12 @@ export interface EngineAccount extends SignedInAccount {
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
    */
   registering?: true
+  /**
+   * The @tag's registration still waits for its deposit, which Add money takes at the
+   * registration's address. Set only while `registering` is, and absent once a deposit or a
+   * paylink's payment is on its way.
+   */
+  registrationOwed?: true
   /**
    * The account's @tag never registered, and nothing holds Log out any more: its registration
    * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while

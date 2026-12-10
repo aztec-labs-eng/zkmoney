@@ -27,7 +27,7 @@ import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
-import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
+import { funded, registrationHeld, testNetworkName, unfunded } from "../../logic/receive/receive"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -103,6 +103,7 @@ import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
+import { RegisteringSheet } from "../RegisteringSheet/RegisteringSheet"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -282,9 +283,11 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
-  if (state?.account && unfunded(state.account) && setupFor !== state.account.tag)
+  /** The @tag registers on money the account has: the wallet holds every action until it has. */
+  const held = registrationHeld(state?.account) ? state?.account?.tag : undefined
+  if (state?.account && (unfunded(state.account) || held) && setupFor !== state.account.tag)
     setSetupFor(state.account.tag)
-  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
+  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account) && !held
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
@@ -772,6 +775,7 @@ export function Root({
   const linkSheet = claiming &&
     !claiming.carried &&
     !signUp?.link &&
+    (!held || review?.id === claiming.id) &&
     state?.signIn?.step !== "needsTag" && {
       engine,
       link: claiming,
@@ -805,6 +809,8 @@ export function Root({
           pay({ kind: "tag", tag: payee, request })
         }}
       />
+    ) : held ? (
+      <RegisteringSheet tag={held} />
     ) : paying ? (
       <PaySheet
         key={opens}

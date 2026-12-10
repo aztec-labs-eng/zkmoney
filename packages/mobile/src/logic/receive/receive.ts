@@ -28,6 +28,16 @@ export function unfunded(account: WalletAccount | undefined) {
 }
 
 /**
+ * The account's @tag registers on money it already has, as after a paylink paid for it: until it
+ * registers, no rail pays a payment's fee, so the wallet holds every action, as the web's
+ * activation holds Home. A registration still owed its deposit is Add money's instead, which pays
+ * it.
+ */
+export function registrationHeld(account: WalletAccount | undefined) {
+  return !!account?.registering && !account.registrationOwed
+}
+
+/**
  * The account has money, or has moved some: a balance above $0, or anything in its activity but a
  * deposit still on its way or a request no one has paid.
  */
