@@ -1,7 +1,7 @@
 /**
- * Sends the broadcast of one of the account's own deposit addresses: a sponsored L2 batch that sends
- * this wallet the address's `SIPA` event and has the `Broadcaster` publish its sweep operation, so
- * the relayer learns the address exists. It needs no user signature: the account's subscription is
+ * Sends the broadcast of one of the account's own deposit addresses once it holds funds: a
+ * sponsored L2 batch that sends this wallet the address's `SIPA` event and has the `Broadcaster`
+ * publish a sweep operation for each token the address holds, which the relayer runs at once. It needs no user signature: the account's subscription is
  * the eligibility, and a first-ever broadcast folds the deferred subscribe into the same tx.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -40,6 +40,7 @@ import {
   type Service,
   readSipaDeployed,
   getSipaSweepRoutes,
+  heldSipaSweepRoutes,
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
@@ -48,7 +49,7 @@ import {
   requireTupleField,
 } from "@obsidion/front-core/headless"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
-import { deriveSipa, sipaPoolDeployment, type SipaPage } from "../deposit/sipaAddresses"
+import { deriveSipa, type SipaPage } from "../deposit/sipaAddresses"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {
@@ -208,8 +209,10 @@ async function broadcastSipa(
       "deposit",
       requireTupleField(tuple, "token"),
       sipaFactory,
-    ),
+    ).then((all) => heldSipaSweepRoutes(publicClient, address, all)),
   ])
+  // The funds left since the broadcast was owed: nothing is left to sweep.
+  if (routes.length === 0) throw new WalletError("deposit.addressRetired")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertSubsidySweepsSipa(publicClient, {
       routes,
@@ -320,9 +323,6 @@ export function slotExecutor(
         if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
         return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
-      // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
-      if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
-        throw new WalletError("deposit.addressRetired")
       return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
         session,
         sponsor,

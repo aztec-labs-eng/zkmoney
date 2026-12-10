@@ -238,18 +238,6 @@ export interface RegistrationBroadcastPayload {
   recovery: RecoveryEntry[]
 }
 
-/**
- * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the same
- * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
- * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
- * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
- * in the sdk.
- */
-export type RegistrationBroadcaster = (
-  payload: RegistrationBroadcastPayload,
-  attempt?: { operationId?: string; onTxHash?: (txHash: string) => Promise<void> },
-) => Promise<string>
-
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
@@ -770,7 +758,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   )
 
   // The broadcast is the ledger's: the caller owes it, and it retries until it lands. A predecessor
-  // that spent the account's one-shot rail leaves nothing to broadcast.
+  // that spent the account's broadcast rail leaves nothing to broadcast.
   const broadcastOwed = deps.replaced?.broadcastSpent !== true
   logger.info(
     "[oxideRegistration] awaiting deposit at",
@@ -922,7 +910,7 @@ async function resumeTickBody(
 
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
   //    A forced tick (the user refreshing a lapsed quote, or retrying) re-signs the claim now and
-  //    hands the ledger the fresh payload. A record whose predecessor spent the account's one-shot
+  //    hands the ledger the fresh payload. A record whose predecessor spent the account's broadcast
   //    rail has nothing to publish: only a manual sweep registers it, and a forced tick only
   //    renews its claim. ──
   const spent = record.replaced?.broadcastSpent === true

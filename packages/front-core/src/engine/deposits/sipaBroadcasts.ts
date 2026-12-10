@@ -1,12 +1,3 @@
-/**
- * Runs the SIPA broadcasts this wallet owes, one at a time, until each has landed. A SIPA's funds
- * reach the user only once its broadcast tells the relayer it exists. Registrations go first, since
- * no deposit broadcast is sponsored before the name lands; then funded addresses, then the user's
- * own, then the pool, each oldest first. One runs at a time because every sponsored broadcast spends
- * the account's subscription note, and the PXE cannot see a pending spend. Each attempt first asks
- * whether the broadcast already landed, and a failed one retries after a backoff, without end. Every
- * attempt runs as the job's Operation, which holds the hash the chain decides.
- */
 import { bestEffort, WalletError, toFailure } from "../errors"
 import type { Database } from "../store/database"
 import type { Operations } from "../operations/operations"
@@ -90,7 +81,7 @@ export function broadcastJob(
 }
 
 const rank = (job: BroadcastJob) =>
-  job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : job.kind === "deposit" ? 2 : 3
+  job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : 2
 
 /** Jobs that wait their turn: open, and blocked only by the queue. */
 function contenders(jobs: readonly BroadcastJob[]): BroadcastJob[] {

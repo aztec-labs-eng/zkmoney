@@ -171,7 +171,7 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(await store.byRecipient(RECIPIENT)).toHaveLength(1)
   })
 
-  it("opens a store saved at version 1 at version 5, folding its broadcasts once", async () => {
+  it("opens a store saved at version 1 at version 6, folding its broadcasts once", async () => {
     const backend = memoryBackend()
     await openAccount(backend).ready
     backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "1")
@@ -179,7 +179,7 @@ describe("createSipaDeposits broadcast migration", () => {
     const store = openAccount(backend)
 
     expect((await loadRecords(store.view)).map((r) => r.broadcast?.kind)).toEqual(["deposit"])
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
   })
 
   it("opens a store saved at version 3 with its bridge fills unread and its transfers plain", async () => {
@@ -202,7 +202,33 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(a).toMatchObject({ fundingFromAddress: relayer })
     expect(a).not.toHaveProperty("broadcast")
     expect(b).toMatchObject({ funding: "plain" })
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
+  })
+
+  it("opens a store saved at version 5 with its pool entry one of the account's deposit addresses", async () => {
+    const backend = memoryBackend()
+    await openAccount(backend).ready
+    backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "5")
+    const broadcast = { ...job(A), kind: "pool", state: "landed", operationId: "op", shownAt: 9 }
+    const slot = { day: 3, nonce: 4, deployment: "0xd" }
+    backend.entries.set(
+      `${ACCOUNT}acct/sipaDeposits/${A.toLowerCase()}`,
+      encodeRecord({ ...fields(), slot, broadcast }),
+    )
+    // Shown and never broadcast: a slot alone.
+    backend.entries.set(
+      `${ACCOUNT}acct/sipaDeposits/${B.toLowerCase()}`,
+      encodeRecord({ ...fields({ sipaAddress: B }), slot }),
+    )
+    const store = openAccount(backend)
+
+    const [a, b] = await loadRecords(store.view)
+    expect(a.broadcast).toMatchObject({ kind: "deposit", state: "landed", operationId: "op" })
+    expect(a.broadcast).not.toHaveProperty("shownAt")
+    expect(a.slot).toEqual({ day: 3, nonce: 4 })
+    expect(b.slot).toEqual({ day: 3, nonce: 4 })
+    expect(b).not.toHaveProperty("broadcast")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
   })
 
   it("opens a store saved at version 4 with each hash the chain decides on its broadcast's Operation", async () => {
@@ -266,6 +292,7 @@ describe("createSipaDeposits broadcast migration", () => {
       "queued",
     ])
     expect(records.every((r) => !(r.broadcast && "txHash" in r.broadcast))).toBe(true)
+    expect(records.map((r) => r.broadcast?.kind)).toEqual(Array(6).fill("deposit"))
     expect(records.map((r) => r.broadcast?.operationId)).toEqual([
       "op1",
       "legacy-0x2",
@@ -286,7 +313,7 @@ describe("createSipaDeposits broadcast migration", () => {
         background: true,
       })
     expect(await operations.get("op3")).toMatchObject({ state: "failed" })
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
   })
 
   it("opens with no broadcasts over a blob that does not parse", async () => {
@@ -329,7 +356,7 @@ describe("createSipaDeposits slot migration", () => {
     })
   }
 
-  it("files each held address's view slot and pool entry on its record, and nothing else", async () => {
+  it("files each held address's view slot and pool entry on its record as a deposit address, and nothing else", async () => {
     const backend = memoryBackend()
     const held = { [A]: fields(), [B]: fields({ sipaAddress: B }) }
     backend.entries.set(`acct.${KEY_SIPA_DEPOSITS}`, JSON.stringify(held))
@@ -358,59 +385,10 @@ describe("createSipaDeposits slot migration", () => {
       now: () => Date.now(),
     })
     expect(await operations.get("legacy-0x1")).toMatchObject({ state: "sent", txHash: "0x1" })
-    expect(records[0].broadcast?.shownAt).toBeTypeOf("number")
     expect(records[1]).toMatchObject({
-      slot: { day: 20_000, nonce: 98, deployment: "1:0xp" },
-      broadcast: { kind: "pool", state: "landed" },
+      slot: { day: 20_000, nonce: 98 },
+      broadcast: { kind: "deposit", state: "landed" },
     })
-  })
-
-  it("never hands out again an address an older build showed: only its saved pool stays the pool", async () => {
-    const backend = memoryBackend()
-    const D = "0x00000000000000000000000000000000000000d4" as Address
-    const held = Object.fromEntries(
-      [A, B, C, D].map((a) => [a.toLowerCase(), fields({ sipaAddress: a as Address })]),
-    )
-    backend.entries.set(`acct.${KEY_SIPA_DEPOSITS}`, JSON.stringify(held))
-    const deployment = "1:0xp"
-    const landed = (address: string, over: Record<string, unknown> = {}) => ({
-      address: address.toLowerCase(),
-      kind: "pool",
-      scope: "acct",
-      source: { type: "slot", cacheKey: "k", day: 20_000, nonce: 90, deployment },
-      createdAt: 7,
-      state: "landed",
-      failures: 0,
-      ...over,
-    })
-    // A was taken from the pool and is the view's address; B the pool still holds; C was taken
-    // and since replaced; D was shown while its broadcast still proved.
-    backend.entries.set(
-      BROADCASTS_STORAGE_KEY,
-      JSON.stringify({
-        a: landed(A),
-        b: landed(B),
-        c: landed(C),
-        d: landed(D, { kind: "deposit", shownAt: 3 }),
-      }),
-    )
-    backend.entries.set(`${SLOTS}n.t.acct.alice`, JSON.stringify(slot(A, { published: true })))
-    backend.entries.set(
-      `${SLOTS}n.t.acct.alice.pool`,
-      JSON.stringify([slot(B, { published: true, deployment })]),
-    )
-    const store = openAt(backend)
-
-    for (const address of [A, C]) {
-      expect((await store.get(address))?.broadcast).toMatchObject({
-        kind: "deposit",
-        state: "landed",
-      })
-      expect((await store.get(address))?.broadcast?.shownAt).toBeTypeOf("number")
-    }
-    expect((await store.get(D))?.broadcast).toMatchObject({ kind: "deposit", shownAt: 3 })
-    expect((await store.handOut([A, C, D, B], 9))?.sipaAddress.toLowerCase()).toBe(B.toLowerCase())
-    expect(await store.handOut([A, C, D, B], 10)).toBeUndefined()
   })
 
   it("keeps a published view slot's record without a broadcast to owe", async () => {
@@ -512,29 +490,5 @@ describe("createSipaDeposits", () => {
 
     expect(stamped.map((r) => r.sipaAddress)).toEqual([A])
     expect(await store.stampSweepRows(NETWORK, pinned)).toEqual([])
-  })
-
-  it("hands a pooled address out once, as one write that takes it out of the pool", async () => {
-    const { store, db } = open()
-    const pool = { kind: "pool", source: { type: "slot" } } as const
-    for (const sipaAddress of [A, B])
-      await store.applyAll([
-        [
-          sipaAddress,
-          { type: "derived", fields: fields({ sipaAddress, slot: { day: 1, nonce: 1 } }) },
-        ],
-        [sipaAddress, { type: "broadcastOwed", address: sipaAddress, owed: pool, at: 1 }],
-      ])
-    await store.apply(A, { type: "broadcastLanded" })
-    let commits = 0
-    db.onCommit(() => void commits++)
-
-    const [first, second] = await Promise.all([store.handOut([A, B], 5), store.handOut([A, B], 5)])
-
-    expect(first?.sipaAddress).toBe(A)
-    expect(first?.broadcast).toMatchObject({ kind: "deposit", state: "landed", shownAt: 5 })
-    expect(second?.sipaAddress).toBe(B)
-    expect(await store.handOut([A, B], 6)).toBeUndefined()
-    expect(commits).toBe(2)
   })
 })

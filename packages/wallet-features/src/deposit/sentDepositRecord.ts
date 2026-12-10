@@ -59,7 +59,7 @@ export function pendingDepositRecord(
 const PLACEHOLDER_FIELDS = ["amount", "tokenSymbol", "tokenDecimals", "tokenAddress", "phase"]
 
 /** The phases a zero-amount record can be in before anything was sent to the address: resolution
- *  seeds one the moment it derives the address, and pooled discovery writes the other. */
+ *  seeds one the moment it derives the address, and discovery writes the other. */
 const PLACEHOLDER_PHASES = ["resolved", "broadcast"]
 
 /** Fields the store actually knows. A placeholder carries a zero amount in a phase that precedes

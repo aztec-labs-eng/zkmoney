@@ -3,7 +3,7 @@
  * deposit rail that puts a real one there.
  */
 import { expect, type Locator, type Page } from "@playwright/test"
-import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
+import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks, pacedMiner } from "./chain"
 import { storedRecords, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
 
@@ -197,42 +197,20 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 }
 
 /**
- * The depth the background refill fills the SIPA pool to before stopping. Mirrors
- * `SIPA_POOL_TARGET` in src/ui/deposit/sipaAddresses.ts, which the e2e cannot import (it would
- * pull the browser module graph into Node).
+ * Wait until the broadcast of `sipa` landed. The wallet broadcasts an address once it sees funds at
+ * it, on a sponsored L2 transaction, so this mines while it waits.
  */
-export const SIPA_POOL_TARGET = 1
-
-/**
- * Wait until the wallet's pool of pre-broadcast deposit addresses is `depth` deep.
- *
- * The pool is the no-proof path: the SIPA sync loop derives and publishes addresses ahead of
- * demand, and opening the deposit screen pops one. Waiting for it is not just faster, it is what
- * keeps a flow to ONE publish at a time — two sponsored txs from one account collide on a nullifier
- * the mempool will not replace at a zero fee, and the refill publishes in the background whenever
- * the pool is short. Pass {@link SIPA_POOL_TARGET} for flows that publish an address of their own
- * (a fresh derivation, which never draws from the pool): at that depth the refill loop has exited,
- * so nothing of its own is in flight.
- */
-export async function waitForDepositPool(page: Page, depth = 1) {
-  // Mines between reads, on the same split cadence as {@link pollBalance}. A refill publishes on
-  // the registered rail, whose gate consumes the NamePortal's L1->L2 message, and that message is
-  // consumable only once a block has imported it. Under `--no-ticker` a caller that reaches here
-  // without having mined — straight off `onboard()` — has nothing else producing blocks, so the
-  // refill keeps failing on a pending registration and the pool never fills.
-  const mineEvery = CHAIN_MINE_INTERVAL_MS
-  let lastMined = 0
+export async function waitForDepositBroadcast(page: Page, sipa: string) {
+  const mine = pacedMiner()
   await expect
     .poll(
       async () => {
-        if (Date.now() - lastMined >= mineEvery) {
-          lastMined = Date.now()
-          await mineBlocks(1)
-        }
-        const pooled = (await depositRecords(page)).filter(
-          (r) => r.broadcast?.kind === "pool" && r.broadcast.state === "landed",
+        const record = (await depositRecords(page)).find(
+          (r) => r.sipaAddress.toLowerCase() === sipa.toLowerCase(),
         )
-        return pooled.length >= depth
+        if (record?.broadcast?.state === "landed") return true
+        await mine()
+        return false
       },
       { timeout: 300_000, intervals: [1_000] },
     )
@@ -259,7 +237,6 @@ async function expectRegistrationCredited(page: Page) {
 export async function depositIntoWallet(page: Page, tokens: bigint): Promise<string> {
   await expectRegistrationCredited(page)
   const before = await walletBalance(page)
-  await waitForDepositPool(page)
   await navigateTo(page, "Deposit")
   const sipa = await waitForDepositAddress(page)
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)

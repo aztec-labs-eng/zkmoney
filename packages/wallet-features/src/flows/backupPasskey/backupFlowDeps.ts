@@ -884,9 +884,14 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           throw new WalletError("recovery.depositUnread", undefined, { cause: err })
         })
     },
-    republish: async (record) => {
-      await republishRotationAddress(session, owner, record, async () =>
-        Number(await wallet.node.getBlockNumber()),
+    republish: async (record, again) => {
+      await republishRotationAddress(
+        session,
+        owner,
+        record,
+        // Past the head, whose block may hold the address's earlier broadcast.
+        async () => Number(await wallet.node.getBlockNumber()) + 1,
+        again,
       )
     },
     fund: async (record, funding, onTxHash) => {

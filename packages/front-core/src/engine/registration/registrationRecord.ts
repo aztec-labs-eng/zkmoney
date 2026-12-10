@@ -90,7 +90,7 @@ export interface PendingRegistrationRecord {
    *  is gone, and on the addresses that replaced it. */
   refundedEntry?: { sipaAddress: string; recoveryTxHash: Hex; amount: string }
   /** The address this one replaced. `refunded`: its deposit was recovered first. `broadcastSpent`:
-   *  it, or one before it, used the account's one-shot broadcast, so only a manual sweep registers
+   *  it, or one before it, spent the account's broadcast rail, so only a manual sweep registers
    *  this address and nothing broadcasts it. */
   replaced?: { sipaAddress: string; refunded: boolean; broadcastSpent: boolean }
 

@@ -68,9 +68,6 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_resolve_stage",
   "address_resolve_succeeded",
   "address_resolve_failed",
-  "address_published",
-  "address_publish_failed",
-  "address_publish_deferred",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
@@ -830,7 +827,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "signing-in",
     "proving-jwt",
     // deposit_resolve_stage (DepositStage).
-    "broadcasting",
     "connecting",
     "minting",
     "sending",
@@ -849,6 +845,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // migration_stage / migration_resumed (useMigrationFunnel.ts MigrationStage); `check` is a stop
     // before any run.
     "preparing",
+    "broadcasting",
     "awaiting_messages",
     "subscribing",
     "recovering",

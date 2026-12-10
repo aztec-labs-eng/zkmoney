@@ -12,11 +12,9 @@ import {
   fixed,
   loadRecords,
   memoryBackend,
-  memoryStore,
   openDatabase,
   SELF_SLOTS,
   selfDeployment,
-  type IdentityView,
   windowKeys,
   type SipaKeys,
 } from "@obsidion/front-core"
@@ -114,10 +112,6 @@ describe("recordShown", () => {
       } as never),
       keys: fixed("keys", KEYS),
       discovery: () => fixed("discovery", {} as never),
-      identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
-      wakeBroadcasts: () => {},
-      wake: async () => {},
     })
 
     expect(await addresses.recordShown(shown.sipaAddress)).toBe(true)

@@ -2,6 +2,7 @@
  * The rotation over a scripted L1: a history of account snapshots the fake client serves by block
  * number, tag or hash, with the factory, the registry and the subsidy answering as deployed ones do.
  */
+import { L1OperationConditionKind } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -967,17 +968,14 @@ describe("verifyWebAuthnUserOpSignature", () => {
 })
 
 describe("buildBackupSweep", () => {
-  it("builds the subsidy's deploy-and-sweep, paid in the token, conditioned on the SIPA's balance", async () => {
+  it("builds the subsidy's deploy-and-sweep, paid in the token, to run at once", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
 
     const operation = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE)
 
     expect(operation.target.toString().toLowerCase()).toBe(SUBSIDY)
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN)
-    expect(operation.condition.token.toString().toLowerCase()).toBe(TOKEN)
-    expect(operation.condition.recipient.toString().toLowerCase()).toBe(
-      prepared.rotation.sipa.toLowerCase(),
-    )
+    expect(operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
     const call = decodeFunctionData({ abi: DepositSubsidyAbi, data: toHex(operation.calldata) })
     expect(call.functionName).toBe("deployAndSweepForSubsidy")
     const [factory, recovery, resweepable, token, relayer, intentData, proofs] =

@@ -1,6 +1,6 @@
 /**
- * Receive's live code: one minted request per address, kept until it is paid. The address comes
- * ready from the deposit pool; with none ready the code carries no address until one is.
+ * Receive's live code: one minted request per address, kept until it is paid. The address is one
+ * of the account's own; while the wallet cannot derive one, the code carries no address.
  */
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
 
@@ -8,7 +8,7 @@ type Address = `0x${string}`
 
 const DAY_MS = 86_400_000
 
-/** Oldest published address the code shows: the relayer stops waiting on an unfunded one soon after. */
+/** Oldest address the code shows: a restored device finds one this recent in the scan's own window. */
 export const CODE_ADDRESS_MAX_AGE_MS = 2 * DAY_MS
 
 /** A request expires; the code is minted anew before the payer could find it expired. */
@@ -52,7 +52,7 @@ function mintedForOtherAccount(code: ReceiveCode, requester?: string): boolean {
   return !!requester && code.requester?.toLowerCase() !== requester.toLowerCase()
 }
 
-/** Expired, its address is too old to be swept, or minted for another account. */
+/** Expired, its address is too old to show, or minted for another account. */
 export function codeIsStale(code: ReceiveCode, now: number, requester?: string): boolean {
   if (code.expiresAt <= now || mintedForOtherAccount(code, requester)) return true
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS

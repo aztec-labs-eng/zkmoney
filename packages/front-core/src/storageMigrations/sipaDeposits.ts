@@ -1,7 +1,7 @@
 /**
  * Storage migration: older builds' SIPA deposits, broadcasts, slots and pool entries, and the hash
  * each saved broadcast held. Remove when no supported build older than the one that writes
- * `acct/sipaDeposits` v5 remains and the rollup migration (ZKM-1625) reads no deposit blob. Each
+ * `acct/sipaDeposits` v6 remains and the rollup migration (ZKM-1625) reads no deposit blob. Each
  * version's step may go sooner, once no supported build older than the one that writes that version
  * remains.
  */
@@ -71,8 +71,15 @@ export function decodeSipaDeposits(raw: string | undefined): [string, SipaDeposi
 /** The blob older builds kept every namespace's broadcasts in, keyed by lowercase address. */
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
 
-/** A broadcast as builds before version 5 saved it, with the hash of its last attempt. */
-type HashedJob = SipaBroadcast & { txHash?: string }
+/**
+ * A broadcast as older builds saved it: with the hash of its last attempt before version 5, and
+ * with a pool entry's kind and its first showing before version 6.
+ */
+type HashedJob = Omit<SipaBroadcast, "kind"> & {
+  kind: SipaBroadcast["kind"] | "pool"
+  txHash?: string
+  shownAt?: number
+}
 
 /** What an older build's failure text meant. */
 const LEGACY_WAITS: Record<string, SipaBroadcastWait> = {
@@ -122,10 +129,10 @@ function withSlotSource(record: SipaDeposit): SipaDeposit {
   const source = record.broadcast?.source as (BroadcastSource & Partial<SipaSlot>) | undefined
   if (source?.type !== "slot" || source.day === undefined || source.nonce === undefined)
     return record
-  const { day, nonce, deployment } = source
+  const { day, nonce } = source
   return {
     ...record,
-    slot: record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) },
+    slot: record.slot ?? { day, nonce },
     broadcast: { ...record.broadcast!, source: { type: "slot" } },
   }
 }
@@ -161,31 +168,22 @@ export function decodeSlots(values: readonly string[]): LegacySlot[] {
 }
 
 /**
- * A held record with what an older build kept of its address: its slot, a landed pool broadcast
- * for a pool entry, and an owed one for an address shown and never published.
+ * A held record with what an older build kept of its address: its slot, a landed broadcast for a
+ * pool entry, and an owed one for an address shown and never published.
  */
 function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDeposit {
-  const { day, nonce, deployment } = legacy
-  const slot = record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) }
+  const slot = record.slot ?? { day: legacy.day, nonce: legacy.nonce }
   if (record.broadcast || (legacy.published && !legacy.pooled)) return { ...record, slot }
-  const job: HashedJob = legacy.pooled
-    ? {
-        kind: "pool",
-        source: { type: "slot" },
-        state: "landed",
-        createdAt: at,
-        failures: 0,
-      }
-    : {
-        kind: "deposit",
-        source: { type: "slot" },
-        state: legacy.broadcastTxHash ? "sent" : "queued",
-        createdAt: at,
-        shownAt: at,
-        failures: 0,
-        ...(legacy.broadcastTxHash ? { txHash: legacy.broadcastTxHash } : {}),
-      }
-  return { ...record, slot, broadcast: job }
+  const txHash = legacy.pooled ? undefined : legacy.broadcastTxHash
+  const job: HashedJob = {
+    kind: "deposit",
+    source: { type: "slot" },
+    state: legacy.pooled ? "landed" : txHash ? "sent" : "queued",
+    createdAt: at,
+    failures: 0,
+    ...(txHash ? { txHash } : {}),
+  }
+  return { ...record, slot, broadcast: job as SipaBroadcast }
 }
 
 /**
@@ -193,7 +191,9 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
  * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
  * Version 3 moves each held address's legacy slot or pool entry onto its record. Version 4 clears
  * each bridge fill's funding, so it is read again for its bridge-in, and renames a plain one's.
- * Version 5 moves each broadcast's hash onto its Operation.
+ * Version 5 moves each broadcast's hash onto its Operation. Version 6 makes each pool entry one of
+ * the account's deposit addresses, without the fields only the pool read: no address is broadcast
+ * ahead of need.
  */
 export async function migrateSipaDeposits(
   from: number | undefined,
@@ -201,7 +201,7 @@ export async function migrateSipaDeposits(
   deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"]; now: () => number },
 ): Promise<void> {
   const { db, prefix } = deps
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
+  if (from !== undefined && ![1, 2, 3, 4, 5].includes(from))
     throw new WalletError("invariant", `sipaDeposits: unknown version ${from}`)
   const held = new Set((await db.range(`${prefix}/`)).map(([key]) => key.slice(prefix.length + 1)))
   const read = async (id: string) => {
@@ -225,19 +225,32 @@ export async function migrateSipaDeposits(
     }
   // A job the chain decides, sent or proving past its hash, is sent under an Operation that holds
   // the hash. A sent one with no hash is owed again. Any other hash is an ended attempt's.
-  for (const id of held) {
+  for (const id of (from ?? 0) < 5 ? held : []) {
     const record = await read(id)
     const job = record?.broadcast as HashedJob | undefined
     if (!record || !job) continue
     const { txHash, ...kept } = job
     if (txHash && (job.state === "sent" || job.state === "proving")) {
       const operationId = await sentOperation(job, txHash, w)
-      save({ ...record, broadcast: { ...kept, state: "sent", operationId } })
+      save({ ...record, broadcast: { ...kept, state: "sent", operationId } as SipaBroadcast })
     } else if (job.state === "sent") {
-      save({ ...record, broadcast: { ...kept, state: "queued" } })
+      save({ ...record, broadcast: { ...kept, state: "queued" } as SipaBroadcast })
     } else if (txHash !== undefined) {
-      save({ ...record, broadcast: kept })
+      save({ ...record, broadcast: kept as SipaBroadcast })
     }
+  }
+  for (const id of held) {
+    const record = await read(id)
+    if (!record) continue
+    const { deployment, ...slot } = (record.slot ?? {}) as SipaSlot & { deployment?: string }
+    const { shownAt, ...job } = (record.broadcast ?? {}) as HashedJob
+    if (deployment === undefined && shownAt === undefined && job.kind !== "pool") continue
+    const broadcast = { ...job, kind: job.kind === "pool" ? "deposit" : job.kind } as SipaBroadcast
+    save({
+      ...record,
+      ...(record.slot && { slot }),
+      ...(record.broadcast && { broadcast }),
+    })
   }
 }
 
@@ -297,14 +310,5 @@ async function toVersion3(
   for (const legacy of legacySlots) {
     const record = await read(sipaDepositId(legacy.address))
     if (record) save(adoptSlot(record, legacy, at))
-  }
-  // Older builds left a landed pool broadcast as it was when its address was handed out: only
-  // the saved pool still holds unshown addresses.
-  const pooled = new Set(legacySlots.flatMap((s) => (s.pooled ? [sipaDepositId(s.address)] : [])))
-  for (const id of held) {
-    const record = await read(id)
-    const job = record?.broadcast
-    if (record && job?.kind === "pool" && job.state === "landed" && !pooled.has(id))
-      save({ ...record, broadcast: { ...job, kind: "deposit", shownAt: job.shownAt ?? at } })
   }
 }

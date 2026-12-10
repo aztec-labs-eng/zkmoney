@@ -1,7 +1,8 @@
 /**
  * A backup passkey rotation's deposit-address broadcast on the ledger: the `SIPA` event to the
- * two-key account, the sweep order the relayer runs and the recovery entries for the two-key set,
- * sponsored on the registered rail. Each
+ * two-key account, the recovery entries for the two-key set and the sweep of what the address
+ * holds, sponsored on the registered rail. The funding goes out after the first one lands, so that
+ * one carries no sweep: the rotation flow publishes again once the funding is at the address. Each
  * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
  * landing written back; the flow's bound on that count decides when a funded, unswept address is
  * given up on. An attempt that dies before its hash sent nothing and is not counted.
@@ -32,6 +33,7 @@ import {
   type Task,
   readSipaDeployed,
   getSipaSweepRoutes,
+  heldSipaSweepRoutes,
   registeredBroadcaster,
   noteSubscribed,
   type SponsorParts,
@@ -75,19 +77,19 @@ export type ExecutorSession = SponsorParts &
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
- * `republishSince`, for an address paid again: only a landing at or past that block settles it.
+ * `funded`: the address was funded at `at`, and only a landing at or past block `since` settles it.
  */
 export async function oweRotationBroadcast(
   session: RotationSession,
   owner: string,
   sipaAddress: string,
-  republishSince?: number,
+  funded?: { since: number; at: number },
 ): Promise<void> {
   const { sipaDeposits, tasks, wake } = session
   await sipaDeposits.oweBroadcast(sipaAddress, {
     kind: "deposit",
     source: { type: "rotation", owner },
-    ...(republishSince === undefined ? {} : { republishSince }),
+    ...(funded && { republishSince: funded.since, fundedAt: funded.at }),
   })
   void wake(tasks.sipaBroadcasts)
 }
@@ -184,7 +186,7 @@ export function rotationExecutor(
           rotation.deployArgs,
           "add-passkey",
           bridgeUnderlying(tuple),
-        ),
+        ).then((all) => heldSipaSweepRoutes(chain.l1Client(), sipa, all)),
       ])
       const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),

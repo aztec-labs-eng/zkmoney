@@ -9,14 +9,14 @@ import {
   forwardBrowserProblems,
   wipeBrowserData,
 } from "../support/browser"
+import { fundSipaAddress } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
   depositRecords,
   navigateTo,
   openDepositSheet,
-  SIPA_POOL_TARGET,
   waitForDepositAddress,
-  waitForDepositPool,
+  waitForDepositBroadcast,
 } from "../support/wallet"
 
 /**
@@ -32,6 +32,9 @@ import {
 
 /** Slots device A broadcasts before device B derives, so B has several to skip past. */
 const SLOTS_A = 3
+
+/** What device A sends to each address, in tokens: a slot is broadcast once it is funded. */
+const SLOT_FUNDING = 100n
 
 /** Mirrors `MAX_NONCE` in sdk's sipaStealth.ts; the e2e cannot import the browser module graph. */
 const MAX_NONCE = 1_000_000
@@ -75,25 +78,23 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Device A: broadcast several slots today. The pool holds one address, and opening the Deposit
-  // screen pops it (the screen shows the address, not Generate), so open it once per slot; the
-  // refill broadcasts the next. The slot entry only keeps the latest hand-out, so collect after
-  // every refill.
-  await waitForDepositPool(page, SIPA_POOL_TARGET)
+  // Device A: broadcast several slots today. The Deposit screen keeps one address until funds are
+  // sent to it, and the wallet broadcasts an address once it sees its funds, so fund each address
+  // and wait for its broadcast before opening the screen for the next.
   const seenA = new Map<string, Derivation>()
   const collectA = async () => {
     for (const d of await derivations(page)) seenA.set(d.address.toLowerCase(), d)
   }
-  await collectA()
   while (seenA.size < SLOTS_A) {
     await navigateTo(page, "Home")
     await navigateTo(page, "Deposit")
-    await waitForDepositAddress(page)
-    await waitForDepositPool(page, SIPA_POOL_TARGET)
+    const sipa = await waitForDepositAddress(page)
+    await fundSipaAddress(sipa, SLOT_FUNDING * 10n ** 18n)
+    await waitForDepositBroadcast(page, sipa)
     await collectA()
   }
   // Wait for every slot A derived to land: the wipe ends a broadcast still in flight, and B would
-  // take its slot. A failed attempt backs off, so this waits as long as a pool fill does.
+  // take its slot.
   const mine = pacedMiner()
   await expect
     .poll(
@@ -142,14 +143,10 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
 
-  // Open the address sheet straight away, while B's background refill is most likely mid-proof: a
-  // user flow waits that proof out instead of dying on the proving single-flight.
+  // Open the address sheet straight away: B derives its address through the chain floor.
   await navigateTo(page, "Deposit")
   await openDepositSheet(page, 300_000)
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
-
-  // B's background refill derives through the chain floor as well.
-  await waitForDepositPool(page, 1)
 
   // The deposit sync discovers A's broadcasts on this device too: one record per note.
   await expect

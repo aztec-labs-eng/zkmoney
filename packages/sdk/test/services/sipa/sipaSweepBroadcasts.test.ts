@@ -96,7 +96,7 @@ const callNames = (calls: unknown[]) => calls.map((call) => (call as { call: str
 
 describe("SIPA sweep broadcasts", () => {
   it.each([SipaIntent.Deposit, SipaIntent.Registration])(
-    "notifies the recipient, then binds each funding token to its balance condition and subsidized deploy-and-sweep (intent %s)",
+    "notifies the recipient, then publishes each funding token's subsidized deploy-and-sweep to run at once (intent %s)",
     (intent) => {
       const { token, broadcaster, notify, broadcasts } = stubs()
       const tokens = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(
@@ -129,9 +129,7 @@ describe("SIPA sweep broadcasts", () => {
         expect(target.toString().toLowerCase()).toBe(subsidy)
         // Mainnet stablecoins are swept into DAI, so every sweep pays out in DAI.
         expect(payoutToken.toString()).toBe(MAINNET_DAI.toString())
-        expect(condition.kind).toBe(L1OperationConditionKind.Balance)
-        expect(condition.token.toString()).toBe(tokens[index])
-        expect(condition.recipient.toString()).toBe(params.sipa)
+        expect(condition.kind).toBe(L1OperationConditionKind.Immediate)
 
         const decoded = decodeFunctionData({
           abi: IntentDepositSubsidyAbi,
@@ -203,10 +201,9 @@ describe("SIPA sweep broadcasts", () => {
     ])
     expect(broadcasts).toHaveLength(rows.length)
     for (const [index, { args }] of broadcasts.entries()) {
-      const [target, payoutToken, bytesLen, fields, condition] = args
+      const [target, payoutToken, bytesLen, fields] = args
       expect(target.toString().toLowerCase()).toBe(rows[index]!.depositSubsidy)
       expect(payoutToken.toString()).toBe(rows[index]!.token)
-      expect(condition.token.toString()).toBe(rows[index]!.token)
       const decoded = decodeFunctionData({
         abi: IntentDepositSubsidyAbi,
         data: calldata(bytesLen, fields),
@@ -226,11 +223,11 @@ describe("SIPA sweep broadcasts", () => {
     ).toThrow("routed through two rows")
   })
 
-  it("does not build a broadcast without a route", () => {
-    const { token, broadcaster } = stubs()
-    expect(() => buildSipaSweepBroadcasts(token, broadcaster, { ...params, routes: [] })).toThrow(
-      "sweep route",
-    )
+  it("publishes the event alone without a route", () => {
+    const { token, broadcaster, broadcasts } = stubs()
+    const calls = buildSipaSweepBroadcasts(token, broadcaster, { ...params, routes: [] })
+    expect(callNames(calls)).toEqual(["notify"])
+    expect(broadcasts).toHaveLength(0)
   })
 })
 

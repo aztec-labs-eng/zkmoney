@@ -185,7 +185,7 @@ describe("a second payment to a claimed address", () => {
     expect(record.sweepTxHash).toBeUndefined()
     expect(record.netAmount).toBeUndefined()
     expect(record.startTime).toBeGreaterThanOrEqual(before)
-    expect(record.broadcast).toMatchObject({ state: "queued", republishSince: w.l2.block })
+    expect(record.broadcast).toMatchObject({ state: "queued", republishSince: w.l2.block + 1 })
     await w.store.apply(sipa.address, { type: "broadcastLanded" })
     w.l1.head += 1n
     await w.scan()

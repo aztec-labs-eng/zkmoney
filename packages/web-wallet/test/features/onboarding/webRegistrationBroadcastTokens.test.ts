@@ -116,8 +116,13 @@ const PAYLOAD = {
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
-/** The L1 the broadcast reads the SIPA's code on. */
-const L1 = { getCode }
+/** What the SIPA holds of each token, by lowercase token address. */
+const held = new Map<string, bigint>()
+/** The L1 the broadcast reads the SIPA's code and balances on. */
+const L1 = {
+  getCode,
+  readContract: async ({ address }: { address: string }) => held.get(address.toLowerCase()) ?? 0n,
+}
 /** The page's sponsors, riding the broadcast rail with no subscribe leg. */
 const sponsors = {
   context: async () => ({
@@ -133,6 +138,7 @@ const session = (config: object) =>
     nameClaims: { put: async () => {} },
     page: {
       config,
+      now: () => 1,
       chain: {
         ...fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }),
         l1Client: () => L1,
@@ -179,6 +185,7 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     getCode.mockReset().mockResolvedValue(undefined)
+    held.clear()
     sipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
   })
 
@@ -248,5 +255,27 @@ describe("createRegistrationBroadcaster funding tokens", () => {
         subsidy,
       ]),
     )
+  })
+
+  describe("the address's own broadcast", () => {
+    const USDC = MAINNET_USDC.toString().toLowerCase()
+    const sweeps = () =>
+      buildSipaSweepBroadcasts.mock.calls.map(([, , params]) =>
+        (params.routes as { token: string }[]).map(({ token }) => token.toLowerCase()),
+      )
+    beforeEach(() => {
+      sipaDeploymentTable.mockResolvedValue(twoRows(MAINNET_DAI.toString()))
+      buildSipaSweepBroadcasts.mockReturnValue([{ request: async () => ({ calls: [{}] }) }])
+    })
+
+    it("waits for the funds once its entries are posted, then publishes the sweep", async () => {
+      const broadcast = broadcaster(Network.MAINNET)
+      expect(await broadcast(PAYLOAD as never, {}, { posted: true })).toHaveProperty("deferred")
+      expect(sendTx).not.toHaveBeenCalled()
+
+      held.set(USDC, 5n)
+      expect(await broadcast(PAYLOAD as never, {}, { posted: true })).toBe("0x01")
+      expect(sweeps()).toEqual([[USDC]])
+    })
   })
 })

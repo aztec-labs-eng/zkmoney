@@ -827,8 +827,8 @@ export function verifyWebAuthnUserOpSignature(
 }
 
 /**
- * The deploy-and-sweep operation that runs a signed rotation, through the tuple's deposit subsidy
- * once the SIPA holds the token. Refuses a subsidy that would not deploy this SIPA.
+ * The deploy-and-sweep operation that runs a signed rotation, through the tuple's deposit subsidy.
+ * Refuses a subsidy that would not deploy this SIPA.
  */
 export async function buildBackupSweep(
   client: PublicClient,
@@ -842,10 +842,7 @@ export async function buildBackupSweep(
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
     depositSubsidy: tuple.depositSubsidy,
-    condition: L1OperationCondition.balance(
-      EthAddress.fromString(tuple.token),
-      EthAddress.fromString(rotation.sipa),
-    ),
+    condition: L1OperationCondition.immediate(),
   })
   await assertSubsidySweepsSipa(client, {
     routes: [{ portal: tuple.portal, depositSubsidy: tuple.depositSubsidy }],

@@ -1,5 +1,4 @@
 /** Guards: no address while the claim is unsettled; no early spot; the right QR. */
-import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -17,14 +16,13 @@ import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
-/** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
-const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
-  if ((args[1] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
-    throw new WalletError("deposit.addressesPublishing")
-  }
-  return { address: "0xdeadbeef", name: "alice.oxide.eth" }
-}
-const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
+/** The account holds no address (the open's read finds none), and the coin row derives. */
+const resolveDefault = async (...args: unknown[]): Promise<DepositAddress | undefined> =>
+  (args[1] as { derive?: boolean } | undefined)?.derive === false
+    ? undefined
+    : { address: "0xdeadbeef", name: "alice.oxide.eth" }
+const depositAddress =
+  vi.fn<(...args: unknown[]) => Promise<DepositAddress | undefined>>(resolveDefault)
 const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
@@ -79,7 +77,7 @@ import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarge
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
+ * tag is unconfirmed. A settled tag reads the held address on open and derives one on the coin row, which
  * opens the address sheet.
  */
 const { openTestSession } = await import("../../support/session")
@@ -445,7 +443,7 @@ describe("DepositScreen — claiming gate", () => {
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    // A pool hit gives the sheet an address to fund without a derivation.
+    // A held address gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render(true)
     await openCoin()

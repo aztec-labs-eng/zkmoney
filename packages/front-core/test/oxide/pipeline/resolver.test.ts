@@ -91,13 +91,13 @@ describe("resolver payments", () => {
     expect(record.broadcast).toBeUndefined()
   })
 
-  it("owes the broadcast of a payment from days back, ahead of a pool fill", async () => {
+  it("owes the broadcast of a payment from days back, ahead of an unfunded address's", async () => {
     const w = await pipelineWorld()
     const window = await candidates(w)
     const paid = window.find((c) => c.day === window[0]!.day - 10)!
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
     await w.store.oweBroadcast("0x2222222222222222222222222222222222222222", {
-      kind: "pool",
+      kind: "deposit",
       source: { type: "slot" },
     })
 

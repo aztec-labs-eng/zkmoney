@@ -7,6 +7,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { heldSipaSweepRoutes } from "../../src/engine/deposits/sipaSweepRoutes"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 
 const DAI = MAINNET_DAI.toString()
@@ -132,5 +133,24 @@ describe("sipaSweepRoutes", () => {
     expect(() => sipaSweepRoutes(table([[TEST, ["registration"]]]), 31337, "deposit")).toThrow(
       "routes no deposit sweep",
     )
+  })
+})
+
+describe("heldSipaSweepRoutes", () => {
+  it("keeps the routes whose token the address holds, and none once its funds left", async () => {
+    const rows = table([
+      [TEST, ["deposit"]],
+      [SECOND, ["deposit"]],
+    ])
+    const routes = sipaSweepRoutes(rows, 31337, "deposit")
+    const balances = new Map([[lower(SECOND), 5n]])
+    const l1 = {
+      readContract: async ({ address }: { address: string }) => balances.get(lower(address)) ?? 0n,
+    } as never
+    const sipa = `0x${"a1".repeat(20)}` as const
+
+    expect(await heldSipaSweepRoutes(l1, sipa, routes)).toEqual([routes[1]])
+    balances.clear()
+    expect(await heldSipaSweepRoutes(l1, sipa, routes)).toEqual([])
   })
 })

@@ -34,7 +34,7 @@ import {
   navigateTo,
   pollBalance,
   waitForDepositAddress,
-  waitForDepositPool,
+  waitForDepositBroadcast,
 } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
@@ -138,10 +138,9 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     await navigateTo(page, "Home")
     await pollBalance(page, 240_000).toBeGreaterThanOrEqual(95)
 
-    // Publish a genuine SIPA on A, then fund it directly on L1. The wallet's own deposit record
-    // is dropped afterwards: the historic probe must rediscover the identity from the retired
-    // `SIPA` event alone.
-    await waitForDepositPool(page)
+    // Take a genuine SIPA on A, then fund it directly on L1, which publishes it. The wallet's own
+    // deposit record is dropped afterwards: the historic probe must rediscover the identity from
+    // the retired `SIPA` event alone.
     await navigateTo(page, "Deposit")
     const sipa = await waitForDepositAddress(page)
     await navigateTo(page, "Home")
@@ -192,6 +191,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // resolver's scope once it points at the rolled portal). It stays an in-transit residual.
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
+    // The wallet publishes the address once it sees the funds.
+    await waitForDepositBroadcast(page, sipa)
     // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
     const storageId = await readWalletKey(page, "webwallet.storageId")

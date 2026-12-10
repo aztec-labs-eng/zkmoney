@@ -69,21 +69,15 @@ export type AnalyticsEvent =
   | "withdrawal_self_finalized"
   | "withdrawal_swap_executed"
   | "withdrawal_swap_recovered"
-  // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
-  // visible (`pooled` separates a landed pool entry from an address still publishing); the resolve
-  // pair times the address's resolve and the publish pair the sponsored broadcast behind it. Stage
-  // laps ride deposit_resolve_stage. No event ever carries the address.
+  // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when the sheet shows a
+  // derived address; the resolve pair times its derivation, and stage laps ride
+  // deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
   | "deposit_address_shown"
   | "address_resolve_started"
   | "deposit_resolve_stage"
   | "address_resolve_succeeded"
   | "address_resolve_failed"
-  | "address_published"
-  | "address_publish_failed"
-  // The address was shown before any rail could pay for its broadcast (`reason` is the
-  // registration's pending state); the sync loop sends it later.
-  | "address_publish_deferred"
   | "deposit_funded"
   | "deposit_swept"
   | "deposit_self_swept"

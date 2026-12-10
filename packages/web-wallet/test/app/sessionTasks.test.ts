@@ -108,7 +108,6 @@ describe("an account session's tasks", () => {
       "sipaCheck",
       "sipaScan",
       "sipaClaim",
-      "sipaPool",
       "receiveCode",
       "payDetailsRebuild",
       "payDetailsPublish",

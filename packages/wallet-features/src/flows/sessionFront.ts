@@ -914,10 +914,6 @@ export function sessionFront(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
-      identity: session.identity,
-      railPending,
-      wakeBroadcasts,
-      wake,
     })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
@@ -1051,10 +1047,7 @@ export function sessionFront(
     ...tagged("sipa", [broadcasts.task]),
     ...tagged("fees", [fees.refuels]),
     ...tagged("registration", registration.tasks),
-    ...tagged("sipa", [
-      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
-      ...(sipaAddresses ? [sipaAddresses.pool] : []),
-    ]),
+    ...tagged("sipa", pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("requests", [
       ...(core.payDetails && account
