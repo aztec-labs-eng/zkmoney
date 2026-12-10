@@ -13,9 +13,8 @@ const field = (value: bigint) => Buffer.from(value.toString(16).padStart(64, "0"
  */
 export async function pastUserLeaves(list: string): Promise<Buffer> {
   const api = await BarretenbergSync.initSingleton()
-  const addresses = [...new Set(list.split("\n").map((l) => l.trim().toLowerCase()))]
   const leaves: Buffer[] = []
-  for (const address of addresses.filter(Boolean)) {
+  for (const address of pastUserAddresses(list)) {
     const inputs = [field(PAST_USER), field(BigInt(address))]
     leaves.push(Buffer.from(api.poseidon2Hash({ inputs }).hash))
     if (leaves.length % 10_000 === 0) await setImmediate()
@@ -40,6 +39,33 @@ export async function pastUserRoot(leaves: Buffer): Promise<`0x${string}`> {
     if (level % 4 === 0) await setImmediate()
   }
   return `0x${(layer[0] ?? zero).toString("hex")}`
+}
+
+/** The list's addresses, lowercased, each once. */
+export function pastUserAddresses(list: string): Set<string> {
+  return new Set(
+    list
+      .split("\n")
+      .map((l) => l.trim().toLowerCase())
+      .filter(Boolean),
+  )
+}
+
+/**
+ * Whether an address is on the list that `read` returns, case ignored. The list is read on the
+ * first call, and again after a failed read.
+ */
+export function pastUserLookup(read: () => Promise<string>): (address: string) => Promise<boolean> {
+  let listed: Promise<Set<string>> | undefined
+  return async (address) => {
+    listed ??= read().then(pastUserAddresses)
+    try {
+      return (await listed).has(address.toLowerCase())
+    } catch (err) {
+      listed = undefined
+      throw err
+    }
+  }
 }
 
 /** The listed addresses plus `extra`, for a dev stack that tests with its own wallet. */

@@ -9,7 +9,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { truncateMiddle } from "../../src/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { operationText } from "../../src/operations/operationEntries"
 import { errorCatalog } from "../../src/errorCatalog"
 import { fmt } from "../../src/fmt"
 import copy from "../../src/notifications/notifications.copy"
@@ -71,17 +70,14 @@ describe("an operation's entry", () => {
       },
     })
 
-  it("reads as the operation's own text", () => {
+  it("reads a settled operation's summary as its line", () => {
     const record = {
       operationId: "o",
       flow: "send",
       state: "settled",
       summary: "$3",
     } as OperationRecord
-    const none = { interrupted: () => undefined }
-    expect(notificationText({ about: { kind: "operation", record } })).toEqual(
-      operationText(record, none),
-    )
+    expect(notificationText({ about: { kind: "operation", record } }).description).toBe("$3")
   })
 
   it.each(["sponsorship.feesTooHigh", "sponsorship.allowanceExhausted"] as const)(

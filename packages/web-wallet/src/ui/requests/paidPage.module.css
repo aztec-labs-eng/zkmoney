@@ -1,0 +1,26 @@
+/* The paid pages: a pill, a heading, a privacy card, then the account buttons. */
+.heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 44px;
+  letter-spacing: -0.045em;
+  text-align: center;
+  text-wrap: balance;
+}
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.foot :global(.ww-invite-modal-foot) {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .heading {
+    font-size: 32px;
+    line-height: 36px;
+  }
+}

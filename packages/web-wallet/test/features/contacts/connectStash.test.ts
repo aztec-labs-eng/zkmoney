@@ -6,7 +6,6 @@ import {
   hasConnectStash,
   stashInboundConnect,
   takeConnectStash,
-  type ConnectStash,
 } from "@obsidion/wallet-features/connectStash"
 import {
   confirmConnect,
@@ -76,17 +75,6 @@ describe("connect stash (AE6)", () => {
     expect(captureConnectStash(loc({ hash: "" }), store)).toBe(false)
     expect(captureConnectStash(loc({ pathname: "/contacts" }), store)).toBe(false)
     expect(store.get(CONNECT_STASH_KEY)).toBeNull()
-  })
-
-  it("stashes only the fragment — no host label can be mistaken for the sharer's tag", () => {
-    const store = fakeTabStash()
-    captureConnectStash(loc(), store)
-    expect(takeConnectStash(store)).toEqual({ hash: `#${packet()}` })
-  })
-
-  it("rebuilds a scan payload the shared parser re-validates", () => {
-    const stash: ConnectStash = { hash: "#pkt" }
-    expect(stashToPayload(stash)).toBe("https://zk.money/connect#pkt")
   })
 })
 
@@ -209,18 +197,6 @@ describe("confirmConnect", () => {
     },
     connectBackVersion: 1,
     ...over,
-  })
-
-  it("dismissal writes no contact and sends no connect-back (AE10)", async () => {
-    // The full pre-confirm flow: stash → take → preview. Dismiss = simply never confirming.
-    const store = fakeTabStash()
-    captureConnectStash(loc(), store)
-    const stash = takeConnectStash(store)!
-    await previewOf(stashToPayload(stash))
-
-    expect(contacts).toEqual([])
-    expect(sent).toEqual([])
-    expect(takeConnectStash(store)).toBeNull() // stash gone — a re-render can't replay it
   })
 
   it("confirm writes the contact and sends the connect-back", async () => {

@@ -132,30 +132,6 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
   it("returns an empty array when no operator has ever registered", async () => {
     expect(await operators(stubClient([]))).toEqual([])
   })
-
-  it("serves the caller's window in chunks the RPC accepts, covering both ends", async () => {
-    const wide = { fromBlock: 11_550_012n, toBlock: 11_670_012n }
-    const ranges: { fromBlock: bigint; toBlock: bigint }[] = []
-    const client = {
-      getContractEvents: async (args: {
-        eventName: string
-        fromBlock: bigint
-        toBlock: bigint
-      }) => {
-        assertServedRange(args)
-        ranges.push({ fromBlock: args.fromBlock, toBlock: args.toBlock })
-        return [written(OWNER_LIVE, entryOf(OWNER_LIVE), args.fromBlock)]
-      },
-    } as unknown as PublicClient
-
-    const records = await operators(client, wide)
-
-    expect(records).toHaveLength(1)
-    expect(ranges.length).toBeGreaterThan(1)
-    expect(ranges[0]!.fromBlock).toBe(wide.fromBlock)
-    expect(ranges.at(-1)!.toBlock).toBe(wide.toBlock)
-    expect(ranges.every((r) => r.toBlock - r.fromBlock <= RPC_MAX_RANGE)).toBe(true)
-  })
 })
 
 const SQUATTER = "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"

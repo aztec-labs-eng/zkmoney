@@ -629,7 +629,7 @@ export type { LocalConfig } from "../constants/index.js"
 export { ProvingStage, type OriginalFlowKind, type TxKind } from "./proving.js"
 
 // ── Benchmark DTOs ───────────────────────────────────────────────────
-// Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
+// Time-performance benchmark schema (internal-docs/plans/2026-06-03-001). Pure data.
 export type {
   BenchmarkFlow,
   BenchmarkSampleStatus,

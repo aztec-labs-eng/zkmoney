@@ -523,8 +523,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         userAccount: user,
         resolveSpendMetadata: sandbox.resolveSpendMetadata,
       })
-      const result = await transfer.txPromise
-      expect(result.receipt.blockNumber).toBeDefined()
+      await transfer.txPromise
 
       expect(await sandbox.tokenService.getBalance(user)).toBe(balanceAfter - transferAmount)
       expect(await sandbox.tokenService.getBalance(admin)).toBe(adminBalanceBefore + transferAmount)

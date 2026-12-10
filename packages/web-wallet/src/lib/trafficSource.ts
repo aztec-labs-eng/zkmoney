@@ -10,6 +10,7 @@ export const CHANNELS = [
   "paylink",
   "ticket",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -66,6 +67,7 @@ function channelOf(url: URL): Channel {
   const path = url.pathname.replace(/\/+$/, "")
   if (path === "/link" || path === "/p") return "paylink"
   if (path === "/request" || path === "/r") return "request_link"
+  if (path === "/split") return "split_link"
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
   if (url.searchParams.get("via") === "site") return "site"

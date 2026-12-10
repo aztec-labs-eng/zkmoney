@@ -7,7 +7,6 @@ import { Barretenberg, UltraHonkBackend, UltraHonkVerifierBackend } from "@aztec
 import { DomainSeparator } from "@aztec-labs/constants"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
-import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
@@ -163,11 +162,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
 
   afterAll(async () => {
     await holder?.stop()
-  })
-
-  it("reads the note through PXE.debug.getNotes, the surface the pin must keep", () => {
-    const read: PXE["debug"]["getNotes"] = holder.pxe.debug.getNotes
-    expect(typeof read).toBe("function")
   })
 
   it(

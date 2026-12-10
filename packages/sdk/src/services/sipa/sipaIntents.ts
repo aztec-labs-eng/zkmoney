@@ -405,12 +405,6 @@ export function buildDepositIntent(params: {
   }
 }
 
-/** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPA` event carries. */
-export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
-  const value = BigInt(intentHash)
-  return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
-}
-
 /** What the recipient of a SIPA learns from its `SIPA` event. */
 export interface SipaNotification {
   recipient: AztecAddress

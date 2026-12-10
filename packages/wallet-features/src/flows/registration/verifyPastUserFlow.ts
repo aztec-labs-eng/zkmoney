@@ -24,6 +24,8 @@ export interface VerifyDeps {
   claim: ChosenNameClaim
   /** Whether an address is on the past-user list. */
   lookup: (address: Hex) => Promise<boolean>
+  /** The account has its tag already, so a pass earns only the paylink. */
+  registered?: boolean
 }
 
 /** The modal's latest render. */
@@ -62,7 +64,8 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
   let pending: "fill" | "sign" | null = null
 
   const same = (other: string) => other.toLowerCase() === address.get().toLowerCase()
-  const check = (old: Hex) => void pastUser.check(old, account())
+  const check = (old: Hex) =>
+    void pastUser.check(old, account(), session.linkStatus, deps.registered)
   const connecting = (next: "fill" | "sign") => {
     pending = next
     void latest().connect()

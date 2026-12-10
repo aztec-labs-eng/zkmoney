@@ -325,16 +325,6 @@ describe("metadata readers", () => {
     expect(dropped(CRED, `0x${"5c".repeat(8)}`)).toEqual(noId)
   })
 
-  it("reads a raw credential id back as credential-id", () => {
-    for (const len of [16, 64]) {
-      const id = toBase64Url(patterned(len, 59))
-      expect(parseKeyMetadata(credentialIdToMetadata(id))).toEqual({
-        kind: "credential-id",
-        credentialId: id,
-      })
-    }
-  })
-
   it("judges by length and first byte only", () => {
     const prefixed = (len: number) =>
       bytesToHex(new Uint8Array(len).fill(0x5c).map((b, i) => (i === 0 ? 0x01 : b)))

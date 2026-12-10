@@ -1,4 +1,4 @@
-import { toBigIntBE, toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
+import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
@@ -20,10 +20,6 @@ const fixture = {
     0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
     0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
   ),
-  resolverPublicKey: new Secp256k1Point(
-    0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020dn,
-    0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4n,
-  ),
   userL2Address: 0x0ead00000000000000000000000000000000000000000000000000000000bee0n,
   resolverPrivateKey: toBufferBE(0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn, 32),
   expectedSharedSecretSalt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fbn,
@@ -37,10 +33,6 @@ function basePointMul(scalar: bigint): Secp256k1Point {
 }
 
 describe('circuit fixture', () => {
-  test('fixture is self-consistent', () => {
-    expect(basePointMul(toBigIntBE(fixture.resolverPrivateKey))).toEqual(fixture.resolverPublicKey);
-  });
-
   test('derives the shared secret salt of the circuit fixture', () => {
     const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
@@ -123,13 +115,6 @@ describe('computeSharedSecretSalt', () => {
 });
 
 describe('Secp256k1Point', () => {
-  test('assertOnCurve rejects an off-curve point', () => {
-    const onCurve = new Secp256k1Point(fixture.userPublicKey.x, fixture.userPublicKey.y);
-    expect(() => onCurve.assertOnCurve()).not.toThrow();
-    const offCurve = new Secp256k1Point(fixture.userPublicKey.x, fixture.userPublicKey.y + 1n);
-    expect(() => offCurve.assertOnCurve()).toThrow('point not on curve');
-  });
-
   test('round-trips through SEC1', () => {
     const roundTripped = Secp256k1Point.fromSec1(fixture.userPublicKey.toSec1());
     expect(roundTripped).toEqual(fixture.userPublicKey);

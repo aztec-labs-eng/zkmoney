@@ -350,6 +350,15 @@ export class DomainService {
     return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
   }
 
+  /** Whether `earnedBy` holds an unspent earned grant on `nameHash`. */
+  async holdsEarnedGrant(nameHash: Hex, earnedBy: bigint): Promise<boolean> {
+    try {
+      return await this.policy.holdsEarnedGrant(nameHash, this.nullifierBytes(earnedBy))
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+  }
+
   /** Voids the unspent earned grant `earnedBy` holds on `nameHash`, before it earns another; false
    * when it holds none. */
   async revokeEarnedGrant(nameHash: Hex, earnedBy: bigint): Promise<boolean> {

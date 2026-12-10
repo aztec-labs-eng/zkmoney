@@ -13,6 +13,7 @@ import {
   manifestChainId,
   portalAddresses,
   portalToken,
+  sourcePortals,
 } from './deployment_manifest.js';
 
 const TOKEN_DUST_DECIMAL_PLACES = 6;
@@ -104,9 +105,13 @@ async function readSnapshot(args: {
     fpc,
     fees,
   ] = await Promise.all([
+    // The escrow sum includes each migration source portal, so the escrow drop alarm also watches a frozen portal.
     readHoldings({
       client,
-      holders: portals.map(portal => ({ holder: portal, token: portalToken(portalTokens, portal) })),
+      holders: [...portals, ...sourcePortals(manifest).map(source => source.portal)].map(portal => ({
+        holder: portal,
+        token: portalToken(portalTokens, portal),
+      })),
       blockNumber,
     }),
     readDeployedCount({ client, factories: distinctSIPAFactories(manifest), blockNumber }),

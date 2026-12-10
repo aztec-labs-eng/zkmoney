@@ -42,6 +42,7 @@ function modal(
   const session = {
     account: fixed("account", account),
     wallet: fixed("wallet", {}),
+    linkStatus: () => ({ read: async () => ({ link: { status: "unclaimed" }, missed: false }) }),
     pastUser,
     page: {
       query: queries({
@@ -72,7 +73,7 @@ function modal(
   flow.start(ended.signal)
   /** The wallet connects `address`, as the picker would; undefined disconnects it. */
   const connects = (address: Hex | undefined) => wallet.set(address)
-  return { flow, account, pastUser, lookups, connect, connects, end: () => ended.abort() }
+  return { flow, account, session, pastUser, lookups, connect, connects, end: () => ended.abort() }
 }
 
 const lookupOf = (flow: ReturnType<typeof modal>["flow"]) => flow.view.get().lookup.kind
@@ -137,7 +138,7 @@ describe("the past-user modal", () => {
   })
 
   it("signs with the typed wallet once it connects, and checks another one first", () => {
-    const { flow, account, pastUser, connects, connect } = modal()
+    const { flow, account, session, pastUser, connects, connect } = modal()
     flow.type(OLD)
     flow.sign()
     expect(connect).toHaveBeenCalledTimes(1)
@@ -146,11 +147,11 @@ describe("the past-user modal", () => {
     expect(pastUser.check).not.toHaveBeenCalled()
 
     flow.sign()
-    expect(pastUser.check).toHaveBeenCalledWith(OTHER, account)
+    expect(pastUser.check).toHaveBeenCalledWith(OTHER, account, session.linkStatus, undefined)
   })
 
   it("waits out a chain switch, then signs once the typed wallet connects", () => {
-    const { flow, account, pastUser, connects } = modal()
+    const { flow, account, session, pastUser, connects } = modal()
     flow.type(OLD)
     connects(OTHER)
     flow.sign()
@@ -159,7 +160,7 @@ describe("the past-user modal", () => {
     expect(flow.view.get().address).toBe(OLD)
     expect(pastUser.check).not.toHaveBeenCalled()
     connects(OLD)
-    expect(pastUser.check).toHaveBeenCalledWith(OLD, account)
+    expect(pastUser.check).toHaveBeenCalledWith(OLD, account, session.linkStatus, undefined)
   })
 
   it("opens on the address of the check the account passed", () => {

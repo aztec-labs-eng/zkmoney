@@ -10,7 +10,6 @@ import {
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
-  isAndroidWebViewBrand,
   isIosInAppBrowser,
   isStaleAndroidChrome,
   openInBrowserHref,
@@ -398,11 +397,6 @@ describe("the Android web-view tells", () => {
         browserVersionReported: "unknown",
       }),
     ).toBe(false)
-  })
-
-  it("matches the WebView brand", () => {
-    expect(isAndroidWebViewBrand(WEBVIEW_BRANDS)).toBe(true)
-    expect(isAndroidWebViewBrand(CHROME_BRANDS)).toBe(false)
   })
 
   it("reads the brands as reported: the WebView first, then Chrome, then anything named", () => {

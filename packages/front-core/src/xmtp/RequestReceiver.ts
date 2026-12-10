@@ -1,6 +1,6 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
- * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
+ * Routes one decoded payment-request message (`request` / `request-declined` /
+ * `request-paid-another-way` / `request-deposit-address`) into `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
@@ -96,6 +96,7 @@ export class RequestReceiver {
           networkId: content.networkId,
           note: content.note && plainText(content.note),
           expiresAt: content.expiresAt,
+          splitShare: content.splitShare,
           sentAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
@@ -106,6 +107,29 @@ export class RequestReceiver {
         const { applied } = await this.store.decline(content.requestId)
         return applied
           ? { status: "accepted", kind: "request-declined" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      // A payer with no account sends these from a throwaway identity: a claim from a split's or a
+      // request's link, a shown address from a split's. No tag binds the sender: only the link's
+      // holders know its request id. A claim marks a plain request paid; a split's requester
+      // confirms it.
+      case "request-paid-another-way": {
+        const { applied } = await this.store.claimPaidAnotherWay(
+          content.requestId,
+          content.method,
+          sentAt,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-deposit-address": {
+        const { applied } = await this.store.setDepositAddress(
+          content.requestId,
+          content.sipaAddress,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
           : { status: "ignored", reason: "no-matching-request" }
       }
     }
