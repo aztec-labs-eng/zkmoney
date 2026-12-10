@@ -73,6 +73,7 @@ import type {
   WithdrawalRescanDeps,
   AddressScreener,
   FieldLike,
+  WithdrawalProvenance,
   WithdrawalRecord,
   Withdrawals,
   Service,
@@ -316,6 +317,8 @@ export function submitSponsoredWithdrawal(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
@@ -334,6 +337,7 @@ export function submitSponsoredWithdrawal(
         receiveAsset,
         swap,
         proverTip,
+        recipientProvenance,
       ),
   )
 }
@@ -699,6 +703,7 @@ async function submitSponsoredWithdrawalFlow(
   swapCommit?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip = 0n,
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
@@ -714,7 +719,15 @@ async function submitSponsoredWithdrawalFlow(
     ctx.tuple,
     proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, ...splitLeg(leg), swapCommit, proverTip }
+  const burn = {
+    recipient,
+    recipientAlias,
+    recipientProvenance,
+    amount,
+    ...splitLeg(leg),
+    swapCommit,
+    proverTip,
+  }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
@@ -750,6 +763,8 @@ export type BurnContext = Awaited<ReturnType<typeof burnContext>>
 export interface SponsoredBurnInput {
   recipient: Address
   recipientAlias?: string
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
   /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
@@ -803,7 +818,7 @@ export async function runSponsoredBurn(
     session: deps.session,
     record: {
       recipient,
-      recipientProvenance: "saved-recipient",
+      recipientProvenance: input.recipientProvenance ?? "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),

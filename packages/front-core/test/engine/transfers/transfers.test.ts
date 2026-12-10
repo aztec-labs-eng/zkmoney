@@ -103,7 +103,7 @@ describe("activity: rows by hash", () => {
     expect(await transfers.backfillMemo("0xpay", "again")).toBe(false)
   })
 
-  it("upgrades a scanned receive to a payout in place, and keeps a scanned send", async () => {
+  it("upgrades a scanned receive to a payout in place, keeps a scanned send, and files a later transfer only beside a transfer", async () => {
     const transfers = open()
     await transfers.record(scanned({ action: "send", txHash: "0x01" }))
     await transfers.record(scanned({ txHash: "0x02" }))
@@ -123,6 +123,10 @@ describe("activity: rows by hash", () => {
     expect((await transfers.record(payout("0x01"), replaces)).inserted).toBe(false)
     const rows = await transfers.all()
     expect(rows.map((r) => r.action).sort()).toEqual([PaylinkActionEnum.CLAIM, "send"])
+    // A claim row stands for every transfer its transaction carries.
+    expect((await transfers.record(payout("0x02"), { ...replaces, event: 1 })).inserted).toBe(false)
+    expect((await transfers.record(scanned({ txHash: "0x01" }), { event: 1 })).inserted).toBe(true)
+    expect(await ids(transfers)).toEqual(["0x01", "0x01:1", "0x02"])
   })
 })
 
@@ -422,6 +426,17 @@ describe("activity: migration", () => {
     expect(await transfers.importHistoricRows(legacy)).toBe(1)
     expect(await transfers.importHistoricRows(legacy)).toBe(0)
     expect((await transfers.byHash("0xd"))?.status).toBe("success")
+  })
+
+  it.each([
+    ["0xe", "0xe:1"],
+    ["0xe:1", "0xe"],
+  ])("adds each transfer of a retired rollup's transaction once, %s first", async (...order) => {
+    const transfers = open()
+    const rows = order.map((id) => ({ ...scanned({ txHash: "0xE" }), id }))
+    expect(await transfers.importHistoricRows(rows)).toBe(2)
+    expect(await transfers.importHistoricRows(rows)).toBe(0)
+    expect(await ids(transfers)).toEqual(["0xe", "0xe:1"])
   })
 
   it("moves a saved row's link out on open, and a retired rollup's on import", async () => {

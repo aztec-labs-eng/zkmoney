@@ -174,7 +174,7 @@ describe("withdrawTransition", () => {
       chosen: { recipient: RECIPIENT, name: "SEAL" },
       amount: "50",
       side: "to",
-      donation: { title: "SEAL" },
+      donation: { verified: true, title: "SEAL" },
     })
     const other = { recipient: getAddress(`0x${"22".repeat(20)}`), name: "Rainbow" }
     expect(run(donation, { type: "choose", chosen: other })).toBe(donation)
