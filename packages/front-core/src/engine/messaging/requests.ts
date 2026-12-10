@@ -1,3 +1,4 @@
+import { metaRequestId } from "@obsidion/sdk"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
@@ -300,6 +301,13 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
 const lower = (value: string | undefined) => value?.toLowerCase()
 
 /**
+ * A request id as the joins compare it: the form a send's `Transfer.meta` carries back, so a stored
+ * id of any spelling meets the payment an installation read from the chain. An id the meta cannot
+ * carry compares in lowercase.
+ */
+const requestKey = (id: string) => metaRequestId(id) ?? id.toLowerCase()
+
+/**
  * The clock skew a deposit's funding time, chain time, tolerates against a request's `createdAt`,
  * the device's time at mint.
  */
@@ -322,8 +330,9 @@ export function resolveRequests(
 ): PaymentRequest[] {
   const byRequest = new Map<string, Transaction[]>()
   for (const tx of payments.rows) {
-    const id = lower((tx as { requestId?: string }).requestId)
-    if (!id || tx.status === "failed") continue
+    const requestId = (tx as { requestId?: string }).requestId
+    if (!requestId || tx.status === "failed") continue
+    const id = requestKey(requestId)
     byRequest.set(id, [...(byRequest.get(id) ?? []), tx])
   }
   const paid = new Map<string, string | undefined>()
@@ -336,7 +345,7 @@ export function resolveRequests(
       paid.set(request.id, undefined)
       continue
     }
-    const txs = byRequest.get(request.id.toLowerCase()) ?? []
+    const txs = byRequest.get(requestKey(request.id)) ?? []
     if (request.direction === "incoming") {
       const send = txs.find((tx) => tx.action === "send")
       if (send) paid.set(request.id, send.txHash || undefined)
@@ -429,11 +438,11 @@ export function receivesForRequest(
   rows: readonly Transaction[],
   requestId: string,
 ): TokenTransaction[] {
-  const id = requestId.toLowerCase()
-  return rows.filter(
-    (tx): tx is TokenTransaction =>
-      tx.action === "receive" && lower((tx as TokenTransaction).requestId) === id,
-  )
+  const id = requestKey(requestId)
+  return rows.filter((tx): tx is TokenTransaction => {
+    const carried = (tx as TokenTransaction).requestId
+    return tx.action === "receive" && !!carried && requestKey(carried) === id
+  })
 }
 
 /** The receive that paid a fulfilled request, when one did. */
@@ -460,7 +469,8 @@ export function payersToApprove(
     if (request.direction !== "outgoing" || request.status !== "fulfilled") return []
     if (request.payerApproved) return []
     const tx = fulfillingReceive(request, rows)
-    if (!tx?.senderL2Address || lower(tx.requestId) !== lower(request.id)) return []
+    if (!tx?.senderL2Address || !tx.requestId) return []
+    if (requestKey(tx.requestId) !== requestKey(request.id)) return []
     return [{ requestId: request.id, payer: tx.senderL2Address }]
   })
 }

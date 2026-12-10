@@ -100,6 +100,20 @@ export interface TransferMeta {
   paylinkPayout?: PaylinkPayoutMeta
 }
 
+/**
+ * Request id `id` as a send's reference entry carries it back, the form `decodeTransferMeta`
+ * returns: 64 lowercase hex digits. Undefined for an id the entry cannot carry, one that is not a
+ * field or is zero.
+ */
+export function metaRequestId(id: string): string | undefined {
+  try {
+    const field = Fr.fromHexString(id)
+    return field.isZero() ? undefined : field.toString().toLowerCase()
+  } catch {
+    return undefined
+  }
+}
+
 export function buildTransferMeta(input: TransferMeta): Fr[] {
   const buf = Buffer.alloc(META_CAPACITY)
   buf[0] = TLV_VERSION

@@ -1,7 +1,6 @@
 import { z } from "zod"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
+import { metaRequestId, TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
 
 /**
  * Maximum accepted length of a connect-back `uuid` string, in characters.
@@ -58,18 +57,15 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
+/**
+ * Wire `requestId`: 64 hex digits naming a nonzero BN254 field, the form `Transfer.meta`'s reference
+ * entry carries back on a fulfilling send. A shorter spelling or a zero would leave the send that
+ * paid it unjoined on an installation that rebuilt its sends from the chain.
+ */
 const PaymentRequestIdSchema = z
   .string()
-  .regex(/^0x[0-9a-fA-F]{1,64}$/)
-  .refine((id) => {
-    try {
-      Fr.fromHexString(id)
-      return true
-    } catch {
-      return false
-    }
-  }, "requestId must fit a BN254 field")
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .refine((id) => metaRequestId(id) !== undefined, "requestId must be a nonzero BN254 field")
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
@@ -92,8 +88,8 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
- * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
- * must fit one Field). Payloads carry no `Fr`/`Point` — only
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a nonzero BN254 field as 64
+ * `0x`-hex digits, so it fits one Field and reads back unchanged. Payloads carry no `Fr`/`Point` — only
  * strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
