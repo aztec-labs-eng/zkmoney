@@ -19,7 +19,7 @@ export interface GradientInitialAvatarProps {
 export function GradientInitialAvatar({
   name,
   colors,
-  size = 44,
+  size = 40,
   ringed = false,
   className,
   style,

@@ -2,11 +2,12 @@ import { useState, type ReactNode } from "react"
 import {
   EmptyState,
   GradientInitialAvatar,
+  IconCircle,
   PrimaryGradientButton,
   SettingsRow,
   TextLink,
 } from "@obsidion/web-ds"
-import type { PayDetails, PayMethodProblems } from "@obsidion/front-core"
+import type { PayDetails, PayMethodField, PayMethodProblems } from "@obsidion/front-core"
 import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import {
@@ -14,6 +15,7 @@ import {
   bankDraft,
   defaultBankCountry,
   draftOf,
+  missingField,
   payWayDetail,
   payWayName,
   payWayTitle,
@@ -53,6 +55,7 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
   const [problems, setProblems] = useState<PayMethodProblems>({})
   const [failure, setFailure] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [shake, setShake] = useState<PayMethodField>()
   const methods = details?.methods ?? []
 
   const setEditing = (next: Editing | null) => {
@@ -80,7 +83,9 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
 
   if (editing) {
     const close = () => setEditing(null)
+    const missing = missingField(editing.draft)
     const submit = () => {
+      if (missing) return setShake(missing)
       if (JSON.stringify(editing.draft) === JSON.stringify(editing.opened)) return close()
       const result = withPayWay(details, editing.draft, editing.id)
       if ("full" in result) setFailure(copy.full)
@@ -88,6 +93,7 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
       else void save((newest) => withPayWay(newest, editing.draft, editing.id))
     }
     const saved = methods.find((m) => m.id === editing.id)
+    const removable = editing.id !== undefined && !!details
     const title = saved
       ? payWayTitle(saved, countryName)
       : editing.draft.kind === "bank"
@@ -101,24 +107,40 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
           draft={editing.draft}
           problems={problems}
           onChange={(draft) => setEditingState({ ...editing, draft })}
+          shake={shake}
+          onShaken={() => setShake(undefined)}
         />
         {failure && <span className="ww-receive__error">{failure}</span>}
         <div className={styles.actions}>
-          {editing.id !== undefined && details && (
+          {removable ? (
             <PrimaryGradientButton
               title={copy.remove}
               buttonStyle="danger"
               isDisabled={busy}
               onClick={() =>
-                void save((newest) => ({ details: withoutPayWay(newest ?? details, editing.id!) }))
+                void save((newest) => ({ details: withoutPayWay(newest ?? details!, editing.id!) }))
               }
             />
+          ) : (
+            <PrimaryGradientButton
+              title={copy.cancel}
+              buttonStyle="secondary"
+              isDisabled={busy}
+              onClick={close}
+            />
           )}
-          <PrimaryGradientButton title={copy.save} isLoading={busy} onClick={submit} />
+          <PrimaryGradientButton
+            title={copy.save}
+            isLoading={busy}
+            isDimmed={!!missing}
+            onClick={submit}
+          />
         </div>
-        <TextLink className={styles.cancel} disabled={busy} onClick={close}>
-          {copy.cancel}
-        </TextLink>
+        {removable && (
+          <TextLink className={styles.cancel} disabled={busy} onClick={close}>
+            {copy.cancel}
+          </TextLink>
+        )}
       </div>,
     )
   }
@@ -128,16 +150,17 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
     onBack,
     <div className={styles.editor}>
       {methods.length > 0 ? (
-        <div className="ww-contacts__group">
+        <div className="ww-contacts__group ww-lined-list">
           {methods.map((method) => {
             const draft = draftOf(method)
             return (
               <SettingsRow
                 key={method.id}
-                icon={method.kind === "bank" ? "bank" : undefined}
                 leading={
-                  method.kind === "bank" ? undefined : (
-                    <GradientInitialAvatar name={payWayName(method)} size={40} />
+                  method.kind === "bank" ? (
+                    <IconCircle name="bank" size={32} glyphSize={16} square />
+                  ) : (
+                    <GradientInitialAvatar name={payWayName(method)} size={32} />
                   )
                 }
                 label={payWayTitle(method, countryName)}
@@ -154,14 +177,14 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
       ) : (
         <EmptyState body={copy.empty} />
       )}
-      <div className="ww-contacts__group">
+      <div className="ww-contacts__group ww-lined-list">
         <SettingsRow
-          icon="plus"
+          leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
           label={copy.addBank}
           onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
         />
         <SettingsRow
-          icon="plus"
+          leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
           label={copy.addApp}
           onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
         />

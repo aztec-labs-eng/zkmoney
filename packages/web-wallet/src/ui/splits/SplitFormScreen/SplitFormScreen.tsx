@@ -114,7 +114,7 @@ export function SplitFormScreen() {
       <>
         <section className={styles.section}>
           <span className="ww-contacts__label">{copy.alwaysOn}</span>
-          <div className="ww-contacts__group">
+          <div className="ww-contacts__group ww-lined-list">
             <SettingsRow
               leading={<img className={styles.logo} src={CODE_LOGO} alt="" />}
               label={copy.zkMoney}
@@ -122,7 +122,7 @@ export function SplitFormScreen() {
               description={copy.private}
             />
             <SettingsRow
-              icon="wallet"
+              leading={<IconCircle name="wallet" size={32} glyphSize={16} square />}
               label={copy.anyWallet}
               labelSize={15}
               description={copy.anyWalletNote}
@@ -131,14 +131,15 @@ export function SplitFormScreen() {
         </section>
         <section className={styles.section}>
           <span className="ww-contacts__label">{copy.otherWays}</span>
-          <div className="ww-contacts__group">
+          <div className="ww-contacts__group ww-lined-list">
             {methods.map((method) => (
               <SettingsRow
                 key={method.id}
-                icon={method.kind === "bank" ? "bank" : undefined}
                 leading={
-                  method.kind === "bank" ? undefined : (
-                    <GradientInitialAvatar name={payWayName(method)} size={40} />
+                  method.kind === "bank" ? (
+                    <IconCircle name="bank" size={32} glyphSize={16} square />
+                  ) : (
+                    <GradientInitialAvatar name={payWayName(method)} size={32} />
                   )
                 }
                 label={payWayTitle(method, countryName)}
@@ -153,7 +154,12 @@ export function SplitFormScreen() {
                 }
               />
             ))}
-            <SettingsRow icon="plus" label={copy.addWays} labelSize={15} onClick={flow.editWays} />
+            <SettingsRow
+              leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+              label={copy.addWays}
+              labelSize={15}
+              onClick={flow.editWays}
+            />
           </div>
           <span className="ww-receive__hint">{copy.waysNote}</span>
         </section>

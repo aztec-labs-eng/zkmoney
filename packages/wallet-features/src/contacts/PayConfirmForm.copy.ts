@@ -10,6 +10,7 @@ export default {
   type: "Type",
   amount: "Amount",
   note: "Note",
-  overspent: "You don't have enough money for this. Enter a lower amount.",
+  overspent: "You don't have enough money for this.",
+  addMoney: "Add money",
   connecting: "Connecting…",
 } as const

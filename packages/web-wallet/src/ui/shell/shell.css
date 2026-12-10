@@ -2778,6 +2778,20 @@ dialog.ww-modal-overlay[data-closing] {
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
 }
+/* A group whose rows a hairline divides, as the ways to pay on Split a bill and Other ways to pay. */
+.ww-contacts__group.ww-lined-list {
+  gap: 0;
+  padding: 4px 12px;
+}
+.ww-contacts__group.ww-lined-list > * {
+  padding: 10px 0;
+}
+.ww-contacts__group.ww-lined-list > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+.ww-lined-list .zkm-settings-row__leading {
+  align-self: center;
+}
 .ww-contacts__trailing {
   display: flex;
   align-items: center;
@@ -7163,12 +7177,12 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 500;
   color: var(--text-secondary);
 }
-/* A contact request with no amount shakes the amount. */
-.ww-request-form__amount[data-shake] {
+/* A field still empty shakes when its form asks for it, as the amount for a contact request. */
+.zkm-field__box[data-shake] {
   animation: ww-request-shake 0.4s ease;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ww-request-form__amount[data-shake] {
+  .zkm-field__box[data-shake] {
     animation: none;
   }
 }

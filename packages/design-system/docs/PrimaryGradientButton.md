@@ -13,3 +13,6 @@ and a white spinner shows. Use `trailingIcon="arrow-right"` on onboarding/contin
 `buttonStyle="plain"`, a flat gray capsule, on a sheet whose only action is to close it.
 
 One gradient button per screen. Pair with `DestructiveActionButton` in cancel sheets.
+
+`isDimmed` draws the disabled look but keeps the tap, for a form whose Save points at the first
+field still empty instead of doing nothing, as Other ways to pay's.

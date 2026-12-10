@@ -14,6 +14,7 @@ import {
   type PayApp,
   type PayDetails,
   type PayMethod,
+  type PayMethodField,
   type PayMethodInput,
   type PayMethodProblems,
 } from "@obsidion/front-core/headless"
@@ -143,6 +144,16 @@ export function draftOf(method: PayMethod): PayWayDraft | undefined {
 export function draftInCountry(draft: BankDraft, country: string): BankDraft {
   const formats = bankFormatsFor(country)
   return { ...draft, country, format: formats.includes(draft.format) ? draft.format : formats[0]! }
+}
+
+/** The first field the form still needs filled, in the order the form shows them; none once all are. */
+export function missingField(draft: PayWayDraft): PayMethodField | undefined {
+  if (draft.kind === "app") return draft.handle.trim() ? undefined : "handle"
+  if (!draft.country) return "country"
+  if (!draft.name.trim()) return "name"
+  return BANK_FORMATS[draft.format].fields.find(
+    (field) => !field.optional && !draft.fields[field.key]?.trim(),
+  )?.key
 }
 
 export type PayWaySave =

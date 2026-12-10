@@ -5,8 +5,8 @@ export default {
   empty: "No other ways to pay yet.",
   addBank: "Add a bank account",
   addApp: "Add PayPal, Venmo, Wise…",
-  /** Proposed: the page title while a new app's form is open. */
-  addAppTitle: "Add a pay app",
+  /** The page title while a new app's form is open. */
+  addAppTitle: "Add a way to pay",
   edit: "Edit",
   bankTitle: "Bank transfer",
   appTitle: "Pay app",

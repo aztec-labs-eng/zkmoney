@@ -18,6 +18,8 @@ export interface PrimaryGradientButtonProps {
   trailingIcon?: string
   isLoading?: boolean
   isDisabled?: boolean
+  /** Looks disabled but still takes the tap, so the form can point at what is missing. */
+  isDimmed?: boolean
   onClick?: () => void
   className?: string
   style?: CSSProperties
@@ -63,12 +65,14 @@ export function PrimaryGradientButton({
   trailingIcon,
   isLoading = false,
   isDisabled = false,
+  isDimmed = false,
   onClick,
   className,
   style,
   testId,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
+  const looksOff = disabled || isDimmed
   const [leadingSize, trailingSize] = buttonStyle === "secondary" ? [14, 14] : [24, 18]
   const label = (
     <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
@@ -88,7 +92,7 @@ export function PrimaryGradientButton({
         className={[
           "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
           `zkm-primary-btn--${buttonStyle}`,
-          disabled ? "zkm-primary-btn--disabled" : "",
+          looksOff ? "zkm-primary-btn--disabled" : "",
           className,
         ]
           .filter(Boolean)
@@ -115,12 +119,13 @@ export function PrimaryGradientButton({
       className={[
         "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
         buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
-        disabled ? "zkm-primary-btn--disabled" : "",
+        looksOff ? "zkm-primary-btn--disabled" : "",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
       disabled={disabled}
+      aria-disabled={isDimmed || undefined}
       onClick={onClick}
       style={style}
     >

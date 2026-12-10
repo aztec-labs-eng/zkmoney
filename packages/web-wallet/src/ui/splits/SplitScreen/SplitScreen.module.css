@@ -62,7 +62,7 @@
 .actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-20);
 }
 .fullyPaid {
   display: flex;

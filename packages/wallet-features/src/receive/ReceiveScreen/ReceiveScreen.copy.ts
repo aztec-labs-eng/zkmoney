@@ -16,7 +16,7 @@ export default {
   split: "Split this amount with friends",
   otherWays: "Other ways to pay",
   /** Under Other ways to pay with none saved; `app` is the app Add a pay app opens on. */
-  noWays: "Add bank transfer, {app}, and more",
+  noWays: "Add a bank account, {app}, and more",
   edit: "Edit",
   add: "Add",
   whoFrom: "Who from?",

@@ -44,10 +44,15 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     }
   }, [title])
 
-  const subject = keep ? fmt(copy.doing, { live, summary }).trim() : copy.done[flow] ?? copy.sent
+  const plural = copy.plural[flow]
+  const subject = keep
+    ? plural?.doing ?? fmt(copy.doing, { live, summary }).trim()
+    : copy.done[flow] ?? copy.sent
+  const until = copy.until[flow] ?? copy.untilSent
+  const keepLine = phone ? plural?.keepPhone ?? copy.keepPhone : plural?.keep ?? copy.keep
   const hint = keep
-    ? fmt(phone ? copy.keepPhone : copy.keep, { place, until: copy.until[flow] ?? copy.untilSent })
-    : fmt(copy.safe, { summary })
+    ? fmt(keepLine as typeof copy.keep, { place, until })
+    : plural?.safe ?? fmt(copy.safe, { summary })
   // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
   const inline = !!slot && !over

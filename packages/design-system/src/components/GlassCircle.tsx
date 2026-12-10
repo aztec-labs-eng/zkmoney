@@ -54,18 +54,32 @@ export function GlassCircleButton({
 export interface IconCircleProps {
   /** Icon name (canonical or SF Symbol alias). */
   name: string
-  /** Circle diameter. Default 44. */
+  /** Circle diameter. Default 40. */
   size?: number
   /** Glyph size. Default 18. */
   glyphSize?: number
+  /** An 8px-rounded square in place of the circle, as a way to pay's tile. */
+  square?: boolean
   className?: string
 }
 
 /** Liquid-glass circle hosting an icon — settings rows, method icons. Brighter fill than GlassCircleButton. */
-export function IconCircle({ name, size = 44, glyphSize = 18, className }: IconCircleProps) {
+export function IconCircle({
+  name,
+  size = 40,
+  glyphSize = 18,
+  square = false,
+  className,
+}: IconCircleProps) {
   return (
     <div
-      className={["zkm-glass-circle zkm-glass-circle--bright", className].filter(Boolean).join(" ")}
+      className={[
+        "zkm-glass-circle zkm-glass-circle--bright",
+        square && "zkm-glass-circle--square",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
       style={{ width: size, height: size }}
     >
       <Icon name={name} size={glyphSize} color="var(--ink)" strokeWidth={2.2} />

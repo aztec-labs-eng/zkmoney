@@ -360,13 +360,11 @@ const ICONS: Record<IconName, IconDef> = {
       />
     ),
   },
+  // Phosphor "bank": a bank transfer, and a bank as a way to withdraw.
   "bank": {
-    evenodd: true,
+    viewBox: "0 0 256 256",
     content: (
-      <path
-        fillRule="evenodd"
-        d="M3 3H21C21.5523 3 22 3.44771 22 4V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44771 2.44772 3 3 3ZM20 12H4V19H20V12ZM20 8V5H4V8H20Z"
-      />
+      <path d="M24,104H48v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16H208V104h24a8,8,0,0,0,4.19-14.81l-104-64a8,8,0,0,0-8.38,0l-104,64A8,8,0,0,0,24,104Zm40,0H96v64H64Zm80,0v64H112V104Zm48,64H160V104h32ZM128,41.39,203.74,88H52.26ZM248,208a8,8,0,0,1-8,8H16a8,8,0,0,1,0-16H240A8,8,0,0,1,248,208Z" />
     ),
   },
   "bell": {

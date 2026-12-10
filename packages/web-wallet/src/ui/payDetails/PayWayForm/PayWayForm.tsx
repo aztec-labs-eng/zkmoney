@@ -21,11 +21,21 @@ export function PayWayForm({
   draft,
   problems,
   onChange,
+  shake,
+  onShaken,
 }: {
   draft: PayWayDraft
   problems: PayMethodProblems
   onChange: (draft: PayWayDraft) => void
+  /** A field still empty that Save points at: it shakes and takes focus. */
+  shake?: PayMethodField
+  onShaken?: () => void
 }) {
+  const focus = (el: HTMLElement | null) => el?.focus()
+  const box = (key: PayMethodField) => ({
+    "data-shake": shake === key || undefined,
+    "onAnimationEnd": onShaken,
+  })
   const countries = useMemo(() => countryOptions(navigator.languages), [])
   const problem = (field: PayMethodField) => {
     const found = problems[field]
@@ -40,8 +50,9 @@ export function PayWayForm({
   ) => (
     <label key={key} className={`zkm-field${problem(key) ? " zkm-field--error" : ""}`}>
       <span className="zkm-field__label">{label}</span>
-      <span className="zkm-field__box">
+      <span className="zkm-field__box" {...box(key)}>
         <input
+          ref={shake === key ? focus : undefined}
           className="zkm-field__input"
           aria-label={label}
           value={value}
@@ -57,11 +68,17 @@ export function PayWayForm({
     value: string,
     set: (value: string) => void,
     options: ReactNode,
+    key?: PayMethodField,
   ) => (
     <label className="zkm-field">
       <span className="zkm-field__label">{label}</span>
-      <span className={`zkm-field__box ${styles.select}`}>
-        <select aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+      <span className={`zkm-field__box ${styles.select}`} {...(key && box(key))}>
+        <select
+          ref={key && shake === key ? focus : undefined}
+          aria-label={label}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+        >
           {options}
         </select>
         <Icon name="chevron-down" size={16} color="var(--text-primary)" />
@@ -101,6 +118,7 @@ export function PayWayForm({
             </option>
           ))}
         </>,
+        "country",
       )}
       {problem("country") && <span className="zkm-field__error">{problem("country")}</span>}
       {formats.length > 1 &&

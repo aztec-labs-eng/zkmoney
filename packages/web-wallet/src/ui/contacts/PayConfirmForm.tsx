@@ -21,6 +21,7 @@ export function PayConfirmForm({
   isSend,
   payee,
   onConfirm,
+  onAddMoney,
 }: {
   title: string
   amount: number
@@ -35,6 +36,8 @@ export function PayConfirmForm({
   /** Paying a request or a pay page: the amount leads, and the rows say who, what fee, how private. */
   payee?: { tag: string; savesContact: boolean }
   onConfirm: () => void
+  /** Opens Add money; the button offers it in place of the send while the balance is short. */
+  onAddMoney?: () => void
 }) {
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(isSend)
@@ -82,11 +85,17 @@ export function PayConfirmForm({
       <SponsoredActionNotice reason={unsponsored} />
       {/* A request is not signed with the passkey. */}
       {isSend && <LocalPasskeyHint />}
-      <PrimaryGradientButton
-        title={busy ? busyLabel : !ready ? copy.connecting : checking ? balanceCopy.checking : cta}
-        isDisabled={!ready || checking || overspent || !!limitError || busy || !!unsponsored}
-        onClick={onConfirm}
-      />
+      {overspent && onAddMoney && !checking && !busy ? (
+        <PrimaryGradientButton title={copy.addMoney} onClick={onAddMoney} />
+      ) : (
+        <PrimaryGradientButton
+          title={
+            busy ? busyLabel : !ready ? copy.connecting : checking ? balanceCopy.checking : cta
+          }
+          isDisabled={!ready || checking || overspent || !!limitError || busy || !!unsponsored}
+          onClick={onConfirm}
+        />
+      )}
     </div>
   )
 }
