@@ -148,6 +148,9 @@ export interface VisitorReads {
  */
 const DRAWN_SCHEDULE = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
 
+/** What a @tag the person picks is signed for, as a chosen name, which a link with no ticket pays. */
+const CHOSEN_SCHEDULE = REGISTRATION_SCHEDULE_DEFAULTS.standard
+
 const amountOf = (atomic: bigint | string, decimals: number): LinkAmount => ({
   atomic: atomic.toString(),
   symbol: WALLET_TOKEN_SYMBOL,
@@ -199,14 +202,18 @@ export function linkSignUp(
   const { withdrawalFee } = visitor
   // The tag's price is offered only once the split shows the note covers it.
   if (!ticket && withdrawalFee === null) return { view: { offer: "unread" } }
-  const figures = ticketSplitFigures({
-    stash: marker,
-    schedule: ticketSplitSchedule(marker, ticket ? undefined : DRAWN_SCHEDULE),
-    withdrawalFee: withdrawalFee ?? undefined,
-    beforePasskey: true,
-    waived: ticket,
-  })
-  const quote = figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
+  /** The split's quote under `schedule`, the ticket's own when none. */
+  const priced = (schedule: typeof DRAWN_SCHEDULE | undefined) => {
+    const figures = ticketSplitFigures({
+      stash: marker,
+      schedule: ticketSplitSchedule(marker, schedule),
+      withdrawalFee: withdrawalFee ?? undefined,
+      beforePasskey: true,
+      waived: ticket,
+    })
+    return figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
+  }
+  const quote = priced(ticket ? undefined : DRAWN_SCHEDULE)
   const split = quote && splitOf(quote, decimals)
   if (ticket) return { view: { offer: "ticket", ...(split && { split }) }, marker }
   if (!quote) return undefined
@@ -217,7 +224,16 @@ export function linkSignUp(
       : offer === null
       ? "noOffer"
       : "belowThreshold"
-  return { view: { offer: "paid", split, why }, marker }
+  const chosen = priced(CHOSEN_SCHEDULE)
+  const chosenAll = chosen?.covers === true ? splitOf(chosen, decimals) : undefined
+  // Before the passkey the sweep fee is unread, so each quote counts its whole fee as the network's.
+  // A chosen name's price is what it costs above the drawn tag's.
+  const chosenSplit = chosenAll && {
+    tag: amountOf(BigInt(chosenAll.network.atomic) - BigInt(split.network.atomic), decimals),
+    network: split.network,
+    balance: chosenAll.balance,
+  }
+  return { view: { offer: "paid", split, ...(chosenSplit && { chosenSplit }), why }, marker }
 }
 
 /** The review rows of a priced split, as the web's paylink sign-up shows them; none until the note covers it. */

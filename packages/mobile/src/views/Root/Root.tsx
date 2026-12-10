@@ -449,15 +449,21 @@ export function Root({
       setSignUp((current) => current && afterSignUp(current, reply.failure))
       return
     }
-    // The paylink pays by its ticket, or the drawn tag's price when the person kept that tag.
-    const paid = from.linkOffer === "ticket" || (from.linkOffer === "paid" && !tag)
+    // The paylink pays by its ticket, the drawn tag's price when the person kept that tag, or a
+    // chosen name's price for the tag they picked.
+    const split =
+      from.linkOffer === "ticket" || !tag
+        ? from.split
+        : from.linkOffer === "paid"
+        ? from.chosenSplit
+        : undefined
     // A link that pays for the account is claimed at once; one with no voucher waits for the @tag.
     if (from.link && reply.value.tag && from.linkOffer !== "none")
       setReview({
         id: from.link,
         tag: reply.value.tag,
         autoClaim: true,
-        ...(paid && from.split && { split: from.split }),
+        ...(split && { split }),
       })
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
@@ -772,8 +778,14 @@ export function Root({
       remembered: last?.tag,
       signingIn: !!state?.signIn,
       onLogIn: () => void onSignIn(last?.credentialId),
-      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit) =>
-        setSignUp({ ...OFFERED, link: claiming.id, linkOffer, ...(split && { split }) }),
+      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit) =>
+        setSignUp({
+          ...OFFERED,
+          link: claiming.id,
+          linkOffer,
+          ...(split && { split }),
+          ...(chosenSplit && { chosenSplit }),
+        }),
       ...(review && {
         review,
         onAutoClaimed: () => setReview((current) => current && { ...current, autoClaim: false }),

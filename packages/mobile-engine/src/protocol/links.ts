@@ -85,9 +85,10 @@ export type LinkSignUp =
   | { offer: "ticket"; split?: LinkSplit }
   /**
    * No ticket applies, for `why`, and the link's note covers the drawn @tag's own price: its claim
-   * pays the registration as `split` says.
+   * pays the registration as `split` says. `chosenSplit` is the split for a @tag the person picks,
+   * priced as a chosen name, while the note covers that too.
    */
-  | { offer: "paid"; split: LinkSplit; why: NoTicket }
+  | { offer: "paid"; split: LinkSplit; chosenSplit?: LinkSplit; why: NoTicket }
   /**
    * The link pays nothing toward the account: it can't pay for its own claim (`noVoucher`), or its
    * note is less than the tag's price (`short`). The sign-up is the app's own, and the link is

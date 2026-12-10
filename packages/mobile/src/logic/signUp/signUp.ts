@@ -22,6 +22,8 @@ export interface SignUp {
   linkOffer?: LinkSignUpOffer
   /** The split the paylink's claim commits to, as its claim sheet priced it. */
   split?: LinkSplit
+  /** The split for a @tag the person picks instead, priced as a chosen name. */
+  chosenSplit?: LinkSplit
 }
 
 /**
@@ -74,17 +76,18 @@ export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
 
 /** A try asked: the last try's words go, and the step it reached and the paylink stay. */
-export const trying = ({ reached, link, linkOffer, split }: SignUp): SignUp => ({
+export const trying = ({ reached, link, linkOffer, split, chosenSplit }: SignUp): SignUp => ({
   busy: true,
   ...(reached && { reached }),
   ...(link && { link }),
   ...(linkOffer && { linkOffer }),
   ...(split && { split }),
+  ...(chosenSplit && { chosenSplit }),
 })
 
 /** Where a failed try leaves the sign-up. The page fails a closed passkey sheet as `aborted`. */
 export function afterSignUp(
-  { reached, link, linkOffer, split }: SignUp,
+  { reached, link, linkOffer, split, chosenSplit }: SignUp,
   failure: EngineFailure,
 ): SignUp {
   const kept = {
@@ -93,6 +96,7 @@ export function afterSignUp(
     ...(link && { link }),
     ...(linkOffer && { linkOffer }),
     ...(split && { split }),
+    ...(chosenSplit && { chosenSplit }),
   }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }

@@ -20,9 +20,9 @@ export interface LinkSheetProps {
   onLogIn(): void
   /**
    * Creates an account from the paylink, which pays for its @tag as `offer` says, with the `split`
-   * its claim sheet priced.
+   * its claim sheet priced, and the `chosenSplit` for a @tag the person picks.
    */
-  onSignUp?(offer: LinkSignUpOffer, split?: LinkSplit): void
+  onSignUp?(offer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit): void
   /** Step three of the sign-up this paylink paid for. */
   review?: LinkReview
   /** Step three's claim ran on its own, so a sheet shown again never starts another. */

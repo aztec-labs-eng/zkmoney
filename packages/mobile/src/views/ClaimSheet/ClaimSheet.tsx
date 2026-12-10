@@ -13,7 +13,6 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep, type LinkSignUpStep } from "../../logic/links/claimSheet"
-import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { Debug, DebugTrace } from "../FailureMessage/FailureMessage"
@@ -70,6 +69,10 @@ export function ClaimSheet({
   }, [waiting])
   const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
   const reviewing = review?.id === link.id && !closedStep(step) ? review : undefined
+  // A paylink that pays for the account leaves what its split says once the @tag and the network
+  // are paid: the sheet's amount and its Claim say that, not the whole paylink.
+  const split = reviewing?.split
+  const received = split ? exactDollars(split.balance.atomic, split.balance.decimals) : amount
 
   const claim = async () => {
     const { id } = link
@@ -92,16 +95,16 @@ export function ClaimSheet({
 
   return (
     <LinkSheetFrame
-      title={amount ? signed(amount, "in") : copy.title}
+      title={received ? signed(received, "in") : copy.title}
       subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
       note={view?.memo}
       onClose={onClose}
     >
       {reviewing && <SignUpSteps step={3} />}
-      {reviewing?.split && <DetailRows rows={splitRows(reviewing.split)} />}
+      {split && <DetailRows rows={splitRows(split, amount)} />}
       <Body
         step={step}
-        amount={amount}
+        amount={received}
         tag={reviewing?.tag}
         remembered={remembered}
         now={now}
@@ -123,10 +126,14 @@ export function ClaimSheet({
 const closedStep = (step: ClaimStep) =>
   step.kind === "taken" || step.kind === "gone" || step.kind === "refused"
 
-/** Step three's rows, as the web's review shows them: the @tag's price, the network fee, the balance. */
-function splitRows({ tag, network, balance }: LinkSplit): DetailItem[] {
+/**
+ * Step three's rows, as the web's review shows them: the paylink's whole `amount`, the @tag's price,
+ * the network fee and the balance they leave.
+ */
+function splitRows({ tag, network, balance }: LinkSplit, amount: string | undefined): DetailItem[] {
   const dollars = (a: LinkAmount) => exactDollars(a.atomic, a.decimals)
   return [
+    ...(amount ? [[copy.review.paylink, signed(amount, "in")] satisfies DetailItem] : []),
     [copy.review.tag, BigInt(tag.atomic) === 0n ? copy.review.free : signed(dollars(tag), "out")],
     [copy.review.network, signed(dollars(network), "out")],
     [copy.review.balance, dollars(balance)],
@@ -143,7 +150,7 @@ function SignUpOffer({
   buttonStyle,
 }: {
   step: LinkSignUpStep
-  onSignUp: ((offer: LinkSignUpOffer, split?: LinkSplit) => void) | undefined
+  onSignUp: LinkSheetProps["onSignUp"]
   buttonStyle?: "secondary"
 }) {
   return (
@@ -166,7 +173,7 @@ function SignUpOffer({
         {...(buttonStyle && { buttonStyle })}
         title={copy.signUp.button}
         isDisabled={!onSignUp}
-        onPress={() => onSignUp?.(step.offer, step.split)}
+        onPress={() => onSignUp?.(step.offer, step.split, step.chosenSplit)}
       />
     </>
   )
@@ -202,7 +209,7 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
-  onSignUp: ((offer: LinkSignUpOffer, split?: LinkSplit) => void) | undefined
+  onSignUp: LinkSheetProps["onSignUp"]
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />

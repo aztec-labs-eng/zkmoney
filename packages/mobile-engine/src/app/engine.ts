@@ -248,7 +248,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 45
+const PROTOCOL: ProtocolVersion = 46
 
 /** The claim server's answer for a typed @tag, as the app reads it. */
 const tagStatus = (status: NameAvailability): TagStatus =>

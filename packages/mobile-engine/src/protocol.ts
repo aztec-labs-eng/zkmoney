@@ -121,8 +121,9 @@ export type * from "./protocol/withdraw"
  * Version 44 replaces `signUp`'s `fee` and `receive` with its `split`, and adds `why` no ticket
  * applies.
  * Version 45 adds `failureTrace`, a held failure's stack, for a development build to copy.
+ * Version 46 adds the paid sign-up's `chosenSplit`, the split for a @tag the person picks.
  */
-export type ProtocolVersion = 45
+export type ProtocolVersion = 46
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

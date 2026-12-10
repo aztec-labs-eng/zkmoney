@@ -143,6 +143,15 @@ describe("a sign-up's offer while nobody is signed in", () => {
     expect(total(view.split)).toBe(10n * unit)
     expect(BigInt(view.split.network.atomic)).toBeGreaterThan(drawn.fee)
   })
+
+  it("prices a @tag the person picks as a chosen name, out of the same link", () => {
+    const view = offer(unclaimed("10", { ticketOffer: ready(null) }))
+    if (view?.offer !== "paid" || !view.chosenSplit) throw new Error("no priced chosen tag")
+    const { standard, earned_tag } = REGISTRATION_SCHEDULE_DEFAULTS
+    expect(total(view.chosenSplit)).toBe(10n * unit)
+    expect(BigInt(view.chosenSplit.tag.atomic)).toBe(standard.fee - earned_tag.fee)
+    expect(view.chosenSplit.network).toEqual(view.split.network)
+  })
 })
 
 describe("linkClaimView", () => {

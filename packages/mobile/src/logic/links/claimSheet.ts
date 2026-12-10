@@ -48,6 +48,8 @@ export interface LinkSignUpStep {
   kind: "signUp"
   offer: LinkSignUpOffer
   split?: LinkSplit
+  /** The split for a @tag the person picks, where the link pays a chosen name's price. */
+  chosenSplit?: LinkSplit
   why?: string
 }
 
@@ -81,7 +83,13 @@ function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
   if (signUp.offer === "unread") return { kind: "signUpUnread" }
   if (signUp.offer === "none") return { kind: "signUp", offer: "none", why: signUp.why }
   if (signUp.offer === "paid")
-    return { kind: "signUp", offer: "paid", split: signUp.split, why: signUp.why }
+    return {
+      kind: "signUp",
+      offer: "paid",
+      split: signUp.split,
+      ...(signUp.chosenSplit && { chosenSplit: signUp.chosenSplit }),
+      why: signUp.why,
+    }
   return { kind: "signUp", offer: "ticket", ...(signUp.split && { split: signUp.split }) }
 }
 

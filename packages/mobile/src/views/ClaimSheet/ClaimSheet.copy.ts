@@ -81,6 +81,7 @@ export const copy = {
   },
   /** Step three of a sign-up the paylink pays for: the split its claim commits to. */
   review: {
+    paylink: "Paylink",
     tag: "@tag price",
     free: "Free",
     network: "Network fee",
