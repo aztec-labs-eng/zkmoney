@@ -105,6 +105,18 @@ export function scannedNetworks(db: { keys(prefix: string): string[] }): Set<str
   return networks
 }
 
+/** Whether `row` records `event`: the same amount between the same accounts, where it names them. */
+function recordsEvent(row: Transaction, event: ScannedTransferEvent): boolean {
+  const { amountAtomic, senderL2Address, recipientL2Address } = row as TokenTransaction
+  const same = (held: string | undefined, read: string) =>
+    !held || held.toLowerCase() === read.toLowerCase()
+  return (
+    String(amountAtomic) === event.amount &&
+    same(senderL2Address, event.from) &&
+    same(recipientL2Address, event.to)
+  )
+}
+
 function block(raw: string | undefined): number | undefined {
   const n = raw === undefined ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
@@ -337,6 +349,38 @@ export class TransferEventScanner {
     if (filed.length > 0) this.opts.onFiled?.(filed)
   }
 
+  /**
+   * Each of the account's events' place among its transaction's transfers. The source lists a
+   * transaction's transfers in order, and all of them in one chunk. An older build filed whichever
+   * transfer it read first under the bare hash, so the transfer that row records takes the first
+   * place. A transaction whose rows do not read gets no places.
+   */
+  private async placesOf(
+    ctx: TransferScanContext,
+    events: readonly ScannedTransferEvent[],
+  ): Promise<Map<ScannedTransferEvent, number>> {
+    const byTx = new Map<string, ScannedTransferEvent[]>()
+    for (const event of events) {
+      if (!this.direction(event, ctx)) continue
+      const hash = event.txHash.toLowerCase()
+      byTx.set(hash, [...(byTx.get(hash) ?? []), event])
+    }
+    const places = new Map<ScannedTransferEvent, number>()
+    for (const [hash, transfers] of byTx) {
+      const rows =
+        transfers.length > 1
+          ? await bestEffort("scan.incomplete", this.opts.transactionStore.allByHash(hash))
+          : []
+      if (!rows) continue
+      const keyed = rows.find((row) => row.id === hash)
+      const held = keyed ? transfers.findIndex((event) => recordsEvent(keyed, event)) : -1
+      const ordered =
+        held > 0 ? [transfers[held]!, ...transfers.filter((_, i) => i !== held)] : transfers
+      ordered.forEach((event, place) => places.set(event, place))
+    }
+    return places
+  }
+
   /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */
   private async ingestEvents(
     ctx: TransferScanContext,
@@ -345,16 +389,17 @@ export class TransferEventScanner {
   ): Promise<{ complete: boolean; writes: Filing[] }> {
     let complete = true
     const writes: Filing[] = []
-    /** How many of each transaction's transfers came before: the next one's place in it. */
-    const places = new Map<string, number>()
+    const places = await this.placesOf(ctx, events)
     for (const event of events) {
       if (signal?.aborted) return { complete: false, writes: [] }
       const action = this.direction(event, ctx)
       if (!action) continue
-      // The source lists a transaction's transfers in order, and all of them in one chunk.
-      const hash = event.txHash.toLowerCase()
-      const place = places.get(hash) ?? 0
-      places.set(hash, place + 1)
+      const place = places.get(event)
+      // Its transaction's rows did not read: hold the cursor and place it next pass.
+      if (place === undefined) {
+        complete = false
+        continue
+      }
       const id = transferRowId(event.txHash, place)
       const attempts = this.ingestAttempts.get(id) ?? 0
       const degraded = attempts >= MAX_INGEST_ATTEMPTS

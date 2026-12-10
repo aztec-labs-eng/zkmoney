@@ -167,6 +167,37 @@ describe("TransferEventScanner", () => {
     ])
   })
 
+  it("keeps the transfer an older build filed under the hash in the hash's row", async () => {
+    const h = harness({
+      events: [
+        event({ amount: "100" }),
+        event({ from: MALLORY, senderTag: undefined, amount: "200" }),
+      ],
+    })
+    // That build read only the second transfer, and filed it under the bare hash.
+    const token = { ...TOKEN, name: "DAI", logo: "", amount: 0.0002, price: 1 }
+    await h.transfers.record(
+      scannedRow({
+        txHash: event().txHash,
+        from: MALLORY,
+        senderL2Address: MALLORY,
+        to: "me",
+        recipientL2Address: ME,
+        token,
+        amountAtomic: 200n,
+        timestamp: 10_000,
+        networkId: "net",
+      }),
+    )
+    await h.pass()
+    await h.pass()
+    const rows = (await h.transfers.all()) as TokenTransaction[]
+    expect(rows.map((r) => [r.id, r.amountAtomic]).sort()).toEqual([
+      [event().txHash, 200n],
+      [`${event().txHash}:1`, 100n],
+    ])
+  })
+
   it("skips transfers with the wallet's other account, either way", async () => {
     const h = harness({
       events: [
