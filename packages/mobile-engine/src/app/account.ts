@@ -15,6 +15,7 @@ import {
   derived,
   drawTag,
   isLogoutBlockedByRegistration,
+  probeNameAvailability,
   loadedRegistrations,
   registrationUiState,
   sponsoredRailPending,
@@ -399,7 +400,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       claim,
       queued: await openQueued(session.db),
       async claimTag(grantToken, onStage, ticket) {
-        session.signup.stashDrawnGrant(tag, grantToken)
+        if (grantToken) session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
           secretKey: found.msk,
@@ -471,6 +472,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    checkTag: async (tag: string) => (await probeNameAvailability(ctx.page, tag)).status,
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
     async created(creation: PasskeyCreation): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()

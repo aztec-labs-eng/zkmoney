@@ -6,6 +6,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type NameAvailability,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
@@ -220,6 +221,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  checkTag: () => Promise.resolve("available"),
   created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
@@ -237,7 +239,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 42, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 43, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1152,7 +1154,7 @@ describe("engine sign-up", () => {
     const grants: string[] = []
     const held = account({
       tag: DRAWN,
-      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+      claimTag: (grant) => (grants.push(grant ?? ""), Promise.resolve()),
     })
     const wallet = booted({ created: () => Promise.resolve(found(held)) })
     const page = (open = running(
@@ -1303,6 +1305,73 @@ describe("engine sign-up", () => {
       value: { address: ADDRESS, tag: DRAWN },
     })
     expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
+  })
+
+  it("draws the tag a tag step starts on once, and the sign-up claims it with its grant", async () => {
+    const names: string[] = []
+    const grants: (string | undefined)[] = []
+    let draws = 0
+    const held = account({
+      tag: DRAWN,
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    const [first, again] = await Promise.all([page.request("signUpTag"), page.request("signUpTag")])
+    expect(first).toEqual({ ok: true, value: { tag: DRAWN } })
+    expect(again).toEqual(first)
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names, grants }).toEqual({ draws: 1, names: [DRAWN], grants: [GRANT] })
+  })
+
+  it("answers whether a typed tag is free, as the claim server says", async () => {
+    const answers: NameAvailability[] = ["available", "reserved", "blocked-reserved", "unknown"]
+    const asked: string[] = []
+    const wallet = booted({
+      checkTag: (tag) => (asked.push(tag), Promise.resolve(answers.shift()!)),
+    })
+    const page = (open = running(() => Promise.resolve(wallet)))
+    await page.settled()
+    const status = async (tag: string) =>
+      ((await page.request("checkTag", JSON.stringify({ tag }))) as { value: unknown }).value
+    expect(await status("@Ada")).toEqual({ status: "available" })
+    expect(await status("ada")).toEqual({ status: "taken" })
+    expect(await status("ada")).toEqual({ status: "blocked" })
+    expect(await status("ada")).toEqual({ status: "unknown" })
+    expect(await status("not a tag!")).toEqual({ status: "invalid" })
+    expect(asked).toEqual(["ada", "ada", "ada", "ada"])
+  })
+
+  it("refuses a picked tag on a sign-up no golden ticket pays for", async () => {
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp", JSON.stringify({ tag: "mine" }))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(draws).toBe(0)
   })
 
   it("asks for the passkey again under the same tag when the person tries again", async () => {

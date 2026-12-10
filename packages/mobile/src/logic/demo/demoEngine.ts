@@ -288,6 +288,8 @@ export function createDemoEngineClient(
     createPasskey: async () => refused(),
     createPasskeyFromRecord: async () => refused(),
     signUp: async () => refused(),
+    signUpTag: async () => refused(),
+    checkTag: async () => refused(),
     signUpOffered: async () => null,
     async findTag({ tag: typed }) {
       const tag = demoTag(typed) ?? refuse("name.invalid", `"${typed}" is not a name`)

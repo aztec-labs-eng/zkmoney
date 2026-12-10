@@ -15,9 +15,15 @@ export interface SignUp {
   failure?: EngineFailure
   /** The id of the shown paylink the sign-up started from. */
   link?: string
-  /** The paylink pays for the @tag, by its golden ticket or the tag's own price. */
-  linkPays?: true
+  /** How that paylink pays for the @tag, as its claim sheet offered the sign-up. */
+  linkOffer?: LinkSignUpOffer
 }
+
+/**
+ * How a paylink pays for a sign-up's @tag: its golden ticket, which pays for any free tag the
+ * person picks, the drawn tag's own price, or nothing, when the link is claimed after.
+ */
+export type LinkSignUpOffer = "ticket" | "paid" | "none"
 
 /** The sheet is up, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
@@ -50,23 +56,26 @@ export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
 
 /** A try asked: the last try's words go, and the step it reached and the paylink stay. */
-export const trying = ({ reached, link, linkPays }: SignUp): SignUp => ({
+export const trying = ({ reached, link, linkOffer }: SignUp): SignUp => ({
   busy: true,
   ...(reached && { reached }),
   ...(link && { link }),
-  ...(linkPays && { linkPays }),
+  ...(linkOffer && { linkOffer }),
 })
 
 /** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp({ reached, link, linkPays }: SignUp, failure: EngineFailure): SignUp {
+export function afterSignUp({ reached, link, linkOffer }: SignUp, failure: EngineFailure): SignUp {
   const kept = {
     busy: false,
     ...(reached && { reached }),
     ...(link && { link }),
-    ...(linkPays && { linkPays }),
+    ...(linkOffer && { linkOffer }),
   }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }
+
+/** The sign-up's @tag can no longer change: a try runs, or the passkey exists, named for its tag. */
+export const tagLocked = ({ busy, reached }: SignUp): boolean => busy || opened(reached)
 
 /** What the sheet says once a try ended without an account. */
 export type SignUpTrouble =

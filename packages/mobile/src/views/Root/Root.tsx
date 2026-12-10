@@ -45,6 +45,7 @@ import {
   OFFERED,
   reach,
   trying,
+  type LinkSignUpOffer,
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { savingsAccount } from "../../logic/accounts/accounts"
@@ -387,7 +388,7 @@ export function Root({
    * offers Add money for the first deposit, which registers the tag, and so does Receive. A try that
    * failed goes on from where it stopped.
    */
-  const onSignUp = async () => {
+  const onSignUp = async (tag?: string) => {
     if (!signUp || signUp.busy) return
     setMayAskEarly(false)
     setKeptTurn("over")
@@ -395,7 +396,10 @@ export function Root({
     setSignIn(IDLE)
     toWallet()
     setSignUp(trying(signUp))
-    const reply = await engine.requestCreating("signUp", signUp.link ? { link: signUp.link } : null)
+    const reply = await engine.requestCreating(
+      "signUp",
+      signUp.link ? { link: signUp.link, ...(tag && { tag }) } : null,
+    )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
       return
@@ -694,8 +698,8 @@ export function Root({
       remembered: last?.tag,
       signingIn: !!state?.signIn,
       onLogIn: () => void onSignIn(last?.credentialId),
-      onSignUp: (pays: boolean) =>
-        setSignUp({ ...OFFERED, link: claiming.id, ...(pays && { linkPays: true as const }) }),
+      onSignUp: (linkOffer: LinkSignUpOffer) =>
+        setSignUp({ ...OFFERED, link: claiming.id, linkOffer }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =
@@ -807,10 +811,10 @@ export function Root({
       />
     ) : !account && signUp ? (
       <SignUpSheet
+        engine={engine}
         signUp={signUp}
-        reports={engine.reports}
         canAsk={route?.kind === "prompt"}
-        onContinue={() => void onSignUp()}
+        onContinue={(tag) => void onSignUp(tag)}
         onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
       />
     ) : !account && page.sheet ? (

@@ -5,6 +5,7 @@ import {
   closable,
   OFFERED,
   reach,
+  tagLocked,
   troubleOf,
   trying,
 } from "../../../src/logic/signUp/signUp.ts"
@@ -37,9 +38,24 @@ test("a closed passkey sheet says so, and the next try clears it", () => {
 })
 
 test("a paylink's sign-up keeps its paylink, and whether it pays, over every try", () => {
-  const fromLink = { ...OFFERED, link: "l1", linkPays: true as const }
+  const fromLink = { ...OFFERED, link: "l1", linkOffer: "ticket" as const }
   const failed = afterSignUp(reach(trying(fromLink), "drawing"), DOWN)
-  assert.deepEqual(trying(failed), { busy: true, reached: "drawing", link: "l1", linkPays: true })
+  assert.deepEqual(trying(failed), {
+    busy: true,
+    reached: "drawing",
+    link: "l1",
+    linkOffer: "ticket",
+  })
+})
+
+test("the @tag stays open to change until the passkey exists for it", () => {
+  assert.equal(tagLocked(OFFERED), false)
+  assert.equal(tagLocked(trying(OFFERED)), true)
+  assert.equal(
+    tagLocked(afterSignUp(reach(trying(OFFERED), "creating"), { code: "aborted" })),
+    false,
+  )
+  assert.equal(tagLocked(afterSignUp(reach(trying(OFFERED), "opening"), DOWN)), true)
 })
 
 test("a failure before the passkey exists says the account wasn't created", () => {

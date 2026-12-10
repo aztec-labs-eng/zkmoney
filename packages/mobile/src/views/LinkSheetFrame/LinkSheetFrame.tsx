@@ -4,6 +4,7 @@ import { Disc, NoteLine, Sheet, SheetHead, size, space } from "@obsidion/mobile-
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { ShownLink } from "../../logic/links/links"
+import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { copy } from "./LinkSheetFrame.copy"
 
 /** What a link's sheet takes, whichever kind of link it shows. */
@@ -16,8 +17,8 @@ export interface LinkSheetProps {
   /** A sign-in runs. */
   signingIn: boolean
   onLogIn(): void
-  /** Creates an account from the paylink. `pays`: the paylink pays for its @tag. */
-  onSignUp?(pays: boolean): void
+  /** Creates an account from the paylink, which pays for its @tag as `offer` says. */
+  onSignUp?(offer: LinkSignUpOffer): void
   onClose(): void
 }
 

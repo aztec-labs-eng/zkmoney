@@ -33,17 +33,17 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [
       { ...OPEN, signedIn: false, signUp: { offer: "ticket", receive: RECEIVE } },
       { remembered: false },
-      { kind: "signUp", pays: true, receive: RECEIVE },
+      { kind: "signUp", offer: "ticket", receive: RECEIVE },
     ],
     [
       { ...OPEN, signedIn: false, signUp: { offer: "paid", receive: RECEIVE } },
       { remembered: false },
-      { kind: "signUp", pays: true, receive: RECEIVE },
+      { kind: "signUp", offer: "paid", receive: RECEIVE },
     ],
     [
       { ...SHUT, signedIn: false, signUp: { offer: "none" } },
       { remembered: false },
-      { kind: "signUp", pays: false },
+      { kind: "signUp", offer: "none" },
     ],
     [
       { ...OPEN, signedIn: false, signUp: { offer: "unread" } },

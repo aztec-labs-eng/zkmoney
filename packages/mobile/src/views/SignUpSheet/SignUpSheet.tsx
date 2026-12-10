@@ -1,37 +1,90 @@
+import { useSyncExternalStore } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Announced,
   Button,
   Disc,
+  Field,
   LinkRow,
+  NoteLine,
+  RingSpinner,
   Sheet,
   SheetHead,
   size,
   space,
   Text,
 } from "@obsidion/mobile-ds"
+import { exactDollars } from "../../logic/amount/amount"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
+import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
-import type { Reports } from "../../logic/report/report"
-import { troubleOf, type SignUp } from "../../logic/signUp/signUp"
+import { tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
+import { foldTag, tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy as wayIn } from "../WayInSheet/WayInSheet.copy"
 import { copy } from "./SignUpSheet.copy"
+import { useTagPick } from "./useTagPick"
 
 interface Props {
+  engine: EngineClient
   signUp: SignUp
-  reports: Reports
   /** False when this build cannot ask for a passkey. */
   canAsk: boolean
-  /** Creates the account, or goes on from where the last try stopped. */
-  onContinue(): void
+  /**
+   * Creates the account, or goes on from where the last try stopped. `tag` is the @tag the
+   * person kept or picked, on a sign-up whose paylink pays for any free tag.
+   */
+  onContinue(tag?: string): void
   /** Takes the sheet down. Absent while a try runs. */
   onClose?(): void
 }
 
+/** The tag step's words under the field, for each verdict. */
+const tagNote = (verdict: TagVerdict, tag: string): string => {
+  const words = copy.paylink.tag[verdict]
+  return fill(words, { tag })
+}
+
+/** The paylink a sign-up started from, as the page read it: its amount, sender and note. */
+function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
+  const claims = engine.store("linkClaim")
+  const read = useSyncExternalStore(claims.subscribe, claims.get)
+  const view = read?.id === id ? read : undefined
+  if (!view?.amount) return null
+  const amount = exactDollars(view.amount.atomic, view.amount.decimals)
+  return (
+    <>
+      <NoteLine
+        icon="link"
+        label={
+          view.senderTag
+            ? fill(copy.paylink.from, { amount, tag: view.senderTag })
+            : fill(copy.paylink.amount, { amount })
+        }
+      />
+      {view.memo && (
+        <NoteLine
+          icon="chat-bubble"
+          label={fill(copy.paylink.note, { note: view.memo })}
+          spoken={view.memo}
+          tile
+        />
+      )}
+    </>
+  )
+}
+
 /** Paper's O2 over Wallet: create the account first, with a passkey the phone saves. */
-export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Props) {
+export function SignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
+  const { reports } = engine
+  const picksTag = signUp.linkOffer === "ticket"
+  const pick = useTagPick(engine, picksTag)
+  const locked = tagLocked(signUp)
+  const verdict = tagVerdict(pick)
+  const tag = foldTag(pick.typed)
+  const ready = !picksTag || locked || tagPickable(verdict)
   const trouble = troubleOf(signUp)
   const failed = trouble?.kind === "failed" || trouble?.kind === "saved" ? trouble : undefined
   const words = failed && (failed.kind === "saved" ? copy.saved : copy.failed)
@@ -42,15 +95,50 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
         mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
         title={signUp.link ? copy.paylink.title : copy.title}
         subtitle={
-          !signUp.link ? copy.line : signUp.linkPays ? copy.paylink.line : copy.paylink.claimAfter
+          !signUp.link
+            ? copy.line
+            : signUp.linkOffer === "none"
+            ? copy.paylink.claimAfter
+            : copy.paylink.line
         }
       />
+      {signUp.link && <PaylinkLines engine={engine} id={signUp.link} />}
+      {picksTag && (
+        <View style={styles.tag}>
+          <Field
+            label={copy.paylink.tag.label}
+            leading="@"
+            value={pick.typed}
+            onChangeText={pick.type}
+            autoCapitalize="none"
+            editable={!locked}
+            trailing={verdict === "checking" || verdict === "drawing" ? <RingSpinner /> : undefined}
+            error={
+              verdict === "taken" ||
+              verdict === "blocked" ||
+              verdict === "invalid" ||
+              verdict === "unknown"
+                ? tagNote(verdict, tag)
+                : undefined
+            }
+          />
+          {(verdict === "drawing" ||
+            verdict === "drawn" ||
+            verdict === "empty" ||
+            verdict === "checking" ||
+            verdict === "available") && (
+            <Text variant="caption" tone="secondary">
+              {tagNote(verdict, tag)}
+            </Text>
+          )}
+        </View>
+      )}
       <View style={styles.actions}>
         <Button
           title={signUp.busy ? busy : trouble ? copy.tryAgain : copy.continue}
           busy={signUp.busy}
-          isDisabled={!canAsk}
-          onPress={onContinue}
+          isDisabled={!canAsk || !ready}
+          onPress={() => onContinue(picksTag && tag ? tag : undefined)}
         />
         {trouble?.kind === "closed" && (
           <Text variant="caption" tone="secondary" align="center">
@@ -87,5 +175,6 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
 
 const styles = StyleSheet.create({
   actions: { gap: space[12] },
+  tag: { gap: space[8] },
   centered: { alignItems: "center", gap: space[4] },
 })

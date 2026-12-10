@@ -5,6 +5,7 @@ import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -118,7 +119,7 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
-  onSignUp: ((pays: boolean) => void) | undefined
+  onSignUp: ((offer: LinkSignUpOffer) => void) | undefined
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -179,7 +180,10 @@ function Body({
     case "signUp":
       return (
         <>
-          <NoteLine icon="info" label={step.pays ? copy.signUp.body : copy.signUp.claimAfter} />
+          <NoteLine
+            icon="info"
+            label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp.body}
+          />
           {step.receive && (
             <NoteLine
               icon="clock"
@@ -191,7 +195,7 @@ function Body({
           <Button
             title={copy.signUp.button}
             isDisabled={!onSignUp}
-            onPress={() => onSignUp?.(step.pays)}
+            onPress={() => onSignUp?.(step.offer)}
           />
         </>
       )
