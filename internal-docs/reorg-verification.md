@@ -16,6 +16,8 @@ What the light node does not exercise is the node's own detection of an L1 reorg
 
 The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs the monitor's passes every 400 ms itself to keep detection tight against the chain it drives.
 
+A pass reads every record from the last `MAX_TX_LIFETIME` (24 h), every pending one, and at most 32 older ones the chain has not finalized, oldest first. A record is read again at any age until its receipt reads finalized. A failed record leaves the walk after 24 h, because a dropped transaction can't be included once its lifetime has passed.
+
 ## Toolchain reality at the pin
 
 Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:

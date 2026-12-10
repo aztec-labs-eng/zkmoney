@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
 import type { OnNetwork } from "../../types/networkStamp"
 import { normalizeTag } from "../../utils/normalizeTag"
@@ -34,8 +35,10 @@ export const RECENT_ROWS = 10
  * - `request`: the payment request it carries.
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
  * - `pending`: every pending row, under `PENDING`.
+ * - `unfinalized`: a success or pending row with a hash and a network whose block the chain has not
+ *   finalized yet, under its network and time, so the reorg pass reads it at any age.
  */
-export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending"
+export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending" | "unfinalized"
 
 export const PENDING = "1"
 
@@ -172,6 +175,24 @@ const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = 
     return []
   },
   pending: (row) => (row.status === "pending" ? [PENDING] : []),
+  unfinalized: (row) =>
+    row.status !== "failed" &&
+    row.detailedStatus !== QueueStatus.CANCELLED &&
+    row.tier !== TxStatus.FINALIZED &&
+    row.txHash &&
+    row.networkId
+      ? values(`${row.networkId}:${timeKey(row.timestamp)}`)
+      : [],
+}
+
+/** The `unfinalized` rows on `networkId` from before `beforeMs`, oldest first, at most `limit`. */
+export const unfinalizedBefore = (
+  networkId: string,
+  beforeMs: number,
+  limit: number,
+): IndexRange => {
+  const net = lower(networkId)
+  return { after: `${net}:`, before: `${net}:${timeKey(beforeMs)}`, limit }
 }
 
 /**
@@ -203,7 +224,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 5,
+    version: 6,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,

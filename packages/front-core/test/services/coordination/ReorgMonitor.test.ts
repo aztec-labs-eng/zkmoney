@@ -8,6 +8,7 @@ import { scannedRow } from "../../../src/core/services/transactions/TransferEven
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
+  REORG_BACKLOG,
   REORG_MARGIN_MS,
   ReorgMonitor,
   type ConfirmationOutcome,
@@ -338,15 +339,21 @@ describe("ReorgMonitor.runPass", () => {
     expect((await rowByHash(TX2)).status).toBe("failed")
   })
 
-  it("reads settled rows within its margin, and pending rows at any age", async () => {
-    const { chain, deps } = setup()
+  it("reads a row the chain has not finalized at any age, and a failed one only within its margin", async () => {
+    const { chain, outcomes, deps } = setup()
+    const TX3 = "0x" + "ef".repeat(32)
+    const TX4 = "0x" + "12".repeat(32)
+    const TX5 = "0x" + "34".repeat(32)
     const old = Date.now() - REORG_MARGIN_MS - 1
-    for (const [id, txHash, status] of [
-      ["old-settled", TX, "success"],
-      ["old-pending", TX2, "pending"],
+    for (const [txHash, status] of [
+      [TX, "success"],
+      [TX2, "pending"],
+      [TX3, "success"],
+      [TX4, "failed"],
+      [TX5, "success"],
     ] as const) {
       await transfers.record({
-        id,
+        id: txHash,
         networkId: NET,
         action: "send",
         token: sampleToken(),
@@ -357,12 +364,48 @@ describe("ReorgMonitor.runPass", () => {
         to: "0xr",
       })
     }
-    chain.script(TX, { status: "dropped" })
-    chain.script(TX2, { status: "dropped" })
+    await setTier(TX3, TxStatus.FINALIZED)
+    chain.script(TX, { status: TxStatus.DROPPED })
+    chain.script(TX2, { status: TxStatus.DROPPED })
+    chain.script(TX5, { status: TxStatus.PENDING })
 
     await runPass(deps)
 
-    expect(chain.calls).toEqual([TX2])
+    expect([...chain.calls].sort()).toEqual([TX, TX2, TX5].sort())
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect((await rowByHash(TX5)).status).toBe("pending")
+    expect(outcomes).toContainEqual(expect.objectContaining({ type: "failed", txHash: TX }))
+    expect(outcomes).toContainEqual({ type: "demoted", txHash: TX5 })
+  })
+
+  it("reads at most REORG_BACKLOG rows older than its margin a pass, oldest first", async () => {
+    const { chain, deps } = setup()
+    const old = Date.now() - REORG_MARGIN_MS - 1
+    const hashes = Array.from(
+      { length: REORG_BACKLOG + 1 },
+      (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0"),
+    )
+    for (const [i, txHash] of hashes.entries()) {
+      await transfers.record({
+        id: txHash,
+        networkId: NET,
+        action: "send",
+        token: sampleToken(),
+        amountAtomic: 0n,
+        timestamp: old - hashes.length + i,
+        status: "success",
+        txHash,
+        to: "0xr",
+      })
+      chain.script(txHash, { status: TxStatus.FINALIZED })
+    }
+
+    await runPass(deps)
+    expect([...chain.calls].sort()).toEqual(hashes.slice(0, REORG_BACKLOG).sort())
+
+    chain.calls.length = 0
+    await runPass(deps)
+    expect(chain.calls).toEqual(hashes.slice(REORG_BACKLOG))
   })
 
   it("a throwing receipt lookup skips the row, leaving it unchanged", async () => {

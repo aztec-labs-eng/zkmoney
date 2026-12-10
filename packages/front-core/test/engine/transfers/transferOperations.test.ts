@@ -353,6 +353,39 @@ describe("the reorg monitor: operations", () => {
     expect(await state("kept")).toEqual(["settled", false])
   })
 
+  it("reads a settled one the chain has not finalized at any age, on its own network only", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    const settle = async (
+      operationId: string,
+      txHash: string,
+      patch: Partial<OperationRecord> = {},
+      failed?: boolean,
+    ) => {
+      await operations.begin(sendOp({ operationId, ...patch }))
+      await operations.apply(operationId, { type: "sent", txHash })
+      await operations.apply(
+        operationId,
+        failed
+          ? { type: "failed", at: old, failure: { code: "tx.failed" } }
+          : { type: "settled", at: old },
+      )
+    }
+    await settle("old", "0x1")
+    await settle("elsewhere", "0x2", { payload: { ...send, networkId: "other" } })
+    await settle("expired", "0x3", {}, true)
+    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
+    const node = receipts({
+      "0x1": { status: TxStatus.PENDING },
+      "0x2": { status: TxStatus.PENDING },
+      "0x3": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
+    })
+    await monitor.runPass({ node, networkId: "net" })
+    expect((await operations.get("old"))?.state).toBe("sent")
+    expect((await operations.get("elsewhere"))?.state).toBe("settled")
+    expect((await operations.get("expired"))?.state).toBe("failed")
+  })
+
   it("reopens a background send, and leaves a resumable one to the Task that ends it", async () => {
     const { operations } = open()
     const now = Date.now()

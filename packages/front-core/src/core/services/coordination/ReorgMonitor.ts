@@ -17,7 +17,7 @@ import { loadRecords, timeKey } from "../../../engine/store/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
-import { PENDING, type Transfers } from "../../../engine/transfers/transfers"
+import { PENDING, unfinalizedBefore, type Transfers } from "../../../engine/transfers/transfers"
 import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { Operations } from "../../../engine/operations/operations"
 import type { OperationRecord } from "../../../engine/operations/operationTransition"
@@ -26,6 +26,7 @@ import type { Transaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { MAX_TX_LIFETIME } from "@aztec-labs/constants"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
@@ -81,8 +82,17 @@ export interface ReorgPassSummary {
 
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_GRACE_WINDOW_MS = 90_000
-/** How far back a pass reads settled rows and ended operations; a pending row is read at any age. */
-export const REORG_MARGIN_MS = 24 * 60 * 60 * 1000
+/**
+ * How far back a pass reads every row and ended operation. A dropped transaction can't be included
+ * once its lifetime has passed, so a failed one leaves the walk then. A pending row, and a settled
+ * one the chain has not finalized, is read at any age.
+ */
+export const REORG_MARGIN_MS = MAX_TX_LIFETIME * 1000
+/**
+ * How many settled rows and operations older than the margin a pass reads, oldest first. Rows saved
+ * before the `unfinalized` index carry no tier, so they all start in it and leave over a few passes.
+ */
+export const REORG_BACKLOG = 32
 /**
  * How long a withdrawal's burn must keep reading dropped before the record fails. Ten polls and
  * about four mainnet slots, so a replica trailing by blocks has caught up: failing late costs
@@ -129,13 +139,19 @@ export class ReorgMonitor {
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
     // submit and carry no receipt to reconcile. A transaction's rows move together and are
     // reconciled as one.
+    let backlog = 0
     const txStore = this.deps.transactionStorage
     if (txStore) {
-      const [recent, pending] = await Promise.all([
-        loadRecords(txStore.where("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
+      const since = this.now() - REORG_MARGIN_MS
+      const [recent, pending, older] = await Promise.all([
+        loadRecords(txStore.where("time", { after: timeKey(since) })),
         loadRecords(txStore.where("pending", PENDING)),
+        loadRecords(
+          txStore.where("unfinalized", unfinalizedBefore(networkId, since, REORG_BACKLOG)),
+        ),
       ])
-      const read = new Map([...recent, ...pending].map((row) => [row.id, row]))
+      backlog = older.length
+      const read = new Map([...recent, ...pending, ...older].map((row) => [row.id, row]))
       const rows = [...read.values()].filter(
         (tx) =>
           !!tx.txHash &&
@@ -156,17 +172,29 @@ export class ReorgMonitor {
     const opStore = this.deps.operationStorage
     if (opStore) {
       const since = this.now() - REORG_MARGIN_MS
-      const ops = opStore.view
+      const ended = opStore.view
         .get()
         .records.filter(
           (r) =>
             !!r.txHash &&
             !r.resumable &&
             !r.finalized &&
-            (r.state === "settled" || r.state === "failed") &&
-            (r.endedAt ?? 0) >= since,
+            (r.state === "settled" || r.state === "failed"),
         )
-      for (const op of ops) push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
+      const recent = ended.filter((r) => (r.endedAt ?? 0) >= since)
+      const older = ended
+        .filter(
+          (r) =>
+            r.state === "settled" &&
+            (r.endedAt ?? 0) < since &&
+            !!r.payload &&
+            stampedOn(r.payload, networkId),
+        )
+        .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
+        .slice(0, Math.max(0, REORG_BACKLOG - backlog))
+      for (const op of [...recent, ...older]) {
+        push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
+      }
     }
 
     // Withdrawals: post-mine phases re-verify the burn receipt, and a dropped-burn failure stays
