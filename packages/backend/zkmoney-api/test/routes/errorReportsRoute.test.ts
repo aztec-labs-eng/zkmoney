@@ -91,7 +91,6 @@ describe("POST /error-reports", () => {
       "staging",
       null,
       null,
-      null,
     ])
   })
 

@@ -1,16 +1,35 @@
--- A report row keeps only the UTC hour it arrived in, as routes/errorReports.ts stores it: with its
--- context, an exact time joins a report to its device's action_failed event. This truncates the time
--- columns of rows an earlier build wrote, and each run catches any row an earlier build has written
--- since. A row with a NULL report_environment keeps its exact time, because legacy classification
--- selects those rows by time; the first run after classification truncates it.
+-- A report row keeps only the UTC hour it arrived in. Its context names the step of the
+-- action_failed event its device sent seconds before, so an exact time would join the report to that
+-- device's analytics id. New rows take the hour from these defaults, whichever build writes them.
+ALTER TABLE error_reports
+  ALTER COLUMN created_at SET DEFAULT date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+  ALTER COLUMN posthog_next_attempt_at SET DEFAULT date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+
+-- A row an earlier build stored gets what the route keeps now: every time cut to its hour, no user
+-- agent, and a passkey snapshot with no user agent and its time cut to the hour, written as the
+-- route writes it. A snapshot time in any other shape is dropped. Each run catches the rows an
+-- earlier build wrote since the last one. A row with a NULL report_environment is left as it is,
+-- because legacy classification selects those rows by time.
 UPDATE error_reports SET
   created_at = date_trunc('hour', created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
   posthog_next_attempt_at = date_trunc('hour', posthog_next_attempt_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
   posthog_lease_until = date_trunc('hour', posthog_lease_until AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
-  posthog_delivered_at = date_trunc('hour', posthog_delivered_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+  posthog_delivered_at = date_trunc('hour', posthog_delivered_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+  user_agent = NULL,
+  diagnostics = CASE
+    WHEN diagnostics->>'takenAt' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$' THEN jsonb_set(
+      diagnostics #- '{device,userAgent}',
+      '{takenAt}',
+      to_jsonb(left(diagnostics->>'takenAt', 13) || ':00:00.000Z')
+    )
+    ELSE diagnostics #- '{device,userAgent}' #- '{takenAt}'
+  END
 WHERE report_environment IS NOT NULL AND (
   extract(epoch FROM created_at) % 3600 <> 0
   OR extract(epoch FROM posthog_next_attempt_at) % 3600 <> 0
   OR extract(epoch FROM posthog_lease_until) % 3600 <> 0
   OR extract(epoch FROM posthog_delivered_at) % 3600 <> 0
+  OR user_agent IS NOT NULL
+  OR diagnostics->'device' ? 'userAgent'
+  OR diagnostics->>'takenAt' !~ '^\d{4}-\d{2}-\d{2}T\d{2}:00:00\.000Z$'
 );

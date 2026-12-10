@@ -13,7 +13,7 @@ zkmoney-api owns the `error_reports` table. A console reads reports only through
 The view has the 11 columns in the contract file, in that order, and is defined `WITH (security_barrier = true)`. It excludes the forwarding columns (`posthog_*`), the reporting device description `env`, and any column that a later migration adds to `error_reports`. A new column is visible to consumers only after a contract change.
 
 - `id` is a `bigint` that can exceed the JavaScript safe-integer range. Read it as a decimal string.
-- `created_at` is the UTC hour the report arrived in. Each deploy's migration run truncates the time of a row that an earlier build wrote.
+- `created_at` has microsecond precision, which a JavaScript `Date` loses. Read it as text. Its value is the UTC hour the report arrived in, and each deploy's migration run cuts the time of a row an earlier build wrote to its hour.
 - PostgreSQL reports every view column as nullable. The contract file's `nullable` describes the values: `report_environment` is nullable in `error_reports`, but the view's join with the policy row removes NULL values.
 
 `error_reports_environment_created_id_idx` indexes `error_reports (report_environment, created_at DESC, id DESC)` for newest-first pages within one environment.
