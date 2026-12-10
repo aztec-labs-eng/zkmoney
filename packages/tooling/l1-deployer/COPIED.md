@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md), the deposit configs of the name-core seeds, which moved there from the bridge seeds, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives and the gadget settings that zk.money's `bridge-gadgets` seeds give (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (internal-docs/oxide-periphery/fpc-funding.md), the deposit configs of the name-core seeds, which moved there from the bridge seeds, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -31,9 +31,7 @@ Oxide keeps these files (they are at the `vendor/oxide` pin); the app half calls
 | `etherplan/modules/bridge/subsidies.ethp` | `etherplan/modules/bridge/subsidies.ethp` | adapted |
 | `etherplan/modules/bridge/variables.ethp` | `etherplan/modules/bridge/variables.ethp` | adapted |
 | `deployer/src/bridge/bridge_receipt.ts` | `src/bridge/bridge_receipt.ts` | adapted |
-| `deployer/src/bridge/parse_bridge_seed.ts` | `src/bridge/parse_bridge_seed.ts` | adapted |
 | `deployer/src/bridge/prepare_bridge_inputs.ts` | `src/bridge/prepare_bridge_inputs.ts` | adapted |
-| `deployer/src/bridge/publish_seed.ts` | `src/bridge/publish_seed.ts` | byte for byte |
 | `deployer/src/cli.ts` | `src/cli.ts` | adapted |
 | `deployer/src/composer/compose_deployment.ts` | `src/composer/compose_deployment.ts` | adapted |
 | `deployer/src/composer/entry_diff.ts` | `src/composer/entry_diff.ts` | byte for byte |

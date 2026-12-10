@@ -37,13 +37,13 @@ import {
   usertagFor,
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
+import { browserGoldenTicketProver, type NoirWasm } from "@obsidion/front-core/noir"
 import { proverBackend } from "./barretenberg"
 import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
-import { browserGoldenTicketProver } from "./goldenTicketProver"
-import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import type { WebXmtpEnv } from "./xmtp/WebXmtpClient"
 
 const shown = () => document.visibilityState === "visible"
 
@@ -81,7 +81,13 @@ export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
   (page, auth) => async (active, current, historic) =>
     (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
 
-/** Starts the bb.js backend a local refund proves on. */
+/** A payer's messaging client under a fresh key on `env`, its module loaded on the first report. */
+export const browserThrowawayMessenger =
+  (env: WebXmtpEnv): NonNullable<WalletPlatform["throwawayMessenger"]> =>
+  async () =>
+    (await import("./xmtp/throwawayMessenger")).openThrowawayMessenger(env)
+
+/** Starts the page's bb.js instance, which a local refund and a golden ticket proof run on. */
 export const startBrowserProver = () => proverBackend()
 
 /** The browser passkey policy's own terms, which the wallet's flows hand back to its screens. */
@@ -130,15 +136,15 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
 }
 
 /**
- * The page's circuit provers, over its witness wasm; a proof reports on `telemetry`, timed on the
- * clock of `page`, read once the page exists.
+ * The page's circuit provers, over its witness wasm and its bb.js instance; a proof reports on
+ * `telemetry`, timed on the clock of `page`, read once the page exists.
  */
 export const browserProvers = (
   wasm: NoirWasm,
   telemetry: PlatformTelemetry,
   page: () => Pick<Page, "now">,
 ): PlatformProvers => ({
-  goldenTicket: browserGoldenTicketProver(wasm, telemetry, () => page().now()),
+  goldenTicket: browserGoldenTicketProver(wasm, startBrowserProver, telemetry, () => page().now()),
 })
 
 /** What this browser's auth service puts on the errors a sign-in ends in. */
@@ -147,9 +153,12 @@ export const browserAuthErrors: AuthErrors = {
   observed: observedOf,
 }
 
-/** The tab's platform on `network`, its polls on `pace` while `visible`, over the app's `host`. */
+/**
+ * The tab's platform on `network` and XMTP's `xmtpEnv`, its polls on `pace` while `visible`, over
+ * the app's `host`.
+ */
 export function browserPlatform(
-  network: Network,
+  { network, xmtpEnv }: { network: Network; xmtpEnv: WebXmtpEnv },
   pace: Pace,
   visible: ReadonlyStore<boolean>,
   host: BrowserHost,
@@ -161,6 +170,7 @@ export function browserPlatform(
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    throwawayMessenger: browserThrowawayMessenger(xmtpEnv),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible,

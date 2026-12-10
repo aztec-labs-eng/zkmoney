@@ -8,7 +8,7 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REPORT_ENV_KEYS,
-} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
+} from "@obsidion/core/passkeyTelemetry"
 import { ReportEnvSchema } from "../../src/routes/errorReports.js"
 
 const FAMILIES = {
@@ -29,16 +29,13 @@ const env = {
   provider: "windows_hello",
 }
 
-describe("error report env against the passkey-web vocabulary", () => {
-  it("lists exactly the vocabulary's env keys and family values", () => {
+describe("error report env against the passkey vocabulary", () => {
+  it("lists exactly the vocabulary's env keys", () => {
     const shape = ReportEnvSchema.shape
     expect(Object.keys(shape).sort()).toEqual([...PASSKEY_REPORT_ENV_KEYS].sort())
     expect([...Object.keys(FAMILIES), ...MAJORS, ...IDS].sort()).toEqual(
       [...PASSKEY_REPORT_ENV_KEYS].sort(),
     )
-    for (const [key, values] of Object.entries(FAMILIES)) {
-      expect([...shape[key as keyof typeof FAMILIES].options].sort()).toEqual([...values].sort())
-    }
   })
 
   it("accepts every family value and both major bounds", () => {

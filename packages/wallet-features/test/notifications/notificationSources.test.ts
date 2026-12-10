@@ -8,6 +8,8 @@ import {
   deriveNotifications,
   memoryStore,
   type BugReport,
+  type ContactDirectory,
+  type ContactRow,
   type FeedBase,
   type Milestones,
   type Notifications,
@@ -36,6 +38,8 @@ async function sourcesOf(
   previousMove: PreviousMove | "unread",
   rotationsFailed = false,
   ops: OperationRecord[] = [],
+  requestsLoaded = true,
+  contacts: ContactDirectory = { contacts: [], hydrated: true, failed: false },
   bugReports: RecordSet<BugReport> = read([]),
 ) {
   const feed = {
@@ -67,6 +71,8 @@ async function sourcesOf(
     operations,
     memoryStore<string | undefined>(undefined).readonly,
     memoryStore<PreviousMove | undefined | "unread">(previousMove).readonly,
+    { view: memoryStore([]).readonly, loaded: memoryStore(requestsLoaded).readonly },
+    memoryStore(contacts).readonly,
     memoryStore(bugReports).readonly,
   )
   sources.subscribe(() => {})
@@ -93,11 +99,35 @@ describe("the bell's sources", () => {
     expect(sources.previousMove).toEqual(move === "unread" ? undefined : move)
   })
 
+  it("are not loaded while the requests are unread, so a share already owed never rings as new", async () => {
+    expect((await sourcesOf([], MOVING, false, [], false)).loaded).toBe(false)
+  })
+
+  it("name the contacts the user added once they are read, and none before or after a failed read", async () => {
+    const row = (tag: string, autoAdded?: true): ContactRow => ({
+      id: tag,
+      tag,
+      name: tag,
+      address: "0x01",
+      addressKind: "aztec-l2",
+      ...(autoAdded && { autoAdded }),
+    })
+    const read = (hydrated: boolean, failed: boolean) =>
+      sourcesOf([], MOVING, false, [], true, {
+        contacts: [row("Honk"), row("passerby", true)],
+        hydrated,
+        failed,
+      })
+    expect(await read(true, false)).toMatchObject({ loaded: true, contactTags: new Set(["honk"]) })
+    expect(await read(false, false)).toMatchObject({ loaded: false, contactTags: new Set() })
+    expect(await read(true, true)).toMatchObject({ loaded: true, contactTags: new Set() })
+  })
+
   it.each<[string, RecordSet<BugReport>]>([
     ["unread", { records: [], loaded: false, failed: false }],
     ["failed", { records: [], loaded: true, failed: true }],
   ])("are not loaded while the bug reports are %s", async (_, bugReports) => {
-    expect((await sourcesOf([], MOVING, false, [], bugReports)).loaded).toBe(false)
+    expect((await sourcesOf([], MOVING, false, [], true, undefined, bugReports)).loaded).toBe(false)
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {

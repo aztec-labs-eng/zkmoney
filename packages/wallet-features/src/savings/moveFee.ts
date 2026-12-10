@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core/headless"
+import type { MoveDirection, SavingsPosition } from "@obsidion/front-core/headless"
 
 /** The tips a quote refused for exceeding the burn, in the burn's units. */
 export const tipsOf = (err: unknown): bigint | undefined =>
@@ -13,7 +13,7 @@ export const tipsOf = (err: unknown): bigint | undefined =>
  */
 export function refusedMoveFee(
   err: unknown,
-  direction: SavingsDirection,
+  direction: MoveDirection,
   position: Pick<SavingsPosition, "shares"> | null,
   worth: bigint | undefined,
 ): bigint | undefined {

@@ -145,6 +145,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
+import type { PageChain } from "../pageChain"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
 import {
   registrationBroadcastPayload,
@@ -155,8 +156,13 @@ import { ownBroadcast } from "../broadcasts/oweSentBroadcast"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
-/** Cap on `viewLink`'s escrow-note read; see the call site. */
+/** Cap on `viewLink`'s escrow-note read and its token check; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
+/**
+ * Cap on a claim's check of its note's token: a stalled manifest or L1 read fails the claim as one a
+ * later try may get past, well within the claim's preparation budget.
+ */
+const TOKEN_CHECK_TIMEOUT_MS = 15_000
 const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
 /** Cap on the voucher and allowance reads a sheet waits on; a stalled read must not pin it. */
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
@@ -174,7 +180,7 @@ const CLAIM_PREPARE_TIMEOUT_MS =
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
  * merged transaction publishes nothing the two separate ones do not: the burn already pays the
- * registration address, whose public record names the account (docs/paylink/golden-ticket.md
+ * registration address, whose public record names the account (internal-docs/paylink/golden-ticket.md
  * §4.1). Off, or with no room in the batch, the address is published in a transaction of its own
  * first.
  */
@@ -216,9 +222,12 @@ export interface LinkPage {
   platform: Pick<WalletPlatform, "links">
 }
 
-/** Wallet + contract service are enough for the nullifier status read (no passkey). */
+/**
+ * Wallet + contract service are enough for the nullifier status read (no passkey). The page's
+ * deployments pin the note's token.
+ */
 export interface ViewLinkDeps {
-  session: { page: LinkPage & { chain: Pick<PageChainCore, "resolveTag"> } }
+  session: { page: LinkPage & { chain: Pick<PageChain, "resolveTag" | "paylinkTuple"> } }
   wallet: ObsidionWallet
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
@@ -364,8 +373,9 @@ async function startPayout(
 }
 
 /**
- * The note a claim reads before its proof. A note the link was not made for is the link's claim's
- * final failure, so the claim's payload goes on before the refusal throws.
+ * The note a claim reads before its proof. A note the link was not made for, or a note read in a
+ * token outside the active and historic deployments, is the link's claim's final failure, so the
+ * claim's payload goes on, with no amount, before the refusal throws.
  */
 export async function claimNote(
   op: OperationHandle,
@@ -376,7 +386,10 @@ export async function claimNote(
   try {
     return await read
   } catch (e) {
-    if (e instanceof WalletError && e.code === "paylink.termsMismatch")
+    if (
+      e instanceof WalletError &&
+      (e.code === "paylink.termsMismatch" || e.code === "paylink.deploymentUnavailable")
+    )
       await startPayout(op, deps, "paylink-claim", params, undefined)
     throw e
   }
@@ -392,8 +405,13 @@ export type LinkStores = Pick<Session, "paylinks" | "operations" | "db"> & {
   page: Pick<Page, "now"> & { platform: Pick<WalletPlatform, "passkey"> }
 }
 
-/** The page a link's flows run on: the front's, with the chain reads a link's burn, swap and bridge-out take. */
-export type PaylinkPage = Page & WithdrawSession["page"] & LinkPage & { chain: BridgeOutReads }
+/**
+ * The page a link's flows run on: the front's, with the chain reads a link's burn, swap and
+ * bridge-out take, and the deployment a note's token pins.
+ */
+export type PaylinkPage = Page &
+  WithdrawSession["page"] &
+  LinkPage & { chain: BridgeOutReads & Pick<PageChain, "paylinkTuple"> }
 
 /** What a paylink flow reads and writes in the session it runs in: a task's core, or a session. */
 export type PaylinkSession = Pick<
@@ -954,9 +972,21 @@ async function claimSponsoredLinkFlow(
   const stores = deps.session
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
+  // The creator writes the note, its token included: a note in a token no deployment lists is
+  // refused before the row names its amount. A token check that can't answer fails as one a later
+  // try may get past.
+  const read = readPaylinkNote(svc, params).then(async (note) => {
+    if (!note) return note
+    const tuple = deps.session.page.chain.paylinkTuple(note.tokenAddress.toString()).read()
+    await within(tuple, "token check", { ms: TOKEN_CHECK_TIMEOUT_MS }).catch((e: unknown) => {
+      if (e instanceof WalletError && e.code === "paylink.deploymentUnavailable") throw e
+      throw new WalletError("paylink.tokenUnread", undefined, { cause: e })
+    })
+    return note
+  })
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare(readPaylinkNote(svc, params)))
+  const note = await claimNote(op, deps, params, prepare(read))
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -1031,6 +1061,7 @@ async function claimSponsoredLinkFlow(
       const broadcast = burn ? await burn.recover(err) : null
       if (!broadcast) throw err
       await publish?.inFlight(broadcast)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new TxInFlightError(broadcast, err)
     }
     await publish?.landed()
@@ -1066,6 +1097,8 @@ export interface RegistrationSlice {
   proverTip: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
+  /** What the sweep sends back to this wallet: the target above the registration's fee. */
+  returned: bigint
   /** How the burn settles; its finalization request rides the claim batch. */
   withdrawal: WithdrawalOptions
   /** The registration whose address is not published yet: the claim publishes it. */
@@ -1203,6 +1236,7 @@ export async function registrationSlice(
     relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     target: coverage.sipaTarget,
+    returned: coverage.returned,
     withdrawal,
     ...(record.broadcast ? {} : { unpublished: record }),
   }
@@ -1351,9 +1385,10 @@ async function seedRegistrationBurn(
     source: "paylink",
     intent: "registration",
     paylinkId: paylinkIdentity(params),
-    // The gross the batch burns: what leaves the balance, and what the feed's row shows.
+    // The gross the batch burns: what leaves the balance. The feed's row leaves out `returned`.
     amount: formatUnits(slice.amount, token.decimals),
     rawAmount: slice.amount.toString(),
+    ...(slice.returned > 0n ? { returned: slice.returned.toString() } : {}),
     relayerTip: slice.relayerTip.toString(),
     ...(slice.withdrawalFee ? { withdrawalFee: slice.withdrawalFee.toString() } : {}),
     ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),
@@ -1379,7 +1414,7 @@ async function seedRegistrationBurn(
      */
     async recover(err: unknown): Promise<string | null> {
       try {
-        const pending = await submission.recover(deps.wallet.node)
+        const pending = await submission.recover(deps.wallet.node, deps.session.page.now())
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
           void deps.session.wake(deps.session.withdrawalTracker)
@@ -2017,15 +2052,22 @@ export async function viewLink(
   const read = await bestEffort(
     "paylink.statusUnread",
     (async (): Promise<{ link: PaymentLink }> => {
-      // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
-      // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
-      // read cannot pin the screen's status check; without it the link shows as claimable now and
-      // the contract still gates the claim.
-      const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
-        ms: NOTE_READ_TIMEOUT_MS,
-        signal,
-      })
       const { page } = deps.session
+      // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
+      // just-created escrow's note is unreadable until the chain moves on). Its token check can
+      // read L1 and the deployment manifest. Bound both so a stalled read cannot pin the screen's
+      // status check; without them the link shows as claimable now, and the claim reads the note
+      // and checks its token again.
+      const resolved = await within(
+        svc.resolveLink(params, deps.account).then(async (found) => {
+          // The creator writes the note, its token included: its amount counts only in the token
+          // of the active or a historic deployment.
+          await page.chain.paylinkTuple(found.note.tokenAddress.toString()).read(signal)
+          return found
+        }),
+        "note read",
+        { ms: NOTE_READ_TIMEOUT_MS, signal },
+      )
       const decimals = tokenDecimalsForNetwork(page.config.network)
       const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
       return {
@@ -2033,6 +2075,7 @@ export async function viewLink(
           ...link,
           status: "unclaimed",
           amount: formatUnits(resolved.note.amount, decimals),
+          baseUnits: resolved.note.amount,
           tokenAddress: resolved.note.tokenAddress.toString(),
           claimableFrom: resolved.note.claimableFrom,
           claimableUntil: resolved.note.claimableUntil,
@@ -2042,9 +2085,13 @@ export async function viewLink(
         },
       }
     })().catch((e: unknown) => {
+      if (!(e instanceof WalletError)) throw e
       // A note other than the one the link was made for is refused outright.
-      if (!(e instanceof WalletError && e.code === "paylink.termsMismatch")) throw e
-      return { refused: e }
+      if (e.code === "paylink.termsMismatch") return { refused: e }
+      // A note in a token no deployment lists holds nothing to receive, whatever its amount.
+      if (e.code === "paylink.deploymentUnavailable")
+        return { link: { ...link, status: "unrecognized" as const } }
+      throw e
     }),
   )
   if (read && "refused" in read) throw read.refused

@@ -499,6 +499,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */
   private async get(path: string, name: string): Promise<unknown> {
     const response = await this.fetchImpl(`${this.apiUrl}${path}`, {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1988
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (response.status === 404 && name === "deposit status") return undefined

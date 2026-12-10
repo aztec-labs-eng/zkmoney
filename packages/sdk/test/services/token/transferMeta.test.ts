@@ -5,6 +5,7 @@ import {
   buildTransferMeta,
   buildTransferMetaForSend,
   decodeTransferMeta,
+  metaRequestId,
   truncateUtf8,
   TRANSFER_MEMO_MAX_BYTES,
   PAYLINK_MEMO_MAX_BYTES,
@@ -160,6 +161,20 @@ describe("transferMeta", () => {
       memo: "hi",
     })
     expect(decodeTransferMeta(stream([0x02, 32, ...new Array(32).fill(0)]))).toEqual({})
+  })
+
+  it.each([
+    ["0x1", "0x" + "0".repeat(63) + "1"],
+    ["0x" + "f".repeat(63), "0x0" + "f".repeat(63)],
+    ["0x0" + "F".repeat(63), "0x0" + "f".repeat(63)],
+    ["0x0" + "f".repeat(63), "0x0" + "f".repeat(63)],
+    ["0x0", undefined],
+    ["0x" + "0".repeat(64), undefined],
+    ["0x" + "f".repeat(64), undefined],
+    ["req-123-abc", undefined],
+  ])("metaRequestId(%s) is the id a send's meta reads back", (id, carried) => {
+    expect(metaRequestId(id)).toBe(carried)
+    expect(decodeTransferMeta(buildTransferMetaForSend({ requestId: id })).requestId).toBe(carried)
   })
 
   it("send path drops an invalid tag but keeps memo and requestId", () => {

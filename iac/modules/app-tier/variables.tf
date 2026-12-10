@@ -246,13 +246,13 @@ variable "enable_web_wallet" {
 }
 
 variable "enable_web_wallet_previews" {
-  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
+  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Never on prod — a preview host serves unreviewed PR bundles."
   type        = bool
   default     = false
 }
 
 variable "enable_tag_redirect_distribution" {
-  description = "Serve <tag>.<zone> redirects through a wildcard CloudFront distribution. Prod-only; staging's wildcard belongs to wallet previews."
+  description = "Serve <tag>.<zone> redirects through a wildcard CloudFront distribution. Prod-only; dev's and staging's wildcards belong to wallet previews."
   type        = bool
   default     = false
   nullable    = false

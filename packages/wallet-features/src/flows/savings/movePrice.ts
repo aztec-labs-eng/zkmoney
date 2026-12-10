@@ -5,7 +5,7 @@ import {
   type MoveQuotes,
   type QueryEntry,
   type QueryFactory,
-  type SavingsDirection,
+  type MoveDirection,
   type VaultSwapQuotes,
 } from "@obsidion/front-core/headless"
 import { tipsOf } from "../../savings/moveFee"
@@ -22,7 +22,7 @@ export interface SheetQuote {
 
 /** `assetDecimals`: the vault's asset's, which the quote's vault side is in. */
 export function sheetQuote(
-  direction: SavingsDirection,
+  direction: MoveDirection,
   amount: bigint,
   quote: MoveQuote,
   assetDecimals: number,
@@ -51,7 +51,7 @@ export function vaultSwapSheetQuote(
 export interface MovePriceRequest {
   /** The line the burn leaves. */
   line: string
-  direction: SavingsDirection
+  direction: MoveDirection
   /** What the source burns: DAI moving in, shares moving out. */
   burn: bigint
   /** A move in pays its fee on top, so Savings receives the burn. */

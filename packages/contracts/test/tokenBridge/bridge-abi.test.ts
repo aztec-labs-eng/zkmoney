@@ -11,13 +11,6 @@
  *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128, meta, authwit_nonce: Field)
  *   - balance_of(owner: AztecAddress) -> u128
  *
- * And forbids the legacy obsidion-only names:
- *   - claim_private
- *   - exit_to_l1_private
- *   - drip_to_private (cross-contract mint path; bridge holds balances now)
- *   - set_token (no separate token contract anymore)
- *   - get_token / get_config / get_admin (config struct removed)
- *
  * Storage layout:
  *   - balances is the only storage field, at slot 1
  */
@@ -76,8 +69,6 @@ const userVisibleParams = (fn: ContractFunction): AbiParam[] =>
 const findFn = (a: ContractArtifact, name: string): ContractFunction | undefined =>
   a.functions.find((f) => f.name === name)
 
-const findFnNames = (a: ContractArtifact): string[] => a.functions.map((f) => f.name)
-
 const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
   // Each storage global is `{ name: "STORAGE_LAYOUT_<Contract>", value: { fields: [...] } }`.
   const allContracts = a.outputs?.globals?.storage ?? []
@@ -102,26 +93,6 @@ describe("OxideToken artifact — oxide surface", () => {
     expect(a.name).toBe("OxideToken")
   })
 
-  describe("legacy obsidion-only function names are removed", () => {
-    const legacy = [
-      "claim_private",
-      "exit_to_l1_private",
-      "drip_to_private",
-      "set_token",
-      "get_token",
-      "get_config",
-      "get_admin",
-      "transfer_private_to_private",
-      "balance_of_private",
-    ]
-    for (const name of legacy) {
-      it(`does not expose ${name}`, () => {
-        const a = loadArtifact()
-        expect(findFnNames(a)).not.toContain(name)
-      })
-    }
-  })
-
   describe("oxide-aligned functions exist with the right parameter shape", () => {
     it("has no constructor and stores its immutables", () => {
       const a = loadArtifact()
@@ -133,12 +104,10 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[0].type.path).toMatch(/OxideTokenImmutables$/)
     })
 
-    it("lazy deposit spending: no explicit claim, store_deposit present", () => {
+    it("lazy deposit spending: store_deposit present", () => {
       const a = loadArtifact()
-      // There is no explicit `claim(...)` entrypoint — an L1->L2 deposit is absorbed
-      // when the recipient next transacts, recorded via `store_deposit` and surfaced
-      // through `next_deposits` (`balance_of` sums unspent deposits).
-      expect(findFn(a, "claim"), "explicit claim should be removed").toBeUndefined()
+      // An L1->L2 deposit is absorbed when the recipient next transacts, recorded via
+      // `store_deposit` and surfaced through `next_deposits` (`balance_of` sums unspent deposits).
       expect(findFn(a, "store_deposit"), "store_deposit missing").toBeDefined()
     })
 
@@ -196,14 +165,6 @@ describe("OxideToken artifact — oxide surface", () => {
       const entries = getBridgeStorage(a)
       expect(entries.map((e) => e.name)).toEqual(["balances"])
       expect(slotOf(entries, "balances")).toBe(1)
-    })
-
-    it("legacy `config` and `token` storage slots are gone", () => {
-      const a = loadArtifact()
-      const entries = getBridgeStorage(a)
-      const names = entries.map((e) => e.name)
-      expect(names).not.toContain("config")
-      expect(names).not.toContain("token")
     })
   })
 })

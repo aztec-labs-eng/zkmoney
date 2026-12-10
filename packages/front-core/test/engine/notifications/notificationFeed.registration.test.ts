@@ -47,6 +47,7 @@ function liveAbout(processing?: SipaProcessingState, deposits: SipaDeposit[] = [
     moves: [],
     processing: new Map(processing ? [[SIPA, processing]] : []),
     registrations: [record],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
     account: "0xl2",

@@ -1,0 +1,37 @@
+/** The past-user offer page (/welcome-back/). `copy.ts` serves it to the page's `{{pastUsers.*}}`. */
+export default {
+  title: "Welcome back to zk.money",
+  home: "zk.money home",
+  back: "Back to zk.money",
+  backShort: "Back",
+  badge: "For past zk.money users",
+  welcome: "Welcome back.",
+  offer: {
+    title: "Start with $10.",
+    lede: "Verify the wallet you used with zk.money before, and we’ll send a $10 paylink to your new account.",
+    lastStep: "Claim your $10 welcome bonus",
+    footnote: "Thanks for coming back. Verify to claim your free tag and $10.",
+  },
+  claimed: {
+    title: "Choose your tag.",
+    lede: "All $10 paylinks have been claimed. Verify the wallet you used with zk.money before, and you can still choose your own tag.",
+    lastStep: "Choose your own tag",
+    footnote: "Thanks for coming back. Verify to claim a free tag.",
+  },
+  verifyStep: "Verify your old wallet",
+  createStep: "Create your account with a passkey",
+  notice:
+    "When you verify, we store your wallet address to stop bots claiming more than once. We delete it when the offer ends.",
+  left: "Paylinks left",
+  of: (total: string) => `of ${total}`,
+  claimedSoFar: (claimed: string) => `${claimed} claimed so far`,
+  allClaimed: (total: string) => `All ${total} claimed`,
+  updated: "Updated just now",
+  unavailable: "We can’t show the count right now. You can still verify your wallet.",
+  unavailableFootnote: "When none are left, you can still verify to choose your own tag.",
+  each: "Each paylink",
+  eachValue: "$10",
+  paidIn: "Paid in",
+  paidInValue: "DAI",
+  verify: "Verify wallet",
+} as const

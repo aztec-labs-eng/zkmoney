@@ -27,6 +27,7 @@ it("shares a seeded link as its short link, and one that does not decode as it i
   })}`
   const { links } = browserHost(currentSession(), testAnalytics(), testErrors().report)
   const shared = paylinkRowShareUrl(links, seeded, defaultConfig.network)
+  expect(shared.startsWith(`${ORIGIN}/link#`)).toBe(true)
   expect(decodeLinkFragment(shared.slice(shared.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Paylink,
     seed,

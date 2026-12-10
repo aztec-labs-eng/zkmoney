@@ -497,13 +497,7 @@ export function ActivationDraft(props: {
         </>
       }
     >
-      {verifying && (
-        <VerifyPastUserModal
-          claim={claimName}
-          onChoose={props.onChooseOwn}
-          onKeepRandom={props.onKeep}
-        />
-      )}
+      {verifying && <VerifyPastUserModal claim={claimName} onChoose={props.onChooseOwn} />}
     </ActivationSteps>
   )
 }
@@ -520,6 +514,7 @@ export function ActivationHome() {
   const terms = useRegistrationTerms(session, open?.record?.account, open?.record?.tag)
   const verified = useStore(session.pastUser.state, (s) => s.verified)
   const verifying = useStore(session.pastUser.state, (s) => s.open)
+  const named = useStore(session.identity, (view) => Boolean(view.value?.handle))
   const free = usePastUserCheck(session).state.step === "confirmed"
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -542,8 +537,13 @@ export function ActivationHome() {
   const renewing = useStore(flow.state, (s) => s.renewing)
   const depositTokens = useDepositTokensRead(session, "registration")
   const device = useStore(session.device)
+  // A registered account hosts the past-user check here, opened by a link to it: it earns the paylink.
+  if (!open)
+    return verifying && named ? (
+      <VerifyPastUserModal registered claim={claimName} onChoose={() => setOwn(true)} />
+    ) : null
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
-  if (!open || open.stage === undefined || open.stage === "failed") return null
+  if (open.stage === undefined || open.stage === "failed") return null
   const { record } = open
   const { route } = record
   const { root, backup, staleFor } = selectAccountPasskeys(

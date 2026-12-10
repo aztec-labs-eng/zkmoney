@@ -26,19 +26,15 @@ import {
   isIntentGeneration,
   readDepositSIPAImplementation,
   selfSipaNonce,
+  computeStealthRecipientHash,
+  deriveSharedSecret,
+  type SipaK1Point,
 } from "@obsidion/sdk"
 import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
 import { logger } from "../utils/logger"
 
-import {
-  computeAccountSIPAAddress,
-  computeIntentSIPAAddress,
-} from "../core/services/deposits/sipa/sipaAddress"
-import {
-  computeStealthRecipientHash,
-  deriveSharedSecret,
-  type SipaK1Point,
-} from "../core/services/deposits/sipa/stealth"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
@@ -144,13 +140,27 @@ export async function readResolverDeployments(deps: {
       ),
     ),
   ] as Address[]
+  if (registries.length === 0) return []
+  const sets = deps.sources.flatMap((source) =>
+    sipaGenerations(source.tuple).map((generation) => ({ source, generation })),
+  )
+  // Each set's deposit implementation is read beside the account's records rather than after them,
+  // which name the set. Only the set the resolver routes through is awaited, and only its failure
+  // counts.
+  const implementations = sets.map(({ generation }) =>
+    readDepositSIPAImplementation(deps.publicClient, generation).then(
+      (value) => ({ ok: true as const, value }),
+      (reason: unknown) => ({ ok: false as const, reason }),
+    ),
+  )
+  const resolutions = await Promise.all(
+    registries.map((registry) =>
+      readAccountResolution(deps.publicClient, registry, deps.recoveryAccount),
+    ),
+  )
   const out: ResolverDeployment[] = []
-  for (const registry of registries) {
-    const resolution = await readAccountResolution(
-      deps.publicClient,
-      registry,
-      deps.recoveryAccount,
-    )
+  for (const [i, registry] of registries.entries()) {
+    const resolution = resolutions[i]
     if (!resolution) continue
     if (
       !sameKey(resolution.publicKey, deps.stealthPublicKey) ||
@@ -160,11 +170,10 @@ export async function readResolverDeployments(deps: {
       continue
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
-    const found = deps.sources.flatMap((source) =>
-      sipaGenerations(source.tuple)
-        .filter((candidate) => candidate.forwardingTable?.toLowerCase() === table)
-        .map((generation) => ({ source, generation })),
-    )[0]
+    const index = sets.findIndex(
+      ({ generation }) => generation.forwardingTable?.toLowerCase() === table,
+    )
+    const found = sets[index]
     const source = found?.source
     const sipaFactory = found && sipaFactoryFor(found.generation, "deposit")
     const accountFactory = source?.tuple.accountFactory
@@ -173,12 +182,14 @@ export async function readResolverDeployments(deps: {
       continue
     }
     if (out.some((d) => d.forwardingTable.toLowerCase() === table)) continue
+    const implementation = await implementations[index]!
+    if (!implementation.ok) throw implementation.reason
     out.push({
       portal: source.tuple.portal as Address,
       sipaFactory: sipaFactory as Address,
       protocol: isIntentGeneration(found.generation) ? "account" : "factory",
       forwardingTable: found.generation.forwardingTable as Address,
-      implementation: await readDepositSIPAImplementation(deps.publicClient, found.generation),
+      implementation: implementation.value,
       rollupVersion: resolution.rollupVersion,
       resolverPublicKey: resolution.operator.resolverPublicKey,
       recoveryAccount: deps.recoveryAccount,
@@ -278,7 +289,7 @@ async function deriveCandidate(
           forwardingTable: EthAddress.fromString(deployment.forwardingTable),
           rollupVersion: deployment.rollupVersion,
         })
-      : computeAccountSIPAAddress(common)
+      : computeSIPAAddress(common)
   ).toString() as Address
   return {
     deployment,

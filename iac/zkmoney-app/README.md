@@ -25,7 +25,7 @@ Buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `ob
 
 A wrong `-var environment` for your credentials fails at once: a postcondition in `environment.tf` compares the caller's account with the tier's.
 
-CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected ([Delivery](../../docs/architecture/delivery.md)).
+CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected ([Delivery](../../internal-docs/architecture/delivery.md)).
 
 ## What it creates
 
@@ -36,7 +36,8 @@ CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app`
 | Data | RDS Postgres 16 `obsidion-<env>-db`; bastion for access; S3 `obsidion-deploy-state-<env>` for contract deploy resume state |
 | Edge | ALB; CloudFront for `account.`, `api.`, `wallet.`, `cdn.`, `addresses.`; WAFs; `*.<zone>` certificates; Route 53 records |
 | Wallet | S3 bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda ([hosting](../docs/web-wallet-hosting.md)) |
-| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money`; legacy preview publish role awaiting retirement (`web-wallet-preview-role.tf`) |
+| Dev and staging | Wallet PR preview distribution for `*.<zone>` |
+| Staging only | Prod-backed preview host for `*.preview.zk.money`; legacy preview publish role awaiting retirement (`web-wallet-preview-role.tf`) |
 | Prod only | Tag redirect for `*.zk.money` |
 | Keys | KMS domain-owner key for account-service (staging, prod) |
 | Monitoring | Alarms, dashboard `obsidion-<env>-operations`, SNS topics |
@@ -64,11 +65,13 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | Backend WAF log retention | 7 days | 7 days | 30 days |
 | Campaign NAT trusted for forwarded viewer IPs | no | yes | yes |
 | Domain-owner key | raw SSM key | KMS | KMS |
-| Wallet PR previews, prod-backed preview host | no | yes | no |
+| Wallet PR previews | yes | yes | no |
+| Prod-backed preview host | no | yes | no |
+| Wallet basic-auth key required (`web_wallet_basic_auth_required`) | no | yes | no |
 | Tag redirect `*.zk.money` | no | no | yes |
 | Alarm notifications | off | off | Slack, via `iac/accounts/prod` topics |
 
-Same on every tier: all services enabled, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
+Same on every tier: all services enabled, account-service test mode off.
 
 ## Operator variables
 

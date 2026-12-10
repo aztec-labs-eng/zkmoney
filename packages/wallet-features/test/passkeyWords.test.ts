@@ -276,6 +276,21 @@ const SHOWN: readonly Shown[] = [
     ),
   ],
   [
+    "passkey.providerUnsupported",
+    {
+      kind: "manager",
+      provider: "Microsoft Password Manager",
+      tail: "local",
+      managers: "gpm,1password",
+      advice: "microsoftPasswordManager",
+    },
+    join(
+      fmt(provider.else, { provider: "Microsoft Password Manager" }),
+      toManagers,
+      advice.cases.microsoftPasswordManager,
+    ),
+  ],
+  [
     "passkey.singleSalt",
     { tail: "local", managers: "gpm,1password" },
     join(singleSalt, toManagers),

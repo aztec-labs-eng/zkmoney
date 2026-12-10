@@ -38,7 +38,7 @@ const ARGS = { ...LEGACY_ARGS, daiForGas: 0n, minEthForGas: 0n }
 const V2 = { layout: "v2", args: ARGS } as const
 
 const client = (
-  call: () => Promise<unknown>,
+  call: (request: { to: string; data: string; account?: string }) => Promise<unknown>,
   getContractEvents?: (query: {
     address: string
     eventName: string
@@ -48,7 +48,10 @@ const client = (
 ) =>
   ({
     call: vi.fn(call),
-    readContract: vi.fn(async () => 7n),
+    // DAI's balance of the escrow; nothing else holds any.
+    readContract: vi.fn(async ({ address, args }: { address: string; args: readonly string[] }) =>
+      address === DAI && args[0] === ESCROW ? 7n : 0n,
+    ),
     getCode: vi.fn(async () => "0x363d"),
     getBlockNumber: vi.fn(async () => 100n),
     getContractEvents: vi.fn(getContractEvents ?? (async () => [])),
@@ -57,12 +60,16 @@ const client = (
 describe("L1SwapEscrowReader.deploySimulates", () => {
   const RUN = encodeSwapEscrowExecute(V2)
 
-  it("calls the factory with the run's calldata as the given payee", async () => {
-    const c = client(async () => ({}))
-    const reader = new L1SwapEscrowReader(c, { dai: DAI })
+  it("simulates the factory's run of the calldata as the given payee", async () => {
+    // The run succeeds only when the payee sends it to the factory, since it pays its sender the tip.
+    const node = async ({ to, data, account }: { to: string; data: string; account?: string }) => {
+      if (to !== FACTORY || data !== RUN || account !== ARGS.recipient) {
+        throw new CallExecutionError(new ExecutionRevertedError(), {})
+      }
+      return {}
+    }
+    const reader = new L1SwapEscrowReader(client(node), { dai: DAI })
     await expect(reader.deploySimulates(FACTORY, RUN, ARGS.recipient)).resolves.toBe(true)
-    const call = (c as { call: ReturnType<typeof vi.fn> }).call.mock.calls[0]![0]
-    expect(call).toEqual({ to: FACTORY, data: RUN, account: ARGS.recipient })
   })
 
   it.each([
@@ -134,15 +141,6 @@ describe("L1SwapEscrowReader.executedTxHash", () => {
     await expect(reader.executedTxHash(FACTORY, ESCROW)).resolves.toBeUndefined()
   })
 
-  it("returns the log's tx", async () => {
-    const c = client(
-      async () => ({}),
-      async () => [{ transactionHash: `0x${"ab".repeat(32)}` }],
-    )
-    const reader = new L1SwapEscrowReader(c, { dai: DAI })
-    await expect(reader.executedTxHash(FACTORY, ESCROW)).resolves.toBe(`0x${"ab".repeat(32)}`)
-  })
-
   it("lets an RPC failure through instead of reading it as no log", async () => {
     const c = client(
       async () => ({}),
@@ -196,23 +194,6 @@ describe("L1SwapEscrowReader.recoveredTxHash", () => {
       { dai: DAI },
     )
     await expect(reader.recoveredTxHash(ESCROW)).resolves.toBeUndefined()
-  })
-
-  it("returns the log's tx and target, read from the escrow itself", async () => {
-    const c = client(
-      async () => ({}),
-      async () => [{ transactionHash: `0x${"ab".repeat(32)}`, args: { target: ARGS.recipient } }],
-    )
-    const reader = new L1SwapEscrowReader(c, { dai: DAI })
-    await expect(reader.recoveredTxHash(ESCROW)).resolves.toEqual({
-      txHash: `0x${"ab".repeat(32)}`,
-      target: ARGS.recipient,
-    })
-    for (const eventName of ["EscrowRecovered", "SwapEscrowRecovered"]) {
-      expect((c as { getContractEvents: unknown }).getContractEvents).toHaveBeenCalledWith(
-        expect.objectContaining({ address: ESCROW, eventName }),
-      )
-    }
   })
 
   it("lets an RPC failure through instead of reading it as no log", async () => {

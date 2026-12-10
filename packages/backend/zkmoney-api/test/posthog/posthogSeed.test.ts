@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
-  PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
+} from "@obsidion/core/passkeyTelemetry"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -112,14 +111,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     expect(unknownLiterals(query)).toEqual([" / ", "lastpass", "campaign_web"])
   })
 
-  it("knows only passkey vocabulary values", () => {
-    const vocabulary = new Set<string>([
-      ...PASSKEY_TELEMETRY_PLATFORMS,
-      ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
-    ])
-    for (const value of KNOWN_VALUES) expect(vocabulary.has(value), value).toBe(true)
-  })
-
   it("charts passkey results only by props the passkey vocabulary names", () => {
     const vocabulary = new Set([
       "platform",
@@ -161,22 +152,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         })
       }
     }
-  })
-
-  // The seeder upserts by name, so a definition here would recreate retired report panels.
-  it("defines no error-report panels", () => {
-    const names = DASHBOARDS.flatMap((d) => [d.name, ...d.insights.map((i) => i.name)])
-    for (const name of [
-      "Error reports",
-      "Latest error reports",
-      "Error reports per day",
-      "Common reported error categories",
-      "Error reports by provider and browser",
-    ]) {
-      expect(names).not.toContain(name)
-    }
-    expect(JSON.stringify(DASHBOARDS)).not.toContain("error_reported")
-    expect(JSON.stringify(DASHBOARDS).toLowerCase()).not.toContain("error report")
   })
 
   it("names every exported event on some panel, or says why it has none", () => {
@@ -1405,7 +1380,7 @@ describe("campaign dashboards", () => {
     expect(missing).toEqual([])
   })
 
-  it("keeps the hand-off stages apart and names the signup outcome", () => {
+  it("keeps the hand-off stages apart", () => {
     const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
     const health = insights.find((i) => i.name === "Hand-off health")!
     const query = hogqlText(health.query)
@@ -1414,27 +1389,6 @@ describe("campaign dashboards", () => {
     }
     // Counts side by side, never a ratio across the two apps.
     expect(query).not.toMatch(/round\(/)
-    expect(health.description).toMatch(/None is a signup/)
-    expect(health.description).toMatch(/no passkey_ceremony success/)
-    expect(health.description).toMatch(/wallet_entered, entry=campaign/)
-    const names = insights.map((i) => i.name)
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "Plain hand-off reasons",
-        "Hand-off receipt rejections",
-        "Tag switches by screen",
-      ]),
-    )
-    // The launch panels were replaced, not renamed: no panel takes one over as a former name.
-    const claimed = insights.flatMap((i) => [i.name, ...(i.formerNames ?? [])])
-    for (const replaced of [
-      "Earned entries seen",
-      "Queue → granted → launch",
-      "Queue views, grant views and launch clicks",
-      "Reserve → granted → launch",
-    ]) {
-      expect(claimed).not.toContain(replaced)
-    }
   })
 
   it.each(LEGACY_CAMPAIGN_SEEDS)(

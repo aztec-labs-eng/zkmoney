@@ -361,6 +361,7 @@ function sendFile(request, response, filePath, contentSecurityPolicy) {
 
 function createLocalHttpsServer({
   hostname,
+  passkeyHostname,
   webRoot,
   certPem,
   keyPem,
@@ -403,6 +404,15 @@ function createLocalHttpsServer({
     if (!request.url) {
       response.writeHead(400)
       response.end("Bad request")
+      return
+    }
+    if (passkeyHostname && hostMatches(request, passkeyHostname)) {
+      if (request.method === "GET" && request.url === "/.well-known/webauthn") {
+        sendJson(response, 200, { origins: [`https://${hostname}`] })
+      } else {
+        response.writeHead(404)
+        response.end("Not found")
+      }
       return
     }
     if (!hostMatches(request, hostname)) {

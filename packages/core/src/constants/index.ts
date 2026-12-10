@@ -273,7 +273,7 @@ export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
 /**
  * Label the account's Aztec secret key is derived from the master secret under. The suffix counts
- * rotations of this derivation, not releases (see docs/account/README.md, "Key and address
+ * rotations of this derivation, not releases (see internal-docs/account/README.md, "Key and address
  * derivation"); a different label silently derives a different account for the same passkey.
  */
 export const ACCOUNT_SECRET_KEY_LABEL = "obsidion.wallet.account.secret.v1"
@@ -516,7 +516,7 @@ export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 /**
  * Blocks behind the Ethereum tip at which the backup add reads a block as settled: the sweep, the
  * install, a funding's release and a recovery count once this deep. One block, because the add
- * re-checks the sweep after the re-root instead of waiting; docs/account/l1-settled-depth.md.
+ * re-checks the sweep after the re-root instead of waiting; internal-docs/account/l1-settled-depth.md.
  */
 export const L1_SETTLED_DEPTH = 1n
 

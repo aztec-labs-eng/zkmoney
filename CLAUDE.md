@@ -1,8 +1,8 @@
 # zk.money Wallet
 
-The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. `@aztec-labs/*` is pinned to `6.0.0`, the vendored Oxide pin. The [docs index](./docs/README.md) lists the system docs.
+The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. `@aztec-labs/*` is pinned to `6.0.0`, the vendored Oxide pin. The [internal docs index](./internal-docs/README.md) lists the system docs.
 
-The wallet trusts what [trust assumptions](./docs/conventions/trust-assumptions.md) lists. A bug or security report that needs one of them to fail is out of scope: cite its ID when you triage it.
+The wallet trusts what [trust assumptions](./internal-docs/conventions/trust-assumptions.md) lists. A bug or security report that needs one of them to fail is out of scope: cite its ID when you triage it.
 
 ## Workflow
 
@@ -13,11 +13,11 @@ Implement a change however you like. CI and a hook check what leaves your machin
 - **PR.** A draft on `main` or in the `gh stack` of its siblings' PRs, with a human assignee and at most 800 changed lines unless labeled `large-pr`. The title is `type(scope): subject (ZKM-n)`. The body has Motivation, Approach and Changes, a diagram, and at most 400 words. `create-pr` opens it with the `ci-draft` label, which the engineer's request covers.
 - **Greptile.** A PR merges at Greptile 5/5 with no open thread. `finish-pr` takes it there.
 
-Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md).
+Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./internal-docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./internal-docs/proposals/web-wallet-refactor-preamble.md).
 
 ## Don't copy oxide/aztec logic to work around a boundary
 
-Never copy, port, inline or patch `@oxide/*` or `@aztec/*` logic to get around an API, artifact, runtime or build boundary. Add a seam upstream, land it, repin, and use it through its public subpath. An exception needs an upstream fix to be impractical, and all of: a rationale in `docs/`, an upstream issue or PR where one applies, a parity or drift test, and a named owner and removal condition.
+Never copy, port, inline or patch `@oxide/*` or `@aztec/*` logic to get around an API, artifact, runtime or build boundary. Add a seam upstream, land it, repin, and use it through its public subpath. An exception needs an upstream fix to be impractical, and all of: a rationale in `internal-docs/`, an upstream issue or PR where one applies, a parity or drift test, and a named owner and removal condition.
 
 ## Bootstrap a worktree
 
@@ -28,12 +28,12 @@ A new checkout has no `vendor/oxide` submodule, no `node_modules` and no contrac
 - While you iterate, run only the test files you touch, such as `pnpm exec vitest run test/a.test.ts`. `packages/core` uses `node --test`. SDK sandbox tests run through `pnpm test:sandbox <path>`.
 - Run the package's full `pnpm test` once, at the end. Write its output to a log and grep the log for `FAIL|Test Files|Tests `.
 - If a failure may predate your change, rerun only that file without your change.
-- A CI test that fails and then passes with no change is a flake. Add a `.test_patterns.yml` retry entry, as [flaky tests](./docs/conventions/test-all.md#flaky-tests) describes. The PR that fixes the flake removes the entry.
+- A CI test that fails and then passes with no change is a flake. Add a `.test_patterns.yml` retry entry, as [flaky tests](./internal-docs/conventions/test-all.md#flaky-tests) describes. The PR that fixes the flake removes the entry.
 - The [write-tests](.claude/skills/write-tests/SKILL.md) skill says what a test asserts and where it lives.
 
 ## Package graph
 
-[The root pnpm manifests](./docs/conventions/package-graph.md) own the package graph. A package is listed in `pnpm-workspace.yaml` under a unique name and declares every workspace dependency, build-only and test-only ones included. Its `build`, `test` and `typecheck` stay package-local. Its `test` is sandbox-free and collects tests by a directory or filename convention, never an allowlist. Sandbox, network and credential-backed tests run in their own suite. A package that uses compiled `@oxide/*` output depends on `@obsidion/oxide-build`. Run `pnpm graph:check` after a change.
+[The root pnpm manifests](./internal-docs/conventions/package-graph.md) own the package graph. A package is listed in `pnpm-workspace.yaml` under a unique name and declares every workspace dependency, build-only and test-only ones included. Its `build`, `test` and `typecheck` stay package-local. Its `test` is sandbox-free and collects tests by a directory or filename convention, never an allowlist. Sandbox, network and credential-backed tests run in their own suite. A package that uses compiled `@oxide/*` output depends on `@obsidion/oxide-build`. Run `pnpm graph:check` after a change.
 
 ## Package layering
 
@@ -48,6 +48,7 @@ Noir, contract codegen or the artifact loader          → contracts
 calls contract.methods.X() or models on-chain types    → sdk
 Store, Service, Query, Coordinator, Runtime, HTTP client → front-core
 opens the PXE store or wallet database over OPFS       → front-core/opfs
+browser Noir prover                                    → front-core/noir
 Selector, screen flow, Task, copy, formatting, use*.ts → wallet-features
 browser-only adapters or wallet UI                     → web-wallet
 deploys or funds L2 contracts as an operator           → tooling/l2-contracts-deployer
@@ -73,7 +74,7 @@ All under `packages/`:
 - `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
 - `cli/xmtp-bot`: a development counterparty over XMTP.
 - `web-wallet-desktop`: the Electron launcher, outside the pnpm workspace.
-- `auth-web`, `desktop-download-web`, `marketing-web`: static sites.
+- `auth-web`, `docs` (docs.zk.money and download.zk.money), `marketing-web`: static sites.
 
 ## Commands
 

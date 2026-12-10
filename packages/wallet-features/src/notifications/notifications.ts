@@ -3,6 +3,7 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   NOTIFICATION_WINDOW_MS,
+  approvedContactTags,
   timeKey,
   derived,
   liveStore,
@@ -12,6 +13,7 @@ import {
 import type {
   After,
   BugReport,
+  ContactDirectory,
   FeedBase,
   Milestones,
   NotificationEvent,
@@ -25,6 +27,7 @@ import type {
   ReadonlyStore,
   PendingRegistrationRecord,
   RecordSet,
+  Requests,
   Sourced,
   Transfers,
   WalletIdentity,
@@ -103,7 +106,10 @@ export function bellRows(
   })
 }
 
-/** The records the bell's entries are read from: `rows` are the activity rows and links read. */
+/**
+ * The records the bell's entries are read from: `rows` are the activity rows and links read,
+ * `requests` hold the split shares the account was tagged in, and `contacts` say whose it lists.
+ */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<BellRows>,
@@ -113,6 +119,8 @@ export function notificationSources(
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
   previousMove: ReadonlyStore<PreviousMove | undefined | "unread">,
+  requests: Pick<Requests, "view" | "loaded">,
+  contacts: ReadonlyStore<ContactDirectory>,
   bugReports: ReadonlyStore<RecordSet<BugReport>>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
@@ -126,6 +134,9 @@ export function notificationSources(
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
       previousMove,
+      requests.view,
+      requests.loaded,
+      contacts,
       bugReports,
     ] as const,
     (
@@ -138,6 +149,9 @@ export function notificationSources(
       started,
       previousAccount,
       previousMove,
+      requestRecords,
+      requestsLoaded,
+      directory,
       bugReports,
     ) => ({
       rows: rows.records,
@@ -153,6 +167,12 @@ export function notificationSources(
       processing: feed.processing,
       // Newest first: the bell speaks for the account's latest registration.
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
+      requests: requestRecords,
+      // As in Activity: without a current read of the contacts, a requester can be classed wrongly.
+      contactTags:
+        directory.hydrated && !directory.failed
+          ? approvedContactTags(directory.contacts)
+          : new Set<string>(),
       account: identity.value?.address,
       previousAccount,
       bugReports: bugReports.records,
@@ -176,6 +196,8 @@ export function notificationSources(
         previousMove !== "unread" &&
         registrations.loaded &&
         !registrations.failed &&
+        requestsLoaded &&
+        (directory.hydrated || directory.failed) &&
         bugReports.loaded &&
         !bugReports.failed &&
         identity.loaded &&

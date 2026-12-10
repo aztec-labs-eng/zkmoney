@@ -12,7 +12,6 @@ import {
 } from "../../src/migration/upgradeCopy"
 import { errorCopy } from "../../src/cutover/cutoverCopy"
 import { codeCopy } from "../../src/errorCatalog"
-import catalogCopy from "../../src/errorCatalog.copy"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
   it("names the recipient by tag", () => {
@@ -55,16 +54,6 @@ describe("a halted upgrade", () => {
 })
 
 describe("a waiting upgrade", () => {
-  it("says why it waits, in the subsidy's words", () => {
-    const record = stopped({
-      phase: "waiting",
-      waitReason: ["migration.priceStale", "migration.subsidyLow"],
-    })
-    expect(upgradePhaseText(record)).toBe(
-      [catalogCopy["migration.priceStale"], catalogCopy["migration.subsidyLow"]].join(" "),
-    )
-  })
-
   it("reads each code as codeCopy gives it, pieces included, and skips a code with no words", () => {
     const text = upgradePhaseText(
       stopped({

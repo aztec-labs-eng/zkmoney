@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CardSource } from "../../src/xcard/cardSource"
-import { donateUrl, formatDollars, MAX_DOLLARS } from "../../src/xcard/donateAmount"
+import { MAX_DOLLARS } from "../../src/xcard/donateAmount"
 import { mountDonateCard, REFRESH_MS } from "../../src/xcard/donateCard"
 
 const WALLET = "https://wallet-pr-7.preview.zk.money"
@@ -12,6 +12,9 @@ const LINK = {
   terms: TERMS,
 } as const
 const usd = (dollars: number) => BigInt(dollars) * 1_000_000n
+/** The wallet's donate page for LINK on `dollars`. */
+const donatePage = (dollars: number) =>
+  `${WALLET}/d?to=${LINK.recipient}&title=SEAL&terms=https%3A%2F%2Finitiatives.thedao.fund%2Finitiative%2Fseal&amount=${dollars}`
 
 const settle = () => new Promise((done) => setTimeout(done))
 
@@ -82,10 +85,10 @@ describe("the donation card", () => {
     })
     await settle()
     const count = card.text(".count")
-    expect(card.amount()).toBe(formatDollars(12_480))
+    expect(card.amount()).toBe("$12,480")
     for (let i = 0; i < 5; i++) {
       await card.tick()
-      expect(card.amount()).toBe(formatDollars(12_480))
+      expect(card.amount()).toBe("$12,480")
       expect(card.text(".count")).toBe(count)
     }
     expect(card.root.querySelector(".chip")).toBeNull()
@@ -94,10 +97,10 @@ describe("the donation card", () => {
   it("donates the preset or the link's amount on the configured wallet, and nothing over the limit", async () => {
     const preset = mount()
     await settle()
-    expect(preset.donate()?.href).toBe(donateUrl(WALLET, LINK, 50))
+    expect(preset.donate()?.href).toBe(donatePage(50))
     const card = mount({ amount: 75 })
     await settle()
-    expect(card.donate()?.href).toBe(donateUrl(WALLET, LINK, 75))
+    expect(card.donate()?.href).toBe(donatePage(75))
     const input = card.root.querySelector<HTMLInputElement>(".other-input")!
     input.value = String(MAX_DOLLARS + 1)
     input.dispatchEvent(new Event("input"))
@@ -105,14 +108,14 @@ describe("the donation card", () => {
     input.value = String(MAX_DOLLARS)
     input.dispatchEvent(new Event("input"))
     card.donate()?.click()
-    expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, LINK, MAX_DOLLARS))
+    expect(card.openTab).toHaveBeenCalledWith(donatePage(MAX_DOLLARS))
   })
 
   it("in an app's own browser, Donate opens the wallet in place and stays on the card's page", async () => {
     const card = mount({ inAppBrowser: true })
     await settle()
     const donate = card.donate()!
-    expect(donate.href).toBe(donateUrl(WALLET, LINK, 50))
+    expect(donate.href).toBe(donatePage(50))
     expect(donate.target).toBe("_self")
     donate.addEventListener("click", (event) => event.preventDefault())
     donate.click()
@@ -127,13 +130,11 @@ describe("the donation card", () => {
     expect(preset.donate()).toBeNull()
     preset.root.querySelector<HTMLButtonElement>(".pill:not(.selected)")!.click()
     await settle()
-    expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 10))
+    expect(copyText).toHaveBeenCalledWith(donatePage(10))
     expect(preset.openTab).not.toHaveBeenCalled()
     copyText.mockResolvedValue(false)
     preset.root.querySelectorAll<HTMLButtonElement>(".pill")[2]!.click()
     await settle()
-    expect(preset.root.querySelector<HTMLInputElement>(".copy-field")?.value).toBe(
-      donateUrl(WALLET, LINK, 100),
-    )
+    expect(preset.root.querySelector<HTMLInputElement>(".copy-field")?.value).toBe(donatePage(100))
   })
 })

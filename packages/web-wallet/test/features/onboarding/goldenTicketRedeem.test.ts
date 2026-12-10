@@ -11,12 +11,12 @@ import {
   deriveBootstrapKey,
   WalletError,
 } from "@obsidion/front-core"
-import { GoldenTicketWitnessError } from "@obsidion/sdk"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
   settled: vi.fn(),
+  unspent: vi.fn(),
   redeem: vi.fn(),
   prove: vi.fn(async (_inputs: Record<string, unknown>) => ({
     proof: new Uint8Array([1, 2]),
@@ -31,6 +31,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   prepareGoldenTicketWitness: h.prepare,
   assertGoldenTicketNoteSettled: h.settled,
+  assertGoldenTicketLinkUnspent: h.unspent,
   decodePaylinkInline: () => h.params,
 }))
 
@@ -95,10 +96,12 @@ describe("redeemGoldenTicketForLink", () => {
     }
     h.prepare.mockReset()
     h.settled.mockReset()
+    h.unspent.mockReset()
     h.redeem.mockReset()
     h.prove.mockClear()
     h.prepare.mockImplementation(async () => preparedAt(5))
     h.settled.mockResolvedValue(undefined)
+    h.unspent.mockResolvedValue(undefined)
   })
 
   it("reads no offer as unavailable before any proof", async () => {
@@ -202,9 +205,7 @@ describe("redeemGoldenTicketForLink", () => {
     it("spends no ticket on a prepared note the link spent since, and reads it again on the retry", async () => {
       const wallet = walletAt({ block: 5 })
       prewarmGoldenTicket(prepared, { wallet, contractService: {} as never }, "frag")
-      const spent = new GoldenTicketWitnessError(
-        "The link's note is no longer in this wallet's view.",
-      )
+      const spent = new WalletError("registration.ticketLinkSpent", "escrow spent in block 6")
       h.settled.mockRejectedValueOnce(spent)
       await expect(redeem(wallet)).rejects.toBe(spent)
       expect(h.settled).toHaveBeenCalledWith(
@@ -214,10 +215,23 @@ describe("redeemGoldenTicketForLink", () => {
       )
       expect(h.redeem).not.toHaveBeenCalled()
 
-      // The retry reads the note afresh, which finds it gone.
+      // The retry reads the note afresh, which finds the link spent.
       h.prepare.mockRejectedValue(spent)
       await expect(redeem(wallet)).rejects.toBe(spent)
       expect(h.settled).toHaveBeenCalledOnce()
+      expect(h.redeem).not.toHaveBeenCalled()
+    })
+
+    it("spends no ticket on a link spent while its proof ran", async () => {
+      let proved = false
+      h.prove.mockImplementationOnce(async () => {
+        proved = true
+        return { proof: new Uint8Array([1, 2]), publicInputs: [] }
+      })
+      h.unspent.mockImplementation(async () => {
+        if (proved) throw new WalletError("registration.ticketLinkSpent", "escrow spent in block 6")
+      })
+      await expect(redeem()).rejects.toMatchObject({ code: "registration.ticketLinkSpent" })
       expect(h.redeem).not.toHaveBeenCalled()
     })
 
