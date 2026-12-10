@@ -23,11 +23,18 @@ import {
   updateRegistrationTerms,
   updateTicketSignup,
 } from "@obsidion/front-core/headless"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import type { SpeedDecision } from "../../paylink/registrationSpeed"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { readRegistrationStage } from "../registration/registrationStage"
 import { linkIdentity } from "./linkIdentity"
+
+/** A typed name's own schedule, base units: what a link with no ticket pays for it. */
+export const NAME_SCHEDULE = {
+  fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
+  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
+}
 
 /** What the continuation reads in the session it runs in: its page's clock, and this tab's stash. */
 type TicketReads = Pick<Session, "registrations" | "sipaDeposits" | "withdrawals"> & {

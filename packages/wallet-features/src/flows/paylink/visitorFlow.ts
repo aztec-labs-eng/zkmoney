@@ -4,7 +4,7 @@
  * waits for the link page's status reads. Once the reads answer, it goes back into a ticket signup
  * this tab began, or into the signup a link sent the visitor here for.
  */
-import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   UNREAD,
   chainSeconds,
@@ -30,16 +30,10 @@ import { visitorChoice } from "../../paylink/visitorChoice"
 import type { PaymentLink } from "../../paylink/types"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
-import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import { NAME_SCHEDULE, ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
 import { ticketKnownSpent } from "./ticketSpent"
 import { linkBaseUnits } from "./ticketThresholdUnits"
 import { visitorTransition, type VisitorEvent, type VisitorState } from "./visitorTransition"
-
-/** A typed name's own schedule, base units: what a link with no ticket pays for it. */
-const NAME_SCHEDULE = {
-  fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
-  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
-}
 
 /** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
