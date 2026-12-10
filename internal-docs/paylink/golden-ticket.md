@@ -146,7 +146,11 @@ witness under the chosen block throws `GoldenTicketWitnessError` (`retryable`), 
 redeemed. The `@aztec-labs/*` repin owner keeps the read building at every bump; the escrow owner
 replaces it with an escrow utility returning the note, randomness, nonce and unique hash at the next
 paylink escrow redeploy, since a new utility changes the class id and therefore every escrow address
-and the circuit's class-id inputs.
+and the circuit's class-id inputs. The escrow never nullifies its note, so the PXE still lists it
+after a claim or refund. The witness read, the prepared note's re-check
+(`assertGoldenTicketNoteSettled`) and a last read after the proof (`assertGoldenTicketLinkUnspent`)
+each look up the escrow's spend marker in the nullifier tree, and throw `GoldenTicketLinkSpentError`
+(not retryable) once it is there.
 
 ### 4.4 Account-service
 

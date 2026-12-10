@@ -20,11 +20,15 @@ import {
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
+  assertGoldenTicketLinkUnspent,
+  assertGoldenTicketNoteSettled,
   buildGoldenTicketWitness,
+  GoldenTicketLinkSpentError,
   GoldenTicketWitnessError,
   goldenTicketNullifier,
   goldenTicketPublicInputVector,
   PAYLINK_NOTE_STORAGE_SLOT,
+  prepareGoldenTicketWitness,
 } from "../../src/services/paylink/goldenTicket.js"
 import {
   decodePaylinkInline,
@@ -116,6 +120,34 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
     return instance.address
   }
 
+  /** A funded direct link from the sender; `refundable` opens a day-long refund window. */
+  const createLink = async (refundable: boolean) => {
+    const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
+    const created = await paylinkService.createPaylinkContract(
+      {
+        amount: AMOUNT,
+        hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
+        token: sandbox.tokenContract.address,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: until,
+          refundableUntil: refundable ? until : 0n,
+        },
+        paylinkKeys: await derivePaylinkKeys({
+          secretKey: Fr.random(),
+          fallbackSecret: Fr.random(),
+        }),
+      },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      {
+        resolveSpendMetadata: sandbox.resolveSpendMetadata,
+        resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
+      },
+    )
+    await waitForPaylinkDepositMined(sandbox.node, created)
+    return decodePaylinkInline(encodePaylinkInline(created))
+  }
+
   beforeAll(async () => {
     circuit = JSON.parse(readFileSync(CIRCUIT_PATH, "utf-8")) as CompiledCircuit
     sandbox = await setupOxideTokenSandbox({
@@ -134,29 +166,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
     )
 
     blockBeforeDeposit = Number(await sandbox.node.getBlockNumber())
-    const created = await paylinkService.createPaylinkContract(
-      {
-        amount: AMOUNT,
-        hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
-        token: sandbox.tokenContract.address,
-        window: {
-          fromClaimable: 0n,
-          untilClaimable: BigInt((await getChainTimestamp(sandbox.node)) + 86400),
-          refundableUntil: 0n,
-        },
-        paylinkKeys: await derivePaylinkKeys({
-          secretKey: Fr.random(),
-          fallbackSecret: Fr.random(),
-        }),
-      },
-      DEFAULT_CONTRACTS.paylinkDirect,
-      {
-        resolveSpendMetadata: sandbox.resolveSpendMetadata,
-        resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
-      },
-    )
-    await waitForPaylinkDepositMined(sandbox.node, created)
-    params = decodePaylinkInline(encodePaylinkInline(created))
+    params = await createLink(false)
     holder = await openHolder()
   }, TIMEOUT * 2)
 
@@ -282,5 +292,38 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       }
     },
     TIMEOUT * 2,
+  )
+
+  // The escrow never nullifies its note, so the holder's PXE still lists it after a spend.
+  it.each(["refund", "claim"] as const)(
+    "refuses a link a %s spent after the witness was read, from every guard",
+    async (spend) => {
+      const link = await createLink(true)
+      const deps = { wallet: holder, contractService: sandbox.contractService }
+      const prepared = await prepareGoldenTicketWitness(deps, link)
+      await assertGoldenTicketNoteSettled(deps, link, prepared)
+
+      const { txPromise } =
+        spend === "refund"
+          ? await paylinkService.refundPaylink(link)
+          : await paylinkService.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, link, {})
+      const spentAt = Number((await txPromise).receipt.blockNumber)
+      expect(await paylinkService.paylinkClaimBlock(link)).toBe(spentAt)
+
+      const refusal = (read: Promise<unknown>) =>
+        read.then(
+          () => undefined,
+          (e: unknown) => e,
+        )
+      for (const failure of [
+        await refusal(assertGoldenTicketNoteSettled(deps, link, prepared)),
+        await refusal(prepareGoldenTicketWitness(deps, link)),
+        await refusal(assertGoldenTicketLinkUnspent(deps, link)),
+      ]) {
+        expect(failure).toBeInstanceOf(GoldenTicketLinkSpentError)
+        expect(failure).toMatchObject({ spentAt })
+      }
+    },
+    TIMEOUT * 3,
   )
 })
