@@ -29,6 +29,7 @@ import {
   TokenService,
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
+  isPaylinkKeyAccount,
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -154,6 +155,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+  /** The accounts the PXE holds. A paylink the page read leaves its escrow's keys there, and is none. */
+  const heldAccounts = async () =>
+    (await wallet.pxe.getRegisteredAccounts())
+      .filter(({ address }) => !isPaylinkKeyAccount(wallet, address))
+      .map(({ address }) => address.toString())
 
   /**
    * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
@@ -461,9 +467,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
-        other.address.toString(),
-      )
+      const held = await heldAccounts()
       const found = await signIn(await signInChain(tuple, held), assertion)
       return {
         stale: await holdsOtherAccount(held, found, deriveAddress),
@@ -482,10 +486,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
       const passkeys = [pubkeyHex]
       const address = await deriveAddress(msk, passkeys)
-      const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: await holdsOtherAccount(
-          held.map((other) => other.address.toString()),
+          await heldAccounts(),
           { msk, address, passkeys },
           deriveAddress,
         ),
@@ -501,11 +504,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const derived = await deriveAddress(msk, kept.passkeys)
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
-      const held = await wallet.pxe.getRegisteredAccounts()
       const { pubkeyHex, passkeys, tag, credentialId, backup } = kept
       return {
         stale: await holdsOtherAccount(
-          held.map((other) => other.address.toString()),
+          await heldAccounts(),
           { msk, address: derived, passkeys },
           deriveAddress,
         ),
