@@ -1,4 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import { useEffect } from "react"
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
 import { Announced, space, Text, TextButton } from "@obsidion/mobile-ds"
 import { debugText, failureWords } from "../../logic/failure/failure"
@@ -57,17 +58,22 @@ export function DebugTrace({
   engine: Pick<EngineClient, "request">
 }) {
   const { copied, copyText } = useCopy()
-  if (!__DEV__) return null
   const text = debugText(failure)
-  const copyTrace = async () => {
+  const traced = async () => {
     const reply = failure.report
       ? await engine.request("failureTrace", { failure: failure.report })
       : undefined
-    void copyText("trace", reply?.ok ? `${text}\n\n${reply.value}` : text)
+    return reply?.ok ? `${text}\n\n${reply.value}` : text
   }
+  // Metro's terminal and the log box get the trace as the failure shows.
+  useEffect(() => {
+    if (__DEV__) void traced().then((trace) => console.warn(`[failure] ${trace}`))
+  }, [failure.report, text])
+  if (!__DEV__) return null
+  const copyTrace = async () => void copyText("trace", await traced())
   return (
     <View style={styles.trace}>
-      <Text variant="caption" tone="muted">
+      <Text variant="caption" tone="muted" selectable>
         {text}
       </Text>
       <TextButton
