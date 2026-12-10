@@ -1,14 +1,24 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkAmount, LinkSplit } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
-import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import {
+  Button,
+  DetailRows,
+  Notice,
+  NoteLine,
+  useHaptic,
+  type DetailItem,
+} from "@obsidion/mobile-ds"
 import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
 import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { Debug } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
 import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
 
@@ -23,6 +33,7 @@ export function ClaimSheet({
   signingIn,
   onLogIn,
   onSignUp,
+  review,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -57,6 +68,7 @@ export function ClaimSheet({
     return () => clearInterval(timer)
   }, [waiting])
   const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
+  const reviewing = review?.id === link.id && !closedStep(step) ? review : undefined
 
   const claim = async () => {
     const { id } = link
@@ -77,9 +89,12 @@ export function ClaimSheet({
       note={view?.memo}
       onClose={onClose}
     >
+      {reviewing && <SignUpSteps step={3} />}
+      {reviewing?.split && <DetailRows rows={splitRows(reviewing.split)} />}
       <Body
         step={step}
         amount={amount}
+        tag={reviewing?.tag}
         remembered={remembered}
         now={now}
         signingIn={signingIn}
@@ -95,9 +110,24 @@ export function ClaimSheet({
   )
 }
 
+/** A step that leaves nothing to claim: the review's split no longer applies. */
+const closedStep = (step: ClaimStep) =>
+  step.kind === "taken" || step.kind === "gone" || step.kind === "refused"
+
+/** Step three's rows, as the web's review shows them: the @tag's price, the network fee, the balance. */
+function splitRows({ tag, network, balance }: LinkSplit): DetailItem[] {
+  const dollars = (a: LinkAmount) => exactDollars(a.atomic, a.decimals)
+  return [
+    [copy.review.tag, BigInt(tag.atomic) === 0n ? copy.review.free : signed(dollars(tag), "out")],
+    [copy.review.network, signed(dollars(network), "out")],
+    [copy.review.balance, dollars(balance)],
+  ]
+}
+
 function Body({
   step,
   amount,
+  tag,
   remembered,
   now,
   signingIn,
@@ -111,6 +141,8 @@ function Body({
 }: {
   step: ClaimStep
   amount: string | undefined
+  /** The @tag of the account a sign-up from this paylink opened: Claim names it. */
+  tag: string | undefined
   remembered: string | undefined
   now: number
   signingIn: boolean
@@ -119,11 +151,16 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
-  onSignUp: ((offer: LinkSignUpOffer) => void) | undefined
+  onSignUp: ((offer: LinkSignUpOffer, split?: LinkSplit) => void) | undefined
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
-  const claimTitle = amount ? fill(copy.claimAmount, { amount }) : copy.claim
+  const claimTitle =
+    amount && tag
+      ? fill(copy.review.claim, { tag, amount })
+      : amount
+      ? fill(copy.claimAmount, { amount })
+      : copy.claim
   switch (step.kind) {
     case "reading":
       return <LinkReading title={copy.reading} />
@@ -182,20 +219,21 @@ function Body({
         <>
           <NoteLine
             icon="info"
-            label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp.body}
+            label={step.offer === "none" ? copy.signUp.claimAfter : copy.signUp[step.offer]}
           />
-          {step.receive && (
+          {step.split && (
             <NoteLine
-              icon="clock"
+              icon="check"
               label={fill(copy.signUp.receive, {
-                amount: exactDollars(step.receive.atomic, step.receive.decimals),
+                amount: exactDollars(step.split.balance.atomic, step.split.balance.decimals),
               })}
             />
           )}
+          <Debug text={`sign-up: ${step.offer}${step.why ? ` (${step.why})` : ""}`} />
           <Button
             title={copy.signUp.button}
             isDisabled={!onSignUp}
-            onPress={() => onSignUp?.(step.offer)}
+            onPress={() => onSignUp?.(step.offer, step.split)}
           />
         </>
       )
@@ -222,6 +260,7 @@ function Body({
       return (
         <>
           <Notice icon="alert" tone="bad" title={copy.failed.title} body={copy.failed.body}>
+            <Debug text={debugText(step.failure)} />
             <ReportAction failure={step.failure} title={copy.failed.title} reports={reports} />
           </Notice>
           <Button title={copy.failed.retry} onPress={onClaim} />

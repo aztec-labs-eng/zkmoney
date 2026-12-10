@@ -1,4 +1,4 @@
-import type { EngineFailure, SignUpStep } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkSplit, SignUpStep } from "@obsidion/mobile-engine/protocol"
 
 /** Where the app's sign-up stands, from Create an account on. Its sheet is up while it is set. */
 export interface SignUp {
@@ -17,6 +17,18 @@ export interface SignUp {
   link?: string
   /** How that paylink pays for the @tag, as its claim sheet offered the sign-up. */
   linkOffer?: LinkSignUpOffer
+  /** The split the paylink's claim commits to, as its claim sheet priced it. */
+  split?: LinkSplit
+}
+
+/**
+ * Step three of a sign-up a paylink pays for: the new account's @tag and the split its claim of
+ * the paylink `id` commits to, from the account's opening until the sheet closes.
+ */
+export interface LinkReview {
+  id: string
+  tag: string
+  split?: LinkSplit
 }
 
 /**
@@ -56,20 +68,25 @@ export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
 
 /** A try asked: the last try's words go, and the step it reached and the paylink stay. */
-export const trying = ({ reached, link, linkOffer }: SignUp): SignUp => ({
+export const trying = ({ reached, link, linkOffer, split }: SignUp): SignUp => ({
   busy: true,
   ...(reached && { reached }),
   ...(link && { link }),
   ...(linkOffer && { linkOffer }),
+  ...(split && { split }),
 })
 
 /** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp({ reached, link, linkOffer }: SignUp, failure: EngineFailure): SignUp {
+export function afterSignUp(
+  { reached, link, linkOffer, split }: SignUp,
+  failure: EngineFailure,
+): SignUp {
   const kept = {
     busy: false,
     ...(reached && { reached }),
     ...(link && { link }),
     ...(linkOffer && { linkOffer }),
+    ...(split && { split }),
   }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }

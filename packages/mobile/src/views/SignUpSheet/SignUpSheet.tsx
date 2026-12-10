@@ -23,6 +23,7 @@ import { tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
 import { foldTag, tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
 import { copy as wayIn } from "../WayInSheet/WayInSheet.copy"
 import { copy } from "./SignUpSheet.copy"
 import { useTagPick } from "./useTagPick"
@@ -102,6 +103,9 @@ export function SignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Pro
             : copy.paylink.line
         }
       />
+      {signUp.link && signUp.linkOffer && signUp.linkOffer !== "none" && (
+        <SignUpSteps step={picksTag && !locked && !signUp.busy ? 1 : 2} />
+      )}
       {signUp.link && <PaylinkLines engine={engine} id={signUp.link} />}
       {picksTag && (
         <View style={styles.tag}>

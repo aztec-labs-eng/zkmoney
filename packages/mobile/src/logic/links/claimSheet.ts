@@ -1,4 +1,4 @@
-import type { EngineFailure, LinkAmount, LinkClaim } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkClaim, LinkSplit } from "@obsidion/mobile-engine/protocol"
 import type { LinkSignUpOffer } from "../signUp/signUp.ts"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
 import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
@@ -27,11 +27,11 @@ export type ClaimStep =
   | SignedOutStep
   /**
    * No account on the phone: Create account. `offer` is how the link pays for the @tag: its golden
-   * ticket, which pays for any free tag, or the drawn tag's own price, and `receive` is what lands
-   * in the account once priced. With `none` the account is the app's own sign-up, and the link is
-   * claimed to it after.
+   * ticket, which pays for any free tag, or the drawn tag's own price, with `split` once priced.
+   * With `none` the account is the app's own sign-up, and the link is claimed to it after. `why` is
+   * why no ticket applies, for a development build's debug line.
    */
-  | { kind: "signUp"; offer: LinkSignUpOffer; receive?: LinkAmount }
+  | { kind: "signUp"; offer: LinkSignUpOffer; split?: LinkSplit; why?: string }
   /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
   | { kind: "signUpUnread" }
   | { kind: "claiming"; beat: SheetBeat }
@@ -66,8 +66,10 @@ const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
 function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
   if (!signUp) return { kind: "reading" }
   if (signUp.offer === "unread") return { kind: "signUpUnread" }
-  if (signUp.offer === "none") return { kind: "signUp", offer: "none" }
-  return { kind: "signUp", offer: signUp.offer, ...(signUp.receive && { receive: signUp.receive }) }
+  if (signUp.offer === "none") return { kind: "signUp", offer: "none", why: signUp.why }
+  if (signUp.offer === "paid")
+    return { kind: "signUp", offer: "paid", split: signUp.split, why: signUp.why }
+  return { kind: "signUp", offer: "ticket", ...(signUp.split && { split: signUp.split }) }
 }
 
 /** The sheet's step for `view`, the `linkClaim` Store's value. */

@@ -1,4 +1,9 @@
-import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  DepositToken,
+  LinkSplit,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import { usePageSlide } from "@obsidion/mobile-ds"
@@ -45,6 +50,7 @@ import {
   OFFERED,
   reach,
   trying,
+  type LinkReview,
   type LinkSignUpOffer,
   type SignUp,
 } from "../../logic/signUp/signUp"
@@ -194,6 +200,8 @@ export function Root({
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
   const [signUp, setSignUp] = useState<SignUp>()
+  /** Step three of the sign-up a paylink paid for, while its sheet claims the paylink. */
+  const [review, setReview] = useState<LinkReview>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
   /** Bumped as the first run chosen from Welcome back closes, so Welcome back gets a new sheet. */
@@ -404,6 +412,12 @@ export function Root({
       setSignUp((current) => current && afterSignUp(current, reply.failure))
       return
     }
+    if (signUp.link && signUp.linkOffer && signUp.linkOffer !== "none" && reply.value.tag)
+      setReview({
+        id: signUp.link,
+        tag: reply.value.tag,
+        ...(signUp.split && { split: signUp.split }),
+      })
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
@@ -698,8 +712,9 @@ export function Root({
       remembered: last?.tag,
       signingIn: !!state?.signIn,
       onLogIn: () => void onSignIn(last?.credentialId),
-      onSignUp: (linkOffer: LinkSignUpOffer) =>
-        setSignUp({ ...OFFERED, link: claiming.id, linkOffer }),
+      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit) =>
+        setSignUp({ ...OFFERED, link: claiming.id, linkOffer, ...(split && { split }) }),
+      ...(review && { review }),
       onClose: () => links.close(claiming.id),
     }
   const sheet =

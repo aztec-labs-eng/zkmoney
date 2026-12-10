@@ -118,8 +118,10 @@ export type * from "./protocol/withdraw"
  * Version 42 adds `signUp`'s `paid` offer, where the link pays the tag's own price, and drops
  * `belowThreshold`: a link that pays nothing toward the account offers `none`.
  * Version 43 adds the sign-up's tag step: `signUpTag`, `checkTag`, and `signUp`'s `tag`.
+ * Version 44 replaces `signUp`'s `fee` and `receive` with its `split`, and adds `why` no ticket
+ * applies.
  */
-export type ProtocolVersion = 43
+export type ProtocolVersion = 44
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

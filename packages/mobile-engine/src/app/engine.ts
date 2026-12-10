@@ -15,7 +15,6 @@ import {
   normalizeTag,
   service,
   serviceStatus,
-  stashClaimLink,
   stashTicketSignup,
   valueOf,
   type Backoff,
@@ -247,7 +246,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 43
+const PROTOCOL: ProtocolVersion = 44
 
 /** The claim server's answer for a typed @tag, as the app reads it. */
 const tagStatus = (status: NameAvailability): TagStatus =>
@@ -878,8 +877,6 @@ export function createEngine(deps: EngineDeps): Engine {
       const accountFrom = deps.now()
       if (!joined.creation) {
         if (ticket) {
-          // As the web's visitor page does: the Session's ticket claim claims the stashed link.
-          stashClaimLink(page.platform.storage.tabStash, ticket.marker.fragment)
           stashTicketSignup(page.platform.storage.tabStash, ticket.marker)
           // Saved before the passkey sheet opens. A try whose sheet closed began one already.
           const restarting = ticket.binding?.attempt.attemptId

@@ -17,6 +17,7 @@ import {
   type VisitorReads,
 } from "../src/app/linkClaim"
 import type { HeldLink } from "../src/app/links"
+import type { LinkSplit } from "../src/protocol"
 
 const HELD: HeldLink = { kind: "paylink", id: "link-1", fragment: "secret" }
 const NETWORK = Network.SANDBOX
@@ -66,26 +67,30 @@ describe("a sign-up's offer while nobody is signed in", () => {
 
   it.each<[string, LinkRead, object]>([
     ["a ticket for a link at the threshold", unclaimed("3"), { offer: "ticket" }],
-    ["the drawn tag's price for a link below the threshold", unclaimed("2"), { offer: "paid" }],
+    [
+      "the drawn tag's price for a link below the threshold",
+      unclaimed("2"),
+      { offer: "paid", why: "belowThreshold" },
+    ],
     [
       "the drawn tag's price when no ticket is on offer",
       unclaimed("10", { ticketOffer: ready(null) }),
-      { offer: "paid" },
+      { offer: "paid", why: "noOffer" },
     ],
     [
       "the drawn tag's price for a ticket this phone saw spent",
       unclaimed("10", { spent: true }),
-      { offer: "paid" },
+      { offer: "paid", why: "spent" },
     ],
     [
       "nothing toward the account when the note is less than the tag's price",
       unclaimed("0.5", { ticketOffer: ready(null) }),
-      { offer: "none" },
+      { offer: "none", why: "short" },
     ],
     [
       "nothing toward the account when the link holds no voucher",
       unclaimed("10", { voucher: ready(0) }),
-      { offer: "none" },
+      { offer: "none", why: "noVoucher" },
     ],
     [
       "a retry when the offer's read failed",
@@ -119,19 +124,24 @@ describe("a sign-up's offer while nobody is signed in", () => {
     ).toBeUndefined()
   })
 
-  it("splits a ticket's link between the registration's fee and the account", () => {
+  /** The review's three rows, which add up to the link. */
+  const total = ({ tag, network, balance }: LinkSplit) =>
+    BigInt(tag.atomic) + BigInt(network.atomic) + BigInt(balance.atomic)
+
+  it("splits a ticket's link between the network's part and the new account, with the tag free", () => {
     const view = offer(unclaimed("5"))
-    if (view?.offer !== "ticket" || !view.fee || !view.receive) throw new Error("no priced ticket")
-    expect(BigInt(view.fee.atomic) + BigInt(view.receive.atomic)).toBe(5n * unit)
-    expect(BigInt(view.fee.atomic)).toBeGreaterThan(BigInt(OFFER.schedule.fee))
+    if (view?.offer !== "ticket" || !view.split) throw new Error("no priced ticket")
+    expect(total(view.split)).toBe(5n * unit)
+    expect(view.split.tag.atomic).toBe("0")
+    expect(BigInt(view.split.network.atomic)).toBeGreaterThan(BigInt(OFFER.schedule.fee))
   })
 
-  it("splits a link that pays the drawn tag's own price between the registration and the account", () => {
+  it("splits a link that pays the drawn tag's own price between the network and the account", () => {
     const view = offer(unclaimed("10", { ticketOffer: ready(null) }))
-    if (view?.offer !== "paid" || !view.fee || !view.receive) throw new Error("no priced tag")
+    if (view?.offer !== "paid") throw new Error("no priced tag")
     const drawn = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
-    expect(BigInt(view.fee.atomic) + BigInt(view.receive.atomic)).toBe(10n * unit)
-    expect(BigInt(view.fee.atomic)).toBeGreaterThan(drawn.fee + drawn.min)
+    expect(total(view.split)).toBe(10n * unit)
+    expect(BigInt(view.split.network.atomic)).toBeGreaterThan(drawn.fee)
   })
 })
 

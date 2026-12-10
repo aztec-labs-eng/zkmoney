@@ -15,7 +15,12 @@ const SHUT: LinkClaim = {
   signedIn: true,
 }
 const OPEN: LinkClaim = { ...SHUT, open: true }
-const RECEIVE = { atomic: "24000000000000000000", symbol: "DAI", decimals: 18 }
+const dai = (atomic: string) => ({ atomic, symbol: "DAI", decimals: 18 })
+const SPLIT = {
+  tag: dai("0"),
+  network: dai("1000000000000000000"),
+  balance: dai("24000000000000000000"),
+}
 const context: ClaimContext = { payment: undefined, remembered: true, asking: false }
 const FAILURE = { code: "unknown" } as const
 const PROVING: EnginePayment = { kind: "claimPaylink", amount: "25", since: NOW, step: "proving" }
@@ -31,19 +36,19 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "reading" }],
     [
-      { ...OPEN, signedIn: false, signUp: { offer: "ticket", receive: RECEIVE } },
+      { ...OPEN, signedIn: false, signUp: { offer: "ticket", split: SPLIT } },
       { remembered: false },
-      { kind: "signUp", offer: "ticket", receive: RECEIVE },
+      { kind: "signUp", offer: "ticket", split: SPLIT },
     ],
     [
-      { ...OPEN, signedIn: false, signUp: { offer: "paid", receive: RECEIVE } },
+      { ...OPEN, signedIn: false, signUp: { offer: "paid", split: SPLIT, why: "spent" } },
       { remembered: false },
-      { kind: "signUp", offer: "paid", receive: RECEIVE },
+      { kind: "signUp", offer: "paid", split: SPLIT, why: "spent" },
     ],
     [
-      { ...SHUT, signedIn: false, signUp: { offer: "none" } },
+      { ...SHUT, signedIn: false, signUp: { offer: "none", why: "short" } },
       { remembered: false },
-      { kind: "signUp", offer: "none" },
+      { kind: "signUp", offer: "none", why: "short" },
     ],
     [
       { ...OPEN, signedIn: false, signUp: { offer: "unread" } },

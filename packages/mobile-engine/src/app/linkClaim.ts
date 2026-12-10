@@ -6,13 +6,16 @@ import {
   tokenDecimalsForNetwork,
   type Network,
 } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  loadRecords,
   memoryStore,
   ticketSignupFunding,
   TxInFlightError,
   UNREAD,
+  valueOf,
+  within,
   type ArrivalGrid,
   type ChainTime,
   type GoldenTicketOffer,
@@ -39,14 +42,20 @@ import {
   watchLink,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { ticketSignupCommitted } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import {
+  ticketSignupCommitted,
+  ticketSignupContinuation,
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketSignupMarker } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { linkBaseUnits } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
 import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
-import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import {
+  paylinkSignupQuote,
+  type PaylinkSignupQuote,
+} from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
 import {
   ticketSplitFigures,
@@ -61,6 +70,8 @@ import type {
   LinkClaim,
   LinkClaimRun,
   LinkSignUp,
+  LinkSplit,
+  NoTicket,
   Sent,
 } from "../protocol"
 import { lookUpShortLink, type HeldLink } from "./links"
@@ -173,7 +184,7 @@ export function linkSignUp(
   if (choice.failed) return { view: { offer: "unread" } }
   if (offer === undefined || !choice.known) return undefined
   // A link with no voucher can't pay for its own claim, so it can't pay for the tag either.
-  if (!choice.canCashOut) return { view: { offer: "none" } }
+  if (!choice.canCashOut) return { view: { offer: "none", why: "noVoucher" } }
   if (amount === undefined) return read.readSettled ? { view: { offer: "unread" } } : undefined
   const ticket = choice.eligibility === "eligible"
   const marker = ticketSignupMarker({
@@ -196,15 +207,26 @@ export function linkSignUp(
     waived: ticket,
   })
   const quote = figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
-  if (!ticket && !quote) return undefined
-  if (!ticket && quote?.covers !== true) return { view: { offer: "none" } }
+  const split = quote && splitOf(quote, decimals)
+  if (ticket) return { view: { offer: "ticket", ...(split && { split }) }, marker }
+  if (!quote) return undefined
+  if (quote.covers !== true || !split) return { view: { offer: "none", why: "short" } }
+  const why: NoTicket =
+    visitor.spent && shownOffer(visitor.ticketOffer)
+      ? "spent"
+      : offer === null
+      ? "noOffer"
+      : "belowThreshold"
+  return { view: { offer: "paid", split, why }, marker }
+}
+
+/** The review rows of a priced split, as the web's paylink sign-up shows them; none until the note covers it. */
+function splitOf(quote: PaylinkSignupQuote, decimals: number): LinkSplit | undefined {
+  if (quote.youReceive === undefined) return undefined
   return {
-    view: {
-      offer: ticket ? "ticket" : "paid",
-      ...(quote && { fee: amountOf(quote.burn, decimals) }),
-      ...(quote?.youReceive !== undefined && { receive: amountOf(quote.youReceive, decimals) }),
-    },
-    marker,
+    tag: amountOf(quote.tagFee ?? 0n, decimals),
+    network: amountOf(quote.networkFee + quote.provingFee, decimals),
+    balance: amountOf(quote.youReceive + quote.returned, decimals),
   }
 }
 
@@ -275,6 +297,26 @@ export function linkClaimView(
     ...(read.claim && { claim: read.claim }),
     ...(signUp && { signUp: signUp.view }),
   }
+}
+
+/** How long a tap waits for a new account's records before its claim goes ahead without them. */
+const RECORDS_MS = 60_000
+
+/**
+ * Waits for the account's registrations and burns. Until they load, a link whose ticket signed the
+ * account up reads as an ordinary claim, which would credit the whole note and leave the @tag
+ * unpaid, as the Session's ticket claim waits for them too.
+ */
+async function loaded(session: ClaimFlowSession) {
+  const list = session.withdrawals.list
+  let stop = () => {}
+  const hydrated = new Promise<void>((resolve) => {
+    const check = () => list.get().hydrated && resolve()
+    stop = list.subscribe(check)
+    check()
+  })
+  const records = Promise.all([loadRecords(session.registrations.view), hydrated])
+  await bestEffort("timeout", within(records, "account records", { ms: RECORDS_MS })).finally(stop)
 }
 
 /** The full fragment a short paylink stands for, once its create landed; undefined once refused. */
@@ -492,9 +534,22 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       // A link whose ticket signed this account up pays its registration with the burn.
       const fragment = read.get()?.fragment
       const account = deps.account.get()
+      if (fragment && account) await loaded(account.session)
       const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
       const claiming = flow.claim(funds, Promise.resolve()) ? started : undefined
-      if (!claiming) throw new WalletError("invariant", "the paylink can't be claimed now")
+      if (!claiming) {
+        // Says which gate refused, for the sheet's debug line: a funded claim waits for its review.
+        const entered = account?.session.account
+        const address = entered ? valueOf(entered)?.getAddress().toString() : undefined
+        const records = account?.session.withdrawals.list.get().records ?? []
+        const review = !account?.session.withdrawals.list.get().hydrated
+          ? "burns unread"
+          : funds && fragment
+          ? ticketSignupContinuation(account.session, fragment, address, records)?.activation
+              .state ?? "none"
+          : "unfunded"
+        throw new WalletError("invariant", `the paylink can't be claimed now (${review})`)
+      }
       update(id, { claim: { state: "running" } })
       try {
         const txHash = await claiming

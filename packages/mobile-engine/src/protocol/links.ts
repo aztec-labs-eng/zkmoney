@@ -55,25 +55,45 @@ export type LinkClaimRun =
   | { state: "failed"; failure: EngineFailure }
 
 /**
+ * Why no golden ticket pays a sign-up's @tag: the network offers none, this phone saw the link's
+ * ticket refused as spent, or the link holds less than a ticket needs.
+ */
+export type NoTicket = "noOffer" | "spent" | "belowThreshold"
+
+/**
+ * How a paylink-funded sign-up's claim splits the link, as the web's review rows show it. The three
+ * add up to the link's amount.
+ */
+export interface LinkSplit {
+  /** What the @tag itself costs: zero when the ticket or the drawn tag's grant makes it free. */
+  tag: LinkAmount
+  /** The network's part: the registration's sweep, the relayer, the proof and the withdrawal. */
+  network: LinkAmount
+  /** What the new account holds once the registration's sweep returns its minimum. */
+  balance: LinkAmount
+}
+
+/**
  * What signing up from the shown paylink offers a phone with no account, by the web's rules for a
  * link's visitor.
  */
 export type LinkSignUp =
   /**
-   * The link's golden ticket pays the new account's @tag. Its claim pays `fee` of the link to the
-   * registration and leaves `receive` in the account. Both are absent until priced.
+   * The link's golden ticket pays for any free @tag the person picks, and the link's claim pays the
+   * registration as `split` says, once priced.
    */
-  | { offer: "ticket"; fee?: LinkAmount; receive?: LinkAmount }
+  | { offer: "ticket"; split?: LinkSplit }
   /**
-   * No ticket applies, and the link's note covers the tag's own price: its claim pays `fee` of the
-   * link to the registration and leaves `receive` in the account.
+   * No ticket applies, for `why`, and the link's note covers the drawn @tag's own price: its claim
+   * pays the registration as `split` says.
    */
-  | { offer: "paid"; fee?: LinkAmount; receive?: LinkAmount }
+  | { offer: "paid"; split: LinkSplit; why: NoTicket }
   /**
-   * The link pays nothing toward the account: it can't pay for its own claim, or its note is less
-   * than the tag's price. The sign-up is the app's own, and the link is claimed to the account after.
+   * The link pays nothing toward the account: it can't pay for its own claim (`noVoucher`), or its
+   * note is less than the tag's price (`short`). The sign-up is the app's own, and the link is
+   * claimed to the account after.
    */
-  | { offer: "none" }
+  | { offer: "none"; why: "noVoucher" | "short" }
   /** A read that decides failed: `readLinkAgain` reads it again. */
   | { offer: "unread" }
 

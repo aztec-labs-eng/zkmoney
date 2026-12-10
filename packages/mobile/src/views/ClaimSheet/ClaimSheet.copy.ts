@@ -26,12 +26,14 @@ export const copy = {
   },
   /** No account on the phone. */
   signUp: {
-    /** The paylink pays for the account, by its golden ticket or the tag's own price. */
-    body: "This paylink pays for your zk.money account. No deposit needed.",
+    /** The paylink's golden ticket pays for any free @tag. */
+    ticket: "Your paylink comes with a free @tag. Pick any name you like.",
+    /** No ticket applies, and the paylink pays for a random @tag. */
+    paid: "This paylink pays for your account and a random @tag. No deposit needed.",
     /** The paylink pays nothing toward the account: it is claimed once the account exists. */
     claimAfter: "Create a zk.money account, then claim this paylink to it.",
-    /** `{amount}` is what lands in the new account. */
-    receive: "You receive {amount} once the paylink opens.",
+    /** `{amount}` is what the new account holds once the claim lands. */
+    receive: "Your balance after: {amount}.",
     /** Over Try again, when a read that decides what the paylink pays for failed. */
     unread: "Couldn't check this paylink.",
     button: "Create account",
@@ -68,6 +70,15 @@ export const copy = {
   emailLocked: {
     title: "Can't claim this paylink",
     body: "This paylink is locked to an email address, which zk.money no longer supports. Ask the sender to cancel it and send a new one.",
+  },
+  /** Step three of a sign-up the paylink pays for: the split its claim commits to. */
+  review: {
+    tag: "@tag price",
+    free: "Free",
+    network: "Network fee",
+    balance: "Your balance after",
+    /** `{tag}` is the new account's tag. */
+    claim: "Claim @{tag} and {amount}",
   },
   close: "Close",
 }
