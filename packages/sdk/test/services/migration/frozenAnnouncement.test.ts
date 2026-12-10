@@ -256,6 +256,29 @@ describe("a run's completion", () => {
     expect(f.first().broadcastTx).toBe(CARRIER)
   })
 
+  it.each([true, false])(
+    "repairs the saved carrier only on its own route: %s",
+    async (sameRoute) => {
+      const f = await fixture()
+      f.chain.refunded = false
+      const operation = saveOperation({
+        target: EthAddress.fromString(ROUTE.subsidy),
+        payoutToken: EthAddress.fromString(ROUTE.payoutToken),
+        calldata: Buffer.from("1234", "hex"),
+        condition: L1OperationCondition.immediate(),
+      })
+      const sent = f.first()
+      f.saved.set("remaining-0", {
+        ...sent,
+        operation,
+        direct: { ...sent.direct!, subsidy: sameRoute ? ROUTE.subsidy : addr("ff") },
+      })
+      await expect(f.source.observeSubmitted(true)).resolves.toBe(sameRoute ? "repair" : "unknown")
+      await f.source.repairSubmitted()
+      expect(f.first()).toMatchObject({ operation, broadcastTx: sameRoute ? hash(2) : CARRIER })
+    },
+  )
+
   it("does not spend sponsorship when the missing announcement lands while waiting for the send gate", async () => {
     const f = await fixture()
     await f.source.repairSubmitted(undefined, (step) => {
@@ -286,6 +309,19 @@ describe("a run's completion", () => {
     expect(f.saved.get("remaining-1")?.abandoned).toBeUndefined()
     f.saved.clear()
     await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
+  })
+
+  it("resolves a missing carrier only with full credit and a confirmed announcement", async () => {
+    const f = await fixture()
+    f.saved.set("remaining-0", {
+      ...f.first(),
+      broadcastTx: undefined,
+      announcementTx: ANNOUNCEMENT,
+    })
+    f.receipts.set(ANNOUNCEMENT, CHECKPOINTED)
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("unknown")
+    f.chain.claimed = AMOUNT
+    await expect(f.source.observeSubmitted(true)).resolves.toBe("complete")
   })
 
   it.each<[string, Receipt, Receipt | undefined, boolean]>([
