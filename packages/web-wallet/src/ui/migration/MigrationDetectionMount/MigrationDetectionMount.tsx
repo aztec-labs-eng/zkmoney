@@ -270,7 +270,7 @@ export function MigrationDetectionMount({
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
-  const [submittedWithoutRoute, setSubmittedWithoutRoute] = useState(false)
+  const [submittedWithoutRoute, setSubmittedWithoutRoute] = useState("")
   // What the registration check answered, for the inventory and session it was asked under, and the
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
@@ -630,13 +630,14 @@ export function MigrationDetectionMount({
         setCheckFailed(true)
       })
     const awaitsFeature = (source: OxideEnvTuple) =>
+      destinations.get(source.portal.toLowerCase())?.awaitingFeature ||
       featurePending.split(",").includes(source.portal.toLowerCase())
     void (async () => {
       // Every saved run is read before one is chosen. The registration run comes first: an old
       // version's run waits for it, so it is the run resumed when it waits on the user, unless
       // another run still has approvals to ask. Continue leads with it either way.
       const records: { source: OxideEnvTuple; record: MetadataMigrationRecord }[] = []
-      let waitingForRoute = false
+      const waitingForRoute: string[] = []
       for (const source of [current, ...historic]) {
         // eslint-disable-next-line local/legacy-store -- ZKM-1625
         const raw = await webStorage.getItem(
@@ -647,10 +648,10 @@ export function MigrationDetectionMount({
         const record = parseMetadataMigrationRecord(raw)
         if (record.phase === "done") continue
         if (awaitsFeature(source)) {
-          waitingForRoute ||= hasMigrationSubmission(record)
+          if (hasMigrationSubmission(record)) waitingForRoute.push(source.portal.toLowerCase())
         } else records.push({ source, record })
       }
-      setSubmittedWithoutRoute(waitingForRoute)
+      setSubmittedWithoutRoute(waitingForRoute.join(","))
       const saved = records.filter(
         ({ source }) => !ownedSources.current.has(source.portal.toLowerCase()),
       )
@@ -675,12 +676,12 @@ export function MigrationDetectionMount({
         setUpgradeCount(upgradeApprovals(saved))
       } else {
         setRecordChecked(true)
-        if ((automatic.length || waitingForRoute) && !migrationRun.current) {
+        if ((automatic.length || waitingForRoute.length) && !migrationRun.current) {
           setFlowRun(true)
           setHandedOff(true)
           setUpdatesAccount(automatic.some(({ source }) => isCurrent(source)))
           setStartedUpdateOnly(
-            !waitingForRoute && automatic.every(({ source }) => isCurrent(source)),
+            !waitingForRoute.length && automatic.every(({ source }) => isCurrent(source)),
           )
         }
       }
@@ -1000,22 +1001,30 @@ export function MigrationDetectionMount({
   useEffect(() => {
     if (withdrawn) void refresh()
   }, [withdrawn, refresh])
+  const watchedRoutes = [featurePending, submittedWithoutRoute].filter(Boolean).join(",")
   // A frozen source waits for its destination's migration feature: each poll reads only the
   // manifest again, and probes again once a waiting source has a route, with no reload.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!featurePending || !current) return
-    const waiting = residuals
-      .filter((r) => r.awaitingFeature)
-      .map((r) => ({ source: r.tuple, destination: destinationOf(r.tuple) ?? current }))
+    if (!watchedRoutes || !current || !historic) return
+    const portals = new Set(watchedRoutes.split(","))
+    const waiting = historic
+      .filter((source) => portals.has(source.portal.toLowerCase()))
+      .map((source) => ({ source, destination: destinationOf(source) ?? current }))
     return watchForFeature(
       () => migrationFeatureListed(session.page.chain, waiting),
       () => void refresh({ ifIdle: true }),
       session.page.pace,
     )
-    // `featurePending` names the watched set; a new residuals array alone does not restart it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
-  }, [featurePending, current, destinationOf, refresh, session.page.pace])
+  }, [
+    watchedRoutes,
+    current,
+    historic,
+    destinationOf,
+    refresh,
+    session.page.pace,
+    session.page.chain,
+  ])
   // A run waits with its source for the migration feature, as at boot; the saved runs are read
   // again once the feature is back.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -1353,7 +1362,7 @@ export function MigrationDetectionMount({
       ? metadataRecord.phase
       : undefined
   // A run the boot follows to the end, with no dialog.
-  const followingRun = submittedWithoutRoute || [...following.values()].some((n) => n > 0)
+  const followingRun = !!submittedWithoutRoute || [...following.values()].some((n) => n > 0)
   const registerForFollower = followingRun && registrationNeeded === true && !updateFollowed
   // The account's registration is current but not active yet, and nothing here is running it.
   const finishing = askRegisteredHere && registeredHere === false
