@@ -208,11 +208,10 @@ describe("the page", () => {
     for (const path of paths) expect(existsSync(joinPath(root, "public", path)), path).toBe(true)
   })
 
-  it("draws every phone icon from the page's own sprite", () => {
-    for (const use of document.querySelectorAll("use")) {
-      const id = use.getAttribute("href")!.slice(1)
-      expect(document.querySelector(`symbol#${id}`), id).not.toBeNull()
-    }
+  it("describes every phone screen to screen readers", () => {
+    const screens = Array.from(document.querySelectorAll<HTMLImageElement>(".wl-phones img"))
+    expect(screens).toHaveLength(3)
+    for (const img of screens) expect(img.alt, img.src).not.toBe("")
   })
 
   it("has one h1 and canonical metadata for /waitlist/", () => {
