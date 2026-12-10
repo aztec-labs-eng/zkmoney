@@ -20,6 +20,12 @@ import {
 import { fmt } from "../../fmt"
 import copy from "../../payDetails/payWays.copy"
 
+/** The app a new app's form opens on. */
+export const DEFAULT_PAY_APP: PayApp = "paypal"
+
+/** The default app's name, as "PayPal". */
+export const defaultPayAppName = (): string => copy.apps[DEFAULT_PAY_APP]
+
 /** What the method is called: "Bank transfer", the app's name, or the label its owner gave it. */
 export function payWayName(method: PayMethod): string {
   switch (method.kind) {

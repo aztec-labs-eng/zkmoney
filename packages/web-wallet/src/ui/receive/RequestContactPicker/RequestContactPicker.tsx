@@ -10,6 +10,7 @@ import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
+import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 
 const RECENT_COUNT = 4
 
@@ -70,7 +71,13 @@ export function RequestContactPicker({
 
   return (
     <div className="ww-request-pick">
-      <TextField value={query} onChange={setQuery} placeholder={copy.search} />
+      <TextField
+        value={query}
+        onChange={setQuery}
+        placeholder={copy.search}
+        onClear={() => setQuery("")}
+        clearLabel={searchCopy.clear}
+      />
       {!query.trim() && people.length > 0 && (
         <span className="ww-contacts__label">{copy.recent}</span>
       )}

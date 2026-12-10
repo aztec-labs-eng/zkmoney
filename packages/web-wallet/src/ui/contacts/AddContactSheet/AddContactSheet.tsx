@@ -182,6 +182,8 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
         label={copy.friend.field}
         value={query}
         onChange={setQuery}
+        onClear={() => setQuery("")}
+        clearLabel={searchCopy.clear}
         suffix={copy.friend.suffix}
         autoFocus
         error={inline.saveError || undefined}

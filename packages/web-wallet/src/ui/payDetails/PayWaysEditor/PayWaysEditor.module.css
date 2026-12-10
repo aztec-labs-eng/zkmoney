@@ -7,3 +7,13 @@
   font-size: 14px;
   font-weight: 600;
 }
+.actions {
+  display: flex;
+  gap: var(--space-12);
+}
+.actions > * {
+  flex: 1;
+}
+.cancel {
+  align-self: center;
+}

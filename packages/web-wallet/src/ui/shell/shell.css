@@ -408,14 +408,14 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-/* The 30px loader centered where a row's 44px avatar sits. */
+/* The 30px loader centered where a row's 40px avatar sits. */
 .ww-shell .ww-search__spinner {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
 }
 .ww-shell .ww-search__trailing {
   display: flex;
@@ -4038,8 +4038,8 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 16px;
 }
 .ww-move-landing__new--contact .ww-move-landing__plus {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
 }
 .ww-move-landing__new--contact b {
   font-size: 16px;

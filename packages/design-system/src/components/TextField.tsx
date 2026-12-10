@@ -1,6 +1,6 @@
+import { ClearButton } from "./ClearButton"
 import type { CSSProperties, ReactNode } from "react"
 import { useId } from "react"
-import { Icon } from "./Icon"
 
 export interface TextFieldProps {
   value: string
@@ -86,14 +86,7 @@ export function TextField({
         />
         {suffix && <span className="zkm-field__suffix">{suffix}</span>}
         {onClear && value && !disabled && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-field__clear"
-            aria-label={clearLabel}
-            onClick={onClear}
-          >
-            <Icon name="x" size={12} />
-          </button>
+          <ClearButton label={clearLabel} size={14} onClick={onClear} />
         )}
         {trailing}
       </div>

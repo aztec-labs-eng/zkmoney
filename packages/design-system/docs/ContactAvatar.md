@@ -8,5 +8,5 @@ an external wallet with no saved logo: a neutral `--surface-icon` disc with a wa
 the gradient and never a letter. `kind="logo"` shows the wallet's or app's logo from `src`, and
 falls back to the wallet tile without one.
 
-44px in a list row, 36px in an `IdentityPill`. For a person who is not a contact yet, such as a
+40px in a list row, 36px in an `IdentityPill`. For a person who is not a contact yet, such as a
 requester outside the book, use `GradientInitialAvatar` with `avatarColors`.

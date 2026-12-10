@@ -13,12 +13,12 @@ export interface ContactAvatarProps {
   name: string
   /** The logo, for `kind="logo"`. */
   src?: string
-  /** Diameter. Default 44. */
+  /** Diameter. Default 40. */
   size?: number
 }
 
 /** A contact's avatar: the brand gradient with an initial, a neutral wallet tile, or a logo. */
-export function ContactAvatar({ kind, name, src, size = 44 }: ContactAvatarProps) {
+export function ContactAvatar({ kind, name, src, size = 40 }: ContactAvatarProps) {
   if (kind === "friend") return <GradientInitialAvatar name={name} colors={BRAND} size={size} />
   if (kind === "logo" && src)
     return (

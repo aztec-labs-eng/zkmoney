@@ -16,4 +16,6 @@ is `TransferAmountCard` or the flow's own amount input.
 
 `StepButton` is one of those round buttons on its own, at 8% ink, for a count stepped elsewhere, as
 Split a bill's "How many people". Without `onClick` it draws the same circle as a row's leading
-glyph, as the plus beside "Add a name or @tag".
+glyph, as the plus beside "Add a name or @tag". `size="sm"` is the 32px circle of a form's list, as
+Split a bill's; the calculator keeps the 40px default. The glyph is drawn with a 1.67px stroke, 20px
+in the 40px circle and 18px in the 32px one.

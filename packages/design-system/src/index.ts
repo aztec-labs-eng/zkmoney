@@ -327,6 +327,8 @@ export {
   type StepButtonProps,
   type StepperFieldProps,
 } from "./components/StepperField"
+export { ClearButton, type ClearButtonProps } from "./components/ClearButton"
+export { ChipButton, type ChipButtonProps } from "./components/ChipButton"
 export {
   ProtectionCard,
   ProtectionLevelText,

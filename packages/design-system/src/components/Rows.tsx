@@ -143,7 +143,7 @@ export function ContactRow({
   } = contactRowLabels({ tag, name, isL1 })
   const who = (
     <>
-      <GradientInitialAvatar name={initialSource} colors={colors} size={44} style={avatarStyle} />
+      <GradientInitialAvatar name={initialSource} colors={colors} size={40} style={avatarStyle} />
       <span className="zkm-contact-row__text">
         <GradientText
           size={16}

@@ -212,6 +212,10 @@
   background: var(--surface-step);
   color: var(--text-primary);
 }
+.zkm-stepper__step--sm {
+  width: 32px;
+  height: 32px;
+}
 .zkm-stepper__step:disabled {
   opacity: 0.4;
 }

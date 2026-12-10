@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
-import { ComingSoonPill, Icon } from "@obsidion/web-ds"
+import { ClearButton, ComingSoonPill, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import copy from "./PickerList.copy"
 import styles from "./PickerList.module.css"
@@ -73,17 +73,14 @@ export function PickerList({
             onChange={(event) => setQuery(event.target.value)}
           />
           {query && (
-            <button
-              type="button"
-              className={`zkm-btn-reset ${styles.clear}`}
-              aria-label={copy.clear}
+            <ClearButton
+              label={copy.clear}
+              size={14}
               onClick={() => {
                 setQuery("")
                 input.current?.focus()
               }}
-            >
-              <Icon name="x" size={12} strokeWidth={2.2} />
-            </button>
+            />
           )}
         </label>
       )}

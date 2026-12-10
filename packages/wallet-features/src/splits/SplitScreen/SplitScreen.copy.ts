@@ -20,6 +20,8 @@ export default {
   copied: "Copied",
   cancel: "Cancel request",
   paidCount: "{paid} of {count} paid",
+  /** A split's feed row: how many paid, then the time. */
+  paidCountAt: "{paid} of {count} paid · {time}",
   paidOfOwed: "{paid} of {owed}",
   everyonePaid: "Everyone’s paid",
   fullyPaid: "Anyone who opens the link now sees it’s fully paid.",

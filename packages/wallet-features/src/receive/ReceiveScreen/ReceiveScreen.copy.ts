@@ -15,7 +15,8 @@ export default {
   notePlaceholder: "What's it for?",
   split: "Split this amount with friends",
   otherWays: "Other ways to pay",
-  noWays: "Add PayPal, Venmo, Wise…",
+  /** Under Other ways to pay with none saved; `app` is the app Add a pay app opens on. */
+  noWays: "Add bank transfer, {app}, and more",
   edit: "Edit",
   add: "Add",
   whoFrom: "Who from?",

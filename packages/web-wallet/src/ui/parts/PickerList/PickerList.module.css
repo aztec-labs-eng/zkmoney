@@ -21,19 +21,6 @@
   -webkit-appearance: none;
   appearance: none;
 }
-:global(.zkm-btn-reset).clear {
-  display: flex;
-  flex: none;
-  margin: -6px;
-  padding: 6px;
-  border-radius: 50%;
-  color: var(--ww-hint);
-}
-@media (hover: hover) {
-  :global(.zkm-btn-reset).clear:hover {
-    color: var(--ww-hint-strong);
-  }
-}
 .search input {
   flex: 1;
   min-width: 0;

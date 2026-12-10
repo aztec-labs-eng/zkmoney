@@ -81,6 +81,8 @@ export default {
     deposit: "Open deposit details",
     request: "Open request details",
     requestLink: "Open request link details",
+    // Proposed.
+    split: "Open split details",
     transaction: "Open payment details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
     bridgeIn: "Open deposit details",

@@ -34,7 +34,10 @@ import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/regi
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import { payWaysSummary } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import {
+  defaultPayAppName,
+  payWaysSummary,
+} from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
@@ -276,7 +279,11 @@ export function ReceiveScreen() {
           <SettingsRow
             label={copy.otherWays}
             labelSize={14}
-            description={ways.length > 0 ? payWaysSummary(ways) : copy.noWays}
+            description={
+              ways.length > 0
+                ? payWaysSummary(ways)
+                : fmt(copy.noWays, { app: defaultPayAppName() })
+            }
             trailing={
               <span className={`zkm-gradient-link ${styles.edit}`}>
                 {ways.length > 0 ? copy.edit : copy.add}

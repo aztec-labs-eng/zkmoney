@@ -72,6 +72,25 @@
   display: flex;
   align-items: center;
   gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+/* The list of who pays, as Paper draws it: rows touch, each 8px above and below, and a hairline
+   sets the add row apart. */
+:global(.ww-contacts__group).payees {
+  gap: 0;
+  padding: var(--space-4) var(--space-12);
+}
+.payee {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+.payees > * + .add {
+  border-top: 1px solid var(--border-hairline);
+}
+.payees .suggestions {
+  padding-bottom: var(--space-4);
 }
 .addInput {
   flex: 1;
@@ -129,14 +148,4 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--text-secondary);
-}
-.addChip {
-  flex: none;
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  background: var(--surface-sheet-pill);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--text-primary);
 }

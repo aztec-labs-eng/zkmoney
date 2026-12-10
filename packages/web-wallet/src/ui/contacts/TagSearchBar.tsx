@@ -6,6 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
+  ClearButton,
   ContactRow,
   GradientSpinner,
   Icon,
@@ -149,6 +150,17 @@ export function TagSearchBar({
     },
   } satisfies InputHTMLAttributes<HTMLInputElement>
 
+  const clearButton = query ? (
+    <ClearButton
+      label={searchCopy.clear}
+      size={14}
+      onClick={() => {
+        setQuery("")
+        input.current?.focus()
+      }}
+    />
+  ) : undefined
+
   return (
     <div
       className={field ? "ww-search-field" : "ww-search"}
@@ -159,7 +171,7 @@ export function TagSearchBar({
       }}
     >
       {field ? (
-        <SearchField ref={input} {...inputProps} />
+        <SearchField ref={input} {...inputProps} trailing={clearButton} />
       ) : (
         <>
           {phone ? (
@@ -169,6 +181,7 @@ export function TagSearchBar({
           )}
           <input ref={input} {...inputProps} />
           <span className="ww-search__suffix">{copy.suffix}</span>
+          {clearButton}
         </>
       )}
       {open && (

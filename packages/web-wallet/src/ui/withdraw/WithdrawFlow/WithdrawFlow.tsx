@@ -809,7 +809,7 @@ export function WithdrawFlow({
                     className="zkm-btn-reset ww-deposit__connect ww-paymethod"
                     style={{ flex: 1, paddingBlock: 12, background: "none" }}
                   >
-                    <Blockie address={savedEtherfi} size={44} />
+                    <Blockie address={savedEtherfi} size={40} />
                     <span className="ww-deposit__connect-text">
                       <b>{ETHERFI_CONTACT_NAME}</b>
                       <L1AddressText address={savedEtherfi} cut />

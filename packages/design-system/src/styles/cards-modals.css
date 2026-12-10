@@ -1635,7 +1635,7 @@
   display: none;
 }
 .zkm-search-field__input::-webkit-search-cancel-button {
-  cursor: pointer;
+  display: none;
 }
 .zkm-search-field__button {
   display: flex;
@@ -3504,6 +3504,7 @@
 }
 .zkm-gradient-link:disabled {
   opacity: 0.5;
+  cursor: default;
 }
 @media (prefers-reduced-motion: reduce) {
   .zkm-gradient-link {
@@ -4126,4 +4127,43 @@
   align-items: center;
   min-width: 0;
   min-height: var(--zkm-sheet-head-control);
+}
+
+/* ClearButton: the x that clears an input or removes a row's item. The padding widens its target;
+   the negative margin keeps it from moving the layout. */
+.zkm-btn-reset.zkm-clear-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin: -4px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  transition: color 0.15s ease;
+}
+@media (hover: hover) {
+  .zkm-btn-reset.zkm-clear-button:hover {
+    color: var(--text-primary);
+  }
+}
+.zkm-clear-button:focus-visible {
+  outline: 2px solid var(--blue-400);
+}
+
+/* ChipButton: a small capsule action, as "Add". */
+.zkm-chip-button,
+.zkm-btn-reset.zkm-chip-button {
+  flex: none;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sheet-pill);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-primary);
+}
+.zkm-chip-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

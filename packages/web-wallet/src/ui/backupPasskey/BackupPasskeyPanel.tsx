@@ -236,7 +236,7 @@ function RecoveryCard({
   return (
     <div className="zkm-activity-row ww-backup__recovery" data-testid="backup-recovery">
       <div className="zkm-activity-row__top">
-        <IconCircle name="shield-exclamation" size={44} />
+        <IconCircle name="shield-exclamation" size={40} />
         <div className="zkm-activity-row__who">
           <span className="zkm-activity-row__name">
             {extra ? recoveryCopy.extraTitle : recoveryCopy.title}

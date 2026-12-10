@@ -1,9 +1,16 @@
-import { useState } from "react"
-import { GradientInitialAvatar, PrimaryGradientButton, SettingsRow } from "@obsidion/web-ds"
+import { useState, type ReactNode } from "react"
+import {
+  EmptyState,
+  GradientInitialAvatar,
+  PrimaryGradientButton,
+  SettingsRow,
+  TextLink,
+} from "@obsidion/web-ds"
 import type { PayDetails, PayMethodProblems } from "@obsidion/front-core"
 import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import {
+  DEFAULT_PAY_APP,
   bankDraft,
   defaultBankCountry,
   draftOf,
@@ -26,13 +33,19 @@ interface Editing {
   /** The saved method being changed; none for a new one. */
   id?: number
   draft: PayWayDraft
+  /** The draft as the form opened with it, so a Save with nothing changed only goes back. */
+  opened: PayWayDraft
 }
+
+/** The page the editor sits in: its title, where its back goes, and what it shows. */
+export type PayWaysPage = (title: string, back: () => void, body: ReactNode) => ReactNode
 
 /**
  * The account's other ways to pay: each saved one, which opens its form, and a bank account or an
  * app's handle to add. Every check runs on the device; Save publishes the account's next details.
+ * A form open in it takes the page's title, and the page's back returns to the list.
  */
-export function PayWaysEditor() {
+export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () => void }) {
   const session = useSession()
   const countryName = useCountryName()
   const { details } = usePayWays(session)
@@ -47,6 +60,8 @@ export function PayWaysEditor() {
     setProblems({})
     setFailure(undefined)
   }
+  const open = (draft: PayWayDraft, id?: number) =>
+    setEditing({ ...(id !== undefined && { id }), draft, opened: draft })
 
   const save = async (change: (newest: PayDetails | undefined) => PayWaySave) => {
     setBusy(true)
@@ -64,13 +79,23 @@ export function PayWaysEditor() {
   }
 
   if (editing) {
+    const close = () => setEditing(null)
     const submit = () => {
+      if (JSON.stringify(editing.draft) === JSON.stringify(editing.opened)) return close()
       const result = withPayWay(details, editing.draft, editing.id)
       if ("full" in result) setFailure(copy.full)
       else if ("problems" in result) setProblems(result.problems)
       else void save((newest) => withPayWay(newest, editing.draft, editing.id))
     }
-    return (
+    const saved = methods.find((m) => m.id === editing.id)
+    const title = saved
+      ? payWayTitle(saved, countryName)
+      : editing.draft.kind === "bank"
+      ? copy.addBank
+      : copy.addAppTitle
+    return page(
+      title,
+      close,
       <div className={styles.editor}>
         <PayWayForm
           draft={editing.draft}
@@ -78,14 +103,7 @@ export function PayWaysEditor() {
           onChange={(draft) => setEditingState({ ...editing, draft })}
         />
         {failure && <span className="ww-receive__error">{failure}</span>}
-        <PrimaryGradientButton title={copy.save} isLoading={busy} onClick={submit} />
-        <div className="ww-receive__actions">
-          <PrimaryGradientButton
-            title={copy.cancel}
-            buttonStyle="secondary"
-            isDisabled={busy}
-            onClick={() => setEditing(null)}
-          />
+        <div className={styles.actions}>
           {editing.id !== undefined && details && (
             <PrimaryGradientButton
               title={copy.remove}
@@ -96,12 +114,18 @@ export function PayWaysEditor() {
               }
             />
           )}
+          <PrimaryGradientButton title={copy.save} isLoading={busy} onClick={submit} />
         </div>
-      </div>
+        <TextLink className={styles.cancel} disabled={busy} onClick={close}>
+          {copy.cancel}
+        </TextLink>
+      </div>,
     )
   }
 
-  return (
+  return page(
+    copy.title,
+    onBack,
     <div className={styles.editor}>
       {methods.length > 0 ? (
         <div className="ww-contacts__group">
@@ -122,29 +146,27 @@ export function PayWaysEditor() {
                 trailing={
                   draft && <span className={`zkm-gradient-link ${styles.edit}`}>{copy.edit}</span>
                 }
-                onClick={draft ? () => setEditing({ id: method.id, draft }) : undefined}
+                onClick={draft ? () => open(draft, method.id) : undefined}
               />
             )
           })}
         </div>
       ) : (
-        <span className="ww-contacts__label">{copy.empty}</span>
+        <EmptyState body={copy.empty} />
       )}
       <div className="ww-contacts__group">
         <SettingsRow
           icon="plus"
           label={copy.addBank}
-          onClick={() =>
-            setEditing({ draft: bankDraft(defaultBankCountry(navigator.languages) ?? "") })
-          }
+          onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
         />
         <SettingsRow
           icon="plus"
           label={copy.addApp}
-          onClick={() => setEditing({ draft: { kind: "app", app: "paypal", handle: "" } })}
+          onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
         />
       </div>
       <span className="ww-contacts__label">{copy.note}</span>
-    </div>
+    </div>,
   )
 }

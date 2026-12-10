@@ -7,15 +7,18 @@ import { PayWaysEditor } from "../PayWaysEditor/PayWaysEditor"
 export function PayWaysScreen() {
   const back = useBack("/receive")
   return (
-    <SecondaryPage
-      title={copy.title}
-      back={{ label: copy.back, onClick: back }}
-      width="form"
-      className="ww-receive"
-    >
-      <div className="ww-receive__body">
-        <PayWaysEditor />
-      </div>
-    </SecondaryPage>
+    <PayWaysEditor
+      onBack={back}
+      page={(title, onBack, body) => (
+        <SecondaryPage
+          title={title}
+          back={{ label: copy.back, onClick: onBack }}
+          width="form"
+          className="ww-receive"
+        >
+          <div className="ww-receive__body">{body}</div>
+        </SecondaryPage>
+      )}
+    />
   )
 }

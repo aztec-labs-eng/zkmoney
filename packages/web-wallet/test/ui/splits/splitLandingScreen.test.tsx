@@ -18,6 +18,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { seedOnboarded, setIdentity } from "../../support/identity"
 import { closeTestSession, pageRoot, seedDeviceKeys } from "../../support/page"
 import { testQuery } from "../../support/query"
@@ -189,7 +190,7 @@ it("shows a visitor the bill, who still owes, who paid, and the open place as a 
   await open({}, { split, account: false })
   const text = landing().textContent ?? ""
   expect(text).toContain("Dinner")
-  expect(text).toContain("$25.00 split 5 ways. Pick your name.")
+  expect(text).toContain(fmt(copy.caption, { total: "$25.00", count: 5 }))
   expect(text).toContain(copy.paidRow)
   expect(text).toContain(copy.paid.onePerson)
   expect(text).not.toContain("honk")
@@ -203,7 +204,7 @@ it("shows a visitor the bill, who still owes, who paid, and the open place as a 
 it("asks a visitor to ask the requester when no place is open", async () => {
   await open({}, { account: false })
   expect(button(copy.notOnList)).toBeUndefined()
-  expect(landing().textContent).toContain("Not on the list? Ask honk to add you.")
+  expect(landing().textContent).toContain(fmt(copy.askToAdd, { tag: "honk" }))
 })
 
 it("opens a visitor on the ways to pay where the list names nobody, with no way back", async () => {
@@ -212,7 +213,7 @@ it("opens a visitor on the ways to pay where the list names nobody, with no way 
   expect(landing().dataset.step).toBe("route")
   const text = landing().textContent ?? ""
   expect(text).toContain("$5.00")
-  expect(text).toContain("Your share of Dinner")
+  expect(text).toContain(fmt(copy.yourShareOf, { note: "Dinner" }))
   expect(text).toContain(copy.howToPay)
   expect(text).not.toContain("honk")
   expect(back()).toBeNull()

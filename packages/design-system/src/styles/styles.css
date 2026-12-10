@@ -1868,17 +1868,6 @@ button.zkm-glass-circle:disabled {
   font-size: 15px;
   color: var(--text-secondary);
 }
-.zkm-field__clear {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-full);
-  background: var(--surface-strong);
-  color: var(--text-primary);
-}
 .zkm-field__input {
   flex: 1;
   min-width: 0;
