@@ -89,10 +89,10 @@ describe("AztecPaymentRequestContentSchema", () => {
 
   it("carries a requester's cancel across the wire, with its own fallback text", () => {
     const codec = new AztecPaymentRequestCodec()
-    const cancelled = buildPaymentRequestCancelled({ requestId: "0x0c", networkId: "sandbox" })
+    const cancelled = buildPaymentRequestCancelled({ requestId, networkId: "sandbox" })
     expect(cancelled).toEqual({
       kind: "request-cancelled",
-      requestId: "0x0c",
+      requestId,
       networkId: "sandbox",
     })
     expect(codec.decode(codec.encode(cancelled))).toEqual(cancelled)
