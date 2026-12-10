@@ -18,6 +18,7 @@ import type {
 } from "@obsidion/core/types"
 import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { safeErrorDetail } from "@obsidion/service-runtime/logging"
 import type { Address, Hex } from "viem"
 
 import { composeWireNameHash } from "../../db/seed/wireNameHash.js"
@@ -709,10 +710,13 @@ export class DomainService {
     } catch (err) {
       if (err instanceof HttpError) throw err
       if (sign.drawn) {
-        console.error("[domain] terms issuance failed for a drawn name:", err)
+        console.error("[domain] terms issuance failed for a drawn name:", safeErrorDetail(err))
         throw termsUnavailable()
       }
-      console.error("[domain] terms issuance failed, continuing without terms:", err)
+      console.error(
+        "[domain] terms issuance failed, continuing without terms:",
+        safeErrorDetail(err),
+      )
       return undefined
     }
   }

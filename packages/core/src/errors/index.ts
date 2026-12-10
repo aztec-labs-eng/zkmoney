@@ -489,6 +489,8 @@ export type ErrorCode =
   | "registration.nameConfirmed"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
+  /** The link was claimed or refunded, so its ticket can't waive the tag price. */
+  | "registration.ticketLinkSpent"
   | "registration.restartWrongWallet"
   | "registration.earnedSameAddress"
   /** A link's claim can't fund the registration: the link holds less than it burns. */
@@ -559,6 +561,8 @@ export type ErrorCode =
   | "paylink.balanceChanged"
   /** No deployment this wallet knows holds the link's token. */
   | "paylink.deploymentUnavailable"
+  /** Whether a deployment this wallet knows holds the link's token could not be read. */
+  | "paylink.tokenUnread"
   /** No deployment this wallet knows holds the token a link's take-back refunds in. */
   | "paylink.refundTokenUnavailable"
   /** The link's voucher is spent, so it can't pay for the claimer's account. */
@@ -590,6 +594,10 @@ export type ErrorCode =
   | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
+  /** A Savings move has yet to land: the switch to the two-key account waits for it. */
+  | "backupPasskey.savingsMoving"
+  /** The device has yet to read the account's Savings moves: the switch waits for the read. */
+  | "backupPasskey.savingsUnread"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */

@@ -361,6 +361,14 @@ describe("row entries", () => {
     expect(select(s).find((e) => e.id === "paylink:claimed:0xp1")?.timestampMs).toBe(NOW - 1000)
   })
 
+  it("reports each receive a transaction carries, and opens its own row", () => {
+    const s = sources({ rows: [receive(), receive({ id: "0xr1:1" })] })
+    expect(deriveNotifications(s, new Map(), NOW).map((e) => [e.id, e.target])).toEqual([
+      ["transfer:receive:0xr1", { type: "transfer.txDetail", txHash: "0xR1" }],
+      ["transfer:receive:0xr1:1", { type: "transfer.txDetail", txHash: "0xR1", row: "0xr1:1" }],
+    ])
+  })
+
   it("leaves out a transfer from a rotated wallet's previous account", () => {
     const previous = `0x${"0d".repeat(32)}`
     const rows = [receive({ senderL2Address: previous }), receive({ id: "0xr2", txHash: "0xR2" })]

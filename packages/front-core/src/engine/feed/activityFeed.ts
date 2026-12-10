@@ -70,6 +70,7 @@ import {
   backupAddRunning,
   backupAdded,
   backupFee,
+  registrationCost,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -97,6 +98,7 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
+import { rowKey } from "../transfers/transfers"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -262,6 +264,8 @@ export type FeedItem = Base &
         added?: true
         /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
+        /** A registration burn's cost, as {@link registrationCost} reads it. */
+        cost?: bigint
         /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
         running?: true
       }
@@ -413,7 +417,7 @@ export interface PaidLinkPayer {
 
 /** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
   contacts: readonly ContactRow[],
 ): PaidLinkPayer | undefined {
@@ -560,7 +564,7 @@ function txItems(
       }
       return {
         kind: "tx",
-        id: tx.txHash || tx.id,
+        id: rowKey(tx),
         ts: tx.timestamp,
         direction: tx.action === "send" || create ? "out" : "in",
         pending: tx.status === "pending",
@@ -745,6 +749,7 @@ function withdrawalItem(
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
     fee: backupFee(record, sources.rotations, recipient, ops),
+    cost: registrationCost(record, recipient),
   }
 }
 

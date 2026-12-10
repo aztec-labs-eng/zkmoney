@@ -499,7 +499,7 @@ export function ActivityDetailHost({
             record={record}
             now={now}
             intent={intent}
-            amount={withdrawalHeroAmount(record, fee)}
+            amount={withdrawalHeroAmount(record, fee?.amount ?? item?.cost)}
             fee={fee}
             added={item?.added}
             running={item?.running}

@@ -45,12 +45,14 @@ import {
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
   rebuildWithdrawals,
+  refusedOnSend,
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   type BurnTx,
   withdrawalRecipients,
   bestEffort,
+  memoryStore,
   task,
   within,
   WalletError,
@@ -67,11 +69,13 @@ import {
   type WithdrawalPayout,
 } from "@obsidion/front-core/headless"
 import type {
+  ReadonlyStore,
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
   AddressScreener,
   FieldLike,
+  WithdrawalProvenance,
   WithdrawalRecord,
   Withdrawals,
   Service,
@@ -198,6 +202,12 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   }
 }
 
+export interface WithdrawalRescan {
+  task: Task
+  /** A pass read the burns of Main and of each token `shares` named. */
+  rescanned: ReadonlyStore<boolean>
+}
+
 /**
  * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
  * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
@@ -211,8 +221,9 @@ export function withdrawalRescan(
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
   shares: (account: ObsidionAccount) => Promise<RescanToken[]>,
-): Task {
-  return task("withdrawalRescan", {
+): WithdrawalRescan {
+  const rescanned = memoryStore(false)
+  const rebuild = task("withdrawalRescan", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
@@ -221,8 +232,10 @@ export function withdrawalRescan(
       const owner = account.getAddress().toString()
       const tokens = [{ tokenService: token }, ...(await shares(account))]
       await within(rescan(wallet, owner, tokens), "withdrawalRescan", { signal })
+      if (!signal.aborted) rescanned.set(true)
     },
   })
+  return { task: rebuild, rescanned: rescanned.readonly }
 }
 
 async function rescanToken(
@@ -329,6 +342,8 @@ export function submitSponsoredWithdrawal(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
@@ -347,6 +362,7 @@ export function submitSponsoredWithdrawal(
         receiveAsset,
         swap,
         proverTip,
+        recipientProvenance,
       ),
   )
 }
@@ -444,7 +460,9 @@ export async function runBurn<R extends BurnResult>(
         data: { txHash: conflict },
       })
     }
-    const pending = await submission.recover(wallet.node)
+    const pending = refusedOnSend(err)
+      ? null
+      : await submission.recover(wallet.node, session.page.now())
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
       void session.wake(session.withdrawalTracker)
@@ -710,6 +728,7 @@ async function submitSponsoredWithdrawalFlow(
   swapCommit?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip = 0n,
+  recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
@@ -725,7 +744,15 @@ async function submitSponsoredWithdrawalFlow(
     ctx.tuple,
     proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, ...splitLeg(leg), swapCommit, proverTip }
+  const burn = {
+    recipient,
+    recipientAlias,
+    recipientProvenance,
+    amount,
+    ...splitLeg(leg),
+    swapCommit,
+    proverTip,
+  }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
@@ -761,6 +788,8 @@ export type BurnContext = Awaited<ReturnType<typeof burnContext>>
 export interface SponsoredBurnInput {
   recipient: Address
   recipientAlias?: string
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
   /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
@@ -815,7 +844,7 @@ export async function runSponsoredBurn(
     session: deps.session,
     record: {
       recipient,
-      recipientProvenance: "saved-recipient",
+      recipientProvenance: input.recipientProvenance ?? "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),

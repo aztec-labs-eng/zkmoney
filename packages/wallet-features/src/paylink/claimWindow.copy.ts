@@ -11,12 +11,17 @@ export default {
       caption:
         "It was made before the latest zk.money upgrade and can't be claimed. The funds go back to the sender when they upgrade.",
     },
+    unrecognized: {
+      title: "This link can't be claimed",
+      caption: "Unsupported token. Ask the sender to send a new link.",
+    },
   },
   status: {
     unclaimed: "Unclaimed",
     claimed: "Claimed",
     expired: "Expired",
     retired: "Retired",
+    unrecognized: "Unrecognized",
   },
   readyAnyMoment: "Ready to claim any moment now",
   readyIn: "Ready to claim in {countdown}",

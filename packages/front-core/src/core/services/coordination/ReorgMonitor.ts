@@ -42,7 +42,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "where" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -127,7 +127,8 @@ export class ReorgMonitor {
 
     // --- Activity rows: every txHash-bearing row across all kinds, including
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
-    // submit and carry no receipt to reconcile.
+    // submit and carry no receipt to reconcile. A transaction's rows move together and are
+    // reconciled as one.
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const [recent, pending] = await Promise.all([
@@ -142,8 +143,13 @@ export class ReorgMonitor {
           tx.detailedStatus !== QueueStatus.CANCELLED &&
           stampedOn(tx, networkId),
       )
+      const byTx = new Map<string, Transaction[]>()
       for (const row of rows) {
-        push(() => this.reconcileTxRow(txStore, row, fetchReceipt, summary))
+        const key = row.txHash.toLowerCase()
+        byTx.set(key, [...(byTx.get(key) ?? []), row])
+      }
+      for (const txRows of byTx.values()) {
+        push(() => this.reconcileTxRow(txStore, txRows, fetchReceipt, summary))
       }
     }
 
@@ -187,25 +193,31 @@ export class ReorgMonitor {
 
   private async reconcileTxRow(
     store: ReorgTransactionStore,
-    row: Transaction,
+    rows: readonly Transaction[],
     fetchReceipt: (txHash: string) => Promise<ReorgTxReceiptLike | null>,
     summary: ReorgPassSummary,
   ): Promise<void> {
-    const txHash = row.txHash
+    const txHash = rows[0].txHash
     const key = txHash.toLowerCase()
-    const epoch = row.reorgEpoch
-    const incoming =
-      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
     // Demoted by the reorg layer: pending with a bumped epoch. A restart loses the in-memory
     // debounce, so a demoted row found without one gets a fresh window.
-    const demoted = row.status === "pending" && (epoch ?? 0) > 0
-    if (demoted && !this.grace.has(key)) {
+    const isDemoted = (row: Transaction) => row.status === "pending" && (row.reorgEpoch ?? 0) > 0
+    if (rows.some(isDemoted) && !this.grace.has(key)) {
       this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
     }
 
     const receipt = await fetchReceipt(txHash)
     if (!receipt) return
     const status = receipt.status
+    // Rows filed in different passes can disagree. The row the receipt moves stands for the
+    // transaction: one not yet successful when the chain includes it, a successful one otherwise.
+    const included =
+      !isRevertedInclusion(receipt) && (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status))
+    const row = rows.find((r) => (r.status === "success") !== included) ?? rows[0]
+    const epoch = row.reorgEpoch
+    const incoming =
+      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
+    const demoted = isDemoted(row)
 
     const writeAnchor = async (tier: TxStatus) => {
       const changed =
@@ -213,10 +225,7 @@ export class ReorgMonitor {
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      const current = await store.byHash(txHash)
-      if (!current) return
-      await store.apply(current.id, {
-        type: "anchored",
+      await store.anchorByHash(txHash, {
         tier,
         blockNumber: receipt.blockNumber,
         blockHash: receipt.blockHash,
@@ -246,7 +255,7 @@ export class ReorgMonitor {
     // executionResult can never flip a failed row back to SUCCESS.
     const canCorrectFailed = receipt.executionResult === TxExecutionResult.SUCCESS
 
-    if (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)) {
+    if (included) {
       if (row.status === "success") {
         if (status !== TxStatus.FINALIZED && hasBlockMoved(row, receipt)) {
           // moved blocks between checks: demote now, re-confirm at the new anchor next pass

@@ -1,7 +1,6 @@
 import { z } from "zod"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
+import { metaRequestId, TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
 
 /**
  * Maximum accepted length of a connect-back `uuid` string, in characters.
@@ -58,18 +57,15 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
+/**
+ * Wire `requestId`: 64 hex digits naming a nonzero BN254 field. A fulfilling send's `Transfer.meta`
+ * carries that field and reads it back as the same digits in lowercase, so the id an installation
+ * reads off the chain differs from the stored one at most in case.
+ */
 const PaymentRequestIdSchema = z
   .string()
-  .regex(/^0x[0-9a-fA-F]{1,64}$/)
-  .refine((id) => {
-    try {
-      Fr.fromHexString(id)
-      return true
-    } catch {
-      return false
-    }
-  }, "requestId must fit a BN254 field")
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .refine((id) => metaRequestId(id) !== undefined, "requestId must be a nonzero BN254 field")
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
@@ -92,9 +88,9 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
- * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
- * must fit one Field). Payloads carry no `Fr`/`Point` — only
- * strings/numbers — so the wire form is plain JSON (mirrors
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a nonzero BN254 field written
+ * as 64 `0x`-hex digits, which `Transfer.meta` reads back in lowercase. Payloads carry no
+ * `Fr`/`Point` — only strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
