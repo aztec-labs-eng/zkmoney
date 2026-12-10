@@ -246,7 +246,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 44
+const PROTOCOL: ProtocolVersion = 45
 
 /** The claim server's answer for a typed @tag, as the app reads it. */
 const tagStatus = (status: NameAvailability): TagStatus =>
@@ -1148,6 +1148,20 @@ export function createEngine(deps: EngineDeps): Engine {
         context,
         origin: deps.origin,
       })
+    },
+    async failureTrace({ failure }) {
+      const held = reportable.get(failure)
+      if (!held) throw new WalletError("invariant", "the page no longer holds the failure to trace")
+      const lines = [`context: ${held.context}`]
+      let error: unknown = held.error
+      for (let depth = 0; error !== undefined && depth < 5; depth++) {
+        lines.push(
+          error instanceof Error ? error.stack ?? `${error.name}: ${error.message}` : String(error),
+        )
+        error = error instanceof Error ? error.cause : undefined
+        if (error !== undefined) lines.push("caused by:")
+      }
+      return lines.join("\n")
     },
     async reportPageLoss({ losses }) {
       if (prefs.get().analyticsConsent !== true) return false

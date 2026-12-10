@@ -25,8 +25,8 @@ export interface SignUp {
 }
 
 /**
- * Step three of a sign-up a paylink pays for: the new account's @tag and the split its claim of
- * the paylink `id` commits to, from the account's opening until the sheet closes.
+ * Step three of a sign-up from the paylink `id`: the new account's @tag, which the sheet claims the
+ * paylink to on its own, and the split that claim commits to when the paylink pays for the account.
  */
 export interface LinkReview {
   id: string

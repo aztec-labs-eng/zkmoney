@@ -1,5 +1,5 @@
 import type { EngineFailure, LinkAmount, LinkSplit } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import {
   Button,
   DetailRows,
@@ -16,7 +16,7 @@ import { claimStep, type ClaimStep, type LinkSignUpStep } from "../../logic/link
 import type { LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
-import { Debug } from "../FailureMessage/FailureMessage"
+import { Debug, DebugTrace } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
 import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
@@ -82,6 +82,15 @@ export function ClaimSheet({
     )
   }
 
+  // After a sign-up from this paylink, the claim runs on its own once the link opens, as on the web.
+  const autoClaimed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!reviewing || autoClaimed.current === link.id) return
+    if (step.kind !== "ready" || step.waitsForLast) return
+    autoClaimed.current = link.id
+    void claim()
+  })
+
   return (
     <LinkSheetFrame
       title={amount ? signed(amount, "in") : copy.title}
@@ -100,6 +109,7 @@ export function ClaimSheet({
         signingIn={signingIn}
         openInBrowser={link.openInBrowser}
         reports={engine.reports}
+        engine={engine}
         onClaim={() => void claim()}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
@@ -171,6 +181,7 @@ function Body({
   signingIn,
   openInBrowser,
   reports,
+  engine,
   onClaim,
   onReadAgain,
   onLogIn,
@@ -186,6 +197,8 @@ function Body({
   signingIn: boolean
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
+  /** Copies a failure's trace on a development build. */
+  engine: Pick<EngineClient, "request">
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
@@ -302,7 +315,7 @@ function Body({
       return (
         <>
           <Notice icon="alert" tone="bad" title={copy.failed.title} body={copy.failed.body}>
-            <Debug text={debugText(step.failure)} />
+            <DebugTrace failure={step.failure} engine={engine} />
             <ReportAction failure={step.failure} title={copy.failed.title} reports={reports} />
           </Notice>
           <Button title={copy.failed.retry} onPress={onClaim} />

@@ -567,6 +567,7 @@ export function createDemoEngineClient(
     // web wallet's demo mode has it.
     sendReport: async () => true,
     reportPageLoss: async () => true,
+    failureTrace: async () => "",
   }
 
   async function answer<M extends EngineMethod>(

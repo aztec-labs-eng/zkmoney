@@ -319,6 +319,41 @@ async function loaded(session: ClaimFlowSession) {
   await bestEffort("timeout", within(records, "account records", { ms: RECORDS_MS })).finally(stop)
 }
 
+/** How long a ticket sign-up's claim waits for its registration to be ready for it. */
+const ACTIVATION_MS = 60_000
+
+/** Where the ticket sign-up that `fragment` pays for stands, as its claim reads it. */
+function activation(session: ClaimFlowSession, fragment: string) {
+  const entered = session.account && valueOf(session.account)
+  const address = entered ? entered.getAddress().toString() : undefined
+  const burns = session.withdrawals.list.get().records
+  return ticketSignupContinuation(session, fragment, address, burns)?.activation.state
+}
+
+/**
+ * Waits for the registration a ticket sign-up's claim pays to be ready for it: the sign-up's terms
+ * land with the account's records, and a claim before then is refused.
+ */
+async function activated(session: ClaimFlowSession, fragment: string) {
+  let stop = () => {}
+  const ready = new Promise<void>((resolve) => {
+    const check = () => activation(session, fragment) === "ready" && resolve()
+    const stops = [
+      session.registrations.view.subscribe(check),
+      session.withdrawals.list.subscribe(check),
+    ]
+    const timer = setInterval(check, 1_000)
+    stop = () => {
+      for (const off of stops) off()
+      clearInterval(timer)
+    }
+    check()
+  })
+  await bestEffort("timeout", within(ready, "ticket activation", { ms: ACTIVATION_MS })).finally(
+    stop,
+  )
+}
+
 /** The full fragment a short paylink stands for, once its create landed; undefined once refused. */
 const lookUp = (page: MobilePage, seed: Uint8Array, signal: AbortSignal) =>
   lookUpShortLink(
@@ -536,17 +571,14 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       const account = deps.account.get()
       if (fragment && account) await loaded(account.session)
       const funds = !!fragment && !!account && ticketSignupCommitted(account.session, fragment)
+      if (funds) await activated(account.session, fragment)
       const claiming = flow.claim(funds, Promise.resolve()) ? started : undefined
       if (!claiming) {
         // Says which gate refused, for the sheet's debug line: a funded claim waits for its review.
-        const entered = account?.session.account
-        const address = entered ? valueOf(entered)?.getAddress().toString() : undefined
-        const records = account?.session.withdrawals.list.get().records ?? []
         const review = !account?.session.withdrawals.list.get().hydrated
           ? "burns unread"
-          : funds && fragment
-          ? ticketSignupContinuation(account.session, fragment, address, records)?.activation
-              .state ?? "none"
+          : funds
+          ? activation(account.session, fragment) ?? "none"
           : "unfunded"
         throw new WalletError("invariant", `the paylink can't be claimed now (${review})`)
       }

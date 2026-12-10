@@ -120,8 +120,9 @@ export type * from "./protocol/withdraw"
  * Version 43 adds the sign-up's tag step: `signUpTag`, `checkTag`, and `signUp`'s `tag`.
  * Version 44 replaces `signUp`'s `fee` and `receive` with its `split`, and adds `why` no ticket
  * applies.
+ * Version 45 adds `failureTrace`, a held failure's stack, for a development build to copy.
  */
-export type ProtocolVersion = 44
+export type ProtocolVersion = 45
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

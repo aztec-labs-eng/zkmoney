@@ -36,3 +36,6 @@ export const copy: FailureCopy = {
 
 // Proposed copy, pending review.
 export const tryAgain = "Try again"
+
+/** A development build's Copy details, under a failure. */
+export const debugCopy = { copyDetails: "Copy details", copied: "Copied" }

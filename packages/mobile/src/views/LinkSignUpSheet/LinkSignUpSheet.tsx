@@ -21,7 +21,7 @@ import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import { tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
 import { foldTag, tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
-import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
+import { DebugTrace, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
 import { copy as wayIn } from "../WayInSheet/WayInSheet.copy"
@@ -161,7 +161,7 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
             <Announced tone="bad" align="center">
               {words}
             </Announced>
-            <Debug text={debugText(failed.failure)} />
+            <DebugTrace failure={failed.failure} engine={engine} />
             <ReportAction failure={failed.failure} title={words} reports={reports} />
           </View>
         )}
