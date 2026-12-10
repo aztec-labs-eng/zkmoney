@@ -11,6 +11,7 @@ import {
   TextButton,
   themedStyles,
   usePalette,
+  useSheetEnd,
 } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
 import { copy as savingsCopy } from "../SavingsScreen/SavingsScreen.copy"
@@ -18,8 +19,7 @@ import { copy } from "./VaultPicker.copy"
 
 /**
  * The vault a move goes through, with the others it can go through under Change, as the web's move
- * sheet offers them. Each shows its name, its yearly rate and its risk, so the person sees what
- * they pick.
+ * sheet offers them. Each shows its name and its yearly rate, so the person sees what they pick.
  */
 export function VaultPicker({
   vaults,
@@ -33,6 +33,8 @@ export function VaultPicker({
   const styles = useStyles()
   const { color } = usePalette()
   const [choosing, setChoosing] = useState(false)
+  // The list opens under the vault, so the sheet scrolls to show it above the keyboard.
+  const toEnd = useSheetEnd()
   return (
     <View style={styles.picker}>
       <GroupLabel>{copy.vault}</GroupLabel>
@@ -45,7 +47,7 @@ export function VaultPicker({
         />
       </ListRow>
       {choosing && (
-        <View style={[styles.list, { backgroundColor: color.tile }]}>
+        <View style={[styles.list, { backgroundColor: color.tile }]} onLayout={toEnd}>
           {vaults
             .filter(({ id }) => id !== vault.id)
             .map((line) => (
@@ -68,25 +70,24 @@ export function VaultPicker({
   )
 }
 
-/** A vault's name, its yearly rate and its risk, the first two as Savings words them. */
+/** A vault's name and its yearly rate, as Savings words them. */
 function words(line: EngineSavingsLine) {
   return {
     name: line.name ?? savingsCopy.unnamed,
     rate: line.rateText && fill(savingsCopy.yearly, { rate: line.rateText }),
-    risk: line.risk && fill(copy.risk, { risk: line.risk }),
   }
 }
 
 /** What VoiceOver and TalkBack say for a vault. */
 const spokenWords = (line: EngineSavingsLine) => {
-  const { name, rate, risk } = words(line)
-  return [name, rate, risk].filter(Boolean).join(", ")
+  const { name, rate } = words(line)
+  return [name, rate].filter(Boolean).join(", ")
 }
 
 /** A vault's words. `spoken` reads them as one, where no row around them does. */
 function VaultFace({ line, spoken = false }: { line: EngineSavingsLine; spoken?: boolean }) {
   const styles = useStyles()
-  const { name, rate, risk } = words(line)
+  const { name, rate } = words(line)
   return (
     <View
       style={styles.text}
@@ -97,11 +98,6 @@ function VaultFace({ line, spoken = false }: { line: EngineSavingsLine; spoken?:
       {rate && (
         <Text variant="captionMed" tone="good">
           {rate}
-        </Text>
-      )}
-      {risk && (
-        <Text variant="caption" tone="secondary">
-          {risk}
         </Text>
       )}
     </View>

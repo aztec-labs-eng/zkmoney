@@ -85,11 +85,11 @@ interface Props {
 }
 
 /**
- * Add to Savings and Move to Wallet, after Paper's S2 and S3: the vault, which the person picks when
- * the move can go through more than one, and the amount, priced by the page as it changes, then its
- * review, with the vault's terms to accept on a move in, then the passkey, and the move on its way.
- * The move goes through the pay sheet's queue (`Sends`), so it waits for the last payment and asks
- * the passkey only with the app in front. A failure says whether money moved.
+ * Add to Savings and Move to Wallet, after Paper's S2 and S3: the amount, priced by the page as it
+ * changes, with the vault under it, which the person picks when the move can go through more than
+ * one, then its review, with the vault's terms to accept on a move in, then the passkey, and the
+ * move on its way. The move goes through the pay sheet's queue (`Sends`), so it waits for the last
+ * payment and asks the passkey only with the app in front. A failure says whether money moved.
  */
 export function SavingsMoveSheet({
   engine,
@@ -280,7 +280,6 @@ export function SavingsMoveSheet({
       <AmountForm
         title={head.title}
         subtitle={vault ? undefined : head.subtitle}
-        lead={vault && <VaultPicker vaults={vaults} vault={vault} onPick={pick} />}
         onClose={onClose}
         amount={form.max && max ? max : form.amount}
         onAmount={(next) => setForm({ amount: next, max: false })}
@@ -306,6 +305,7 @@ export function SavingsMoveSheet({
         ready={!closed && reviewable(ask, quote)}
         onSubmit={() => setStep("review")}
       >
+        {vault && <VaultPicker vaults={vaults} vault={vault} onPick={pick} />}
         <NoteLine icon="info" label={feeNote(direction, form.max)} />
         {quoted.failure && (
           <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />

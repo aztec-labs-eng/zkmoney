@@ -8,18 +8,19 @@ import {
   size,
 } from "@expo/ui/jetpack-compose/modifiers"
 import { useRef, type ReactNode } from "react"
-import { Animated, StyleSheet, useWindowDimensions } from "react-native"
+import { Animated, StyleSheet, useWindowDimensions, type ScrollViewInstance } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
 import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
-import { SheetScroll } from "./sheetScroll"
+import { SheetEnd, SheetScroll, useScrollToEnd } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
 /**
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A swipe down,
  * a back press and a tap outside close it, and a sheet without `onClose` takes none of them. Its
- * head's back stays at its top while the rest scrolls.
+ * head's back stays at its top while the rest scrolls. What it holds can scroll it to its end with
+ * `useSheetEnd`.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
@@ -30,6 +31,8 @@ export function Sheet({ children, onClose }: SheetProps) {
   // keeps the flex basis it measured then. A sheet spans the window, up to Material's widest sheet.
   const width = Math.min(useWindowDimensions().width, SHEET_MAX_WIDTH)
   const scrolled = useRef(new Animated.Value(0)).current
+  const scroll = useRef<ScrollViewInstance>(null)
+  const toEnd = useScrollToEnd(scroll)
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <ModalBottomSheet
@@ -56,6 +59,7 @@ export function Sheet({ children, onClose }: SheetProps) {
         )}
         <RNHostView matchContents={{ vertical: true }}>
           <Animated.ScrollView
+            ref={scroll}
             style={{ maxHeight, width }}
             keyboardShouldPersistTaps="handled"
             onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
@@ -64,7 +68,9 @@ export function Sheet({ children, onClose }: SheetProps) {
             scrollEventThrottle={16}
             contentContainerStyle={styles.body}
           >
-            <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+            <SheetEnd.Provider value={toEnd}>
+              <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+            </SheetEnd.Provider>
           </Animated.ScrollView>
         </RNHostView>
       </ModalBottomSheet>

@@ -288,7 +288,6 @@ describe("selectSavingsView", () => {
         id: SKY,
         name: WORDS[SKY]!.rateName,
         provider: WORDS[SKY]!.provider,
-        risk: WORDS[SKY]!.risk,
         rate: (E18 / 20n).toString(),
         rateText: "5.0%",
         balance: { atomic: (110n * E18).toString(), decimals: 18 },

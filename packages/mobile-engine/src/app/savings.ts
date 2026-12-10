@@ -171,7 +171,7 @@ export function selectSavingsView(
       return {
         id: row.id,
         ...(name !== undefined && { name }),
-        ...(row.words && { provider: row.words.provider, risk: row.words.risk }),
+        ...(row.words && { provider: row.words.provider }),
         ...(row.rate !== undefined && {
           rate: row.rate.toString(),
           rateText: apyPercent(row.rate),
