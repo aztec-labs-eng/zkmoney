@@ -70,10 +70,9 @@ export async function buildConfig(
     home: globals.home,
   }
   const config = await resolveConfig(overrides)
-  // The rollupId is only needed by commands that resolve tags via ens-gateway or
-  // touch contracts. The QR-handshake commands need neither, so they skip the
-  // Aztec-node round-trip — keeping terminal handshake testing decoupled from a
-  // running sandbox.
+  // The rollupId is only needed by commands that touch Aztec contracts. The QR-handshake
+  // commands don't, so they skip the Aztec-node round-trip: handshake-scan reads only the
+  // Registry on L1.
   if (!config.rollupId && (opts.needsRollupId ?? true)) {
     config.rollupId = await fetchRollupIdFromNode(config.aztecNodeUrl)
   }

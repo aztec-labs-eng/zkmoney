@@ -1,12 +1,13 @@
 /**
- * Bot-side contacts: a scanned link's sharer is saved only when the Registry doesn't contradict its
- * tag, and a send's recipient is the Registry's record of the tag, else a scanned contact when the
- * Registry has none. The retired ens-gateway is not consulted.
+ * Bot-side contacts: a scanned link's sharer is saved only when the Registry confirms its tag or has
+ * no record of it, and a send's recipient is the Registry's record of the tag, else a scanned
+ * contact when the Registry has none. The retired ens-gateway is not consulted.
  */
 
 import {
   WalletError,
   previewQRHandshake,
+  tagVouched,
   type Contact,
   type Contacts,
   type IStorageAdapter,
@@ -51,7 +52,7 @@ export async function lookupXmtpBinding(
 }
 
 /** The Registry's record of `tag`, with an invalid tag read as unregistered. A failed read throws. */
-export async function readTag(
+async function readTag(
   resolveTag: (tag: string) => Promise<RegistryTagResolution>,
   tag: string,
 ): Promise<RegistryTagResolution> {
@@ -69,26 +70,22 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * Save the sharer of a scanned connect link, as the wallet's scanner does: front-core's
  * `previewQRHandshake` checks the link's tag in the Registry, then the sharer is saved with the
  * XMTP handle the link carries. Throws, saving nothing, when the Registry contradicts the tag, holds
- * it on another rollup, or can't be read, and when the book keeps another contact for the link.
- * Returns null for the bot's own link.
+ * it on another rollup, or can't be read, when a link the Registry can't confirm names a tag already
+ * bound to another inbox, and when the book keeps another contact for the link. A confirmed link
+ * moves a contact held under its tag to the Registry's address and marks it verified. Returns null
+ * for the bot's own link.
  */
 export async function saveScannedContact(args: {
   link: string
-  contacts: Pick<Contacts, "addOrMergeContact">
+  contacts: Pick<Contacts, "addOrMergeContact" | "updateL2Address" | "all">
   storage: IStorageAdapter
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
   ownXmtpAddress: string
 }): Promise<HandshakeInlinePacket | null> {
   let packet: HandshakeInlinePacket | undefined
-  let decodeError: unknown
   const previewed = await previewQRHandshake(args.link, {
     decodeInline: (encoded) => {
-      try {
-        packet = decodeInline(encoded)
-      } catch (err) {
-        decodeError = err
-        throw err
-      }
+      packet = decodeInline(encoded)
       log.raw({
         kind: "connect-resolved",
         tag: packet.tag ?? null,
@@ -125,18 +122,23 @@ export async function saveScannedContact(args: {
           `The Registry doesn't confirm @${tag} for this link, so the contact was not saved.`,
         )
       }
-      if (!packet) {
-        throw new Error(
-          `Failed to decode handshake packet (invalid / tampered). ${message(decodeError)}`,
-        )
-      }
-      throw new Error(
-        `Unsupported connect version "${packet.version}", so the contact was not saved.`,
-      )
+      throw new Error("Failed to decode handshake packet (invalid / tampered).")
   }
 
-  const { contact: entry, packet: scanned } = previewed.preview
-  const saved = await args.contacts.addOrMergeContact(entry)
+  const { contact: entry, packet: scanned, verified } = previewed.preview
+  if (tag && !verified) {
+    const bound = await lookupXmtpBinding(args.storage, tag)
+    if (bound && bound.toLowerCase() !== scanned.xmtpHandle.toLowerCase()) {
+      throw new Error(
+        `Not saved: @${tag} is bound to another inbox, and the Registry can't confirm this link.`,
+      )
+    }
+  }
+  let saved = await args.contacts.addOrMergeContact(entry)
+  if (tag && verified && saved.tag?.toLowerCase() === tag.toLowerCase()) {
+    await args.contacts.updateL2Address(tag, entry.address)
+    saved = (await args.contacts.all()).find((e) => e.tag === tag) ?? saved
+  }
   if (
     (entry.tag && saved.tag?.toLowerCase() !== entry.tag.toLowerCase()) ||
     saved.address.toLowerCase() !== entry.address.toLowerCase()
@@ -146,7 +148,7 @@ export async function saveScannedContact(args: {
         `${saved.address}, which this link doesn't match.`,
     )
   }
-  if (scanned.tag) await saveXmtpBinding(args.storage, scanned.tag, scanned.xmtpHandle)
+  if (tag) await saveXmtpBinding(args.storage, tag, scanned.xmtpHandle)
   if (scanned.l2Address) await saveXmtpBinding(args.storage, scanned.l2Address, scanned.xmtpHandle)
   log.raw({
     kind: "contact-saved",
@@ -156,6 +158,29 @@ export async function saveScannedContact(args: {
     verified: saved.verified === true,
   })
   return scanned
+}
+
+/**
+ * The tag of the L2 contact at `l2Address`, when the Registry vouched for it. A scan the Registry
+ * didn't confirm names no transfer.
+ */
+export async function vouchedTagAt(
+  contacts: Pick<Contacts, "all">,
+  l2Address: string,
+): Promise<{ tag: string } | null> {
+  try {
+    const needle = l2Address.toLowerCase()
+    const match = (await contacts.all()).find(
+      (e) =>
+        e.tag &&
+        (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
+        e.address.toLowerCase() === needle &&
+        tagVouched(e),
+    )
+    return match?.tag ? { tag: match.tag } : null
+  } catch {
+    return null
+  }
 }
 
 /**

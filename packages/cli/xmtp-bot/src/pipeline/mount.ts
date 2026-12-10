@@ -9,7 +9,7 @@ import { createPublicClient, http, type PublicClient } from "viem"
 import {
   XmtpInboxReceiverDriver,
   RequestReceiver,
-  type ITagForwardResolver,
+  createTagForwardResolver,
   type Transaction,
   TransferEventScanner,
   type IncomingRequestInput,
@@ -30,7 +30,6 @@ import {
   type Database,
   resolveTagViaRegistry,
   type RegistryTagResolution,
-  tagVouched,
 } from "@obsidion/front-core/headless"
 import { createTransferEventSource } from "@obsidion/sdk"
 import type { Network } from "@obsidion/sdk"
@@ -39,7 +38,7 @@ import type { ResolvedConfig } from "../config.ts"
 import type { FileStorageAdapter } from "./fileStorage.ts"
 import type { NodeXmtpClient } from "./nodeXmtpClient.ts"
 import { log } from "../log.ts"
-import { readTag } from "../contacts.ts"
+import { vouchedTagAt } from "../contacts.ts"
 
 export interface PipelineHooks {
   /** A verified transfer's row was saved (spendable once PXE synced). */
@@ -79,18 +78,6 @@ export function makeResolveTag(
       expectedGitSha: config.oxidePointer.expectedGitSha,
       network: config.network as Network,
     })
-}
-
-/** Web's createTagForwardResolver narrowing: resolved → {l2Address}, notFound/invalid → null. */
-function tagForwardResolver(
-  resolveTag: (tag: string) => Promise<RegistryTagResolution>,
-): ITagForwardResolver {
-  return {
-    async resolveL2(tag: string): Promise<{ l2Address: string } | null> {
-      const resolution = await readTag(resolveTag, tag)
-      return resolution.status === "resolved" ? { l2Address: resolution.l2Address } : null
-    },
-  }
 }
 
 /** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
@@ -171,24 +158,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
         if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
       }
     },
-    tags: tagForwardResolver(resolveTag),
-    contacts: {
-      async findByL2Address(addr: string) {
-        try {
-          const needle = addr.toLowerCase()
-          const match = (await contacts.all()).find(
-            (e) =>
-              e.tag &&
-              (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-              e.address.toLowerCase() === needle &&
-              tagVouched(e),
-          )
-          return match?.tag ? { tag: match.tag } : null
-        } catch {
-          return null
-        }
-      },
-    },
+    tags: createTagForwardResolver(resolveTag),
+    contacts: { findByL2Address: (addr: string) => vouchedTagAt(contacts, addr) },
     token: {
       address: wallet.defaultTokenAddress,
       symbol: wallet.tokenSymbol,

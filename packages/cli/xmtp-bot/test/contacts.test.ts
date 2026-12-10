@@ -10,7 +10,12 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
-import { lookupXmtpBinding, resolveRecipient, saveScannedContact } from "../src/contacts.ts"
+import {
+  lookupXmtpBinding,
+  resolveRecipient,
+  saveScannedContact,
+  vouchedTagAt,
+} from "../src/contacts.ts"
 import { buildHandshakeLink, encodeInline, HANDSHAKE_LINK_BASE_URL } from "../src/handshake.ts"
 
 // A owns @alice; B made the forged link that claims it.
@@ -36,7 +41,7 @@ const registry = (state: Registry) => async (): Promise<RegistryTagResolution> =
   return state
 }
 
-function link(xmtpHandle: string, l2Address: string, uuid: string): string {
+function link(xmtpHandle: string, l2Address: string, uuid: string, tag = "alice"): string {
   return buildHandshakeLink(
     HANDSHAKE_LINK_BASE_URL,
     encodeInline({
@@ -45,13 +50,14 @@ function link(xmtpHandle: string, l2Address: string, uuid: string): string {
       xmtpHandle,
       uuid,
       l2Address,
-      tag: "alice",
+      tag,
     }),
   )
 }
 
 const GENUINE = link(XMTP_A, L2_A, "11111111-1111-4111-8111-111111111111")
 const FORGED = link(XMTP_B, L2_B, "22222222-2222-4222-8222-222222222222")
+const NOT_FOUND: Registry = { status: "notFound" }
 
 let dir: string
 let storage: FileStorageAdapter
@@ -90,7 +96,6 @@ describe("scanning a contact link", () => {
     await expect(scan(FORGED, state)).rejects.toThrow()
     expect(await book.all()).toEqual([])
     expect(await lookupXmtpBinding(storage, "alice")).toBeNull()
-    expect(await lookupXmtpBinding(storage, L2_B)).toBeNull()
   })
 
   test("a link the Registry confirms is saved vouched, with its inbox", async () => {
@@ -102,22 +107,55 @@ describe("scanning a contact link", () => {
   })
 
   test("a link for an unregistered tag is saved, but not vouched", async () => {
-    await scan(FORGED, { status: "notFound" })
+    await scan(FORGED, NOT_FOUND)
     const [saved] = await book.all()
     expect(saved).toMatchObject({ tag: "alice", address: L2_B })
     expect(tagVouched(saved)).toBe(false)
   })
 
-  test.each<[string, Registry]>([
-    ["resolved", RESOLVED_A],
-    ["notFound", { status: "notFound" }],
-  ])("a forged link after the genuine one leaves the tag on A (%s)", async (_, state) => {
-    await scan(GENUINE, state)
-    await expect(scan(FORGED, state)).rejects.toThrow()
-    expect(await book.all()).toMatchObject([{ tag: "alice", address: L2_A }])
-    expect(await lookupXmtpBinding(storage, "alice")).toBe(XMTP_A)
-    expect(await lookupXmtpBinding(storage, L2_B)).toBeNull()
+  test.each([
+    ["another address", FORGED],
+    ["A's address with another inbox", link(XMTP_B, L2_A, "44444444-4444-4444-8444-444444444444")],
+  ])(
+    "an unconfirmed link for the tag at %s, after the genuine one, saves nothing",
+    async (_, forged) => {
+      await scan(GENUINE, NOT_FOUND)
+      await expect(scan(forged, NOT_FOUND)).rejects.toThrow()
+      expect(await book.all()).toMatchObject([{ tag: "alice", address: L2_A }])
+      expect(await lookupXmtpBinding(storage, "alice")).toBe(XMTP_A)
+    },
+  )
+
+  test("a link at an address the book holds under another tag saves nothing", async () => {
+    await scan(link(XMTP_B, L2_B, "55555555-5555-4555-8555-555555555555", "bob"), NOT_FOUND)
+    await expect(scan(FORGED, NOT_FOUND)).rejects.toThrow()
+    expect(await book.all()).toMatchObject([{ tag: "bob", address: L2_B }])
+    expect(await lookupXmtpBinding(storage, "alice")).toBeNull()
   })
+
+  test.each([
+    ["another address", FORGED],
+    ["the same address", GENUINE],
+  ])("a confirmed link vouches for an unconfirmed contact of its tag at %s", async (_, first) => {
+    await scan(first, NOT_FOUND)
+    await scan(GENUINE, RESOLVED_A)
+    const [saved, ...rest] = await book.all()
+    expect(rest).toEqual([])
+    expect(saved).toMatchObject({ tag: "alice", address: L2_A })
+    expect(tagVouched(saved)).toBe(true)
+    expect(await lookupXmtpBinding(storage, "alice")).toBe(XMTP_A)
+  })
+
+  test.each<[string, string, Registry, string, { tag: string } | null]>([
+    ["confirmed", GENUINE, RESOLVED_A, L2_A, { tag: "alice" }],
+    ["couldn't confirm", FORGED, NOT_FOUND, L2_B, null],
+  ])(
+    "a transfer is filed under a scanned tag the Registry %s",
+    async (_, scanned, state, from, named) => {
+      await scan(scanned, state)
+      expect(await vouchedTagAt(book, from)).toEqual(named)
+    },
+  )
 
   test("the bot's own link saves nothing", async () => {
     await expect(
@@ -129,7 +167,7 @@ describe("scanning a contact link", () => {
 
 describe("resolving a send's recipient", () => {
   test("a resolved tag reaches the Registry's account, not a scanned contact", async () => {
-    await scan(FORGED, { status: "notFound" })
+    await scan(FORGED, NOT_FOUND)
     await expect(send(RESOLVED_A)).resolves.toEqual({
       tag: "alice",
       l2Address: L2_A,
@@ -141,13 +179,13 @@ describe("resolving a send's recipient", () => {
     ["is on another rollup", { status: "staleRollup" }],
     ["can't be read", "fails"],
   ])("a tag that %s refuses the send, even with a scanned contact", async (_, state) => {
-    await scan(FORGED, { status: "notFound" })
+    await scan(FORGED, NOT_FOUND)
     await expect(send(state)).rejects.toThrow()
   })
 
   test("an unregistered tag reaches the scanned contact", async () => {
-    await scan(FORGED, { status: "notFound" })
-    await expect(send({ status: "notFound" })).resolves.toEqual({
+    await scan(FORGED, NOT_FOUND)
+    await expect(send(NOT_FOUND)).resolves.toEqual({
       tag: "alice",
       l2Address: L2_B,
       xmtpAddress: XMTP_B,
@@ -155,6 +193,6 @@ describe("resolving a send's recipient", () => {
   })
 
   test("an unregistered tag with no scanned contact is not found", async () => {
-    await expect(send({ status: "notFound" })).rejects.toThrow()
+    await expect(send(NOT_FOUND)).rejects.toThrow()
   })
 })

@@ -29,8 +29,8 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     home: opts.config.home,
   })
 
-  // Save the peer before the connect-back: the packet is the only channel that ever hands the
-  // bot the sharer's tag and L2 address.
+  // Check and save the sharer before the connect-back: a link the Registry refuses throws here and
+  // gets no connect-back.
   const storage = botStorage(opts.config, opts.tag)
   const payload = await saveScannedContact({
     link: opts.link,

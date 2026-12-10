@@ -112,10 +112,7 @@ debug-level logs.
 
 ## QR contact-handshake testing
 
-The bot plays the sharer of the QR / link contact handshake so you can exercise the wallet's
-scanner on one phone plus the terminal — no second device. The wallet mints no handshake links. The handshake is **serverless**: the whole
-packet rides inline in the link fragment, so there is no connect store and the only shared
-infrastructure is the XMTP env. Neither command bootstraps the Aztec PXE, so they start fast.
+The bot plays the sharer of the QR / link contact handshake so you can exercise the wallet's scanner on one phone plus the terminal — no second device. The wallet mints no handshake links. The handshake is **serverless**: the whole packet rides inline in the link fragment, so there is no connect store. The shared infrastructure is the XMTP env, plus the L1 Registry that `handshake-scan` checks the link's tag in. Neither command bootstraps the Aztec PXE, so they start fast.
 
 > The bot **mirrors** the inline CBOR codec (`encodeInline` / `decodeInline`) and link helpers from
 > front-core, guarded by a committed golden vector
@@ -141,12 +138,7 @@ wallet has bootstrapped at least once (run `register` first); otherwise the app 
 
 ### Bot scans
 
-`handshake-scan '<host>.zk.money/connect#<packet>'` plays the scanner: it decodes a link from
-another bot's `handshake-generate` locally, prints `connect-resolved`, and sends the connect-back
-over XMTP to the sharer's handle. Like the wallet's scanner, it first reads the link's tag from the
-Registry and refuses the link, saving nothing, when the Registry holds the tag for other addresses
-or on another rollup, or can't be read. A tag the Registry has no record of is saved unconfirmed:
-`send-payment` and `send-request` still reach it, but `listen` doesn't file transfers under it.
+`handshake-scan '<host>.zk.money/connect#<packet>'` plays the scanner: it decodes a link from another bot's `handshake-generate` locally, prints `connect-resolved`, and sends the connect-back over XMTP to the sharer's handle. Like the wallet's scanner, it first reads the link's tag from the Registry and refuses the link, saving nothing, when the Registry holds the tag for other addresses or on another rollup, or can't be read. A tag the Registry has no record of is saved unconfirmed: `send-payment` and `send-request` still reach it, but `listen` doesn't file transfers under it, and a later link that binds the tag to another inbox is refused.
 
 > **Optional dependency.** The terminal QR uses the `qrcode` package. If it isn't installed the
 > command still prints the link and warns instead of rendering — run `pnpm install` (it's declared
