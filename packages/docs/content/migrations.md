@@ -9,8 +9,6 @@ A migration moves zk.money balances to new [Oxide portals](/docs/glossary#oxide-
 
 A rollup is one chain of the [Aztec Network](/docs/glossary#aztec-network), and each Oxide portal serves one rollup.
 
-The migration running now is inter-rollup, from zk.money v5 to zk.money v6. The wallet calls it an upgrade. Intra-rollup migration is not live.
-
 ## When an inter-rollup migration happens
 
 An inter-rollup migration starts when the Aztec Network moves to a new rollup. Once the Aztec Network's registry names the new rollup, anyone can [freeze](/docs/glossary#freeze) a portal of the old one. A freeze is permanent. The frozen portal takes no more deposits and keeps a record of the old rollup's last proven state.
