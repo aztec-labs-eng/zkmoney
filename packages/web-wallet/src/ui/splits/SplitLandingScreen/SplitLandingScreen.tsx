@@ -37,7 +37,6 @@ import { enteredIdentity } from "../../../session/account"
 import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { CreateWalletStep } from "../../onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { PaidPill } from "../../parts/PaidPill/PaidPill"
 import { useDomLayoutEffect } from "../../parts/useDomEffect"
@@ -418,8 +417,24 @@ function SplitLanding({
           </>
         )
       }
-      case "account":
-        return null
+      case "account": {
+        const { amount, caption } = shareHeading(split, state.share)
+        return (
+          <>
+            {back}
+            <Hero
+              tag={tag}
+              title={fmt(copy.payOnZkMoney, { tag })}
+              amount={amount}
+              caption={caption}
+            />
+            <div className="ww-claim-modal__actions">
+              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
+              <PrimaryGradientButton title={copy.signIn} buttonStyle="dark" onClick={signIn} />
+            </div>
+          </>
+        )
+      }
       case "method": {
         const method = methods.find((m) => m.id === state.method)
         if (!method) return null
@@ -457,18 +472,6 @@ function SplitLanding({
     }
   }
 
-  if (state.step === "account")
-    return (
-      <InvitationChrome
-        landing
-        page={page}
-        actions={<TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={flow.back} />}
-      >
-        <div className={styles.landing} data-testid="split-landing" data-step={state.step}>
-          <CreateWalletStep busy={false} onCreate={startSignup} onLogIn={signIn} />
-        </div>
-      </InvitationChrome>
-    )
   const crypto = state.step === "route" ? state.crypto : undefined
   return (
     <InvitationChrome page={page}>

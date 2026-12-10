@@ -114,10 +114,6 @@
   flex: none;
   transform: scale(0.9091);
 }
-/* zk.money's landing, in place of the card, for a payer to sign up or log in. */
-.landing {
-  display: contents;
-}
 /* I’m not on the list: a small link under Continue. */
 :global(.zkm-btn-reset).notListed {
   align-self: center;

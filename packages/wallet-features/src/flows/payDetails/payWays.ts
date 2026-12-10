@@ -51,9 +51,15 @@ export const payWayTitle = (method: PayMethod, countryName: (code: string) => st
 export const payWayInline = (method: PayMethod): string =>
   method.kind === "bank" ? copy.bankInline : payWayName(method)
 
-/** The account's ways as one line, each name once: "Bank transfer, Revolut". */
-export const payWaysSummary = (methods: readonly PayMethod[]): string =>
-  [...new Set(methods.map(payWayName))].join(", ")
+/** The most names the summary lists before "and more". */
+const SUMMARY_NAMES = 3
+
+/** The ways as one line, each name once, at most three: "Bank transfer, Revolut, PayPal, and more". */
+export function payWaysSummary(methods: readonly PayMethod[]): string {
+  const names = [...new Set(methods.map(payWayName))]
+  const listed = names.slice(0, SUMMARY_NAMES).join(", ")
+  return names.length > SUMMARY_NAMES ? fmt(copy.andMore, { names: listed }) : listed
+}
 
 /** A sort code as banks print it: "60-16-13". */
 const sortCode = (value: string) => value.replace(/(\d{2})(?=\d)/g, "$1-")

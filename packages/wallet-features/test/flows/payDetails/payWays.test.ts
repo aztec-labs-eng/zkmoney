@@ -1,6 +1,8 @@
 /** The editor's model of the account's other ways to pay: adding, changing and removing a method. */
 import { expect, it } from "vitest"
 import { MAX_PAY_METHODS, type PayDetails, type PayMethod } from "@obsidion/front-core/headless"
+import { fmt } from "../../../src/fmt"
+import copy from "../../../src/payDetails/payWays.copy"
 import {
   bankDraft,
   defaultBankCountry,
@@ -88,6 +90,20 @@ it("names each way once in the summary", () => {
   const details = saved(withPayWay(saved(withPayWay(undefined, gb)), { ...gb, name: "Joe A" }))
   const all = saved(withPayWay(details, revolut)).methods
   expect(payWaysSummary(all)).toBe([payWayName(all[0]!), payWayName(all[2]!)].join(", "))
+})
+
+it("lists at most three names in the summary, then says there are more", () => {
+  const apps = (["revolut", "paypal", "venmo", "wise"] as const).map((app) => ({
+    ...revolut,
+    app,
+  }))
+  const methods = apps.reduce<PayDetails | undefined>(
+    (details, app) => saved(withPayWay(details, app)),
+    undefined,
+  )!.methods
+  const names = methods.map(payWayName)
+  expect(payWaysSummary(methods.slice(0, 3))).toBe(names.slice(0, 3).join(", "))
+  expect(payWaysSummary(methods)).toBe(fmt(copy.andMore, { names: names.slice(0, 3).join(", ") }))
 })
 
 it("prints a sort code with its dashes beside the holder and account", () => {

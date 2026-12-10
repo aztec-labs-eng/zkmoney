@@ -25,6 +25,8 @@ export default {
   cancelled: "{tag} cancelled this request.",
   payNamed: "{name}, pay {tag}",
   payTag: "Pay {tag}",
+  /** Over the share, once the payer picks zk.money and has yet to sign in. */
+  payOnZkMoney: "Pay {tag} on zk.money",
   yourShareOf: "Your share of {note}",
   yourShare: "Your share",
   howToPay: "How do you want to pay?",

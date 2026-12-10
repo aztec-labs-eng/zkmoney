@@ -86,7 +86,9 @@ export function ReceiveScreen() {
   const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
   const contacts = useContactDirectory()
   const tag = useStore(session.identity, (identity) => identity.value?.handle)
-  const ways = usePayWays(session).details?.methods ?? []
+  const payWays = usePayWays(session)
+  const ways = payWays.details?.methods ?? []
+  const shownWays = ways.filter((way) => !payWays.hidden.includes(way.id))
   const codes = session.receiveCodes
   const demo =
     import.meta.env.DEV && session.page.demo.active() && codes
@@ -280,8 +282,8 @@ export function ReceiveScreen() {
             label={copy.otherWays}
             labelSize={14}
             description={
-              ways.length > 0
-                ? payWaysSummary(ways)
+              shownWays.length > 0
+                ? payWaysSummary(shownWays)
                 : fmt(copy.noWays, { app: defaultPayAppName() })
             }
             trailing={
