@@ -1,14 +1,11 @@
-import { Pressable, View } from "react-native"
+import { Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
 import { radius, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
-/**
- * A small capsule that acts, such as Max beside an amount. `icon` follows the label. Without
- * `onPress` it is only the capsule's face, for a `Menu` that opens from it.
- */
+/** A small capsule that acts, such as Max beside an amount. `icon` follows the label. */
 export function TextButton({
   label,
   icon,
@@ -16,17 +13,10 @@ export function TextButton({
 }: {
   label: string
   icon?: IconName
-  onPress?(): void
+  onPress(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
-  const face = (
-    <>
-      <Text variant="captionBold">{label}</Text>
-      {icon && <Icon name={icon} size={14} color={color.textPrimary} />}
-    </>
-  )
-  if (!onPress) return <View style={styles.chip}>{face}</View>
   return (
     <Pressable
       accessibilityRole="button"
@@ -34,7 +24,8 @@ export function TextButton({
       onPress={onPress}
       style={({ pressed }) => [styles.chip, pressed && pressable.pressed]}
     >
-      {face}
+      <Text variant="captionBold">{label}</Text>
+      {icon && <Icon name={icon} size={14} color={color.textPrimary} />}
     </Pressable>
   )
 }

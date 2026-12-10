@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { action } from "storybook/actions"
+import { View } from "react-native"
 import { Avatar } from "./Avatar"
+import { Disc } from "./Disc"
 import { Menu } from "./Menu"
-import { TextButton } from "./TextButton"
+import { space } from "./tokens"
 
 const meta = {
   title: "Rows & Lists/Menu",
@@ -46,7 +48,7 @@ export const Demo: Story = {
 
 export const Choice: Story = {
   args: {
-    label: "Change",
+    label: "Change vault",
     actions: [
       {
         label: "Sky Savings Rate",
@@ -61,6 +63,10 @@ export const Choice: Story = {
         onPress: action("Steakhouse Prime on Morpho"),
       },
     ],
-    children: <TextButton label="Change" icon="chevron-down" />,
+    children: (
+      <View style={{ padding: space[10] }}>
+        <Disc icon="chevron-down" size={28} tone="control" />
+      </View>
+    ),
   },
 }

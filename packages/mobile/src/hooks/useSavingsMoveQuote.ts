@@ -5,6 +5,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
+import { askKey, priceState } from "../logic/savings/savingsMove"
 
 /** How long the form holds still before the page prices it, so a typed figure asks once. */
 const SETTLE_MS = 250
@@ -16,7 +17,8 @@ const SETTLE_MS = 250
  * `source` names what the price reads (`quoteSource`): a change asks again, and keeps the reply it
  * has until the new one comes. `fresh` says the page has replied for this `source` too, with no
  * newer price asked: the page runs a move at the price it last quoted, so only a fresh one can be
- * confirmed. While `held`, it asks nothing, so a confirmed move keeps the price its review showed.
+ * confirmed. `pricing` says the page is pricing this ask and `source` and hasn't replied yet. While
+ * `held`, it asks nothing, so a confirmed move keeps the price its review showed.
  */
 export function useSavingsMoveQuote(
   engine: EngineClient,
@@ -28,9 +30,10 @@ export function useSavingsMoveQuote(
   last?: SavingsMoveQuote
   failure?: EngineFailure
   fresh: boolean
+  pricing: boolean
   retry(): void
 } {
-  const key = JSON.stringify(ask)
+  const key = askKey(ask)
   const [reply, setReply] = useState<{
     key: string
     source: string
@@ -59,6 +62,11 @@ export function useSavingsMoveQuote(
     setAttempt((n) => n + 1)
   }, [])
   const mine = reply?.key === key ? reply : undefined
-  const fresh = mine?.source === source
-  return { quote: mine?.quote, last, failure: mine?.failure, fresh, retry }
+  return {
+    quote: mine?.quote,
+    last,
+    failure: mine?.failure,
+    ...priceState(reply, key, source, held),
+    retry,
+  }
 }

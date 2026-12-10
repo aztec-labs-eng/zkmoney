@@ -3,10 +3,12 @@ import { test } from "node:test"
 import type { SavingsMoveQuote } from "@obsidion/mobile-engine/protocol"
 import {
   amountHead,
+  askKey,
   availableText,
   doneRows,
   doneWords,
   feeNote,
+  formOnVault,
   heldFigure,
   maxOffered,
   maxText,
@@ -16,6 +18,7 @@ import {
   moveRequest,
   movingWords,
   offeredVault,
+  priceState,
   quoteSource,
   problemWords,
   shownQuote,
@@ -168,6 +171,30 @@ test("moving out, a change of vault shows its worth at once, from its Savings li
   assert.equal(heldFigure("out", undefined, undefined, lines), undefined)
 })
 
+test("Review spins until the page prices this ask and reads, as after a change of vault", () => {
+  const form = { amount: "5", max: false }
+  for (const direction of ["in", "out"] as const) {
+    const sky = askKey(moveAsk(direction, form, "sky"))
+    const steak = askKey(moveAsk(direction, form, "steak"))
+    const replied = { key: sky, source: "read" }
+    assert.deepEqual(priceState(replied, sky, "read", false), { fresh: true, pricing: false })
+    assert.deepEqual(priceState(replied, steak, "read", false), { fresh: false, pricing: true })
+    // A balance or a vault's figures read again price the same ask again.
+    assert.deepEqual(priceState(replied, sky, "read again", false), { fresh: false, pricing: true })
+    assert.deepEqual(priceState(undefined, sky, "read", false), { fresh: false, pricing: true })
+    // From its confirm, the move holds the price its review showed, so nothing spins.
+    assert.deepEqual(priceState(replied, steak, "read", true), { fresh: false, pricing: false })
+  }
+})
+
+test("a change of vault keeps MAX moving in, the Wallet's figure, and not moving out", () => {
+  const max = { amount: "4819.31", max: true }
+  assert.equal(formOnVault("in", max), max)
+  assert.deepEqual(formOnVault("out", max), { amount: "4819.31", max: false })
+  const typed = { amount: "5", max: false }
+  assert.deepEqual(formOnVault("out", typed), typed)
+})
+
 test("Max shows once the page says what it moves, or while an unquoted vault holds money", () => {
   const cases: [
     string,
@@ -216,7 +243,7 @@ test("each problem reads in the app's words, with the figures it names", () => {
     [
       { kind: "overVault" },
       "out",
-      "That's more than this vault holds. Use Change to move from another vault.",
+      "That's more than this vault holds. Enter a lower amount or pick another vault.",
     ],
     [{ kind: "overspent" }, "in", "That's more than your Wallet holds."],
     [{ kind: "overspent" }, "out", "That's more than Savings holds."],

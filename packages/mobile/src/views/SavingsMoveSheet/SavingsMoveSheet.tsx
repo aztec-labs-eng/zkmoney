@@ -35,6 +35,7 @@ import {
   doneRows,
   doneWords,
   feeNote,
+  formOnVault,
   heldFigure,
   maxOffered,
   maxText,
@@ -144,8 +145,8 @@ export function SavingsMoveSheet({
   useEffect(() => {
     if (mine || step !== "amount" || offered === holding) return
     setHolding(offered)
-    setForm((was) => ({ ...was, max: false }))
-  }, [mine, step, offered, holding])
+    setForm((was) => formOnVault(direction, was))
+  }, [mine, step, offered, holding, direction])
   const shown = shownQuote(holding, quote, quoted.last)
   const priced = reviewed ?? shown
   // MAX names the figure it moves, which the field shows and the move carries.
@@ -244,6 +245,7 @@ export function SavingsMoveSheet({
           onBack={back}
           onClose={onClose}
           ready={!!request}
+          pricing={quoted.pricing}
           onConfirm={onConfirm}
         >
           {failure && (
@@ -272,7 +274,7 @@ export function SavingsMoveSheet({
   const vault = vaults.find(({ id }) => id === (holding ?? shown?.vault?.id))
   const pick = (id: string) => {
     setHolding(id)
-    setForm((was) => ({ ...was, max: false }))
+    setForm((was) => formOnVault(direction, was))
   }
   const [problem] = quote?.problems ?? []
   const head = amountHead(direction, shown, lines)
@@ -311,7 +313,8 @@ export function SavingsMoveSheet({
             : undefined
         }
         submit={copy.review}
-        ready={!closed && reviewable(ask, quote)}
+        ready={!closed && !quoted.pricing && reviewable(ask, quote)}
+        busy={typed && quoted.pricing}
         onSubmit={() => setStep("review")}
       >
         {vault && <VaultPicker vaults={vaults} vault={vault} onPick={pick} />}
@@ -334,6 +337,7 @@ function Review({
   onBack,
   onClose,
   ready,
+  pricing,
   onConfirm,
   children,
 }: {
@@ -346,6 +350,8 @@ function Review({
   onClose(): void
   /** The move can go: priced with no problem, and its terms ticked on a move in. */
   ready: boolean
+  /** The page is pricing the move again, so the button spins, still off, until the new price is in. */
+  pricing: boolean
   onConfirm(): void
   /** What went wrong the last time it was confirmed. */
   children?: ReactNode
@@ -363,7 +369,12 @@ function Review({
         </Text>
       ))}
       {children}
-      <Button title={copy.confirm[direction]} isDisabled={!ready} onPress={onConfirm} />
+      <Button
+        title={copy.confirm[direction]}
+        isDisabled={!ready}
+        busy={pricing}
+        onPress={onConfirm}
+      />
     </>
   )
 }

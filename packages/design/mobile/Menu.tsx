@@ -47,7 +47,7 @@ export interface MenuProps {
 /**
  * The system's own menu, which a tap on `children` opens next to it: a UIMenu on iOS, which grows
  * out of its button, and Material's dropdown menu on Android. Picking an action closes it, and so
- * does a tap outside it. Actions with `selected` make it a choice of one, as a picker's Change.
+ * does a tap outside it. Actions with `selected` make it a choice of one, as the vault picker's.
  */
 export function Menu({ label, actions, children, glass }: MenuProps) {
   // The menu takes its touch natively, which a sheet's scroll view reads as a tap on nothing and
