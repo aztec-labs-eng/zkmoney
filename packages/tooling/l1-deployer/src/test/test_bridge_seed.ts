@@ -30,7 +30,7 @@ test('every bridge gadgets seed parses to its own values', () => {
   const environments = readdirSync(seeds).filter(environment =>
     existsSync(path.join(seeds, environment, 'bridge-gadgets')),
   );
-  assert.deepEqual(environments.sort(), ['devnext', 'v6-dev', 'v6-prod', 'v6-staging']);
+  assert.deepEqual(environments.sort(), ['devnext', 'postquantum', 'v6-dev', 'v6-prod', 'v6-staging']);
   for (const environment of environments)
     for (const file of readdirSync(path.join(seeds, environment, 'bridge-gadgets')))
       assert.deepEqual(parseBridgeGadgets(readGadgets(environment, file)), readGadgets(environment, file), file);
