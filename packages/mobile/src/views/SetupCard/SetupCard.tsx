@@ -9,7 +9,7 @@ import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./SetupCard.copy"
 
 /**
- * Wallet's card while the account has no money yet: the account is made, and its first deposit is
+ * Accounts' card while the account has no money yet: the account is made, and its first deposit is
  * left. Once a deposit is on its way, the card follows it in the deposit page's steps.
  */
 export function SetupCard({
@@ -67,7 +67,7 @@ export function SetupCard({
   )
 }
 
-/** Wallet's card once the first money arrived: the @tag is the account's, to share. */
+/** Accounts' card once the first money arrived: the @tag is the account's, to share. */
 export function TagReadyCard({ tag, onDismiss }: { tag: string; onDismiss(): void }) {
   const onShare = async () => {
     try {

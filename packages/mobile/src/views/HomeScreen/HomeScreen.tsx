@@ -14,7 +14,7 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in, a payment or the account's setup says, under Receive and Send. */
+  /** What the way in, a payment, the demo or high network fees say, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
@@ -39,8 +39,8 @@ export function walletHead(account: WalletAccount | undefined): BalancePage {
 
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
- * until the account opens and reads them, and each skeleton cross-fades into what it stood for. An
- * account's $0, until its first money, carries the setup card in `notice`.
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * `notice` holds the way in's and the payments' notices.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */
