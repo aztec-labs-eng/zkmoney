@@ -76,23 +76,6 @@ export async function markPaylinkMigrated(
 }
 
 /**
- * Undoes a claim a reorg removed, bumping the link's epoch so a sweep that read it before cannot
- * claim it again. `expectedEpoch` fences a demote read before another. True on the genuine change.
- */
-export async function demotePaylinkClaim(
-  txHash: string,
-  links: Pick<Paylinks, "byHash" | "apply">,
-  expectedEpoch?: number,
-): Promise<boolean> {
-  const link = await links.byHash(txHash)
-  if (!link) return false
-  return !!(await links.apply(link.id, {
-    type: "unclaimed",
-    epoch: expectedEpoch ?? link.reorgEpoch,
-  }))
-}
-
-/**
  * One pass over the links: carries each submitted refund's outcome back to its link, claims each
  * spent candidate, and undoes each claim on `networkId` whose note reads unspent. Once `signal`
  * aborts it writes nothing more, so a pass the page left cannot land after a newer one.

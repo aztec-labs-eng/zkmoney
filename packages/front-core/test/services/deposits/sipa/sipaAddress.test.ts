@@ -23,7 +23,7 @@ import {
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
-import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
+import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 
 const INPUTS = {
   sipaFactory: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),

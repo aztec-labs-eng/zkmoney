@@ -12,12 +12,10 @@ vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
 }))
-vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
-  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
-  deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
-}))
 vi.mock("@obsidion/sdk", () => ({
   buildSipaRecoverCall: mocks.buildSipaRecoverCall,
+  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
+  deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
 vi.mock("@aztec-labs/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },

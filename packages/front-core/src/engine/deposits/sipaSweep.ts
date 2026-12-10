@@ -33,11 +33,9 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import {
-  computeAccountSIPAAddress,
-  computeIntentSIPAAddress,
-  computeSIPAAddress,
-} from "../../core/services/deposits/sipa/sipaAddress"
+import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import {
   sipaSweepAllowed,
   type SipaProcessingState,

@@ -53,6 +53,9 @@ import {
   type SipaEvent,
   type TokenTransfer,
   type TypedIntent,
+  computeStealthRecipientHash,
+  deriveRecoveryAddress,
+  type SipaK1Point,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "../engine/errors"
@@ -61,7 +64,7 @@ import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 import {
   deploymentSipaRoute,
   sipaRecordIntent,
@@ -93,11 +96,6 @@ import {
   type ResolverCandidate,
   type SipaDeployment,
 } from "./resolverPayments"
-import {
-  computeStealthRecipientHash,
-  deriveRecoveryAddress,
-  type SipaK1Point,
-} from "../core/services/deposits/sipa/stealth"
 import {
   directDepositKey,
   directDepositSettled,

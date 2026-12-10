@@ -6,17 +6,17 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { isAllZeroHex, sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { isIntentGeneration } from "@obsidion/sdk"
 import { WalletError } from "../../../engine/errors"
 
+import { computeLegacySIPAAddress as computeSIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import {
-  computeAccountSIPAAddress,
-  computeIntentSIPAAddress,
-  computeSIPAAddress,
   computeStealthRecipientHash,
   deriveRecoveryAddress,
+  isIntentGeneration,
   type SipaK1Point,
-} from "./sipa"
+} from "@obsidion/sdk"
 import type { RefundableSipaEvent, RefundableSipaSource } from "./refundableDeposits"
 
 /**
