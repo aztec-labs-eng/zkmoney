@@ -1,4 +1,4 @@
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export interface ClearButtonProps {
   /** The button's accessible name, as "Clear search" or "Remove Ada". */
@@ -6,6 +6,8 @@ export interface ClearButtonProps {
   onClick: () => void
   /** The glyph's size. Default 16. */
   size?: number
+  /** The glyph. Default the x; "edit-line" makes it a row's edit. */
+  icon?: IconName
   className?: string
 }
 
@@ -13,7 +15,13 @@ export interface ClearButtonProps {
  * The x that clears an input or removes a row's item. It is secondary until hovered, then primary,
  * with 4px of padding round the glyph so the target is a little larger than the glyph.
  */
-export function ClearButton({ label, onClick, size = 16, className }: ClearButtonProps) {
+export function ClearButton({
+  label,
+  onClick,
+  size = 16,
+  icon = "x",
+  className,
+}: ClearButtonProps) {
   return (
     <button
       type="button"
@@ -21,7 +29,7 @@ export function ClearButton({ label, onClick, size = 16, className }: ClearButto
       aria-label={label}
       onClick={onClick}
     >
-      <Icon name="x" size={size} />
+      <Icon name={icon} size={size} />
     </button>
   )
 }

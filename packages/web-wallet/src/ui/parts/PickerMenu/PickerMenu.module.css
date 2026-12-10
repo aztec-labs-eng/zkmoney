@@ -32,7 +32,8 @@
 .hang .menu > * {
   gap: 0;
 }
-/* The search box is a rounded field inset 8px inside the menu. */
+/* The search box is a capsule, as Send's search, inset 8px inside the menu. */
 .hang .menu > * > label {
   margin: 8px;
+  border-radius: var(--radius-full);
 }

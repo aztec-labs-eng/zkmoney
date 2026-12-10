@@ -62,7 +62,6 @@ export interface SplitFlow {
   /** On to how they can pay, once the amounts add up. */
   next(): void
   back(): void
-  editWays(): void
   setWay(id: number, on: boolean): void
   create(): Promise<void>
   start(signal: AbortSignal): void
@@ -133,8 +132,7 @@ export function openSplitFlow(
     next() {
       if (splitFormView(state.get()).ready) dispatch({ type: "step", step: "ways" })
     },
-    back: () => dispatch({ type: "step", step: state.get().step === "payWays" ? "ways" : "form" }),
-    editWays: () => dispatch({ type: "step", step: "payWays" }),
+    back: () => dispatch({ type: "step", step: "form" }),
     setWay: (id, on) => dispatch({ type: "way", id, on, saved: latest().saved }),
     async create() {
       const s = state.get()

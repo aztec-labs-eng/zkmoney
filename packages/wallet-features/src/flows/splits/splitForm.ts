@@ -22,7 +22,7 @@ export interface SplitPlace {
 /** A named payer: a zk.money tag, or a name a payer picks from the link. */
 export type NamedPayer = Exclude<SplitPayer, { open: true }>
 
-export type SplitStep = "form" | "ways" | "payWays"
+export type SplitStep = "form" | "ways"
 
 /** Why a split command failed: its error's code, if it had one, and the values its words name. */
 export interface SplitFailure {

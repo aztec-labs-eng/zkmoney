@@ -2,7 +2,16 @@ export default {
   title: "Other ways to pay",
   back: "Back",
   note: "Anyone with the link can see these details. You’ll confirm these payments yourself.",
-  empty: "No other ways to pay yet.",
+  alwaysOn: "Always on",
+  zkMoney: "zk.money",
+  private: "Private",
+  anyWallet: "Any crypto wallet",
+  anyWalletNote: "Ethereum, Arbitrum and more.",
+  otherWays: "Other ways (optional)",
+  /** The edit beside a saved way, for a screen reader. */
+  editWay: "Edit {name}",
+  /** Whether a saved way shows to anyone opening the link, for a screen reader. */
+  showWay: "Show {name}",
   addBank: "Add a bank account",
   addApp: "Add PayPal, Venmo, Wise…",
   /** The page title while a new app's form is open. */
@@ -40,7 +49,7 @@ export default {
   searchApps: "Search apps",
   handle: "Username, phone or email",
   save: "Save",
-  remove: "Remove",
+  delete: "Delete",
   cancel: "Cancel",
   problems: {
     required: "Fill this in",

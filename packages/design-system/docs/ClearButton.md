@@ -9,3 +9,6 @@ target is a little larger than the glyph without moving the layout.
 
 `label` is the accessible name, such as "Clear search" or "Remove Ada". Show it only while there is
 something to clear.
+
+`icon` swaps the glyph for another quiet row action in the same style, as the edit (`"edit-line"`)
+beside a saved way to pay.

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import {
-  EmptyState,
+  Checkbox,
+  ClearButton,
   IconCircle,
   LogoTile,
   StepButton,
@@ -9,7 +10,10 @@ import {
   TextLink,
 } from "@obsidion/web-ds"
 import type { PayDetails, PayMethodField, PayMethodProblems } from "@obsidion/front-core"
-import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
+import {
+  savePayDetails,
+  setPayWayShown,
+} from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import {
   DEFAULT_PAY_APP,
@@ -27,6 +31,8 @@ import {
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
+import zkMoneyLogo from "../../../assets/receive/coin.webp"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
@@ -44,15 +50,37 @@ interface Editing {
 /** The page the editor sits in: its title, where its back goes, and what it shows. */
 export type PayWaysPage = (title: string, back: () => void, body: ReactNode) => ReactNode
 
+/** Which saved ways a link shows, and how a check changes that. */
+export interface ShownWays {
+  ids: readonly number[]
+  set: (id: number, on: boolean) => void
+}
+
 /**
- * The account's other ways to pay: each saved one, which opens its form, and a bank account or an
- * app's handle to add. Every check runs on the device; Save publishes the account's next details.
- * A form open in it takes the page's title, and the page's back returns to the list.
+ * How someone can pay: zk.money and any crypto wallet always, then the account's other ways, each
+ * with its edit and a check for whether a link shows it, and a bank account or an app's handle to
+ * add. Every check on a form runs on the device; Save publishes the account's next details. A form
+ * open in it takes the page's title, and the page's back returns to the list.
+ *
+ * Unset, `shown` is the receive link's ways, kept on this device. `title` and `footer` let a flow
+ * such as Split a bill host the same list.
  */
-export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () => void }) {
+export function PayWaysEditor({
+  page,
+  onBack,
+  title = copy.title,
+  shown,
+  footer,
+}: {
+  page: PayWaysPage
+  onBack: () => void
+  title?: string
+  shown?: ShownWays
+  footer?: ReactNode
+}) {
   const session = useSession()
   const countryName = useCountryName()
-  const { details } = usePayWays(session)
+  const { details, hidden } = usePayWays(session)
   const [editing, setEditingState] = useState<Editing | null>(null)
   const [problems, setProblems] = useState<PayMethodProblems>({})
   const [failure, setFailure] = useState<string>()
@@ -130,28 +158,50 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
         </div>
         {removable && (
           <TextLink
-            className={styles.remove}
+            className={styles.delete}
             leadingIcon="trash"
             disabled={busy}
             onClick={() =>
               void save((newest) => ({ details: withoutPayWay(newest ?? details!, editing.id!) }))
             }
           >
-            {copy.remove}
+            {copy.delete}
           </TextLink>
         )}
       </div>,
     )
   }
 
+  const isShown = (id: number) => (shown ? shown.ids.includes(id) : !hidden.includes(id))
+  const setShown = (id: number, on: boolean) =>
+    shown ? shown.set(id, on) : void setPayWayShown(session, id, on)
   return page(
-    copy.title,
+    title,
     onBack,
     <div className={styles.editor}>
-      {methods.length > 0 ? (
+      <section className={styles.section}>
+        <span className="ww-contacts__label">{copy.alwaysOn}</span>
+        <div className="ww-contacts__group ww-lined-list">
+          <SettingsRow
+            leading={<LogoTile name={copy.zkMoney} src={zkMoneyLogo} />}
+            label={copy.zkMoney}
+            labelSize={15}
+            description={copy.private}
+          />
+          <SettingsRow
+            leading={<IconCircle name="crypto-wallet" size={32} glyphSize={16} square />}
+            label={copy.anyWallet}
+            labelSize={15}
+            description={copy.anyWalletNote}
+          />
+        </div>
+      </section>
+      <section className={styles.section}>
+        <span className="ww-contacts__label">{copy.otherWays}</span>
         <div className="ww-contacts__group ww-lined-list">
           {methods.map((method) => {
             const draft = draftOf(method)
+            const name = payWayTitle(method, countryName)
             return (
               <SettingsRow
                 key={method.id}
@@ -162,33 +212,44 @@ export function PayWaysEditor({ page, onBack }: { page: PayWaysPage; onBack: () 
                     <LogoTile name={payWayName(method)} src={payWayLogo(method)} />
                   )
                 }
-                label={payWayTitle(method, countryName)}
+                label={name}
+                labelSize={15}
                 description={payWayDetail(method)}
-                disabled={!draft}
                 trailing={
-                  draft && <span className={`zkm-gradient-link ${styles.edit}`}>{copy.edit}</span>
+                  <span className={styles.trailing}>
+                    {draft && (
+                      <ClearButton
+                        icon="edit-line"
+                        label={fmt(copy.editWay, { name })}
+                        onClick={() => open(draft, method.id)}
+                      />
+                    )}
+                    <Checkbox
+                      label={fmt(copy.showWay, { name })}
+                      checked={isShown(method.id)}
+                      onChange={(on) => setShown(method.id, on)}
+                    />
+                  </span>
                 }
-                onClick={draft ? () => open(draft, method.id) : undefined}
               />
             )
           })}
+          <SettingsRow
+            leading={<StepButton icon="plus" size="sm" />}
+            label={copy.addBank}
+            labelSize={15}
+            onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
+          />
+          <SettingsRow
+            leading={<StepButton icon="plus" size="sm" />}
+            label={copy.addApp}
+            labelSize={15}
+            onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
+          />
         </div>
-      ) : (
-        <EmptyState body={copy.empty} />
-      )}
-      <div className="ww-contacts__group ww-lined-list">
-        <SettingsRow
-          leading={<StepButton icon="plus" size="sm" />}
-          label={copy.addBank}
-          onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
-        />
-        <SettingsRow
-          leading={<StepButton icon="plus" size="sm" />}
-          label={copy.addApp}
-          onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
-        />
-      </div>
-      <span className="ww-contacts__label">{copy.note}</span>
+        <span className="ww-receive__hint">{copy.note}</span>
+      </section>
+      {footer}
     </div>,
   )
 }

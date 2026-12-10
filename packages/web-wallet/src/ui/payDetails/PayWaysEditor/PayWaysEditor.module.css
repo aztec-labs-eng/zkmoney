@@ -3,9 +3,15 @@
   flex-direction: column;
   gap: var(--space-20);
 }
-.edit {
-  font-size: 14px;
-  font-weight: 600;
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
 }
 .actions {
   display: flex;
@@ -14,6 +20,7 @@
 .actions > * {
   flex: 1;
 }
-.remove {
+:global(.zkm-btn-reset.zkm-text-link).delete {
   align-self: center;
+  color: var(--accent-pink);
 }

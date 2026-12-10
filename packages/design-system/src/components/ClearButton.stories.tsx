@@ -15,3 +15,6 @@ export const Default: Story = {}
 
 /** Smaller, inside a search field. */
 export const Small: Story = { args: { size: 14 } }
+
+/** A row's edit, as beside a saved way to pay. */
+export const Edit: Story = { args: { label: "Edit Revolut", icon: "edit-line" } }

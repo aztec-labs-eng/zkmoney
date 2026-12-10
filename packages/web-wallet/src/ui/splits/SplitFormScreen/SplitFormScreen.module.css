@@ -1,17 +1,6 @@
 .body {
   padding-bottom: var(--space-24);
 }
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-.logo {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-8);
-}
 .stepper {
   gap: var(--space-8);
   padding-right: var(--space-4);
@@ -160,4 +149,8 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--text-secondary);
+}
+/* Your share has no remove, so this keeps its amount in line with the others. */
+.clearSpace {
+  width: 16px;
 }

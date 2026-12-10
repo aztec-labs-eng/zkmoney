@@ -23,6 +23,20 @@ describe("payDetailsTransition", () => {
       payDetailsTransition(saved, { type: "found", version: 4, lastId: 2, methods: [revolut] }),
     ).toEqual({ version: 4, lastId: 2, methods: [revolut] })
   })
+
+  it("hides a way on this device and keeps it hidden through a newer version", () => {
+    const hidden = payDetailsTransition(saved, { type: "shown", id: 1, on: false })
+    expect(hidden).toEqual({ ...saved, hidden: [1] })
+    expect(payDetailsTransition(hidden, { type: "shown", id: 1, on: false })).toBeUndefined()
+    expect(
+      payDetailsTransition(hidden, { type: "found", version: 4, lastId: 2, methods: [venmo] }),
+    ).toEqual({ version: 4, lastId: 2, methods: [venmo], hidden: [1] })
+    expect(payDetailsTransition(hidden, { type: "shown", id: 1, on: true })).toEqual({
+      ...saved,
+      hidden: [],
+    })
+    expect(payDetailsTransition(undefined, { type: "shown", id: 1, on: false })).toBeUndefined()
+  })
 })
 
 describe("createPayDetails", () => {

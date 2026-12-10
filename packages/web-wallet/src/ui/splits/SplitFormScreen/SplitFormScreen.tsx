@@ -1,15 +1,12 @@
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  Checkbox,
   ChipButton,
   ClearButton,
   GradientInitialAvatar,
   SecondaryPage,
   IconCircle,
-  LogoTile,
   PrimaryGradientButton,
-  SettingsRow,
   StepButton,
   avatarColors,
 } from "@obsidion/web-ds"
@@ -21,11 +18,6 @@ import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
-import {
-  payWayDetail,
-  payWayName,
-  payWayTitle,
-} from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { openSplitFlow, tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
 import {
@@ -42,13 +34,11 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitFormLocationState, SplitLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
-import { useBack, useCountryName } from "../../parts/hooks"
+import { useBack } from "../../parts/hooks"
 import { useMenuKeys } from "../../parts/useMenuKeys"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
 import { PayeeName } from "../PayeeName/PayeeName"
-import { payWayLogo } from "../../parts/payAppLogos"
-import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import styles from "./SplitFormScreen.module.css"
 
 /**
@@ -61,7 +51,6 @@ export function SplitFormScreen() {
   const leave = useBack(REQUESTS_PATH)
   const session = useSession()
   const { contacts } = useContactDirectory()
-  const countryName = useCountryName()
   const ownTag = useStore(session.identity, (identity) => identity.value?.handle)
   const { details } = usePayWays(session)
   const methods = useMemo(() => details?.methods ?? [], [details])
@@ -121,74 +110,25 @@ export function SplitFormScreen() {
     </SecondaryPage>
   )
 
-  if (s.step === "payWays") return <PayWaysEditor page={panel} onBack={flow.back} />
-
-  if (s.step === "ways") {
-    const shown = shownWays(s, saved)
-    return panel(
-      copy.howTheyPay,
-      flow.back,
-      <>
-        <section className={styles.section}>
-          <span className="ww-contacts__label">{copy.alwaysOn}</span>
-          <div className="ww-contacts__group ww-lined-list">
-            <SettingsRow
-              leading={<img className={styles.logo} src={CODE_LOGO} alt="" />}
-              label={copy.zkMoney}
-              labelSize={15}
-              description={copy.private}
+  if (s.step === "ways")
+    return (
+      <PayWaysEditor
+        page={panel}
+        onBack={flow.back}
+        title={copy.howTheyPay}
+        shown={{ ids: shownWays(s, saved), set: flow.setWay }}
+        footer={
+          <>
+            {failure && <span className="ww-receive__error">{failure}</span>}
+            <PrimaryGradientButton
+              title={copy.createLink}
+              isLoading={s.creating}
+              onClick={() => void flow.create()}
             />
-            <SettingsRow
-              leading={<IconCircle name="crypto-wallet" size={32} glyphSize={16} square />}
-              label={copy.anyWallet}
-              labelSize={15}
-              description={copy.anyWalletNote}
-            />
-          </div>
-        </section>
-        <section className={styles.section}>
-          <span className="ww-contacts__label">{copy.otherWays}</span>
-          <div className="ww-contacts__group ww-lined-list">
-            {methods.map((method) => (
-              <SettingsRow
-                key={method.id}
-                leading={
-                  method.kind === "bank" ? (
-                    <IconCircle name="bank" size={32} glyphSize={16} square />
-                  ) : (
-                    <LogoTile name={payWayName(method)} src={payWayLogo(method)} />
-                  )
-                }
-                label={payWayTitle(method, countryName)}
-                labelSize={15}
-                description={payWayDetail(method)}
-                trailing={
-                  <Checkbox
-                    label={payWayTitle(method, countryName)}
-                    checked={shown.includes(method.id)}
-                    onChange={(on) => flow.setWay(method.id, on)}
-                  />
-                }
-              />
-            ))}
-            <SettingsRow
-              leading={<StepButton icon="plus" size="sm" />}
-              label={copy.addWays}
-              labelSize={15}
-              onClick={flow.editWays}
-            />
-          </div>
-          <span className="ww-receive__hint">{copy.waysNote}</span>
-        </section>
-        {failure && <span className="ww-receive__error">{failure}</span>}
-        <PrimaryGradientButton
-          title={copy.createLink}
-          isLoading={s.creating}
-          onClick={() => void flow.create()}
-        />
-      </>,
+          </>
+        }
+      />
     )
-  }
 
   const who = (payer: SplitPayer) =>
     "tag" in payer
@@ -370,7 +310,10 @@ export function SplitFormScreen() {
             avatar(ownTag ?? copy.you, ownTag),
             copy.you,
             copy.yourShare,
-            amountField(s.mine, copy.yourShare, flow.setMine),
+            <>
+              {amountField(s.mine, copy.yourShare, flow.setMine)}
+              <span className={styles.clearSpace} />
+            </>,
           )}
           {s.places.map((_, i) => person(i))}
           {addRow}
