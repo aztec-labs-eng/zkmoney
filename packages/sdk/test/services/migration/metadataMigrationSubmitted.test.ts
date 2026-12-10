@@ -7,7 +7,10 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { userRecordStateHash } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { zeroHash, type Address, type Hex } from "viem"
 import { expect, it } from "vitest"
-import { MetadataMigrationService } from "../../../src/services/migration/MetadataMigrationService.js"
+import {
+  MetadataMigrationService,
+  type MetadataMigrationSource,
+} from "../../../src/services/migration/MetadataMigrationService.js"
 import { nameOwnershipMessageContent } from "../../../src/services/name/registrationMessage.js"
 
 const addr = (n: number): Address => `0x${n.toString(16).padStart(40, "0")}`
@@ -31,16 +34,25 @@ function fixture(
   state: Hex = zeroHash,
   receipt: { status: TxStatus; executionResult?: TxExecutionResult } = { status: TxStatus.PENDING },
   chain: { uses?: number; spent?: boolean; message?: L1ToL2Message; held?: boolean } = {},
+  source: Pick<MetadataMigrationSource, "remainingComplete"> = {
+    remainingComplete: async () => true,
+  },
 ) {
   const controller = addr(4)
   const registry = addr(5)
   return new MetadataMigrationService({
-    source: { remainingComplete: async () => true },
+    source,
     bootstrap: { ...rail, railId: 0 },
     registered: rail,
     owner: addr(6),
     record,
-    destination: { controller, metadataRegistry: registry, namePortal: addr(7), chainId: 1n },
+    destination: {
+      controller,
+      metadataRegistry: registry,
+      namePortal: addr(7),
+      chainId: 1n,
+      rollupVersion: 7n,
+    },
     registrationKeyProof: () => ({ keyWitness: new Uint8Array(32) }),
     wallet: {
       node: {
@@ -112,6 +124,52 @@ function fixture(
     },
   } as never)
 }
+
+it.each([
+  [true, 1, "complete", true],
+  [true, 1, "replan", true],
+  [false, 1, "complete", false],
+  [true, 0, "complete", false],
+  [true, 1, "waiting", false],
+  [true, 1, "unknown", false],
+  [true, 1, "read-error", false],
+] as const)(
+  "after interruption, settles an empty frozen source only with current metadata=%s, uses=%s and journal=%s",
+  async (current, uses, journal, complete) => {
+    let settled = journal === "complete"
+    const source: MetadataMigrationSource = {
+      identity: "frozen-source",
+      fundsOnly: true,
+      state: async () => "empty",
+      observeSubmitted: async () => {
+        if (journal === "read-error") throw new Error("journal read unavailable")
+        return journal
+      },
+      prepareRemaining: async () => {
+        if (journal !== "replan") throw new Error("Unexpected batch preparation")
+        settled = true
+      },
+      remainingComplete: async () => settled,
+      recoverRemaining: () => {
+        throw new Error("Unexpected funds send")
+      },
+    }
+    const service = fixture(
+      current ? userRecordStateHash(record) : zeroHash,
+      undefined,
+      { uses },
+      source,
+    )
+    if (journal !== "complete" && journal !== "replan") {
+      await expect(service.prepare()).rejects.toThrow(
+        journal === "read-error" ? "journal read unavailable" : "unsettled batch",
+      )
+      return
+    }
+    const plan = await service.prepare()
+    await expect(service.observe({ plan })).resolves.toMatchObject({ complete })
+  },
+)
 
 it.each([submitted.plan, JSON.stringify({ binding: "retired controller" })])(
   "completes from today's controller and subscription without restoring plan %s",
