@@ -344,8 +344,8 @@ describe("withdrawal tracker (chain-watching)", () => {
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
         resolveL1TxHash: vi.fn(async () => L1TX),
-        gasShareIn: vi
-          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
+        ethUnwrappedIn: vi
+          .fn<NonNullable<WithdrawalFinalizationReader["ethUnwrappedIn"]>>()
           .mockRejectedValueOnce(new Error("rpc down"))
           .mockResolvedValue(wei),
       })
@@ -359,7 +359,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       await tracker.syncOnce()
 
-      expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)
+      expect(reader.ethUnwrappedIn).toHaveBeenCalledWith(L1TX, executor)
       expect(await store.get("w1")).toMatchObject({
         phase: "done",
         stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },

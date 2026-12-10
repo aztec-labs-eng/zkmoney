@@ -153,7 +153,9 @@ export function cashOutLink(
  */
 async function planCashOutSwap(
   session: ChainSession & {
-    page: PaylinkSourcePage & { chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt"> }
+    page: PaylinkSourcePage & {
+      chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">
+    }
   },
   fragment: string,
   amount: bigint,
@@ -219,19 +221,26 @@ async function cashOutLinkFlow(
       recipient,
       recoverer: { account: recipient, secret: params.secret },
     }))
-  const { swap, stablecoin } = splitLeg(
+  const {
+    swap,
+    stablecoin,
+    options,
+    record: legRecord,
+  } = splitLeg(
     bridgeLeg
       ? undefined
       : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote),
   )
+  // A route the burn runs on L1: a bridge-out, or ETH on the executor.
+  const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
   assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const payout = burnPayout({ swap, ...routed?.options })
   const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const l1 = deps.session.page.chain.l1Client()
-  const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(l1, tuple), ...bridgeLeg.options }
+  const withdrawal = routed
+    ? { ...withdrawalOptions(l1, tuple), ...routed.options }
     : payoutOptions(l1, tuple, swap, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
@@ -264,8 +273,8 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
+      ...(routed
+        ? routed.record
         : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
@@ -285,7 +294,7 @@ async function cashOutLinkFlow(
     // The burn's own figures, not the link packet's: the escrow note is what was spent.
     minedFigures: async (exit) => ({
       amount: exit.amount.toString(),
-      relayerTip: bridgeLeg?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: routed?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
   if (result) onStage?.("submitting")

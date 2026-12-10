@@ -52,6 +52,31 @@ const CREATE2_FACTORY_CODE: Hex =
  */
 export const ABSENT_EXTERNAL = CREATE2_FACTORY
 
+/** The external each adapter calls, which its constructor binds. */
+const ADAPTER_EXTERNALS: Readonly<Record<string, MultiStepExternal>> = {
+  uniswapV3Adapter: "uniswapUniversalRouter",
+  wethAdapter: "weth",
+  acrossAdapter: "acrossSpokePool",
+  cctpAdapter: "cctpTokenMessenger",
+}
+
+/**
+ * The feature's contracts, less each adapter bound to {@link ABSENT_EXTERNAL}. The wallet reads
+ * an adapter in the manifest as a route it can run, so one that would call the placeholder stays
+ * out, and a withdrawal that needs it takes its escrow instead.
+ */
+export function liveContracts(
+  contracts: Readonly<Record<string, Address>>,
+  externals: Readonly<Record<string, string>>,
+): Record<string, Address> {
+  return Object.fromEntries(
+    Object.entries(contracts).filter(([id]) => {
+      const external = ADAPTER_EXTERNALS[id]
+      return !external || externals[`${external}Address`] !== ABSENT_EXTERNAL
+    }),
+  )
+}
+
 /** Anvil has the CREATE2 factory from genesis; the E2E world's L1 gets it etched. */
 async function ensureCreate2Factory(
   client: Pick<PublicClient, "getCode" | "request">,
@@ -103,5 +128,5 @@ export async function deployMultiStep(params: {
     variables: { mixer: "obsidion/sandbox/fea-multistep", chainId, ...externals },
     stateDir: `${params.stateRoot}/${genesis.hash}/${MULTI_STEP_KEY}`,
   })
-  return multiStepFeature(contracts, externals)
+  return multiStepFeature(liveContracts(contracts, externals), externals)
 }

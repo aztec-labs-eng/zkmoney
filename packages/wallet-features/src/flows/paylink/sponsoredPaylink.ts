@@ -1558,7 +1558,12 @@ async function claimLinkToL1Flow(
       proverTip,
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
-  const { swap, stablecoin } = splitLeg(
+  const {
+    swap,
+    stablecoin,
+    options,
+    record: legRecord,
+  } = splitLeg(
     bridgeLeg
       ? undefined
       : await planLinkClaimSwap(
@@ -1571,13 +1576,15 @@ async function claimLinkToL1Flow(
           proverTip,
         ),
   )
+  // A route the burn runs on L1: a bridge-out, or ETH on the executor.
+  const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
   assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const payout = burnPayout({ swap, ...routed?.options })
   const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(chain.l1Client(), tuple), ...bridgeLeg.options }
+  const withdrawal = routed
+    ? { ...withdrawalOptions(chain.l1Client(), tuple), ...routed.options }
     : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
@@ -1608,8 +1615,8 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
+      ...(routed
+        ? routed.record
         : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
@@ -1626,7 +1633,7 @@ async function claimLinkToL1Flow(
     // The batch refuses to sign unless the burn spends the whole note.
     minedFigures: async () => ({
       amount: amount.toString(),
-      relayerTip: bridgeLeg?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: routed?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
   // A burn left to the chain reports once the tracker marks its record mined.

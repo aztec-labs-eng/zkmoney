@@ -24,14 +24,15 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
  * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out.
+ * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out or a swap.
  */
 export const isMoveBurn = (
-  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorBridge">,
+  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorBridge" | "executorSwap">,
   holdings: readonly Holding[],
 ): boolean =>
   burn.sky !== undefined ||
   (burn.executorBridge === undefined &&
+    burn.executorSwap === undefined &&
     holdings.some(
       (holding) =>
         holding.rail === "executor" &&
@@ -117,14 +118,18 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge, stablecoin, executorBridge } = event
+  const { swap, sky, bridge, stablecoin, executorBridge, executorSwap } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
     recipient:
-      swap?.recipient ?? bridge?.recipient ?? executorBridge?.recipient ?? event.l1Recipient,
+      swap?.recipient ??
+      bridge?.recipient ??
+      executorBridge?.recipient ??
+      executorSwap?.recipient ??
+      event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
@@ -187,6 +192,20 @@ function rebuiltRecord(
             relayerTip: event.relayerTip.toString(),
             executor: event.executor,
             refundTo: executorBridge.refundTo,
+          },
+          relayerTip: "0",
+        }
+      : {}),
+    ...(executorSwap
+      ? {
+          swapOutput: "ETH",
+          swapOutputDecimals: 18,
+          swapRelayerTip: event.relayerTip.toString(),
+          executorSwap: {
+            executor: event.executor,
+            nonce: executorSwap.nonce,
+            minOut: executorSwap.minOut.toString(),
+            wethAdapter: executorSwap.wethAdapter,
           },
           relayerTip: "0",
         }

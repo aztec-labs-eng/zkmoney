@@ -21,6 +21,7 @@ import {
   decodeExecutorBridgeOut,
   type ExecutorBridgeOutRoute,
 } from "../../oxide/withdrawal/executorBridgeOut.js"
+import { decodeExecutorSwap, type ExecutorSwapRoute } from "../../oxide/withdrawal/executorSwap.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
@@ -60,6 +61,8 @@ export interface ScannedWithdrawEvent {
   stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
   /** A bridge-out the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
   executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
+  /** A withdrawal as ETH on the `MultiStepExecutor`, read off its payload. */
+  executorSwap?: ExecutorSwapRoute & { nonce: Hex }
 }
 
 /**
@@ -122,7 +125,7 @@ export async function readRecoveredWithdrawals(
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
-    /** The deployment's `MultiStepExecutor`: the only executor whose bridge-outs the scan reads. */
+    /** The deployment's `MultiStepExecutor`: the only executor whose bridge-outs and swaps the scan reads. */
     multiStepExecutor?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
@@ -143,13 +146,18 @@ export async function readRecoveredWithdrawals(
       continue
     }
     const address = getAddress(finalizationData.executor.toString())
-    if (decoded.executorBridge) {
+    if (decoded.executorBridge || decoded.executorSwap) {
       const { multiStepExecutor } = deps
       if (!multiStepExecutor || !isAddressEqual(address, multiStepExecutor)) continue
       const payload = decodeMultiStepPayload(finalizationData.userPayload)
-      const route = decodeExecutorBridgeOut(payload)
+      const executorBridge =
+        decoded.executorBridge &&
+        withNonce(decodeExecutorBridgeOut(payload), decoded.executorBridge)
+      const executorSwap =
+        decoded.executorSwap && withNonce(decodeExecutorSwap(payload), decoded.executorSwap)
+      const route = executorBridge ?? executorSwap
       if (!route) {
-        log.warn(`burn ${txHash.toString()} names a bridge-out its payload does not run`)
+        log.warn(`burn ${txHash.toString()} names a route its payload does not run`)
         continue
       }
       const { blockNumber } = await node.getTxReceipt(txHash)
@@ -167,7 +175,8 @@ export async function readRecoveredWithdrawals(
         amount: finalizationData.amount,
         proverTip: finalizationData.proverTip,
         relayerTip: payload.relayerTip,
-        executorBridge: { ...route, nonce: decoded.executorBridge.nonce },
+        ...(executorBridge && { executorBridge }),
+        ...(executorSwap && { executorSwap }),
       })
       continue
     }
@@ -272,4 +281,12 @@ export function createWithdrawEventSource(deps: {
       }
     },
   }
+}
+
+/** A route read off a payload, with the nonce its memo carries. */
+function withNonce<R>(
+  route: R | undefined,
+  memo: { nonce: Hex },
+): (R & { nonce: Hex }) | undefined {
+  return route && { ...route, nonce: memo.nonce }
 }

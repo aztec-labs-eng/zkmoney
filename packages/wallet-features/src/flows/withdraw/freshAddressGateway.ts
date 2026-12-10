@@ -93,14 +93,13 @@ export async function submitFreshAddressWithdrawal(
         proverTip,
         daiForGas,
       )
-      const { swap, stablecoin } = splitLeg(leg)
+      const split = splitLeg(leg)
       const burn = {
         recipient,
         recipientAlias,
         amount,
-        swap,
-        stablecoin,
-        swapCommit: swap && quote,
+        ...split,
+        swapCommit: split.swap && quote,
         proverTip,
       }
       return runSponsoredBurn(op, kit, ctx, burn, onStage)

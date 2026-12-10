@@ -1,14 +1,16 @@
-import { WITHDRAW_RELAYER_TIP, WITHDRAWAL_FEES } from "@obsidion/core/constants"
-import type { MultiStepExecutor } from "@obsidion/core/oxide"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
   acrossFills,
+  executorRail,
   l1PublicClient,
   requireTupleField,
   WalletError,
   type BridgeOutProvider,
+  type ExecutorRail,
   type ExecutorReads,
+  type MultiStepExecutorReads,
   type PageChainConfig,
   type QueryFactory,
   SWAP_QUOTE_REFRESH_MS,
@@ -19,7 +21,6 @@ import {
   fetchAcrossDepositStatus,
   quoteAcrossBridgeOnWithdraw,
   quoteExecutorBridgeOut,
-  type ExecutorBridgeOutDeployment,
   type BridgeOutProviderId,
   type BridgeOutQuote,
   type BridgeOutToken,
@@ -57,14 +58,12 @@ export type BridgeOutConfig = Pick<PageChainConfig, "l1Chain" | "l1RpcUrl" | "l1
 }
 
 /** The page's reads a bridge-out makes: the executors' terms and the escrow factory a burn pays. */
-export interface BridgeOutReads extends ExecutorReads {
+export interface BridgeOutReads extends ExecutorReads, MultiStepExecutorReads {
   /**
    * The Across escrow factory a burn from `tuple`'s deployment pays; undefined where the page has
    * no Across exit for it.
    */
   acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
-  /** The `MultiStepExecutor` a burn from `tuple` bridges out through; undefined where it has none. */
-  multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
 }
 
 /** What a page-wide bridge-out read takes: the page's config and its reads. */
@@ -89,7 +88,7 @@ export const BRIDGE_OUT_PROVIDERS: readonly BridgeOutProviderId[] = ["across"]
  * deposits in its release and pays `fee` to the fee jar, or an Across escrow from `factory`.
  */
 export type BridgeOutRail =
-  | { kind: "executor"; deployment: ExecutorBridgeOutDeployment; fee: bigint }
+  | ({ kind: "executor" } & ExecutorRail)
   | { kind: "escrow"; factory: Address }
 
 /** The executor's adapters a bridge-out's route calls. */
@@ -104,23 +103,8 @@ export async function bridgeOutRail(
   chain: Pick<BridgeOutReads, "acrossEscrowFactory" | "multiStepExecutor">,
   tuple: OxideEnvTuple,
 ): Promise<BridgeOutRail | undefined> {
-  const executor = await chain.multiStepExecutor(tuple)
-  if (executor && BRIDGE_OUT_ADAPTERS.every((kind) => executor.adapters[kind])) {
-    const fee = tuple.bridgeKey === undefined ? undefined : WITHDRAWAL_FEES[tuple.bridgeKey]
-    if (!tuple.feeJar || fee === undefined) {
-      throw new WalletError("config.invalid", "No withdrawal fee jar or fee for this deployment")
-    }
-    return {
-      kind: "executor",
-      fee,
-      deployment: {
-        executor,
-        portal: requireTupleField(tuple, "portal") as Address,
-        dai: requireTupleField(tuple, "token") as Address,
-        feeJar: tuple.feeJar as Address,
-      },
-    }
-  }
+  const executor = await executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+  if (executor) return { kind: "executor", ...executor }
   const factory = (await chain.acrossEscrowFactory(tuple)) as Address | undefined
   return factory && { kind: "escrow", factory }
 }
