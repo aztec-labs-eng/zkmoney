@@ -391,6 +391,24 @@ function carrierState(receipt: Receipt): CarrierState {
   return receipt.executionResult === undefined ? "pending" : "included"
 }
 
+function needsAnnouncement(
+  batch: MigrationFundingBatch,
+  carrier: CarrierState,
+  announcement?: CarrierState,
+) {
+  return (
+    !batch.announced &&
+    carrier === "failed" &&
+    (batch.refunded || batch.received) &&
+    announcement !== "included"
+  )
+}
+
+function late(batch: MigrationFundingBatch) {
+  const last = batch.resentAt ?? batch.sentAt
+  return last !== undefined && Date.now() - last >= MIGRATION_RESEND_AFTER_MS
+}
+
 /** Whether a transaction succeeded in a block that is on L1. A proposed block can still be dropped. */
 function onL1(receipt: Receipt): boolean {
   return (
@@ -554,7 +572,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    */
   private async settled(batch: MigrationFundingBatch): Promise<boolean> {
     if (batch.received) return true
-    if (!batch.broadcastTx || !batch.direct || !this.o.directDepositClaimed) return false
+    if (
+      (!batch.broadcastTx && !batch.announcementTx && !batch.announced) ||
+      !batch.direct ||
+      !this.o.directDepositClaimed
+    )
+      return false
     const claimed = await this.o.directDepositClaimed(batch.direct.recipientCommitment)
     return claimed >= BigInt(batch.amount)
   }
@@ -574,10 +597,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    */
   private async allAnnounced(): Promise<boolean> {
     for (const { id, batch } of await this.remaining()) {
-      if (!batch.broadcastTx || batch.announced) continue
-      let landed = onL1(await this.receipt(batch.broadcastTx))
-      if (!landed && batch.announcementTx) landed = onL1(await this.receipt(batch.announcementTx))
-      if (!landed) return false
+      if (batch.announced) continue
+      if (!(await this.sentStates(batch)).announced) return false
       await this.o.batches.set(id, { ...batch, announced: true })
     }
     return true
@@ -952,20 +973,21 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // feature now. Handle this case if a migration feature is ever updated.
     if (!this.onRoute(batch)) return false
     if ((batch.resends ?? 0) >= MAX_MIGRATION_RESENDS) return false
-    if (failed) return true
-    const last = batch.resentAt ?? batch.sentAt
-    return last !== undefined && Date.now() - last >= MIGRATION_RESEND_AFTER_MS
+    return failed || late(batch)
   }
 
   /** The states of a sent batch's carrier and, until it is announced, of its lone announcement. */
-  private async sentStates(
-    batch: MigrationFundingBatch,
-  ): Promise<{ carrier: CarrierState; announcement?: CarrierState }> {
+  private async sentStates(batch: MigrationFundingBatch) {
+    const carrier = batch.broadcastTx ? await this.receipt(batch.broadcastTx) : undefined
+    const announcement =
+      batch.announcementTx && !batch.announced
+        ? await this.receipt(batch.announcementTx)
+        : undefined
     return {
-      carrier: carrierState(await this.receipt(batch.broadcastTx!)),
-      ...(batch.announcementTx && !batch.announced
-        ? { announcement: carrierState(await this.receipt(batch.announcementTx)) }
-        : {}),
+      carrier: carrierState(carrier ?? {}),
+      announcement: announcement && carrierState(announcement),
+      announced:
+        !!batch.announced || (!!carrier && onL1(carrier)) || (!!announcement && onL1(announcement)),
     }
   }
 
@@ -1006,23 +1028,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       const submit: SponsorGate | undefined = observed
         ? (step) =>
             (gate ?? ((run) => run()))(async (...args) => {
-              const live = await this.o.batches.get(id)
-              if (
-                !live ||
-                live.abandoned ||
-                !this.onRoute(live) ||
-                live.broadcastTx !== batch.broadcastTx ||
-                live.announcementTx !== batch.announcementTx
-              )
-                return
-              const observed = { ...live }
-              if (
-                (await this.observeBatch(id, observed)) === "repair" &&
-                !!observed.refunded === !!batch.refunded &&
-                carrierState(await this.receipt(live.broadcastTx!)) === state
-              ) {
-                await step(...args)
-              }
+              if (await this.stillNeedsRepair(id, batch, state)) await step(...args)
             })
         : gate
       while (this.resendDue(batch, state === "failed") && (rebuild || batch.operation)) {
@@ -1051,12 +1057,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (state === "pending") return false
       }
       stuck ||= exhausted(batch, state)
-      const unannounced =
-        !batch.announced &&
-        state === "failed" &&
-        (batch.refunded || batch.received) &&
-        states[i]!.announcement !== "included"
-      if (!unannounced) continue
+      if (!needsAnnouncement(batch, state, states[i]!.announcement)) continue
       if ((batch.announcements ?? 0) >= MAX_MIGRATION_ANNOUNCEMENTS) {
         stuck = true
         continue
@@ -1065,6 +1066,24 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if ((await this.announce(id, batch, signal, submit)) === "pending") return false
     }
     return stuck
+  }
+
+  private async stillNeedsRepair(id: string, batch: MigrationFundingBatch, carrier: CarrierState) {
+    const live = await this.o.batches.get(id)
+    if (
+      !live ||
+      live.abandoned ||
+      !this.onRoute(live) ||
+      live.broadcastTx !== batch.broadcastTx ||
+      live.announcementTx !== batch.announcementTx
+    )
+      return false
+    const latest = { ...live }
+    return (
+      (await this.observeBatch(id, latest)) === "repair" &&
+      !!latest.refunded === !!batch.refunded &&
+      carrierState(await this.receipt(live.broadcastTx!)) === carrier
+    )
   }
 
   /**
@@ -1204,14 +1223,27 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * nullifier on L1 is the refund, whatever its carrier's receipt says.
    */
   private async reconcileBatches(): Promise<void> {
-    const o = this.o
     for (const { id, batch } of await this.remaining()) {
       if (!batch.broadcastTx || batch.received) continue
-      if (await this.settled(batch)) {
-        await o.batches.set(id, { ...batch, refunded: true, received: true })
-      } else if (!batch.refunded && (await o.runtime.refunded(batch.sourceSelection!))) {
-        await o.batches.set(id, { ...batch, refunded: true })
-      }
+      await this.recordEvidence(id, batch)
+    }
+  }
+
+  private async recordEvidence(
+    id: string,
+    batch: MigrationFundingBatch,
+    announced = !!batch.announced,
+  ) {
+    const received = await this.settled(batch)
+    const refunded =
+      received || !!batch.refunded || (await this.o.runtime.refunded(batch.sourceSelection!))
+    if (
+      received !== !!batch.received ||
+      refunded !== !!batch.refunded ||
+      announced !== !!batch.announced
+    ) {
+      Object.assign(batch, { received, refunded, announced })
+      await this.o.batches.set(id, batch)
     }
   }
 
@@ -1256,12 +1288,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       const batch = await this.o.batches.get(id)
       if (!batch) break
       if (batch.abandoned) continue
-      if (!batch.broadcastTx) {
+      if (!batch.broadcastTx && !batch.announcementTx && !batch.announced) {
         states.add(sendStarted && !batch.hashBeforeSend ? "unknown" : "replan")
       } else {
         const entry = { id, batch: { ...batch } }
         states.add(await this.observeBatch(entry.id, entry.batch))
-        sent.push(entry)
+        if (batch.broadcastTx) sent.push(entry)
       }
     }
     if ((!states.size && sendStarted) || states.has("unknown")) return "unknown"
@@ -1285,41 +1317,19 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       !(await this.ownsDeposit(batch))
     )
       return "unknown"
-    const received = await this.settled(batch)
-    const refunded =
-      received || !!batch.refunded || (await this.o.runtime.refunded(batch.sourceSelection))
-    const carrier = await this.receipt(batch.broadcastTx!)
-    const announcement =
-      !batch.announced && batch.announcementTx
-        ? await this.receipt(batch.announcementTx)
-        : undefined
-    const announced = !!batch.announced || onL1(carrier) || (!!announcement && onL1(announcement))
-    if (
-      received !== !!batch.received ||
-      refunded !== !!batch.refunded ||
-      announced !== !!batch.announced
-    ) {
-      Object.assign(batch, { received, refunded, announced })
-      await this.o.batches.set(id, batch)
-    }
-    if (received && announced) return "complete"
-    if (
-      carrierState(carrier) === "pending" ||
-      (announcement && carrierState(announcement) === "pending")
-    )
-      return "waiting"
-    const failed = carrierState(carrier) === "failed"
-    if (refunded) {
-      if (announced || !failed || (announcement && carrierState(announcement) === "included"))
-        return "waiting"
+    if (batch.received && batch.announced) return "complete"
+    const { carrier, announcement, announced } = await this.sentStates(batch)
+    await this.recordEvidence(id, batch, announced)
+    if (batch.received && batch.announced) return "complete"
+    if (!batch.broadcastTx) return "unknown"
+    if (carrier === "pending" || announcement === "pending") return "waiting"
+    if (batch.refunded) {
+      if (!needsAnnouncement(batch, carrier, announcement)) return "waiting"
       return this.onRoute(batch) && (batch.announcements ?? 0) < MAX_MIGRATION_ANNOUNCEMENTS
         ? "repair"
         : "unknown"
     }
-    if (this.resendDue(batch, failed)) return batch.operation ? "repair" : "unknown"
-    const sentAt = batch.resentAt ?? batch.sentAt
-    return failed || (sentAt !== undefined && Date.now() - sentAt >= MIGRATION_RESEND_AFTER_MS)
-      ? "unknown"
-      : "waiting"
+    if (this.resendDue(batch, carrier === "failed")) return batch.operation ? "repair" : "unknown"
+    return carrier === "failed" || late(batch) ? "unknown" : "waiting"
   }
 }

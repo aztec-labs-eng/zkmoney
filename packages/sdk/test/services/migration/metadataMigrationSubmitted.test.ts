@@ -28,7 +28,7 @@ const rail = {
 }
 
 function fixture(
-  state = zeroHash,
+  state: Hex = zeroHash,
   receipt: { status: TxStatus; executionResult?: TxExecutionResult } = { status: TxStatus.PENDING },
   chain: { uses?: number; spent?: boolean; message?: L1ToL2Message; held?: boolean } = {},
 ) {
@@ -113,13 +113,17 @@ function fixture(
   } as never)
 }
 
-it("completes from today's controller and subscription without restoring the old executable", async () => {
-  await expect(
-    fixture(userRecordStateHash(record), undefined, { uses: 2 }).observeSubmitted(submitted),
-  ).resolves.toEqual({
-    kind: "complete",
-  })
-})
+it.each([submitted.plan, JSON.stringify({ binding: "retired controller" })])(
+  "completes from today's controller and subscription without restoring plan %s",
+  async (plan) => {
+    const journal = { ...submitted, plan }
+    await expect(
+      fixture(userRecordStateHash(record), undefined, { uses: 2 }).observeSubmitted(journal),
+    ).resolves.toEqual({
+      kind: "complete",
+    })
+  },
+)
 
 it.each([
   [TxStatus.PENDING, undefined, false, "waiting"],
