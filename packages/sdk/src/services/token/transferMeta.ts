@@ -177,20 +177,14 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
 }
 
 /**
- * Send-path variant: a display or join field never fails the payment. A non-field legacy request
- * id and an invalid tag (over MAX_TAG_LENGTH bytes, or failing the tag charset after
- * lowercase/trim) are dropped; everything else encodes strictly.
+ * Send-path variant: a display or join field never fails the payment. A request id the meta cannot
+ * carry (a non-field legacy id, or zero) and an invalid tag (over MAX_TAG_LENGTH bytes, or failing
+ * the tag charset after lowercase/trim) are dropped; everything else encodes strictly.
  */
 export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
   const out: TransferMeta = {}
-  if (input.requestId) {
-    try {
-      Fr.fromHexString(input.requestId)
-      out.requestId = input.requestId
-    } catch {
-      // legacy non-field id: the payment wins over the join
-    }
-  }
+  const requestId = input.requestId && metaRequestId(input.requestId)
+  if (requestId) out.requestId = requestId
   out.senderTag = lenientTag(input.senderTag)
   out.recipientTag = lenientTag(input.recipientTag)
   if (input.memo) out.memo = input.memo

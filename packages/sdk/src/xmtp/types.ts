@@ -58,9 +58,9 @@ export const ConnectBackContentSchema = z.object({
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
 /**
- * Wire `requestId`: 64 hex digits naming a nonzero BN254 field, the form `Transfer.meta`'s reference
- * entry carries back on a fulfilling send. A shorter spelling or a zero would leave the send that
- * paid it unjoined on an installation that rebuilt its sends from the chain.
+ * Wire `requestId`: 64 hex digits naming a nonzero BN254 field. A fulfilling send's `Transfer.meta`
+ * carries that field and reads it back as the same digits in lowercase, so every installation
+ * stores and joins one spelling of the request's id.
  */
 const PaymentRequestIdSchema = z
   .string()
@@ -88,9 +88,9 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
- * `Transfer.meta`, and the requester joins it there. `requestId` is a nonzero BN254 field as 64
- * `0x`-hex digits, so it fits one Field and reads back unchanged. Payloads carry no `Fr`/`Point` — only
- * strings/numbers — so the wire form is plain JSON (mirrors
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a nonzero BN254 field written
+ * as 64 `0x`-hex digits, which `Transfer.meta` reads back in lowercase. Payloads carry no
+ * `Fr`/`Point` — only strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [

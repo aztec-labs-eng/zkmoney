@@ -64,7 +64,7 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 - `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
 - `request-declined` carries the request id and network.
 
-`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
+`requestId` is a nonzero BN254 field written as 64 `0x`-hex digits. The codec refuses any other spelling, so the id the fulfilling send carries reads back as the same digits in lowercase. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
 
 Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 
@@ -74,7 +74,7 @@ Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In 
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 
-Fulfilment is read on-chain and never stored. `resolveRequests` in front-core's `engine/messaging/requests.ts` reads a request as paid while its payment exists: an incoming request while a send carrying its id in `Transfer.meta` has not failed, and an outgoing request, whatever the user or the payer did to it since, while a verified receive carrying its id covers the token and amount and, for a contact request, comes from that contact. A paid request cannot be cancelled, declined or reminded. Link requests accept any verified payer, and a claimed deposit to a request link's address pays one request there. A payment the network reverts leaves the request unpaid again. A receive that pays an outgoing request makes its payer a full contact. The transfer itself is discovered by the chain scan.
+Fulfilment is read on-chain and never stored. `resolveRequests` in front-core's `engine/messaging/requests.ts` reads a request as paid while its payment exists: an incoming request while a send carrying its id in `Transfer.meta` has not failed, and an outgoing request, whatever the user or the payer did to it since, while a verified receive carrying its id covers the token and amount and, for a contact request, comes from that contact. It compares request ids in the form `Transfer.meta` reads back, so a request an older build stored under a shorter spelling still meets its send. A paid request cannot be cancelled, declined or reminded. Link requests accept any verified payer, and a claimed deposit to a request link's address pays one request there. A payment the network reverts leaves the request unpaid again. A receive that pays an outgoing request makes its payer a full contact. The transfer itself is discovered by the chain scan.
 
 ### Requests from non-contacts
 
