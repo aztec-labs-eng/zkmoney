@@ -143,8 +143,8 @@ function AuroraPanel({ children, width = 360 }: { children: ReactNode; width?: n
         padding: "40px 10px 12px",
       }}
     >
-      {blob({ width: 180, height: 180, left: -30, top: -60, background: "#a000ff" })}
-      {blob({ width: 160, height: 160, right: -30, top: -20, background: "#0099ff" })}
+      {blob({ width: 180, height: 180, left: -30, top: -60, background: "var(--purple-500)" })}
+      {blob({ width: 160, height: 160, right: -30, top: -20, background: "var(--blue-500)" })}
       {blob({ width: 140, height: 140, left: 120, top: 36, background: "#FE708B" })}
       <div style={{ position: "relative" }}>{children}</div>
     </div>
@@ -381,7 +381,11 @@ export const AllComponents: Story = {
         <Specimen name="StoryRingAvatar">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <StoryRingAvatar name="@cyphergirl" />
-            <StoryRingAvatar name="@archie" unviewedRingColor="#A000FF" showNotificationDot />
+            <StoryRingAvatar
+              name="@archie"
+              unviewedRingColor="var(--accent-indigo)"
+              showNotificationDot
+            />
             <StoryRingAvatar name="@honktheg00se" hasUnviewedStory={false} />
           </div>
         </Specimen>
@@ -411,7 +415,7 @@ export const AllComponents: Story = {
         <Specimen name="Spinner">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Spinner size={12} />
-            <Spinner size={20} color="#A000FF" />
+            <Spinner size={20} color="var(--accent-indigo)" />
             <Spinner />
           </div>
         </Specimen>

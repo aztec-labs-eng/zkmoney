@@ -9,7 +9,6 @@ import {
   IconCircle,
   PrimaryGradientButton,
   StepButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import type { SplitPayer } from "@obsidion/front-core"
@@ -35,7 +34,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitForm"
 import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitFormScreen/SplitFormScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
@@ -164,7 +163,11 @@ export function SplitFormScreen() {
       : { title: copy.openPlace, line: copy.openPlaceNote }
 
   const avatar = (title: string, tag?: string) => (
-    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={32} />
+    <GradientInitialAvatar
+      name={title}
+      tone={tag && isSavedPayerTag(tag, contacts) ? "friend" : "other"}
+      size={32}
+    />
   )
 
   const payeeRow = (leading: ReactNode, title: ReactNode, line: string, trailing?: ReactNode) => (

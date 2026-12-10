@@ -4,7 +4,6 @@ import {
   GradientInitialAvatar,
   NotificationRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
@@ -205,7 +204,6 @@ function EntryRow({
         share && (
           <GradientInitialAvatar
             name={savedTagName(share.contactTag, claims.contacts) ?? share.contactTag}
-            colors={avatarColors(share.contactTag)}
             size={36}
           />
         )

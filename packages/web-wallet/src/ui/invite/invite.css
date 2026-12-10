@@ -8,9 +8,6 @@
 .zkm-btn-reset.ww-choose-name__route[aria-checked="false"]:hover {
   box-shadow: inset 0 0 0 1px var(--surface-strong);
 }
-.ww-choose-name__route[aria-checked="false"] .ww-choose-name__dot {
-  box-shadow: inset 0 0 0 1.5px var(--text-secondary);
-}
 .ww-invite-row {
   display: flex;
   flex-direction: column;

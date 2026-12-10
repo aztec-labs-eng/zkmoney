@@ -30,7 +30,7 @@ export interface ActivityListRowProps {
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
-  /** Icon name rendered on a brand-gradient disc instead of the initial avatar (e.g. "link", "wallet"). */
+  /** Icon name rendered on a neutral disc instead of the initial avatar (e.g. "link", "wallet"). */
   avatarIcon?: string
   /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
@@ -124,7 +124,7 @@ export function ActivityListRow({
     avatar ??
     (avatarIcon ? (
       <div className="zkm-avatar__disc zkm-activity-row__glyph">
-        <Icon name={avatarIcon} size={20} color="#fff" />
+        <Icon name={avatarIcon} size={20} />
       </div>
     ) : (
       <GradientInitialAvatar name={counterparty} size={40} />

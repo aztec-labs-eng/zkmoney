@@ -26,7 +26,7 @@ export function InviteFriendRow(props: {
         props.onSelect()
       }}
     >
-      <span className="ww-choose-name__dot" />
+      <span className="ww-choose-name__dot zkm-radio" />
       <span>Invite a friend</span>
       <b>Free</b>
       {props.selected && (

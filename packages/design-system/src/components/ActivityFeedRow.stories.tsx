@@ -42,7 +42,6 @@ export const Received: Story = {
     amount: "+$34.65",
     amountTone: "in",
     icon: "arrow-left-down-line",
-    tone: "in",
   },
 }
 
@@ -52,7 +51,6 @@ export const Move: Story = {
     subtitle: "Moving from Wallet · About 25 min left",
     amount: "$2,000.00",
     icon: "arrow-left-right-fill",
-    tone: "move",
     badge: "progress",
   },
 }
@@ -89,7 +87,6 @@ export const SweepNeeded: Story = {
     amount: "+$120.00",
     amountTone: "in",
     icon: "arrow-down-line",
-    tone: "wait",
     badge: "waiting",
     badgeLabel: "Sweep needed",
     trailingActions: [{ title: "Sweep", actionStyle: "gradient" }],
@@ -103,7 +100,6 @@ export const TwoActions: Story = {
     subtitle: "Not claimed yet · 11:02",
     amount: "-$1,000.02",
     icon: "arrow-right-up-line",
-    tone: "out",
     trailingActions: [
       { title: "Copy link", actionStyle: "gradient" },
       { title: "Cancel link", actionStyle: "neutral" },
@@ -118,7 +114,6 @@ export const PaylinkActions: Story = {
     subtitle: "Unclaimed · 12 Nov, 10:24",
     amount: "$25.00",
     icon: "link",
-    tone: "wait",
     badge: "waiting",
     badgeLabel: "Unclaimed",
     trailingActionsPlacement: "afterAmount",

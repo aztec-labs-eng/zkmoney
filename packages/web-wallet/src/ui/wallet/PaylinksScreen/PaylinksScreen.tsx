@@ -120,7 +120,6 @@ export function PaylinkEntry({
       })}
       amount={row.amount.replace(/^[+-]/, "")}
       icon="link"
-      tone="wait"
       actions={phone ? actions : []}
       trailingActions={phone ? undefined : actions}
       trailingActionsPlacement="afterAmount"

@@ -25,7 +25,7 @@ export const Dark: Story = {
         padding: 16,
         borderRadius: 16,
         overflow: "hidden",
-        background: "linear-gradient(90deg, #a000ff, #0099ff)",
+        background: "var(--gradient-brand)",
       }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

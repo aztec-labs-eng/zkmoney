@@ -62,8 +62,8 @@ export const OverAurora: Story = {
         padding: "56px 10px 12px",
       }}
     >
-      {blob({ width: 180, height: 180, left: -30, top: -60, background: "#a000ff" })}
-      {blob({ width: 160, height: 160, right: -30, top: -20, background: "#0099ff" })}
+      {blob({ width: 180, height: 180, left: -30, top: -60, background: "var(--purple-500)" })}
+      {blob({ width: 160, height: 160, right: -30, top: -20, background: "var(--blue-500)" })}
       {blob({ width: 140, height: 140, left: 120, top: 36, background: "#FE708B" })}
       <div style={{ position: "relative" }}>
         <InteractiveTabBar key={args.activeTab} {...args} />

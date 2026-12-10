@@ -83,7 +83,9 @@ export interface ContactRowProps {
   /** L1 wallet label, or the name a user gave an L2 contact (shown over its full tag). */
   name?: string
   isL1?: boolean
-  colors?: readonly [string, string]
+  /** Whether the person is in the contact book: a saved zk.money contact is indigo; anyone not
+   *  saved, and any L1 wallet, is grey. Default true. */
+  saved?: boolean
   onClick?: () => void
   /** Optional avatar presentation; the default size and style remain unchanged. */
   avatarStyle?: CSSProperties
@@ -122,12 +124,13 @@ export function contactRowLabels({
   }
 }
 
-/** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
+/** Contact list row: initial avatar (grey for someone not saved or an L1 wallet), gradient
+ *  handle, muted subtitle, trailing chevron. */
 export function ContactRow({
   tag,
   name,
   isL1 = false,
-  colors,
+  saved = true,
   onClick,
   avatarStyle,
   trailing,
@@ -143,7 +146,12 @@ export function ContactRow({
   } = contactRowLabels({ tag, name, isL1 })
   const who = (
     <>
-      <GradientInitialAvatar name={initialSource} colors={colors} size={40} style={avatarStyle} />
+      <GradientInitialAvatar
+        name={initialSource}
+        tone={saved && !isL1 ? "friend" : "other"}
+        size={40}
+        style={avatarStyle}
+      />
       <span className="zkm-contact-row__text">
         <GradientText
           size={16}

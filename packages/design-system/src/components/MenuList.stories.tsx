@@ -300,7 +300,7 @@ export const RequestRows: Story = {
       ].map(([tag, amount, meta]) => (
         <MenuListRow
           key={tag}
-          leading={<GradientInitialAvatar name={tag!} size={40} />}
+          leading={<GradientInitialAvatar name={tag!} size={40} tone="other" />}
           title={`@${tag}.zk.money`}
           titleBadge="Not in your contacts"
           subtitle={meta}

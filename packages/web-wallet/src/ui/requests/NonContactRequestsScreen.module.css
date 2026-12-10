@@ -9,17 +9,6 @@
   background: rgba(var(--ink-rgb), 0.05);
   text-align: left;
 }
-.avatars {
-  display: flex;
-  flex: none;
-}
-.avatars > * {
-  flex: none;
-  box-shadow: 0 0 0 2px rgba(var(--ink-rgb), 0.1);
-}
-.avatars > * + * {
-  margin-left: -12px;
-}
 .text {
   flex: 1;
   min-width: 0;
