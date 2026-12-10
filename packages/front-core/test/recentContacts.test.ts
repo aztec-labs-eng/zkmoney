@@ -138,9 +138,9 @@ describe("recentContacts", () => {
         detailedStatus: QueueStatus.SUCCESS,
       }
       for (const paylink of [pending, settled]) {
-        expect(ids(recentContacts(contacts, { transactions: [tx("0xbob", 10), paylink] }))).toEqual([
-          "bob",
-        ])
+        expect(ids(recentContacts(contacts, { transactions: [tx("0xbob", 10), paylink] }))).toEqual(
+          ["bob"],
+        )
       }
     },
   )

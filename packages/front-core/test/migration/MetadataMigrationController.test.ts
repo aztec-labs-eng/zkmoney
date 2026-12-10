@@ -32,7 +32,7 @@ function fixture() {
   let tail: Promise<unknown> = Promise.resolve()
   const lock: StorageLock = (fn) => {
     const next = tail.then(fn)
-    tail = next.catch(() => {})
+    tail = Promise.allSettled([next])
     return next
   }
   const make = () => new MetadataMigrationController(storage, steps, "migration", lock)
@@ -98,6 +98,7 @@ describe("MetadataMigrationController durability", () => {
       if (JSON.parse(next).bootstrapTx) throw new Error("disk full")
       await save(key, next)
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(make().advance(true)).rejects.toThrow("disk full")
     expect(sent).not.toHaveBeenCalled()
   })

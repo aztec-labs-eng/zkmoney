@@ -93,6 +93,7 @@ describe("deriveRefundableSipaSources", () => {
       }),
     ).rejects.toMatchObject({
       code: "config.invalid",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringMatching(/lacks a SIPA factory/),
     })
   })
@@ -107,6 +108,7 @@ describe("deriveRefundableSipaSources", () => {
       }),
     ).rejects.toMatchObject({
       code: "config.invalid",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringMatching(/no depositSIPAImplementation/),
     })
   })
@@ -121,6 +123,7 @@ describe("deriveRefundableSipaSources", () => {
       }),
     ).rejects.toMatchObject({
       code: "config.invalid",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringMatching(/no depositSIPAImplementation/),
     })
   })
@@ -159,6 +162,7 @@ describe("deriveRefundableSipaSources", () => {
       }),
     ).rejects.toMatchObject({
       code: "config.invalid",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringMatching(/publishes no forwardingTable/),
     })
   })
@@ -173,6 +177,7 @@ describe("deriveRefundableSipaSources", () => {
       }),
     ).rejects.toMatchObject({
       code: "invariant",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       detail: expect.stringMatching(/recovery account/),
     })
   })
@@ -238,6 +243,7 @@ describe("deriveRefundableSipaSources", () => {
         }),
       ).rejects.toMatchObject({
         code: "config.invalid",
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         detail: expect.stringMatching(/no registration SIPA/),
       })
     })

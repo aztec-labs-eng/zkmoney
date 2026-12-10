@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   ),
   predictSIPA: vi.fn(async (): Promise<Address> => "0x00000000000000000000000000000000000000a2"),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1712
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readRegistrationSIPAImplementation: h.readRegistrationSIPAImplementation,
@@ -101,8 +102,9 @@ describe("createRegistrationSipaDeriver", () => {
     const { registrationSIPAFactory: _, ...rest } = TUPLE
     const tuple = { ...rest, sipaFactory: TUPLE.registrationSIPAFactory } as OxideEnvTuple
     const env = oxideEnvFromTuple(tuple, ENV_OPTS)
-    expect(() =>
-      createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+    expect(
+      () => createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).toThrow(/the deployment has the intent factory/)
   })
 
@@ -134,6 +136,7 @@ describe("createRegistrationSipaDeriver", () => {
       tuple: TUPLE,
       predict,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(derive(input(5n))).rejects.toThrow("rpc down")
     await expect(derive(input(5n))).resolves.toMatchObject({ sipaAddress: expect.any(String) })
     expect(h.readRegistrationSIPAImplementation).toHaveBeenCalledTimes(2)

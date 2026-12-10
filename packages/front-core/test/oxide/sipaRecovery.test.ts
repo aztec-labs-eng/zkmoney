@@ -8,18 +8,22 @@ const mocks = vi.hoisted(() => ({
   buildSipaRecoverCall: vi.fn(),
 }))
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", () => ({
   buildSipaRecoverCall: mocks.buildSipaRecoverCall,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
@@ -151,6 +155,7 @@ describe("runSipaRecovery", () => {
         throw new Error("signature refused")
       })
     const { deps, store, send } = makeDeps({ tokens: [TOKEN, SIPA] })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     await expect(runSipaRecovery(deps)).rejects.toThrow(/signature refused/)
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()

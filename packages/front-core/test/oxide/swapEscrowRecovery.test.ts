@@ -155,7 +155,10 @@ describe("runSwapEscrowExecute", () => {
   it("submits factory.deployAndExecute for the record's args and settles the record done", async () => {
     const { deps, store, channel } = await makeDeps()
     await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
-    expect(channel.sendTransaction).toHaveBeenCalledWith(FACTORY, encodeSwapEscrowExecute(COMMITTED))
+    expect(channel.sendTransaction).toHaveBeenCalledWith(
+      FACTORY,
+      encodeSwapEscrowExecute(COMMITTED),
+    )
     expect(await store.get(L2TX)).toMatchObject({
       phase: "done",
       swapExecuteTxHash: HASH,
@@ -177,6 +180,7 @@ describe("runSwapEscrowExecute", () => {
   it("refuses an emptied escrow before any wallet prompt", async () => {
     const { deps, channel, reader } = await makeDeps()
     reader.tokenBalance.mockResolvedValue(0n)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
     await expect(runSwapEscrowExecute(deps)).rejects.toThrow(/already completed/)
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
@@ -276,6 +280,7 @@ describe("runSwapEscrowRecovery", () => {
   it("refuses an emptied escrow before any wallet prompt", async () => {
     const { deps, channel, reader, signAccount } = await makeDeps()
     reader.tokenBalance.mockResolvedValue(0n)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
     await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(/already completed/)
     expect(signAccount).not.toHaveBeenCalled()
     expect(channel.sendTransaction).not.toHaveBeenCalled()
