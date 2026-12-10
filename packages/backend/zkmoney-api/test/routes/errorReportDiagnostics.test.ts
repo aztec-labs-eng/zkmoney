@@ -106,7 +106,7 @@ const stored = () => {
   expect(query).toHaveBeenCalledOnce()
   const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
   expect(sql).toContain("diagnostics")
-  return params[10]
+  return params[9]
 }
 const event = () => JSON.parse(String(sentry.mock.calls[0]![1]!.body).split("\n")[2]!)
 

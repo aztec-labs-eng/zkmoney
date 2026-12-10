@@ -168,7 +168,7 @@ describe("error reports without a PostHog export", () => {
         session_id: "report-scoped-id",
         platform: "web",
         app_version: "a".repeat(40),
-        user_agent: "report-test/1",
+        user_agent: null,
         report_environment: environment,
         env,
       })
@@ -211,16 +211,18 @@ describe("error reports without a PostHog export", () => {
 
 describe("migration replay", () => {
   it("keeps delivery state written by earlier builds", async () => {
+    // Times are on the hour, as 023 leaves every classified row (errorReportHour.pg.test.ts).
     await pool.query(
       `INSERT INTO error_reports
-         (title, message, report_environment, posthog_payload, posthog_historical, posthog_attempts,
-          posthog_next_attempt_at, posthog_lease_token, posthog_lease_until, posthog_delivered_at,
-          posthog_last_error)
+         (title, message, report_environment, created_at, posthog_payload, posthog_historical,
+          posthog_attempts, posthog_next_attempt_at, posthog_lease_token, posthog_lease_until,
+          posthog_delivered_at, posthog_last_error)
        VALUES
-         ('Delivered', 'x', 'staging', '{"event":"error_reported","properties":{"export_version":2}}',
-          false, 2, now() - interval '2 days', NULL, NULL, now() - interval '2 days', NULL),
-         ('Historical', 'x', 'production', '{"event":"error_reported"}', true, 7,
-          now() + interval '5 minutes', gen_random_uuid(), now() - interval '1 hour', NULL,
+         ('Delivered', 'x', 'staging', '2026-08-01T10:00:00Z',
+          '{"event":"error_reported","properties":{"export_version":2}}', false, 2,
+          '2026-08-01T10:00:00Z', NULL, NULL, '2026-08-01T10:00:00Z', NULL),
+         ('Historical', 'x', 'production', '2026-08-03T08:00:00Z', '{"event":"error_reported"}',
+          true, 7, '2026-08-03T11:00:00Z', gen_random_uuid(), '2026-08-03T09:00:00Z', NULL,
           'http_error')`,
     )
     const before = await rowsAsJson()

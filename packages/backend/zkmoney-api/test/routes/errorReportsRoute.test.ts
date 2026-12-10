@@ -88,8 +88,8 @@ describe("POST /error-reports", () => {
       "s1",
       "web",
       "1.2.3",
-      "test-agent/1.0",
       "staging",
+      null,
       null,
       null,
     ])
@@ -119,7 +119,7 @@ describe("POST /error-reports", () => {
   it("stores a valid env as JSON", async () => {
     const res = await post({ title: "t", message: "m", env })
     expect(res.status).toBe(204)
-    const stored = insertedParams()[9]
+    const stored = insertedParams()[8]
     expect(typeof stored).toBe("string")
     expect(JSON.parse(stored as string)).toEqual(env)
   })
@@ -129,14 +129,14 @@ describe("POST /error-reports", () => {
     async (_case, aaguid) => {
       const withId = { ...env, provider: "other", aaguid }
       expect((await post({ title: "t", message: "m", env: withId })).status).toBe(204)
-      expect(JSON.parse(insertedParams()[9] as string)).toEqual(withId)
+      expect(JSON.parse(insertedParams()[8] as string)).toEqual(withId)
     },
   )
 
   it("stores an env without majors", async () => {
     const families = omit(env, "os_major", "browser_major")
     expect((await post({ title: "t", message: "m", env: families })).status).toBe(204)
-    expect(JSON.parse(insertedParams()[9] as string)).toEqual(families)
+    expect(JSON.parse(insertedParams()[8] as string)).toEqual(families)
   })
 
   it.each([
@@ -155,7 +155,7 @@ describe("POST /error-reports", () => {
     expect(res.status).toBe(204)
     const params = insertedParams()
     expect(params.slice(0, 2)).toEqual(["Unexpected error", "m"])
-    expect(params[9]).toBeNull()
+    expect(params[8]).toBeNull()
   })
 
   it("rejects a body without title/message and does not insert", async () => {

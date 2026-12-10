@@ -1,0 +1,119 @@
+/**
+ * A stored report keeps no time finer than the UTC hour it arrived in, in any time column of its row
+ * or through the read view, and migration 023 truncates the rows earlier builds stored. A report's
+ * context names the step of the action_failed event its device sent seconds before, so an exact
+ * time would join the report to that device's analytics id.
+ */
+import express from "express"
+import pg from "pg"
+import type { Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
+import {
+  createReportDatabase,
+  dropDatabase,
+  migrationQueries,
+  testDatabaseUrl,
+} from "../support/provisioner.js"
+
+const HOUR_S = 3600
+const database = `zkmoney_api_report_hour_${process.pid}`
+let pool: pg.Pool
+let server: Server
+let url: string
+
+beforeAll(async () => {
+  const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
+  if (!disposable || process.env.DATABASE_URL !== disposable) {
+    throw new Error("Only the disposable globalSetup database is allowed")
+  }
+  await createReportDatabase(database)
+  pool = new pg.Pool({ connectionString: testDatabaseUrl(database) })
+  await pool.query("INSERT INTO cloud_console_policy (report_environment) VALUES ('staging')")
+  const app = express()
+  app.use(express.json())
+  app.use("/error-reports", createErrorReportsRouter(pool, "staging", [], null))
+  server = app.listen(0, "127.0.0.1")
+  await new Promise<void>((resolve) => server.once("listening", resolve))
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+beforeEach(() => pool.query("TRUNCATE error_reports RESTART IDENTITY"))
+afterAll(async () => {
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
+  await pool?.end()
+  await dropDatabase(database)
+})
+
+/** Seconds since the epoch, exact to the microsecond, of each time `select` returns. */
+async function epochs(select: string): Promise<number[]> {
+  const { rows } = await pool.query<{ epoch: string | null }>(select)
+  return rows.flatMap(({ epoch }) => (epoch === null ? [] : [Number(epoch)]))
+}
+
+describe("POST /error-reports on Postgres", () => {
+  it("keeps only the arrival hour, in every time column and in the read view", async () => {
+    const before = Date.now() / 1000
+    const res = await fetch(`${url}/error-reports`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Unexpected error",
+        message: "Account not found",
+        context: "deposit:send",
+        session_id: "report-scoped-id",
+        platform: "web",
+      }),
+    })
+    expect(res.status).toBe(204)
+    const after = Date.now() / 1000
+
+    const { rows: columns } = await pool.query<{ name: string }>(
+      `SELECT column_name AS name FROM information_schema.columns
+        WHERE table_name = 'error_reports' AND data_type LIKE 'timestamp%'`,
+    )
+    expect(columns.map(({ name }) => name)).toContain("created_at")
+    const stored = await Promise.all(
+      columns.map(({ name }) =>
+        epochs(`SELECT extract(epoch FROM ${name})::text AS epoch FROM error_reports`),
+      ),
+    )
+    const viewed = await epochs(
+      "SELECT extract(epoch FROM created_at)::text AS epoch FROM cloud_console_error_reports",
+    )
+    expect(viewed).toHaveLength(1)
+    for (const time of [...stored.flat(), ...viewed]) {
+      expect(time % HOUR_S).toBe(0)
+      expect(time).toBeGreaterThan(before - HOUR_S)
+      expect(time).toBeLessThanOrEqual(after)
+    }
+  })
+
+  it("truncates the times of rows an earlier build stored, except an unclassified row's", async () => {
+    const exact = "'2026-08-03T10:47:12.345678Z'"
+    await pool.query(
+      `INSERT INTO error_reports
+         (title, message, report_environment, created_at, posthog_next_attempt_at,
+          posthog_lease_until, posthog_delivered_at)
+       VALUES ('classified', 'x', 'staging', ${exact}, ${exact}, '2026-08-03T10:52:00Z', ${exact}),
+              ('legacy', 'x', NULL, ${exact}, ${exact}, NULL, NULL)`,
+    )
+    const legacy = "SELECT row_to_json(r)::text AS row FROM error_reports r WHERE title = 'legacy'"
+    const before = (await pool.query(legacy)).rows
+    for (let pass = 0; pass < 2; pass++) {
+      for (const query of migrationQueries()) await pool.query(query)
+    }
+
+    const times = await Promise.all(
+      ["created_at", "posthog_next_attempt_at", "posthog_lease_until", "posthog_delivered_at"].map(
+        (name) =>
+          epochs(
+            `SELECT extract(epoch FROM ${name})::text AS epoch FROM error_reports WHERE title = 'classified'`,
+          ),
+      ),
+    )
+    expect(times).toEqual(Array(4).fill([Date.parse("2026-08-03T10:00:00Z") / 1000]))
+    expect((await pool.query(legacy)).rows).toEqual(before)
+  })
+})

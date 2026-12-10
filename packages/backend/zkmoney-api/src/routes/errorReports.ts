@@ -6,7 +6,7 @@ import { z } from "zod"
 import type { Pool } from "../db/pool.js"
 import { metricsEnvironment } from "../environment.js"
 import { sentryDelivery, type ReportDelivery, type ReportFrame } from "../sentry.js"
-import { PASSKEY_CEREMONY_ENUM_PROPS, viewerKey } from "./events.js"
+import { PASSKEY_CEREMONY_ENUM_PROPS, STORED_HOUR_SQL, viewerKey } from "./events.js"
 
 const listed = (prop: string) => z.enum([...PASSKEY_CEREMONY_ENUM_PROPS.get(prop)!])
 const major = z.int().min(1).max(999)
@@ -206,11 +206,17 @@ export function createErrorReportsRouter(
       else res.status(502).json({ error: "report not delivered" })
       return
     }
-    const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
+      // A row keeps only the UTC hour it arrived in, on the database clock: $11 stays null. The
+      // unused delivery column's default is the exact time, so it gets the hour too. A report's
+      // context names the step of the action_failed event its device sent seconds before, so an
+      // exact time would pick that device's analytics id out of the events table and PostHog. The
+      // user agent stays out: the events table keeps the same header for the device's events.
       await pool.query(
-        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment, env, diagnostics)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, report_environment, env, diagnostics, created_at, posthog_next_attempt_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ${STORED_HOUR_SQL(11)}, ${STORED_HOUR_SQL(
+          11,
+        )})`,
         [
           title,
           message,
@@ -219,10 +225,10 @@ export function createErrorReportsRouter(
           session_id ?? null,
           platform ?? null,
           app_version ?? null,
-          userAgent,
           environment,
           env ? JSON.stringify(env) : null,
           diagnostics ? JSON.stringify(diagnostics) : null,
+          null,
         ],
       )
       res.status(204).end()

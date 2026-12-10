@@ -725,7 +725,18 @@ A stored row keeps the class name and the frames as text in `detail`.
 - **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme. Whatever has the shape of a kept key or id passes too: a raw key, a sign-in token, an address or a hash written with no `0x`, an amount joined to a long name by `-` or `_`, and a number of 31 or more digits with a letter after it.
 - **What it takes that is not a secret.** A version such as `2.21.0` becomes `[number]`. So do six or more digits that start an id of under 32 characters. A token that holds `+`, `/`, `=` or `.` is read piece by piece, so a short piece of it that starts with six digits changes too.
 
-The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. A stored row still has the request's user agent in its `user_agent` column. A report in Sentry has only the `env` description.
+The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. Neither a stored row nor a report in Sentry keeps the request's user agent, only the `env` description. The `user_agent` column, which the read view lists, is NULL on rows from current builds and keeps the header on rows from earlier ones.
+
+### Matching a report to analytics
+
+A report shares no identifier with the device's analytics events. The wallet derives the report-scoped identifier and the analytics identifier separately from the device's base id, and neither can be computed from the other. A report can still be matched to those events by what else it carries, by anyone who can read both, in Postgres, PostHog or Sentry:
+
+- **Context and time.** When a wallet action fails, the wallet sends `action_failed` under the analytics identifier, with `action` set to the context tag the report carries, and the Report click follows within seconds. So a stored row keeps only the UTC hour the report arrived in, in `created_at` and in every other time column, and a join on context and time finds every device that failed the same step in that hour. In an hour when only one device failed that step, it finds that device. Within an hour, `id` still gives the order in which reports arrived.
+- **Device.** `env` uses the vocabulary of the wallet's `passkey_ceremony` events, which carry the analytics identifier in Postgres and in PostHog. A join on it finds the devices with the same description, with no time needed. A row from an earlier build also keeps `user_agent`, the same header the events table keeps for wallet events.
+- **Sentry.** In a tier with `SENTRY_DSN`, Sentry records when it received each report, and the report keeps its context as a tag. A reader of both Sentry and PostHog can match a report to the `action_failed` event sent seconds before it.
+- **Unclassified rows.** Each migration run truncates to the hour every time column of the rows earlier builds stored (`023_error_report_hour.sql`), except in a row whose `report_environment` is NULL. Legacy classification selects those rows by time, so they keep their exact time until it assigns one.
+
+So a report that quotes a tag or an address can lead to its device's analytics history through such a join, for someone who can read both.
 
 ### Sentry
 
@@ -753,7 +764,7 @@ The read view hides reports older than 90 days on every query. zkmoney-api does 
 
 ### Dormant schema and legacy rows
 
-Keep `report_environment`, the historical migrations, and the `posthog_*` columns and indexes from migration `008_error_report_delivery.sql`. No code reads or writes the delivery columns. Rows that show pending delivery are not exported; do not deliver or clear them. The migration runner replays every SQL file, so a migration that drops these columns would add and drop them again on every run. Removing them requires a separate migration ledger with a verified baseline for existing databases and fresh-install tests.
+Keep `report_environment`, the historical migrations, and the `posthog_*` columns and indexes from migration `008_error_report_delivery.sql`. No code reads the delivery columns. Ingest writes only `posthog_next_attempt_at`, at the report's hour, so that the column's default does not keep the exact arrival time, and migration 023 truncates the delivery times of earlier rows to the hour; neither delivers or clears a row. Rows that show pending delivery are not exported; do not deliver or clear them. The migration runner replays every SQL file, so a migration that drops these columns would add and drop them again on every run. Removing them requires a separate migration ledger with a verified baseline for existing databases and fresh-install tests.
 
 Rows with a NULL `report_environment` stay hidden. Only the legacy classification in [report maintenance](../cloud-console-maintenance.md) can assign their environment, from verified provenance and after the environment's cutover record shows that every worker-enabled task has stopped. ULT-829's staging provenance applies only to the database and interval that its evidence identifies.
 

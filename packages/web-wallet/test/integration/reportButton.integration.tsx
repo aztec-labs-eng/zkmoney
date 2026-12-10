@@ -179,7 +179,7 @@ describe("Report button through real ingest and Postgres", () => {
     // The stack arrives as frames, with no message in it.
     expect(stored.detail).toMatch(/^TypeError\n {4}at /)
     expect(JSON.stringify(stored)).not.toContain("private.example")
-    expect(stored.user_agent).toEqual(expect.any(String))
+    expect(stored.user_agent).toBeNull()
     expect(stored.env).toEqual(iphoneEnv)
     // The reader sees only the contract columns; the stored env is not among them.
     const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
