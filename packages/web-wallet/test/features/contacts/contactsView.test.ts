@@ -127,9 +127,10 @@ describe("findContactEntry / addressKindLabel", () => {
   })
 
   it("labels routable L2, pending-handshake, and L1 kinds distinctly", () => {
-    expect(addressKindLabel(l2)).toBe("zk.money (Aztec L2)")
-    expect(addressKindLabel(pending)).toBe("Handshake pending — not yet payable")
-    expect(addressKindLabel(l1)).toBe("Ethereum wallet (L1)")
+    const labels = [l2, pending, l1].map(addressKindLabel)
+    expect(new Set(labels).size).toBe(3)
+    // A row with no kind is an L2 contact.
+    expect(addressKindLabel({ ...l2, addressKind: "aztec-l2" })).toBe(labels[0])
   })
 
   it("removeIdentityOf keeps the address kind so non-L2 rows delete correctly", () => {

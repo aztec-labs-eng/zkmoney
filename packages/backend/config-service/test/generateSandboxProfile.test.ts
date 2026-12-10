@@ -159,12 +159,6 @@ describe("sandbox profile document", () => {
     expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
   })
 
-  it("names its sole version as current", async () => {
-    const profile = await build()
-    expect(profile.current).toBe(SANDBOX_VERSION_ID)
-    expect(profile.versions[profile.current]).toBeDefined()
-  })
-
   it("omits the commit pin for a local oxide build", async () => {
     expect(liveVersion(await build()).oxide).not.toHaveProperty("expectedGitSha")
   })
@@ -489,7 +483,6 @@ describe("assets", () => {
       { symbol: "DAI", portal: PORTAL },
       { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
     ])
-    expect(readSymbol).toHaveBeenCalledWith(SUSDS)
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 

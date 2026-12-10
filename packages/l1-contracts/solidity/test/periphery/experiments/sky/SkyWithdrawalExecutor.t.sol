@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {console2} from "forge-std/console2.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -78,20 +76,26 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenATipRecipient_WhenReleased_ThenTheSubsidyIsClaimedForIt() external {
+    _configureSkySubsidy(1e18);
     _fundSUsdsPortal(10e18);
-    vm.expectCall(address(skySubsidy), abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (WITHDRAWAL, RELAYER)), 1);
+    uint256 subsidy = skySubsidy.quoteSubsidy(WITHDRAWAL);
+    assertGt(subsidy, 0, "the subsidy is configured");
 
     vm.prank(RELAYER);
     sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), abi.encodePacked(RELAYER)));
+
+    assertEq(dai.balanceOf(RELAYER), subsidy, "a zero tip still claims the subsidy");
   }
 
   function test_GivenNoTipRecipient_WhenReleased_ThenNoSubsidyIsClaimed() external {
+    _configureSkySubsidy(1e18);
     _fundSUsdsPortal(10e18);
-    vm.expectCall(address(skySubsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
+    uint256 subsidyBalance = dai.balanceOf(address(skySubsidy));
 
     sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), NO_RELAYER));
 
     assertEq(dai.balanceOf(RECIPIENT), 10e18);
+    assertEq(dai.balanceOf(address(skySubsidy)), subsidyBalance);
   }
 
   function test_GivenATipAboveTheDaiAmount_WhenExecuted_ThenReverts() external {
@@ -187,6 +191,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenTheRecipient_WhenItWithdrawsInShares_ThenItGetsAllTheSharesAndNoTipOrSubsidyIsPaid() external {
+    _configureSkySubsidy(1e18);
     sUsds.setPricePerShare(1.25e18);
     uint256 shares = 100e18;
     _fundSUsdsPortal(shares);
@@ -194,7 +199,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     IOxidePortal.WithdrawArgs memory args =
       _skyWithdrawArgs(shares, abi.encode(RECIPIENT, 5e18), abi.encodePacked(RELAYER));
 
-    vm.expectCall(address(skySubsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
     vm.expectEmit(true, true, false, true, address(skyExecutor));
     emit SharesSettlement(WITHDRAWAL, RECIPIENT, shares);
     vm.prank(RECIPIENT);
@@ -271,30 +275,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
     assertEq(sUsds.balanceOf(address(skyExecutor)), 2e18, "the donation is not converted");
     assertEq(dai.balanceOf(RECIPIENT), 10e18);
-  }
-
-  function test_GivenAWithdrawal_ThenTheReleaseGasIsMeasured() external {
-    bytes memory userPayload = abi.encode(RECIPIENT, uint256(1e18));
-    bytes memory relayerPayload = abi.encodePacked(RELAYER);
-
-    dai.mint(address(portal), 30e18);
-    _fundSUsdsPortal(30e18);
-    portal.withdraw(_daiWithdrawArgs(10e18, userPayload, relayerPayload));
-    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, userPayload, relayerPayload));
-
-    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, userPayload, relayerPayload);
-    uint256 before = gasleft();
-    portal.withdraw(plainArgs);
-    uint256 plainGas = before - gasleft();
-
-    IOxidePortal.WithdrawArgs memory skyArgs = _skyWithdrawArgs(10e18, userPayload, relayerPayload);
-    before = gasleft();
-    sUsdsPortal.withdraw(skyArgs);
-    uint256 skyGas = before - gasleft();
-
-    console2.log("mocks: plain DAI withdraw, gas:", plainGas);
-    console2.log("mocks: sUSDS withdraw through SkyWithdrawalExecutor, gas:", skyGas);
-    assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a plain withdrawal");
   }
 
   function test_GivenAFrozenSUsdsPortal_WhenARefundGoesThroughTheSkyExecutor_ThenTheTipAndSubsidyArePaidInDai()

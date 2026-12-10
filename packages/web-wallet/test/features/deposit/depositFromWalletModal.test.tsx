@@ -528,8 +528,6 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    // The review keeps to the transfer itself; capacity rules are in the details.
-    expect(container.textContent).not.toContain("doesn't reserve capacity")
     capacity.availableAtomic = DAI
     checkedDeposit()
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())

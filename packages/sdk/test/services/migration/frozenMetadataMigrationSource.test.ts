@@ -222,10 +222,9 @@ describe("a frozen source on the migration route", () => {
     )
   })
 
-  it("moves only funds, at the subsidy's floor", async () => {
+  it("is movable only at the subsidy's floor", async () => {
     const f = fixture([note("medium")], 9n * TIP)
     const source = f.make()
-    expect(source.fundsOnly).toBe(true)
     expect(await source.movable()).toBe(false)
     expect(
       await fixture([note("medium")], 8n * TIP)

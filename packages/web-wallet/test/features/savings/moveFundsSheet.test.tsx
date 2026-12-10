@@ -99,7 +99,7 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-import { MoveFundsSheet, sharesFor } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
@@ -757,16 +757,6 @@ describe("vaultSwapSheetQuote", () => {
   })
 })
 
-describe("sharesFor", () => {
-  it("prices dollars in shares at the position's rate, capping at every share", () => {
-    const position = { shares: 100n, value: 105n }
-    expect(sharesFor(position, 21n)).toBe(20n)
-    expect(sharesFor(position, 105n)).toBe(100n)
-    expect(sharesFor(position, 200n)).toBe(100n)
-    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
-  })
-})
-
 describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -806,29 +796,6 @@ describe("MoveFundsSheet, notes", () => {
     await settle()
     expect(button("Review").disabled).toBe(false)
     expect(note()).toBeNull()
-  })
-})
-
-describe("MoveFundsSheet, move in", () => {
-  it("notes nothing under a quoted fee, small move or large, on a vault not yet held", async () => {
-    const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: ONE, rate: 55n * 10n ** 15n }
-    line.set({
-      lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
-      hydrated: true,
-      sharesReadAt: NO_READS,
-    })
-    const notes = () =>
-      host.querySelectorAll(
-        ".ww-fund__fields .ww-withdraw__warning, .ww-fund__fields .ww-sheet__note",
-      )
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    // A $2 fee on $10 at 5.5% takes years to earn back; the sheet no longer says how long.
-    for (const figure of ["10", "45"]) {
-      type(figure)
-      await settle()
-      expect(button("Review").disabled).toBe(false)
-      expect(notes()).toHaveLength(0)
-    }
   })
 })
 

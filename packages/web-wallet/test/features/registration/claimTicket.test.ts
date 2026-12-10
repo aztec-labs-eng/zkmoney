@@ -2,17 +2,32 @@
 // A claim a payment link funds: its ticket redeems after the preflight, and its link binds to the
 // checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { goldenTicketBurn, loadRegistrationTerms, stashClaimLink } from "@obsidion/front-core"
+import {
+  goldenTicketBurn,
+  loadRegistrationTerms,
+  offerClaimLink,
+  stashClaimLink,
+} from "@obsidion/front-core"
 import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
+  bindLinkDeposit,
   ticketSignupContinuation,
   ticketSignupRegistration,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
-import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
+import {
+  DAI,
+  SIPA,
+  accountRecords,
+  earnedTerms,
+  nameClaim,
+  pendingRecord,
+  seedRegistration,
+  storedRegistration,
+} from "../../support/registrationFixtures"
 import { PAID, RANDOM } from "../../support/registrationPrices"
 import { HASH, L2, NEW, OWNER, claimHarness, keys } from "../../support/claimHarness"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
@@ -127,30 +142,48 @@ describe("a link with no ticket for this signup, which pays the name's own depos
     )
   })
   /** A random tag's claim with the link's note and committed tip handed in. */
-  const register = (amount: bigint, proverTip = 0n) =>
+  const register = (amount: bigint, proverTip = 0n, pastUser = false) =>
     claim({
       requireEarnedQuote: true,
-      linkDeposit: { fragment: PAYLINK_FRAGMENT, amount, proverTip, speed: "faster" },
+      linkDeposit: {
+        fragment: PAYLINK_FRAGMENT,
+        amount,
+        proverTip,
+        speed: "faster",
+        ...(pastUser ? { pastUser: true as const } : {}),
+      },
     })
   /** What the claim burns for the random tag's signed deposit at a zero executor fee. */
   const burn = (proverTip: bigint) => goldenTicketBurn(RANDOM, proverTip, 0n).burn
 
-  it("binds the registration to the link, with its tip, when the note covers the signed deposit", async () => {
-    const session = openTestSession()
-    const outcome = await register(20n * DAI, DAI / 10n)
-    expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: PAYLINK_FRAGMENT } })
-    expect(loadRegistrationTerms(session.registrations, OWNER, "demo")).toMatchObject({
-      paylinkFunded: true,
-      paylinkDeposit: true,
-      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
-      proverTip: String(DAI / 10n),
-      speed: "faster",
-    })
-    // Home's claim of the link pays the registration.
-    expect(ticketSignupContinuation(session, PAYLINK_FRAGMENT, L2, [])?.activation.state).toBe(
-      "ready",
-    )
-  })
+  it.each([
+    ["any link", false],
+    ["the link the past-user check handed out, marked so a tab without it reopens the check", true],
+  ])(
+    "binds the registration to %s, with its tip, when the note covers the signed deposit",
+    async (_, pastUser) => {
+      const session = openTestSession()
+      const outcome = await register(20n * DAI, DAI / 10n, pastUser)
+      expect(outcome).toMatchObject({
+        kind: "pending",
+        depositLink: { fragment: PAYLINK_FRAGMENT },
+      })
+      expect(loadRegistrationTerms(session.registrations, OWNER, "demo")).toMatchObject({
+        paylinkFunded: true,
+        paylinkDeposit: true,
+        paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+        proverTip: String(DAI / 10n),
+        speed: "faster",
+      })
+      expect(loadRegistrationTerms(session.registrations, OWNER, "demo")?.paylinkPastUser).toBe(
+        pastUser || undefined,
+      )
+      // Home's claim of the link pays the registration.
+      expect(ticketSignupContinuation(session, PAYLINK_FRAGMENT, L2, [])?.activation.state).toBe(
+        "ready",
+      )
+    },
+  )
 
   it.each([
     ["covers the deposit but not the tip", () => register(burn(DAI / 10n), DAI / 10n)],
@@ -170,5 +203,28 @@ describe("a link with no ticket for this signup, which pays the name's own depos
       "paylinkId",
     )
     expect(ticketSignupContinuation(session, PAYLINK_FRAGMENT, L2, [])).toBeNull()
+  })
+})
+
+describe("Home's bind of a link to an unfunded registration", () => {
+  it.each([
+    ["marks the past-user check's link", true],
+    ["leaves another link unmarked", false],
+  ])("%s in the terms", async (_, pastUser) => {
+    const session = openTestSession()
+    const record = pendingRecord({ terms: { deadline: 1_000, fee: "1", minDeposit: "0" } })
+    await seedRegistration(record)
+    offerClaimLink(session.page.platform.storage.tabStash, PAYLINK_FRAGMENT, pastUser)
+    await bindLinkDeposit(
+      session,
+      record,
+      { fragment: PAYLINK_FRAGMENT },
+      0n,
+      "standard",
+      undefined,
+    )
+    const terms = (await storedRegistration(SIPA))?.terms
+    expect(terms).toMatchObject({ paylinkDeposit: true })
+    expect(terms?.paylinkPastUser).toBe(pastUser || undefined)
   })
 })

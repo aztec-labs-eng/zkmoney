@@ -8,7 +8,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["file", "line", "end_line", "category", "rule", "flagged_by", "body", "suggestion"],
+        "required": ["file", "line", "end_line", "category", "rule", "flagged_by", "body", "suggestion", "worktree"],
         "properties": {
           "file": { "type": "string" },
           "line": { "type": "integer" },
@@ -33,7 +33,8 @@
                 }
               }
             ]
-          }
+          },
+          "worktree": { "type": ["string", "null"] }
         }
       }
     }

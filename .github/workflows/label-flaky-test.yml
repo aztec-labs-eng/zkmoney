@@ -1,5 +1,5 @@
 # Labels flaky-test each PR that adds a .test_patterns.yml retry entry, so that LabsBox starts a deflake
-# session when it merges (docs/conventions/test-all.md#flaky-tests). Nothing from the PR is checked out.
+# session when it merges (internal-docs/conventions/test-all.md#flaky-tests). Nothing from the PR is checked out.
 # It runs on every push, not only on pushes that touch .test_patterns.yml, so that it removes the label
 # from a PR whose diff no longer adds an entry. It also runs on edited, because changing a stacked PR's
 # base changes its diff without a push.

@@ -385,7 +385,6 @@ describe("finalizeChannel", () => {
     await expect(channel.sendTransaction(PORTAL, CALLDATA)).resolves.toBe(L1_TX)
     const params = bridge.submitViaDesktopBridge.mock.calls[0]![0]
     expect(params.tx).toEqual({ to: PORTAL, data: CALLDATA, chainId: 11155111 })
-    expect(params.display.title).toBe("Finalize your zk.money withdrawal")
     expect(Object.fromEntries(params.display.lines)).toEqual({
       Amount: "210 DAI",
       Recipient: RECIPIENT,

@@ -18,6 +18,8 @@ export interface PaymentLink {
    * the amount it was made with.
    */
   amount?: string
+  /** The escrow note's amount in the token's base units, when `amount` is read. */
+  baseUnits?: bigint
   /** Source token read from the escrow note. */
   tokenAddress?: string
   status: LinkStatus

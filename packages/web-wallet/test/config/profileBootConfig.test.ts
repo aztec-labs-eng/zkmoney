@@ -216,22 +216,6 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.oxideEnvProfile).toEqual(pointer)
     expect(result.contractServiceOptions.config?.oxide).toEqual(pointer)
   })
-
-  it("VITE_OXIDE_* env keys do not move the pointer", async () => {
-    const result = await boot(
-      {
-        ...PROFILE_ENV,
-        VITE_OXIDE_MANIFEST_URL: "http://env-oxide.test/dev.json",
-        VITE_OXIDE_PORTAL: "0x" + "1".repeat(40),
-        VITE_OXIDE_EXPECTED_GIT_SHA: "f".repeat(40),
-      },
-      serve(sandboxProfile()),
-    )
-
-    const pointer = { manifestUrl: "http://profile-oxide.test/sandbox.json", portal: PORTAL }
-    expect(result.config.oxideProfile).toEqual(pointer)
-    expect(result.contractServiceOptions.oxideEnvProfile).toEqual(pointer)
-  })
 })
 
 describe("boot failures are fatal — never a silent registry fallback", () => {

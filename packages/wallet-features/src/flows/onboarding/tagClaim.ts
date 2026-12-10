@@ -212,6 +212,7 @@ export function checkpointRegistrationTerms(
           paylinkFunded: true,
           paylinkId: linkIdentity(opts.depositLink.fragment),
           paylinkDeposit: true,
+          ...(opts.depositLink.pastUser ? { paylinkPastUser: true } : {}),
           paylinkAmount: opts.depositLink.amount.toString(),
           ...(opts.depositLink.senderTag ? { paylinkSender: opts.depositLink.senderTag } : {}),
           proverTip: opts.depositLink.proverTip.toString(),

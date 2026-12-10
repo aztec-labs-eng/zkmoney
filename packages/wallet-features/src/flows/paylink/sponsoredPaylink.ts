@@ -174,7 +174,7 @@ const CLAIM_PREPARE_TIMEOUT_MS =
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
  * merged transaction publishes nothing the two separate ones do not: the burn already pays the
- * registration address, whose public record names the account (docs/paylink/golden-ticket.md
+ * registration address, whose public record names the account (internal-docs/paylink/golden-ticket.md
  * §4.1). Off, or with no room in the batch, the address is published in a transaction of its own
  * first.
  */
@@ -1379,7 +1379,7 @@ async function seedRegistrationBurn(
      */
     async recover(err: unknown): Promise<string | null> {
       try {
-        const pending = await submission.recover(deps.wallet.node)
+        const pending = await submission.recover(deps.wallet.node, deps.session.page.now())
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
           void deps.session.wake(deps.session.withdrawalTracker)
@@ -2033,6 +2033,7 @@ export async function viewLink(
           ...link,
           status: "unclaimed",
           amount: formatUnits(resolved.note.amount, decimals),
+          baseUnits: resolved.note.amount,
           tokenAddress: resolved.note.tokenAddress.toString(),
           claimableFrom: resolved.note.claimableFrom,
           claimableUntil: resolved.note.claimableUntil,

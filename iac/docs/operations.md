@@ -162,9 +162,9 @@ The wallet bucket is versioned and old hashed assets are never deleted, so resto
 entry pages restores the whole app.
 
 - **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`).
-- **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html` and
+- **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html`, `split.html` and
   `pay.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`,
-  `/request.html`, `/pay/*`, `/pay.html`. See
+  `/request.html`, `/split`, `/split.html`, `/pay/*`, `/pay.html`. See
   [Web wallet hosting](web-wallet-hosting.md#roll-back-a-release).
 
 ## Show the maintenance page
@@ -175,7 +175,7 @@ themselves after `off`.
 
 Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Back around …" in the visitor's local time until it passes; the under-load page refuses one), dispatched from `main`. Staging runs in `maintenance-staging` as `github-actions-maintenance-staging`; prod runs in `maintenance-production` as `github-actions-maintenance-prod`. Each environment supplies `AWS_MAINTENANCE_ROLE_ARN` as a variable. The workflow shares the wallet publish mutex, so it queues behind a publish instead of racing it.
 
-Each maintenance role can get and put only `index.html`, `link.html`, `request.html`, `pay.html` and their `.live.html` parked copies in its canonical wallet bucket. It can delete only the parked copies, list that bucket to distinguish missing pages, read exactly the bucket and distribution-id hosting facts, and invalidate distributions in its own account.
+Each maintenance role can get and put only `index.html`, `link.html`, `request.html`, `split.html`, `pay.html` and their `.live.html` parked copies in its canonical wallet bucket. It can delete only the parked copies, list that bucket to distinguish missing pages, read exactly the bucket and distribution-id hosting facts, and invalidate distributions in its own account.
 
 Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is
 running:
@@ -224,7 +224,7 @@ aws cloudfront-keyvaluestore delete-key --region us-east-1 --kvs-arn "$KVS_ARN" 
 ```
 
 - Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`,
-  `/request`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files
+  `/request`, `/split`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files
   (`/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
   `/startup/<width>x<height>.png`), are always public.
 - If the function cannot read the store, it returns 503 (fails closed).

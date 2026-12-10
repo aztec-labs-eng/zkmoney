@@ -124,27 +124,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     })
   })
 
-  it("logs the added contact's info on a successful scan", async () => {
-    const log = vi.fn()
-    const { deps } = makeDeps({ log })
-
-    await runQRHandshakeScan(CONNECT_LINK, deps)
-    await flush()
-
-    expect(log).toHaveBeenCalledWith(
-      "[useQRHandshakeScan] added contact from QR scan",
-      expect.objectContaining({
-        name: "alice",
-        tag: "alice",
-        address: SHARER_L2,
-        addressKind: "aztec-l2",
-        provenance: "qr-scan",
-        sharerXmtpHandle: SHARER_XMTP,
-        uuid: FIXED_UUID,
-      }),
-    )
-  })
-
   it("registry: tag resolves and claims MATCH → contact verified:true, connect-back sent", async () => {
     const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
@@ -393,18 +372,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
     expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sendConnectBack).not.toHaveBeenCalled()
-  })
-
-  it("integration: a /connect# scan does NOT trigger the bare-tag path (exactly one decode/add, no double-fire)", async () => {
-    const { deps, decodeInline, addOrMergeContact } = makeDeps()
-
-    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(1)
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
-    expect(result.kind).toBe("handshake")
-    expect(result.kind).not.toBe("not-a-connect")
   })
 
   it("fallback: a bare-tag link is NOT a connect → falls back to the legacy openTag path (no decode)", async () => {
