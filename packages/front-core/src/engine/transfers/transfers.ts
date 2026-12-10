@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
 import type { OnNetwork } from "../../types/networkStamp"
 import { normalizeTag } from "../../utils/normalizeTag"
@@ -34,8 +35,11 @@ export const RECENT_ROWS = 10
  * - `request`: the payment request it carries.
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
  * - `pending`: every pending row, under `PENDING`.
+ * - `unfinalized`: a row with a hash and a network whose fate the chain can still change, under its
+ *   network and time, so the reorg pass reads it at any age. A row leaves once its tier is FINALIZED,
+ *   or DROPPED for a failed one the chain can no longer include.
  */
-export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending"
+export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending" | "unfinalized"
 
 export const PENDING = "1"
 
@@ -174,6 +178,32 @@ const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = 
     return []
   },
   pending: (row) => (row.status === "pending" ? [PENDING] : []),
+  unfinalized: (row) =>
+    row.detailedStatus !== QueueStatus.CANCELLED &&
+    row.tier !== TxStatus.FINALIZED &&
+    row.tier !== TxStatus.DROPPED &&
+    row.txHash &&
+    row.networkId
+      ? values(`${row.networkId}:${timeKey(row.timestamp)}`)
+      : [],
+}
+
+/**
+ * The `unfinalized` rows on `networkId` from before `beforeMs`, oldest first, at most `limit`, and
+ * after the row `after` when given.
+ */
+export const unfinalizedBefore = (
+  networkId: string,
+  beforeMs: number,
+  limit: number,
+  after?: Transaction,
+): IndexRange => {
+  const net = lower(networkId)
+  return {
+    after: after ? `${net}:${timeKey(after.timestamp)}/${after.id}` : `${net}:`,
+    before: `${net}:${timeKey(beforeMs)}`,
+    limit,
+  }
 }
 
 /**
@@ -205,7 +235,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 5,
+    version: 6,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,
