@@ -20,6 +20,7 @@ import {
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -303,6 +304,11 @@ describe("ExternalWalletPayModal limits", () => {
       await act(async () => walletSend.props!.onApproving("browser:1", parseUnits(sent, 18)))
       await act(async () => root.render(<></>))
     }
+    /** The warning's opening for an earlier payment of `amount`, up to its date. */
+    const started = (amount: string) => {
+      const text = fmt(payCopy.unresolvedSent, { amount, date: "\0", time: "" })
+      return text.slice(0, text.indexOf("\0"))
+    }
     /** The page after a reload resolved another address: the first one reads paid. */
     const OTHER = `0x${"bb".repeat(20)}`
     const moved = (p: RequestInlinePacket) => ({ ...result(p, "active"), sipaAddress: OTHER })
@@ -310,7 +316,7 @@ describe("ExternalWalletPayModal limits", () => {
     it("warns on a reopened link that resolved another address once the first payment landed", async () => {
       await approve(packet("100"), "100.25")
       await mount(packet("100"), moved(packet("100")))
-      expect(unresolved()?.textContent).toContain("You started a payment of 100.25")
+      expect(unresolved()?.textContent).toContain(started("100.25 TEST"))
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       await click(buttonNamed("Pay again")!)
       expect(unresolved()).toBeNull()
@@ -350,7 +356,7 @@ describe("ExternalWalletPayModal limits", () => {
       const standing = (id: string) => ({ ...packet("0", false), requestId: id })
       await approve(standing(`0x00${"01".repeat(31)}`), "10", true)
       await mount(standing(`0x00${"02".repeat(31)}`), moved(standing("0x02")), true)
-      expect(unresolved()?.textContent).toContain("You started a payment of 10")
+      expect(unresolved()?.textContent).toContain(started("10 TEST"))
       // Another payee's page is not held.
       await act(async () => root.render(<></>))
       await mount({ ...standing("0x03"), requesterTag: "bob" }, moved(standing("0x03")), true)
