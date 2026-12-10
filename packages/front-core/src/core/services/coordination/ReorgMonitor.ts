@@ -83,23 +83,31 @@ export interface ReorgPassSummary {
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_GRACE_WINDOW_MS = 90_000
 /**
- * How far back a pass reads every row and ended operation. A dropped transaction can't be included
- * once its lifetime has passed, so a failed one leaves the walk then. A pending row, and a settled
- * one the chain has not finalized, is read at any age.
+ * How far back a pass reads every row and ended operation, the transaction's lifetime: the chain
+ * can't include it once that has passed. An older record is read until the chain fixes its fate.
  */
 export const REORG_MARGIN_MS = MAX_TX_LIFETIME * 1000
 /**
- * How many settled rows and operations older than the margin a pass reads, oldest first. Rows saved
- * before the `unfinalized` index carry no tier, so they all start in it and leave over a few passes.
+ * How many rows, and how many operations, older than the margin a pass reads, oldest first and
+ * resuming where the last pass stopped. Rows saved before the `unfinalized` index carry no tier, so
+ * they all start in it and leave over a few passes.
  */
 export const REORG_BACKLOG = 32
 /**
- * How long a withdrawal's burn must keep reading dropped before the record fails. Ten polls and
- * about four mainnet slots, so a replica trailing by blocks has caught up: failing late costs
- * nothing, failing a burn that landed reports funds lost. Measured from the record's
- * `burnDroppedAt`, so it spans page loads.
+ * How long a transaction must keep reading dropped before its failure counts: a withdrawal's burn
+ * before the record fails, a failed payment before it leaves the walk. Ten polls and about four
+ * mainnet slots, so a replica trailing by blocks has caught up: failing late costs nothing, failing
+ * a burn that landed reports funds lost. Measured from a time the record keeps, so it spans page
+ * loads.
  */
-const DROPPED_BURN_SETTLE_MS = 5 * 60_000
+const DROPPED_SETTLE_MS = 5 * 60_000
+
+/**
+ * Whether a failed transaction that reads dropped can no longer be included: its lifetime from
+ * `startedAt` has passed, and it has read dropped for the settle window since `failedAt`.
+ */
+const cannotLand = (startedAt: number, failedAt: number | undefined, now: number) =>
+  now >= startedAt + REORG_MARGIN_MS && now >= (failedAt ?? 0) + DROPPED_SETTLE_MS
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
@@ -108,6 +116,10 @@ export class ReorgMonitor {
 
   /** txHash (lowercase) → alert debounce for a demoted payment. In-memory: a restart re-seeds a fresh window. */
   private readonly grace = new Map<string, { deadline: number; alerted: boolean }>()
+
+  /** The last older row and operation a pass read, where the next one resumes; none starts over. */
+  private rowsAfter: Transaction | undefined
+  private opsAfter: string | undefined
 
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
@@ -139,7 +151,6 @@ export class ReorgMonitor {
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
     // submit and carry no receipt to reconcile. A transaction's rows move together and are
     // reconciled as one.
-    let backlog = 0
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const since = this.now() - REORG_MARGIN_MS
@@ -147,10 +158,13 @@ export class ReorgMonitor {
         loadRecords(txStore.where("time", { after: timeKey(since) })),
         loadRecords(txStore.where("pending", PENDING)),
         loadRecords(
-          txStore.where("unfinalized", unfinalizedBefore(networkId, since, REORG_BACKLOG)),
+          txStore.where(
+            "unfinalized",
+            unfinalizedBefore(networkId, since, REORG_BACKLOG, this.rowsAfter),
+          ),
         ),
       ])
-      backlog = older.length
+      this.rowsAfter = older.length === REORG_BACKLOG ? older[older.length - 1] : undefined
       const read = new Map([...recent, ...pending, ...older].map((row) => [row.id, row]))
       const rows = [...read.values()].filter(
         (tx) =>
@@ -182,16 +196,16 @@ export class ReorgMonitor {
             (r.state === "settled" || r.state === "failed"),
         )
       const recent = ended.filter((r) => (r.endedAt ?? 0) >= since)
-      const older = ended
-        .filter(
-          (r) =>
-            r.state === "settled" &&
-            (r.endedAt ?? 0) < since &&
-            !!r.payload &&
-            stampedOn(r.payload, networkId),
+      const backlog = ended
+        .filter((r) => (r.endedAt ?? 0) < since)
+        .sort(
+          (a, b) =>
+            (a.endedAt ?? 0) - (b.endedAt ?? 0) || a.operationId.localeCompare(b.operationId),
         )
-        .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
-        .slice(0, Math.max(0, REORG_BACKLOG - backlog))
+      const from = backlog.findIndex((r) => r.operationId === this.opsAfter) + 1
+      const older = backlog.slice(from, from + REORG_BACKLOG)
+      this.opsAfter =
+        older.length === REORG_BACKLOG ? older[older.length - 1].operationId : undefined
       for (const op of [...recent, ...older]) {
         push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
       }
@@ -261,7 +275,13 @@ export class ReorgMonitor {
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
-      if (row.status !== "failed") {
+      if (row.status === "failed") {
+        // A failed row leaves the walk once the chain fixes its fate.
+        const final =
+          status === TxStatus.FINALIZED ||
+          (status === TxStatus.DROPPED && cannotLand(row.timestamp, row.endTime, this.now()))
+        if (final) await writeAnchor(status)
+      } else {
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
@@ -345,7 +365,12 @@ export class ReorgMonitor {
     const { status } = receipt
     const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
     const failed = status === TxStatus.DROPPED || isRevertedInclusion(receipt)
-    if (op.state === "settled" && status === TxStatus.FINALIZED && !failed) {
+    const final =
+      op.state === "settled"
+        ? status === TxStatus.FINALIZED && !failed
+        : (status === TxStatus.FINALIZED && failed) ||
+          (status === TxStatus.DROPPED && cannotLand(op.startedAt, op.endedAt, this.now()))
+    if (final) {
       await store.apply(op.operationId, { type: "finalized" })
     } else if (
       op.state === "settled"
@@ -393,7 +418,7 @@ export class ReorgMonitor {
         await store.apply(row.localId, { type: "burnDropped", at: this.now() })
         return
       }
-      if (this.now() - row.burnDroppedAt < DROPPED_BURN_SETTLE_MS) return
+      if (this.now() - row.burnDroppedAt < DROPPED_SETTLE_MS) return
     }
 
     // The transition refuses a released record; only a record it changed is reported.

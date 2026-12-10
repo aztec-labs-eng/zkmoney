@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import { ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
+import { REORG_BACKLOG, ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
 import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -353,37 +353,49 @@ describe("the reorg monitor: operations", () => {
     expect(await state("kept")).toEqual(["settled", false])
   })
 
-  it("reads a settled one the chain has not finalized at any age, on its own network only", async () => {
+  it("reads ended ones of any age, REORG_BACKLOG a pass, oldest first", async () => {
     const { operations } = open()
     const old = Date.now() - 2 * DAY
-    const settle = async (
-      operationId: string,
-      txHash: string,
-      patch: Partial<OperationRecord> = {},
-      failed?: boolean,
-    ) => {
-      await operations.begin(sendOp({ operationId, ...patch }))
-      await operations.apply(operationId, { type: "sent", txHash })
-      await operations.apply(
-        operationId,
-        failed
-          ? { type: "failed", at: old, failure: { code: "tx.failed" } }
-          : { type: "settled", at: old },
-      )
+    const ids = Array.from({ length: REORG_BACKLOG + 1 }, (_, i) => `op-${i}`)
+    for (const [i, operationId] of ids.entries()) {
+      await operations.begin(sendOp({ operationId }))
+      await operations.apply(operationId, { type: "sent", txHash: `0x${i}` })
+      await operations.apply(operationId, { type: "settled", at: old + i })
     }
-    await settle("old", "0x1")
-    await settle("elsewhere", "0x2", { payload: { ...send, networkId: "other" } })
-    await settle("expired", "0x3", {}, true)
+    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
+    const node = { getTxReceipt: async () => ({ status: TxStatus.FINALIZED }) }
+    const finalized = async () =>
+      Promise.all(ids.map(async (id) => (await operations.get(id))?.finalized ?? false))
+
+    await monitor.runPass({ node, networkId: "net" })
+    expect(await finalized()).toEqual(ids.map((_, i) => i < REORG_BACKLOG))
+    await monitor.runPass({ node, networkId: "net" })
+    expect(await finalized()).toEqual(ids.map(() => true))
+  })
+
+  it("reopens an old failed one that landed, and ends one the chain can no longer include", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    for (const [operationId, txHash] of [
+      ["landed", "0x1"],
+      ["expired", "0x2"],
+    ]) {
+      // A link's funding: an operation with no transfer of its own.
+      await operations.begin(op({ operationId, flow: "paylink-create" }), old)
+      await operations.apply(operationId, { type: "sent", txHash })
+      await operations.apply(operationId, {
+        type: "failed",
+        at: old,
+        failure: { code: "tx.failed" },
+      })
+    }
     const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
     const node = receipts({
-      "0x1": { status: TxStatus.PENDING },
-      "0x2": { status: TxStatus.PENDING },
-      "0x3": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
+      "0x1": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
     })
     await monitor.runPass({ node, networkId: "net" })
-    expect((await operations.get("old"))?.state).toBe("sent")
-    expect((await operations.get("elsewhere"))?.state).toBe("settled")
-    expect((await operations.get("expired"))?.state).toBe("failed")
+    expect((await operations.get("landed"))?.state).toBe("sent")
+    expect(await operations.get("expired")).toMatchObject({ state: "failed", finalized: true })
   })
 
   it("reopens a background send, and leaves a resumable one to the Task that ends it", async () => {

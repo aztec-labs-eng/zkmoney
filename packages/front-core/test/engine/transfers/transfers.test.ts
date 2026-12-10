@@ -490,7 +490,7 @@ describe("activity: migration", () => {
 })
 
 describe("activity: unfinalized rows", () => {
-  it("a version 5 store indexes the rows the chain has not finalized, per network, oldest first", async () => {
+  it("a version 5 store indexes the rows whose fate the chain can still change, per network, oldest first", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/transfers", "5")
     const rows = [
@@ -499,6 +499,7 @@ describe("activity: unfinalized rows", () => {
       { id: "0xc", status: "success", timestamp: 1, networkId: "net", tier: TxStatus.FINALIZED },
       { id: "0xd", status: "failed", timestamp: 1, networkId: "net" },
       { id: "0xe", status: "success", timestamp: 1, networkId: "other" },
+      { id: "0xf", status: "failed", timestamp: 1, networkId: "net", tier: TxStatus.DROPPED },
     ]
     for (const row of rows) {
       const saved = { action: "receive", token, amountAtomic: 0n, txHash: row.id, ...row }
@@ -510,9 +511,9 @@ describe("activity: unfinalized rows", () => {
         (row) => row.id,
       )
 
-    expect(await unfinalized(10)).toEqual(["0xb", "0xa"])
-    expect(await unfinalized(3)).toEqual(["0xb"])
+    expect(await unfinalized(10)).toEqual(["0xd", "0xb", "0xa"])
+    expect(await unfinalized(3)).toEqual(["0xd", "0xb"])
     await transfers.apply("0xa", { type: "anchored", tier: TxStatus.FINALIZED })
-    expect(await unfinalized(10)).toEqual(["0xb"])
+    expect(await unfinalized(10)).toEqual(["0xd", "0xb"])
   })
 })
