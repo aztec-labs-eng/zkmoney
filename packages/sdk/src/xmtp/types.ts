@@ -59,8 +59,8 @@ export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
 /**
  * Wire `requestId`: 64 hex digits naming a nonzero BN254 field. A fulfilling send's `Transfer.meta`
- * carries that field and reads it back as the same digits in lowercase, so every installation
- * stores and joins one spelling of the request's id.
+ * carries that field and reads it back as the same digits in lowercase, so the id an installation
+ * reads off the chain differs from the stored one at most in case.
  */
 const PaymentRequestIdSchema = z
   .string()
