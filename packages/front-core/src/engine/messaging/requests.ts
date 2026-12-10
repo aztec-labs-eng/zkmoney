@@ -298,14 +298,14 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
   }
 }
 
-const lower = (value: string | undefined) => value?.toLowerCase()
-
 /**
  * A request id as the joins compare it: the form a send's `Transfer.meta` carries back, so a stored
  * id of any spelling meets the payment an installation read from the chain. An id the meta cannot
  * carry compares in lowercase.
  */
 const requestKey = (id: string) => metaRequestId(id) ?? id.toLowerCase()
+
+const lower = (value: string | undefined) => value?.toLowerCase()
 
 /**
  * The clock skew a deposit's funding time, chain time, tolerates against a request's `createdAt`,
