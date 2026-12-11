@@ -102,6 +102,7 @@ import { Shell } from "../Shell/Shell"
 import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
@@ -143,7 +144,7 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
  * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
  * request to a contact, a contact's or saved wallet's rename, an open request's from
  * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
- * the account, or a move to or from Savings with the figure it opens with.
+ * the account, a move to or from Savings with the figure it opens with, or a Savings vault's details.
  */
 type PageSheet =
   | { kind: "send" }
@@ -154,6 +155,7 @@ type PageSheet =
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
+  | { kind: "vault"; id: string }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -243,6 +245,7 @@ export function Root({
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
+  const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
@@ -624,6 +627,8 @@ export function Root({
   const askedLine =
     asked &&
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
+  // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
+  const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
@@ -645,7 +650,13 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          sheet: !!((pageSheet?.kind === "request" ? askedLine?.request : pageSheet) || scanning),
+          sheet: !!(
+            (pageSheet?.kind === "request"
+              ? askedLine?.request
+              : pageSheet?.kind === "vault"
+              ? vaultLine
+              : pageSheet) || scanning
+          ),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -803,6 +814,19 @@ export function Root({
         feature={link.feature}
         onOpenInBrowser={openedLinks.openInBrowser}
         onClose={openedLinks.done}
+      />
+    ) : vaultLine ? (
+      <VaultDetailsSheet
+        key={opens}
+        line={vaultLine}
+        moveEta={account?.savings?.moveEta}
+        hidden={hidden}
+        incomplete={!account?.savings?.complete}
+        moves={{
+          onAdd: () => openMove("in", undefined, vaultLine.id),
+          onMoveOut: () => openMove("out", undefined, vaultLine.id),
+        }}
+        onClose={() => closeSheet(vaultSheet)}
       />
     ) : opened ? (
       <TxDetailSheet
@@ -1104,6 +1128,7 @@ export function Root({
                   onHide={onHide}
                   pager={pager}
                   onOpen={openDetail}
+                  onVault={(id) => openSheet({ kind: "vault", id })}
                   onViewAll={() => open("activity")}
                   moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
                 />
