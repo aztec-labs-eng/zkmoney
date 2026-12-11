@@ -30,8 +30,11 @@ const h = vi.hoisted(() => {
   }
 })
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
 
 const CIRCUIT = { bytecode: btoa("bytecode"), abi: {} }

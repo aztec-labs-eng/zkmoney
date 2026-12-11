@@ -129,6 +129,7 @@ describe("importHistoricContacts", () => {
         readOtherDatabases: () => Promise.reject(new Error("held by another tab")),
         contacts,
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     ).rejects.toThrow("held by another tab")
     expect(await storage.getItem(HISTORIC_CONTACTS_IMPORTED_KEY)).toBeNull()
   })

@@ -1,7 +1,7 @@
 /**
  * XmtpInboxReceiverDriver — walks the consented XMTP conversations and
  * dispatches payment-request messages to their receiver. (Incoming transfers
- * are chain-native — `TransferEventScanner` — and never ride XMTP.)
+ * are chain-native — `transferEvents` — and never ride XMTP.)
  *
  * Why this exists: per-conversation chat hooks only process the
  * currently-open DM. This driver runs independently of any tab / hook so

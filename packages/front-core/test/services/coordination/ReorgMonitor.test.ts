@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
-import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
+  REORG_BACKLOG,
   REORG_MARGIN_MS,
   ReorgMonitor,
   type ConfirmationOutcome,
@@ -338,15 +339,19 @@ describe("ReorgMonitor.runPass", () => {
     expect((await rowByHash(TX2)).status).toBe("failed")
   })
 
-  it("reads settled rows within its margin, and pending rows at any age", async () => {
-    const { chain, deps } = setup()
+  it("reads a row the chain has not finalized at any age", async () => {
+    const { chain, outcomes, deps } = setup()
+    const TX3 = "0x" + "ef".repeat(32)
+    const TX5 = "0x" + "34".repeat(32)
     const old = Date.now() - REORG_MARGIN_MS - 1
-    for (const [id, txHash, status] of [
-      ["old-settled", TX, "success"],
-      ["old-pending", TX2, "pending"],
+    for (const [txHash, status] of [
+      [TX, "success"],
+      [TX2, "pending"],
+      [TX3, "success"],
+      [TX5, "success"],
     ] as const) {
       await transfers.record({
-        id,
+        id: txHash,
         networkId: NET,
         action: "send",
         token: sampleToken(),
@@ -357,12 +362,132 @@ describe("ReorgMonitor.runPass", () => {
         to: "0xr",
       })
     }
-    chain.script(TX, { status: "dropped" })
-    chain.script(TX2, { status: "dropped" })
+    await setTier(TX3, TxStatus.FINALIZED)
+    chain.script(TX, { status: TxStatus.DROPPED })
+    chain.script(TX2, { status: TxStatus.DROPPED })
+    chain.script(TX5, { status: TxStatus.PENDING })
 
     await runPass(deps)
 
-    expect(chain.calls).toEqual([TX2])
+    expect([...chain.calls].sort()).toEqual([TX, TX2, TX5].sort())
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect((await rowByHash(TX5)).status).toBe("pending")
+    expect(outcomes).toContainEqual(expect.objectContaining({ type: "failed", txHash: TX }))
+    expect(outcomes).toContainEqual({ type: "demoted", txHash: TX5 })
+  })
+
+  it("reads at most REORG_BACKLOG rows older than its margin a pass, oldest first", async () => {
+    const { chain, deps } = setup()
+    const old = Date.now() - REORG_MARGIN_MS - 1
+    const hashes = Array.from(
+      { length: REORG_BACKLOG + 1 },
+      (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0"),
+    )
+    for (const [i, txHash] of hashes.entries()) {
+      await transfers.record({
+        id: txHash,
+        networkId: NET,
+        action: "send",
+        token: sampleToken(),
+        amountAtomic: 0n,
+        timestamp: old - hashes.length + i,
+        status: "success",
+        txHash,
+        to: "0xr",
+      })
+      chain.script(txHash, { status: TxStatus.FINALIZED })
+    }
+
+    const finalized = async () =>
+      Promise.all(hashes.map(async (h) => (await rowByHash(h)).tier === TxStatus.FINALIZED))
+
+    expect((await runPass(deps)).checked).toBe(REORG_BACKLOG)
+    expect(await finalized()).toEqual(hashes.map((_, i) => i < REORG_BACKLOG))
+
+    expect((await runPass(deps)).checked).toBe(1)
+    expect(await finalized()).toEqual(hashes.map(() => true))
+  })
+
+  it("resumes the older rows where the last pass stopped, past rows whose reads keep failing", async () => {
+    const { chain, deps } = setup()
+    const old = Date.now() - REORG_MARGIN_MS - 1
+    const hashes = Array.from(
+      { length: REORG_BACKLOG + 1 },
+      (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0"),
+    )
+    for (const [i, txHash] of hashes.entries()) {
+      await transfers.record({
+        id: txHash,
+        networkId: NET,
+        action: "send",
+        token: sampleToken(),
+        amountAtomic: 0n,
+        timestamp: old - hashes.length + i,
+        status: "success",
+        txHash,
+        to: "0xr",
+      })
+      chain.script(txHash, i < REORG_BACKLOG ? "throw" : { status: TxStatus.FINALIZED })
+    }
+    const last = hashes[REORG_BACKLOG]
+    const monitor = monitorOver(deps)
+
+    await monitor.runPass()
+    expect((await rowByHash(last)).tier).toBeUndefined()
+
+    await monitor.runPass()
+    expect((await rowByHash(last)).tier).toBe(TxStatus.FINALIZED)
+  })
+
+  it("keeps a failed row in the walk until the chain can no longer include it", async () => {
+    const { chain, deps } = setup()
+    const LANDED = "0x" + "a1".repeat(32)
+    const EXPIRED = "0x" + "a2".repeat(32)
+    const LAGGED = "0x" + "a3".repeat(32)
+    const DEADLINE = "0x" + "a4".repeat(32)
+    const old = Date.now() - 2 * REORG_MARGIN_MS
+    for (const [txHash, status, timestamp] of [
+      [LANDED, "failed", old],
+      [EXPIRED, "failed", old],
+      [LAGGED, "success", old],
+      // Failed long ago, its lifetime ended a moment ago: a landing just before it may not show yet.
+      [DEADLINE, "failed", Date.now() - REORG_MARGIN_MS - 1],
+    ] as const) {
+      await transfers.record({
+        id: txHash,
+        networkId: NET,
+        action: "send",
+        token: sampleToken(),
+        amountAtomic: 0n,
+        timestamp,
+        status,
+        txHash,
+        to: "0xr",
+        ...(status === "failed" ? { detailedStatus: QueueStatus.FAILED, endTime: old } : {}),
+      })
+    }
+    // Landed inside its lifetime while the wallet was closed.
+    chain.script(LANDED, {
+      status: TxStatus.PROPOSED,
+      executionResult: TxExecutionResult.SUCCESS,
+    })
+    chain.script(EXPIRED, { status: TxStatus.DROPPED })
+    // A replica that has not caught up reads a settled payment as dropped.
+    chain.script(LAGGED, { status: TxStatus.DROPPED })
+    chain.script(DEADLINE, { status: TxStatus.DROPPED })
+
+    await runPass(deps)
+    expect((await rowByHash(LANDED)).status).toBe("success")
+    expect((await rowByHash(EXPIRED)).tier).toBe(TxStatus.DROPPED)
+    expect((await rowByHash(LAGGED)).status).toBe("failed")
+    expect((await rowByHash(DEADLINE)).tier).not.toBe(TxStatus.DROPPED)
+
+    chain.script(LAGGED, {
+      status: TxStatus.PROPOSED,
+      executionResult: TxExecutionResult.SUCCESS,
+    })
+    await runPass(deps)
+    expect((await rowByHash(LAGGED)).status).toBe("success")
   })
 
   it("a throwing receipt lookup skips the row, leaving it unchanged", async () => {

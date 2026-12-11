@@ -8,7 +8,6 @@ import {
   retiredDatabaseOf,
   retiredSipaDeposit,
   TRANSACTIONS_STORAGE_KEY,
-  scannedNetworks,
   type RetiredDatabase,
   type WithdrawalRecord,
 } from "../../src/core"
@@ -17,7 +16,7 @@ import { createMoveStore } from "../../src/engine/moves/moves"
 import type { SavedSavingsMove } from "../../src/storageMigrations/savingsMoves"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedNetworks, scannedRow } from "../../src/engine/transfers/transferEvents"
 import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
@@ -386,6 +385,7 @@ describe("importHistoricActivity", () => {
       ...deps([]),
       readOtherDatabases: () => Promise.reject(new Error("pool busy")),
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(importHistoricActivity(failing)).rejects.toThrow("pool busy")
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })

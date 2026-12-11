@@ -512,8 +512,22 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return this.candidates({ fresh })
   }
 
+  /**
+   * Frozen while it holds funds to move, or while the run has a sent batch: a run prepared again
+   * after it sent every batch still follows them to the end.
+   */
   async state(): Promise<"frozen" | "empty"> {
-    return (await this.inventory()).candidates.length ? "frozen" : "empty"
+    if ((await this.inventory()).candidates.length) return "frozen"
+    return (await this.sentAny()) ? "frozen" : "empty"
+  }
+
+  /** Whether the run saved a batch it sent and did not abandon. */
+  private async sentAny(): Promise<boolean> {
+    for (let index = 0; ; index++) {
+      const batch = await this.o.batches.get(`remaining-${index}`)
+      if (!batch) return false
+      if (!batch.abandoned && batch.broadcastTx) return true
+    }
   }
 
   /** Whether one batch moves at least the subsidy's minimum. */
@@ -710,6 +724,24 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     }
   }
 
+  /**
+   * A batch sent under other deployments, bound to these. Its refund is valid on chain whatever the
+   * deployments, and its deposit is this account's while its coordinates derive its commitment.
+   * Otherwise only a person can reconcile it, so the run halts.
+   */
+  private async rebound(batch: MigrationFundingBatch): Promise<MigrationFundingBatch> {
+    const direct = batch.direct
+    const derived =
+      direct && (await migrationDirectCommitment(this.account, direct.day, direct.nonce))
+    if (
+      !direct ||
+      !derived ||
+      !sameAddress(derived.recipientCommitment, direct.recipientCommitment)
+    )
+      throw new MigrationHaltedError("recipient", "Direct deposit commitment changed")
+    return { ...batch, binding: this.identity }
+  }
+
   private async nextIndex() {
     for (let index = 0; ; index++)
       if (!(await this.o.batches.get(`remaining-${index}`))) return index
@@ -740,13 +772,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
-    // An unsent batch planned for other deployments is planned again for these.
+    // An unsent batch planned for other deployments is planned again for these. A sent one is bound
+    // to these, so the run follows it to the end and never plans its funds again.
     for (let index = 0; ; index++) {
       const id = `remaining-${index}`
       const batch = await o.batches.get(id)
       if (!batch) break
-      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
-        await o.batches.set(id, { ...batch, abandoned: true })
+      if (batch.abandoned || batch.binding === this.identity) continue
+      await o.batches.set(
+        id,
+        batch.broadcastTx ? await this.rebound(batch) : { ...batch, abandoned: true },
+      )
     }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on

@@ -1,5 +1,5 @@
 /**
- * Shared ports for incoming-transfer ingest (`TransferEventScanner`) and its platform adapters.
+ * Shared ports for incoming-transfer ingest (`transferEvents`) and its platform adapters.
  * Free of `@aztec/*` runtime imports: everything crosses these seams as primitives (hex strings,
  * stringified bigints, numbers).
  */

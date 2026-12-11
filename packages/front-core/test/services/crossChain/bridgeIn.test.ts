@@ -12,7 +12,11 @@ import {
   type Hex,
 } from "viem"
 import quoteFixture from "../../fixtures/across/swapApprovalExactOutput.json"
-import { AcrossBridgeIn, type AcrossContracts, type TokenDecimals } from "../../../src/core/services/crossChain/acrossBridgeIn"
+import {
+  AcrossBridgeIn,
+  type AcrossContracts,
+  type TokenDecimals,
+} from "../../../src/core/services/crossChain/acrossBridgeIn"
 import type { BridgeInQuoteRequest } from "../../../src/core/services/crossChain/types"
 import { WalletError } from "../../../src/engine/errors"
 
@@ -51,7 +55,12 @@ const respond = (status: number, body: unknown) =>
 describe("AcrossBridgeIn", () => {
   it("asks for an exact output to the deposit address and signs approvals before the bridge", async () => {
     const fetchImpl = respond(200, quoteFixture)
-    const quote = await new AcrossBridgeIn("https://across.example/api", CONTRACTS, DECIMALS, fetchImpl).quote(request)
+    const quote = await new AcrossBridgeIn(
+      "https://across.example/api",
+      CONTRACTS,
+      DECIMALS,
+      fetchImpl,
+    ).quote(request)
 
     const url = new URL(vi.mocked(fetchImpl).mock.calls[0][0] as string)
     expect(url.pathname).toBe("/api/swap/approval")
@@ -62,9 +71,17 @@ describe("AcrossBridgeIn", () => {
       originChainId: "84532",
       destinationChainId: "11155111",
     })
-    expect(quote).toMatchObject({ inputAmount: 5_025_000n, outputAmount: 5_000_000n, fee: 25_013n, fillSeconds: 10 })
+    expect(quote).toMatchObject({
+      inputAmount: 5_025_000n,
+      outputAmount: 5_000_000n,
+      fee: 25_013n,
+      fillSeconds: 10,
+    })
     expect(quote.expiresAt).toBe(quoteFixture.quoteExpiryTimestamp * 1000)
-    expect(quote.txs.map((tx) => tx.to)).toEqual([quoteFixture.approvalTxns[0].to, quoteFixture.swapTx.to])
+    expect(quote.txs.map((tx) => tx.to)).toEqual([
+      quoteFixture.approvalTxns[0].to,
+      quoteFixture.swapTx.to,
+    ])
   })
 
   it("asks for an exact input and quotes the least that lands", async () => {
@@ -88,13 +105,23 @@ describe("AcrossBridgeIn", () => {
     expect((await priced("0.025")).feeUsd).toBe("0.025")
     expect(await priced("n/a")).not.toHaveProperty("feeUsd")
     expect(await priced("")).not.toHaveProperty("feeUsd")
-    const unpriced = await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, quoteFixture)).quote(request)
+    const unpriced = await new AcrossBridgeIn(
+      "https://a",
+      CONTRACTS,
+      DECIMALS,
+      respond(200, quoteFixture),
+    ).quote(request)
     expect(unpriced).not.toHaveProperty("feeUsd")
   })
 
   it("charges the fee ceiling that matches the least that lands, else the expected fee", async () => {
     const quoted = (fees: unknown) =>
-      new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, { ...quoteFixture, fees })).quote(request)
+      new AcrossBridgeIn(
+        "https://a",
+        CONTRACTS,
+        DECIMALS,
+        respond(200, { ...quoteFixture, fees }),
+      ).quote(request)
     const total = { amount: "23407", amountUsd: "0.0234" }
     const ceiling = await quoted({ total, totalMax: { amount: "123337", amountUsd: "0.1233" } })
     expect(ceiling).toMatchObject({ fee: 123_337n, feeUsd: "0.1233" })
@@ -103,13 +130,23 @@ describe("AcrossBridgeIn", () => {
 
   it("names no expiry when Across returns 0", async () => {
     const body = { ...quoteFixture, quoteExpiryTimestamp: 0 }
-    const quote = await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, body)).quote(request)
+    const quote = await new AcrossBridgeIn(
+      "https://a",
+      CONTRACTS,
+      DECIMALS,
+      respond(200, body),
+    ).quote(request)
     expect(quote.expiresAt).toBeUndefined()
   })
 
   it("approves only what the bridge call may pull", async () => {
     const body = { ...quoteFixture, maxInputAmount: "5050000" }
-    const quote = await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, body)).quote(request)
+    const quote = await new AcrossBridgeIn(
+      "https://a",
+      CONTRACTS,
+      DECIMALS,
+      respond(200, body),
+    ).quote(request)
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: quote.txs[0].data })
     expect(functionName).toBe("approve")
     expect(args).toEqual([quoteFixture.swapTx.to, 5_050_000n])
@@ -118,7 +155,9 @@ describe("AcrossBridgeIn", () => {
 
   it("refuses a quote that would land less than asked", async () => {
     const short = { ...quoteFixture, expectedOutputAmount: "4999999" }
-    await expect(new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, short)).quote(request)).rejects.toThrow(/short/)
+    await expect(
+      new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, short)).quote(request),
+    ).rejects.toThrow(/short/)
   })
 
   it.each([
@@ -126,35 +165,58 @@ describe("AcrossBridgeIn", () => {
     [200, { status: "pending" }, { status: "pending" }],
     [200, { status: "slowFillRequested" }, { status: "pending" }],
     [200, { status: "filled", fillTx: FILL }, { status: "filled", fillTxHash: FILL }],
-    [200, { status: "refunded", depositRefundTxHash: FILL }, { status: "refunded", refundTxHash: FILL }],
+    [
+      200,
+      { status: "refunded", depositRefundTxHash: FILL },
+      { status: "refunded", refundTxHash: FILL },
+    ],
     [200, { status: "expired" }, { status: "expired" }],
   ])("maps a %i %j status", async (code, body, expected) => {
-    expect(await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(code, body)).status(84532, TX)).toEqual(expected)
+    expect(
+      await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(code, body)).status(
+        84532,
+        TX,
+      ),
+    ).toEqual(expected)
   })
 
   it("reads a deposit by its id, with its origin hash", async () => {
     const fetchImpl = respond(200, { status: "filled", fillTx: FILL, depositTxHash: TX })
-    expect(await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, fetchImpl).statusById(56, "1271856")).toEqual({
+    expect(
+      await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, fetchImpl).statusById(
+        56,
+        "1271856",
+      ),
+    ).toEqual({
       originTxHash: TX,
       status: { status: "filled", fillTxHash: FILL },
     })
     const url = new URL(vi.mocked(fetchImpl).mock.calls[0][0] as string)
     expect(url.pathname).toBe("/deposit/status")
-    expect(Object.fromEntries(url.searchParams)).toEqual({ originChainId: "56", depositId: "1271856" })
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      originChainId: "56",
+      depositId: "1271856",
+    })
   })
 
   it("knows no deposit Across has not indexed, and fails one with no origin hash", async () => {
     const missing = respond(404, { error: "DepositNotFoundException" })
-    expect(await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, missing).statusById(56, "1")).toBeUndefined()
+    expect(
+      await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, missing).statusById(56, "1"),
+    ).toBeUndefined()
     const bare = respond(200, { status: "pending" })
-    await expect(new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).statusById(56, "1")).rejects.toMatchObject({
+    await expect(
+      new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).statusById(56, "1"),
+    ).rejects.toMatchObject({
       code: "bridge.statusMalformed",
     })
   })
 
   it("fails a fill Across reports with no transaction", async () => {
     const bare = respond(200, { status: "filled" })
-    await expect(new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).status(84532, TX)).rejects.toMatchObject({
+    await expect(
+      new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).status(84532, TX),
+    ).rejects.toMatchObject({
       code: "bridge.statusMalformed",
     })
   })
@@ -172,7 +234,8 @@ describe("AcrossBridgeIn quote refusals", () => {
       type: "AcrossApiError",
       code: "AMOUNT_TOO_LOW",
       status: 400,
-      message: "Failed to fetch swap quote: Bridge amount 1000 is too low to cover bridge fees 39556",
+      message:
+        "Failed to fetch swap quote: Bridge amount 1000 is too low to cover bridge fees 39556",
     }
     expect(await codeOf(respond(400, tooLow))).toBe("bridge.belowFee")
     expect(await codeOf(respond(500, { code: "UPSTREAM_HTTP_ERROR" }))).toBe("bridge.quoteFailed")
@@ -352,13 +415,24 @@ describe("AcrossBridgeIn quote checks", () => {
     const steps = (bridge: object) => ({ steps: { bridge } })
     const swapped = (inputAmount?: string) =>
       quoted({ ...periphery(swapAndBridge()), ...steps({ inputAmount, tokenIn: { symbol: "X" } }) })
-    expect((await swapped("5010000")).bridged).toEqual({ symbol: "USDC", amount: 5_010_000n, decimals: 6 })
+    expect((await swapped("5010000")).bridged).toEqual({
+      symbol: "USDC",
+      amount: 5_010_000n,
+      decimals: 6,
+    })
     expect((await swapped("4000000")).bridged?.amount).toBe(5_000_000n)
     expect((await swapped()).bridged?.amount).toBe(5_000_000n)
-    const wrapped = await quoted({ ...native(), ...steps({ tokenIn: { symbol: "WETH" } }) }, CONTRACTS, nativeRequest, decimalsOf([WETH]))
+    const wrapped = await quoted(
+      { ...native(), ...steps({ tokenIn: { symbol: "WETH" } }) },
+      CONTRACTS,
+      nativeRequest,
+      decimalsOf([WETH]),
+    )
     expect(wrapped.bridged).toEqual({ symbol: "WETH", amount: 5_025_000n, decimals: 18 })
     expect(await quoted(native(), CONTRACTS, nativeRequest)).not.toHaveProperty("bridged")
-    expect(await quoted({ ...quoteFixture, ...steps({ tokenIn: { symbol: "USDC" } }) })).not.toHaveProperty("bridged")
+    expect(
+      await quoted({ ...quoteFixture, ...steps({ tokenIn: { symbol: "USDC" } }) }),
+    ).not.toHaveProperty("bridged")
   })
 
   const approval = (to: string, data: Hex) => ({
@@ -369,18 +443,40 @@ describe("AcrossBridgeIn quote checks", () => {
     encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, 1n] })
 
   it.each<[string, string, unknown, AcrossContracts?, BridgeInQuoteRequest?, TokenDecimals?]>([
-    ["a call on another chain", "chain", { ...quoteFixture, swapTx: { ...quoteFixture.swapTx, chainId: 1 } }],
-    ["a chain with no listed contracts", "target", quoteFixture, { ...CONTRACTS, origin: new Map() }],
+    [
+      "a call on another chain",
+      "chain",
+      { ...quoteFixture, swapTx: { ...quoteFixture.swapTx, chainId: 1 } },
+    ],
+    [
+      "a chain with no listed contracts",
+      "target",
+      quoteFixture,
+      { ...CONTRACTS, origin: new Map() },
+    ],
     ["an unlisted bridge call", "target", withCall(quoteFixture.swapTx.data as Hex, { to: OTHER })],
     ["an approval of another token", "approval", approval(OTHER, approve(SPOKE_POOL))],
     ["an approval to another spender", "approval", approval(request.inputToken, approve(OTHER))],
     [
       "a transfer as an approval",
       "approval",
-      approval(request.inputToken, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 1n] })),
+      approval(
+        request.inputToken,
+        encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 1n] }),
+      ),
     ],
-    ["value on a token deposit", "value", withCall(quoteFixture.swapTx.data as Hex, { value: "1" })],
-    ["a native deposit short of the most it may pull", "value", native({ value: "5025000" }), CONTRACTS, nativeRequest],
+    [
+      "value on a token deposit",
+      "value",
+      withCall(quoteFixture.swapTx.data as Hex, { value: "1" }),
+    ],
+    [
+      "a native deposit short of the most it may pull",
+      "value",
+      native({ value: "5025000" }),
+      CONTRACTS,
+      nativeRequest,
+    ],
     ["a call that is not a deposit", "call", withCall(approve(OTHER))],
     ["a refund to someone else", "depositor", withCall(deposit({ ...plain, depositor: OTHER }))],
     ["another destination", "destination", withCall(deposit({ ...plain, destinationChainId: 1n }))],
@@ -389,12 +485,30 @@ describe("AcrossBridgeIn quote checks", () => {
     ["another input token", "inputToken", withCall(deposit({ ...plain, inputToken: OTHER }))],
     ["another recipient", "recipient", withCall(deposit({ ...plain, recipient: OTHER }))],
     ["another output token", "outputToken", withCall(deposit({ ...plain, outputToken: OTHER }))],
-    ["a fill short of what lands", "outputAmount", withCall(deposit({ ...plain, outputAmount: 4_999_999n }))],
-    ["a message to the recipient itself", "recipient", withCall(deposit({ ...plain, message: "0x1234" }))],
-    ["a native deposit with a message to the recipient", "recipient", native({ message: "0x1234" }), CONTRACTS, nativeRequest],
+    [
+      "a fill short of what lands",
+      "outputAmount",
+      withCall(deposit({ ...plain, outputAmount: 4_999_999n })),
+    ],
+    [
+      "a message to the recipient itself",
+      "recipient",
+      withCall(deposit({ ...plain, message: "0x1234" })),
+    ],
+    [
+      "a native deposit with a message to the recipient",
+      "recipient",
+      native({ message: "0x1234" }),
+      CONTRACTS,
+      nativeRequest,
+    ],
     ["a swap into an unlisted SpokePool", "target", periphery(swapAndBridge({ spokePool: OTHER }))],
     ["a swap that charges a submission fee", "fee", periphery(swapAndBridge({ fee: 1n }))],
-    ["a swap that may return less than lands", "minSwapOut", periphery(swapAndBridge({ minOut: 4_999_999n }))],
+    [
+      "a swap that may return less than lands",
+      "minSwapOut",
+      periphery(swapAndBridge({ minOut: 4_999_999n })),
+    ],
     [
       "a swap whose 18-decimal minimum scales to less than lands",
       "minSwapOut",
@@ -415,9 +529,12 @@ describe("AcrossBridgeIn quote checks", () => {
       CONTRACTS,
       { ...request, outputSymbol: "USDT" },
     ],
-  ])("refuses %s", async (_, check, body, contracts = CONTRACTS, req = request, decimals = DECIMALS) => {
-    expect(await checkOf(body, contracts, req, decimals)).toBe(check)
-  })
+  ])(
+    "refuses %s",
+    async (_, check, body, contracts = CONTRACTS, req = request, decimals = DECIMALS) => {
+      expect(await checkOf(body, contracts, req, decimals)).toBe(check)
+    },
+  )
 
   describe("a deposit through the multicall handler", () => {
     const METADATA = `0x${"bf".repeat(20)}` as Address
@@ -430,31 +547,67 @@ describe("AcrossBridgeIn quote checks", () => {
     type Call = { target: Address; callData: Hex; value: bigint }
     const drain = (token: Address, to: Address): Call => ({
       target: HANDLER,
-      callData: encodeFunctionData({ abi: HANDLER_ABI, functionName: "drainLeftoverTokens", args: [token, to] }),
+      callData: encodeFunctionData({
+        abi: HANDLER_ABI,
+        functionName: "drainLeftoverTokens",
+        args: [token, to],
+      }),
       value: 0n,
     })
-    const onToken = (data: Hex, token = request.outputToken): Call => ({ target: token, callData: data, value: 0n })
+    const onToken = (data: Hex, token = request.outputToken): Call => ({
+      target: token,
+      callData: data,
+      value: 0n,
+    })
     const emit: Call = {
       target: METADATA,
-      callData: encodeFunctionData({ abi: HANDLER_ABI, functionName: "emitData", args: ["0x1234"] }),
+      callData: encodeFunctionData({
+        abi: HANDLER_ABI,
+        functionName: "emitData",
+        args: ["0x1234"],
+      }),
       value: 0n,
     }
     const message = (calls: Call[], fallbackRecipient: Address = zeroAddress) =>
       encodeAbiParameters(
-        parseAbiParameters("((address target, bytes callData, uint256 value)[] calls, address fallbackRecipient)"),
+        parseAbiParameters(
+          "((address target, bytes callData, uint256 value)[] calls, address fallbackRecipient)",
+        ),
         [{ calls, fallbackRecipient }],
       )
     /** Across's exact-input shape: the landing drained to the recipient twice, two metadata calls. */
-    const live = [drain(request.outputToken, request.recipient), drain(request.outputToken, request.recipient), emit, emit]
+    const live = [
+      drain(request.outputToken, request.recipient),
+      drain(request.outputToken, request.recipient),
+      emit,
+      emit,
+    ]
     const viaHandler = (calls: Call[], o: { fallback?: Address; recipient?: Address } = {}) =>
-      periphery(swapAndBridge({ recipient: o.recipient ?? HANDLER, message: message(calls, o.fallback) }))
+      periphery(
+        swapAndBridge({ recipient: o.recipient ?? HANDLER, message: message(calls, o.fallback) }),
+      )
 
     it.each<[string, unknown]>([
       ["Across's exact-input message", viaHandler(live)],
-      ["a transfer of the landing to the recipient before the drain", viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 1n] })), ...live])],
+      [
+        "a transfer of the landing to the recipient before the drain",
+        viaHandler([
+          onToken(
+            encodeFunctionData({
+              abi: erc20Abi,
+              functionName: "transfer",
+              args: [request.recipient, 1n],
+            }),
+          ),
+          ...live,
+        ]),
+      ],
       ["a drain of another token to anyone", viaHandler([...live, drain(OTHER, ACROSS_FEES)])],
       ["a fallback to the recipient", viaHandler(live, { fallback: request.recipient })],
-      ["a message on a SpokePool deposit", withCall(deposit({ ...plain, recipient: HANDLER, message: message(live) }))],
+      [
+        "a message on a SpokePool deposit",
+        withCall(deposit({ ...plain, recipient: HANDLER, message: message(live) })),
+      ],
     ])("passes %s", async (_, body) => {
       await expect(quoted(body)).resolves.toBeDefined()
     })
@@ -464,7 +617,13 @@ describe("AcrossBridgeIn quote checks", () => {
         "Across's exact-output message, which drains the surplus to Across",
         "message",
         viaHandler([
-          onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 5_000_000n] })),
+          onToken(
+            encodeFunctionData({
+              abi: erc20Abi,
+              functionName: "transfer",
+              args: [request.recipient, 5_000_000n],
+            }),
+          ),
           drain(request.outputToken, ACROSS_FEES),
           emit,
         ]),
@@ -473,20 +632,47 @@ describe("AcrossBridgeIn quote checks", () => {
       [
         "a transfer to the recipient with no drain",
         "message",
-        viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 1n] })), emit]),
+        viaHandler([
+          onToken(
+            encodeFunctionData({
+              abi: erc20Abi,
+              functionName: "transfer",
+              args: [request.recipient, 1n],
+            }),
+          ),
+          emit,
+        ]),
       ],
-      ["a drain of another token only", "message", viaHandler([drain(OTHER, request.recipient), emit])],
+      [
+        "a drain of another token only",
+        "message",
+        viaHandler([drain(OTHER, request.recipient), emit]),
+      ],
       [
         "a transfer of the landing elsewhere",
         "message",
-        viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 1n] })), ...live]),
+        viaHandler([
+          onToken(
+            encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 1n] }),
+          ),
+          ...live,
+        ]),
       ],
       [
         "an approval of the landing",
         "message",
-        viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [OTHER, 1n] })), ...live]),
+        viaHandler([
+          onToken(
+            encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [OTHER, 1n] }),
+          ),
+          ...live,
+        ]),
       ],
-      ["a drain of the landing elsewhere", "message", viaHandler([...live, drain(request.outputToken, OTHER)])],
+      [
+        "a drain of the landing elsewhere",
+        "message",
+        viaHandler([...live, drain(request.outputToken, OTHER)]),
+      ],
       [
         "a handler call that spends its balance",
         "message",
@@ -506,8 +692,17 @@ describe("AcrossBridgeIn quote checks", () => {
       ["a fallback to someone else", "message", viaHandler(live, { fallback: OTHER })],
       ["a call that carries value", "message", viaHandler([...live, { ...emit, value: 1n }])],
       ["a message paid to another contract", "recipient", viaHandler(live, { recipient: OTHER })],
-      ["a message with no handler in the profile", "recipient", viaHandler(live), { ...CONTRACTS, multicallHandler: undefined }],
-      ["a message that does not decode", "message", periphery(swapAndBridge({ recipient: HANDLER, message: "0x1234" }))],
+      [
+        "a message with no handler in the profile",
+        "recipient",
+        viaHandler(live),
+        { ...CONTRACTS, multicallHandler: undefined },
+      ],
+      [
+        "a message that does not decode",
+        "message",
+        periphery(swapAndBridge({ recipient: HANDLER, message: "0x1234" })),
+      ],
     ])("refuses %s", async (_, check, body, contracts = CONTRACTS) => {
       expect(await checkOf(body, contracts)).toBe(check)
     })
@@ -515,7 +710,9 @@ describe("AcrossBridgeIn quote checks", () => {
 
   it("fails a quote whose swap's decimals do not read", async () => {
     const unread: TokenDecimals = () => Promise.reject(new Error("rpc down"))
-    await expect(quoted(periphery(swapAndBridge()), CONTRACTS, request, unread)).rejects.toMatchObject({
+    await expect(
+      quoted(periphery(swapAndBridge()), CONTRACTS, request, unread),
+    ).rejects.toMatchObject({
       code: "bridge.quoteFailed",
     })
   })

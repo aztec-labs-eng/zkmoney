@@ -11,7 +11,8 @@ import {
   RequestReceiver,
   createTagForwardResolver,
   type Transaction,
-  TransferEventScanner,
+  transferEvents,
+  type TransferEvents,
   type IncomingRequestInput,
   type RequestStoreWrites,
   createContacts,
@@ -51,7 +52,7 @@ export interface PipelineHooks {
 
 export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
-  scanner: TransferEventScanner
+  scanner: TransferEvents
   contacts: Contacts
   transactions: Transfers
   requests: Requests
@@ -144,7 +145,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
   // tag rides the event meta and is verified against the on-chain `from` via the registry.
-  const scanner = new TransferEventScanner({
+  const events = transferEvents({
     now: Date.now,
     source: createTransferEventSource({
       wallet: wallet.backend,
@@ -153,11 +154,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     }),
     db: storage.db,
     transactionStore: transactions,
-    onFiled: (rows) => {
-      for (const row of rows) {
-        if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
-      }
-    },
     tags: createTagForwardResolver(resolveTag),
     contacts: { findByL2Address: (addr: string) => vouchedTagAt(contacts, addr) },
     token: {
@@ -166,6 +162,16 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       decimals: wallet.tokenDecimals,
     },
   })
+
+  const scanner: TransferEvents = {
+    async pass(ctx, pass) {
+      const result = await events.pass(ctx, pass)
+      for (const row of result.filed) {
+        if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
+      }
+      return result
+    },
+  }
 
   const requestStoreWrites: RequestStoreWrites = {
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {

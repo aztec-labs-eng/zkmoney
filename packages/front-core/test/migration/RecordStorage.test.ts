@@ -127,16 +127,24 @@ describe("RecordStorage", () => {
       await store.load()
 
       expect(store.isLoaded()).toBe(true)
-      expect(store.list().map((r) => r.id).sort()).toEqual(["a", "c"])
+      expect(
+        store
+          .list()
+          .map((r) => r.id)
+          .sort(),
+      ).toEqual(["a", "c"])
       expect(warnSpy).toHaveBeenCalledTimes(1)
       const [label, logged] = warnSpy.mock.calls[0] as [string, WalletError]
       expect(label).toBe("[storage.unavailable]")
       expect(logged).toMatchObject({
         code: "storage.unavailable",
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         detail: `${LABEL} broken`,
         cause: "RangeError",
       })
-      expect(`${logged.message} ${String(logged.cause)}`).not.toContain(JSON.stringify(threeRows.broken))
+      expect(`${logged.message} ${String(logged.cause)}`).not.toContain(
+        JSON.stringify(threeRows.broken),
+      )
       expect(setItemSpy).toHaveBeenCalledTimes(1)
       const persisted = JSON.parse((await adapter.getItem(STORAGE_KEY))!)
       expect(persisted).toEqual({ a: threeRows.a, c: threeRows.c })
@@ -173,7 +181,12 @@ describe("RecordStorage", () => {
 
       expect(getItemSpy).toHaveBeenCalledTimes(2)
       expect(store.isLoaded()).toBe(true)
-      expect(store.list().map((r) => r.id).sort()).toEqual(["a", "broken", "c"])
+      expect(
+        store
+          .list()
+          .map((r) => r.id)
+          .sort(),
+      ).toEqual(["a", "broken", "c"])
       warnSpy.mockRestore()
     })
 
@@ -560,7 +573,13 @@ class FlakyAdapter extends InMemoryStorageAdapter {
 
 describe("RecordStorage strict rollback", () => {
   const strictStore = (adapter: FlakyAdapter) =>
-    new RecordStorage<TRec>({ storage: adapter, storageKey: STORAGE_KEY, keyOf, label: LABEL, strict: true })
+    new RecordStorage<TRec>({
+      storage: adapter,
+      storageKey: STORAGE_KEY,
+      keyOf,
+      label: LABEL,
+      strict: true,
+    })
 
   it("leaves a newer write that landed meanwhile untouched when an older write is rejected", async () => {
     const adapter = new FlakyAdapter()
@@ -581,7 +600,10 @@ describe("RecordStorage strict rollback", () => {
     await store.setRecord("a", { id: "a", value: 0 })
     adapter.failNext = 2
     const older = store.setRecord("a", { id: "a", value: 1 })
-    const newer = store.updateRecord("a", (current) => ({ id: "a", value: (current?.value ?? 0) + 10 }))
+    const newer = store.updateRecord("a", (current) => ({
+      id: "a",
+      value: (current?.value ?? 0) + 10,
+    }))
     await expect(older).rejects.toThrow()
     await expect(newer).rejects.toThrow()
     expect(store.getByKey("a")).toEqual({ id: "a", value: 0 })
