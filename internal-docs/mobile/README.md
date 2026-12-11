@@ -269,7 +269,7 @@ The kept account ([Opening without the passkey](#opening-without-the-passkey)) h
 
 Outside the two databases, a backup holds three things in the clear: the @tag of each account used on the phone and its passkey's credential ID, in `UserDefaults` ([Signing in](#signing-in)), and the Hide balances setting, in the page's local storage (`src/platform/prefs.ts`). None of them reads a balance or moves money. The @tag is the name people pay, and the credential ID only tells iOS which passkey to offer. So whoever reads the backup learns that the phone's owner uses zk.money, and under which @tags, until the welcome removes one. Under iCloud's standard data protection Apple holds the backup's keys, and Advanced Data Protection encrypts the backup end to end. The prover's inputs and its CRS sit in the app's temporary and caches folders, which iOS leaves out of backups.
 
-So the app signs in on mainnet as on staging, through the phone's passkey sheet (`src/logic/passkey/passkey.ts`). A recorded answer never opens mainnet, because it holds the PRF outputs that derive the account's master key.
+So the app signs in on mainnet as on dev, through the phone's passkey sheet (`src/logic/passkey/passkey.ts`). A recorded answer never opens mainnet, because it holds the PRF outputs that derive the account's master key.
 
 ## Leaving the app
 

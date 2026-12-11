@@ -58,7 +58,7 @@ function links(env: Record<string, string>) {
     scheme?: string
     domains: string[]
     urlTypes: unknown[]
-    filters: { autoVerify: boolean; data: { scheme: string; host: string }[] }[]
+    filters: { autoVerify: boolean; data: { scheme: string; host: string; path?: string }[] }[]
   }
 }
 
@@ -86,6 +86,16 @@ test("each EAS profile opens links on its own variant's apex and wallet host, ov
       assert.deepEqual([...new Set(filter.data.map(({ scheme }) => scheme))], ["https"], name)
     }
   }
+})
+
+test("the staging page makes its paylinks on the host that opens them in the staging build", () => {
+  const start = workflow.indexOf("- name: Build the page for staging")
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  const paylinks = links(eas.build.staging.env)
+    .filters.flatMap(({ data }) => data)
+    .find(({ path }) => path === "/link")
+  assert.ok(paylinks, "the staging build opens /link")
+  assert.equal(step.match(/VITE_LINK_ORIGIN: (\S+)/)?.[1], `https://${paylinks.host}`)
 })
 
 /** The mandatory update check's settings when app.config.ts loads with `env`. */

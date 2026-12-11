@@ -82,7 +82,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging`. It runs on the dev tier, the Aztec testnet and Sepolia, and asks for passkeys of `dev.zk.money`, which it shares with the dev web wallet at `wallet.dev.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../internal-docs/mobile/README.md#signing-in) explains how.
 
-1. Give the page dev's settings, in `packages/mobile-engine/.env.dev.local`: copy `packages/mobile-engine/.env.dev.example`. They are the ones the dev web wallet builds with (`targets/dev.json`), except the node's key and the L1 RPC. Both are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, for the same Aztec testnet node, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
+1. Give the page dev's settings, in `packages/mobile-engine/.env.dev.local`: copy `packages/mobile-engine/.env.dev.example`. They are the ones the dev web wallet builds with (`targets/dev.json`), except the link origin, the node's key and the L1 RPC. The key and the RPC are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, for the same Aztec testnet node, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
 
    ```sh
    VITE_NETWORK=testnet
@@ -146,7 +146,7 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
    VITE_L1_RPC_URL=…
    ```
 
-   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on staging the same kind of node fails the sign-in itself (above).
+   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on dev the same kind of node fails the sign-in itself (above).
 
 2. Build the page in that mode and copy it into the production build:
 
