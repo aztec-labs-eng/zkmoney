@@ -4,6 +4,24 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lib]
+name = "transfer_check"
+# cdylib for the Android app (UniFFI), rlib for the CLI.
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "transfer-check"
+path = "src/main.rs"
+
+# Generates the Kotlin bindings (build-android.sh).
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
 [dependencies]
 acir_field = "1.0.0"
 aes = "0.8"
@@ -15,6 +33,7 @@ bn254_blackbox_solver = "1.0.0"
 cbc = "0.1"
 hex = "0.4.3"
 serde_json = "1.0.157"
+uniffi = "0.33"
 ureq = "2"
 
 [profile.release]
