@@ -2,6 +2,11 @@ const RESERVATION_UNREFRESHED =
   "Couldn't refresh the reservation for this name. No money moved. Try again in a moment."
 
 export default {
+  // Proposed: the card feature's words, for a human to approve.
+  "card.requestFailed": "The card service could not do that. Try again in a moment.",
+  "card.signInFailed": "The card service did not accept your passkey. Try again.",
+  "card.notReady": "Your card is not ready for this yet.",
+  "card.chainFailed": "The card vault could not do that. Try again in a moment.",
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
   "account.replaceUnconfirmed":

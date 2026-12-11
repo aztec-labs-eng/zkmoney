@@ -23,6 +23,11 @@
       "types": "./dist/assets/index.d.ts",
       "default": "./dist/assets/index.js"
     },
+    "./card/*": {
+      "source": "./src/card/*.ts",
+      "types": "./dist/card/*.d.ts",
+      "default": "./dist/card/*.js"
+    },
     "./opfs": {
       "source": "./src/opfs/index.ts",
       "types": "./dist/opfs/index.d.ts",

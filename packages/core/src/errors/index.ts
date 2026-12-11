@@ -701,6 +701,14 @@ export type ErrorCode =
   | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
+  /** The Card System refused or failed a request; `detail` has the route and status. */
+  | "card.requestFailed"
+  /** The Card System refused the account's sign-in. */
+  | "card.signInFailed"
+  /** The step needs a Card System session, a card or a registered Vault that the account lacks. */
+  | "card.notReady"
+  /** The Vault chain refused or failed an action. */
+  | "card.chainFailed"
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
