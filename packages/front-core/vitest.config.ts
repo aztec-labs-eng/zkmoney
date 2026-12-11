@@ -45,6 +45,8 @@ export default defineConfig({
       },
     },
   },
+  // A node-environment test resolves workspace packages from source, as the jsdom ones do.
+  ssr: { resolve: { conditions: ["source"] } },
   resolve: {
     conditions: ["source"],
     alias: {
