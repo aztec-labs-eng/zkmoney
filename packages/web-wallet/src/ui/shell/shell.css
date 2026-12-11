@@ -2793,8 +2793,9 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-contacts__group.ww-lined-list > * {
   padding: 12px 0;
 }
+/* The hairline is the hover fill's color, so a lit row's edge blends into it. */
 .ww-contacts__group.ww-lined-list > * + * {
-  border-top: 1px solid var(--border-hairline);
+  border-top: 1px solid var(--surface-hover);
 }
 .ww-lined-list .zkm-settings-row__leading {
   align-self: center;
@@ -2827,7 +2828,12 @@ dialog.ww-modal-overlay[data-closing] {
   top: 0;
   right: 12px;
   left: 12px;
-  border-top: 1px solid var(--border-hairline);
+  border-top: 1px solid var(--surface-hover);
+}
+@media (hover: hover) {
+  .ww-contacts__group.ww-lined-list > * + button.zkm-settings-row:hover::before {
+    content: none;
+  }
 }
 .ww-contacts__trailing {
   display: flex;
