@@ -79,3 +79,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2634: the Windows Hello steering test starts two refused creations at once and awaits them one at a time, so
+  # the second can reject before its catch attaches. Every test passed on #5329 (CI3 997d698fde5e4e67), but Vitest
+  # failed the run on the unhandled rejection. Remove this entry once the test catches each creation as it starts it.
+  - regex: 'scripts/run_test\.sh packages/passkey-web test/drivers\.test\.ts'
+    error_regex: 'Unhandled Rejection'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
