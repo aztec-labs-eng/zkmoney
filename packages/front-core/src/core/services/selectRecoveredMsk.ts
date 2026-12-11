@@ -21,6 +21,7 @@ import type { RecoveredCandidates } from "./resolveRecoveredMsk"
  * caller) that uses the same inputs as account creation, so the recover-time and
  * create-time addresses are comparable.
  */
+// eslint-disable-next-line local/sync-selector -- ZKM-1989
 export async function selectRecoveredMsk(
   result: RecoveredCandidates,
   deriveAddress: (msk: Fr) => Promise<string>,

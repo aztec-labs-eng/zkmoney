@@ -247,6 +247,43 @@ const TEST_EXPORT = "Test through the module's public interface, instead of expo
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
 const BARREL =
   "Name the file for what it holds, and import each name from the module that defines it: the wallet has no barrel index files."
+const SYNC =
+  "Keep this Selector or Transition synchronous: load what it reads first and pass the values in, or rename it if it is neither."
+const CROSS_TAB =
+  "The wallet runs in one tab: keep cross-tab locks, storage events and tab messaging out of it, and reach the tab lock through platform storage."
+const SNAPSHOT = "Assert the values a caller observes, instead of a snapshot."
+const ARTIFACT = "Load a contract artifact with await import(), so it stays out of the boot bundle."
+// The browser's globals, which code that runs in plain node or in Hermes never reads.
+export const BROWSER_GLOBALS = [
+  ...["window", "self", "document", "navigator", "location", "history", "screen"],
+  ...["parent", "top", "frames", "opener", "customElements", "caches"],
+  ...STORAGE_GLOBALS,
+  ...["alert", "confirm", "prompt", "matchMedia", "getComputedStyle"],
+  ...["requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback"],
+  ...["addEventListener", "removeEventListener", "dispatchEvent", "postMessage"],
+  ...["Element", "HTMLElement", "CustomEvent", "EventTarget", "DOMParser", "BroadcastChannel"],
+  ...["MutationObserver", "IntersectionObserver", "ResizeObserver"],
+]
+const ENGINE_DOM = "The engine runs in plain node: take what it needs from the browser as an input when it is built."
+// The browser bans on engine files, with the storage bans for each file that is not storage-exempt.
+const browserRules = (storage) => {
+  const names = BROWSER_GLOBALS.filter((name) => storage || !STORAGE_GLOBALS.includes(name))
+  const message = (name) => (STORAGE_GLOBALS.includes(name) ? STORAGE : ENGINE_DOM)
+  return {
+    "no-restricted-globals": ["error", ...names.map((name) => ({ name, message: message(name) }))],
+    "no-restricted-properties": [
+      "error",
+      ...["window", "globalThis", "self"].flatMap((object) =>
+        names.map((property) => ({ object, property, message: message(property) })),
+      ),
+    ],
+  }
+}
+// Noir contract artifacts, which only a dynamic import may load.
+const ARTIFACT_MODULES = /^(@obsidion\/contracts\/artifacts|@aztec-labs\/noir-contracts\.js)(\/|$)/
+const SNAPSHOTS =
+  /^(toMatchSnapshot|toMatchInlineSnapshot|toMatchFileSnapshot|toThrowErrorMatchingSnapshot|toThrowErrorMatchingInlineSnapshot)$/
+const isSyncName = (name) => /^select[A-Z]\w*$|^\w+Transition$/.test(name ?? "")
 // A file's path from the package root, with forward slashes.
 const fromPackage = (context) => path.relative(context.cwd, context.filename).split(path.sep).join("/")
 // The files a package's `exports` name, such as "src/index.ts": a package entry is no barrel.
@@ -948,6 +985,75 @@ const local = {
         }
       },
     },
+    // Each async function named for a Selector (`select…`) or a Transition (`…Transition`).
+    "sync-selector": {
+      meta: { type: "problem", schema: [], messages: { sync: SYNC } },
+      create: (context) => {
+        const report = (node) => context.report({ node, messageId: "sync" })
+        return {
+          "FunctionDeclaration[async=true]": (node) => isSyncName(node.id?.name) && report(node.id),
+          "VariableDeclarator > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].init": (node) =>
+            node.parent.id.type === "Identifier" && isSyncName(node.parent.id.name) && report(node.parent.id),
+          ":matches(Property, MethodDefinition, PropertyDefinition) > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].value":
+            (node) => !node.parent.computed && isSyncName(node.parent.key.name) && report(node.parent.key),
+        }
+      },
+    },
+    // Each reach across tabs: a BroadcastChannel, the Web Locks API, a storage event or a StorageEvent.
+    "cross-tab": {
+      meta: { type: "problem", schema: [], messages: { tab: CROSS_TAB } },
+      create: (context) => {
+        const report = (node) => context.report({ node, messageId: "tab" })
+        const named = (node, name) =>
+          (node.type === "Identifier" && node.name === name) ||
+          (node.type === "MemberExpression" && memberKey(node) === name)
+        // `typeof navigator.locks?.request` checks for the API, as the OPFS store's probe does.
+        const probed = (node) => {
+          let at = node
+          while (/^(MemberExpression|ChainExpression)$/.test(at.parent.type)) at = at.parent
+          return at.parent.type === "UnaryExpression" && at.parent.operator === "typeof"
+        }
+        return {
+          "Program:exit"(program) {
+            for (const ref of context.sourceCode.getScope(program).through)
+              if (/^(BroadcastChannel|StorageEvent|onstorage)$/.test(ref.identifier.name)) report(ref.identifier)
+          },
+          MemberExpression(node) {
+            const key = memberKey(node)
+            if (key === "locks" && named(node.object, "navigator")) {
+              if (!probed(node)) report(node)
+            } else if (/^(BroadcastChannel|StorageEvent|onstorage)$/.test(key ?? "") && !node.computed) {
+              if (/^(window|globalThis|self)$/.test(node.object.name ?? "")) report(node)
+            }
+          },
+          CallExpression(node) {
+            const [event] = node.arguments
+            if (calleeName(node.callee) === "addEventListener" && event?.type === "Literal" && event.value === "storage")
+              report(node)
+          },
+        }
+      },
+    },
+    // Each snapshot matcher.
+    "no-snapshot": {
+      meta: { type: "problem", schema: [], messages: { snapshot: SNAPSHOT } },
+      create: (context) => ({
+        "CallExpression > MemberExpression.callee"(node) {
+          if (!node.computed && SNAPSHOTS.test(memberKey(node) ?? "")) context.report({ node: node.property, messageId: "snapshot" })
+        },
+      }),
+    },
+    // Each static import or re-export of a contract artifact's module, types aside.
+    "static-artifact": {
+      meta: { type: "problem", schema: [], messages: { artifact: ARTIFACT } },
+      create: (context) => ({
+        "ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration"(node) {
+          if (node.importKind === "type" || node.exportKind === "type") return
+          if (node.specifiers?.length > 0 && node.specifiers.every((s) => s.importKind === "type" || s.exportKind === "type")) return
+          if (ARTIFACT_MODULES.test(node.source.value)) context.report({ node: node.source, messageId: "artifact" })
+        },
+      }),
+    },
     // User-facing text written into a component's JSX instead of its copy file.
     "view-copy": {
       meta: { type: "problem", schema: [], messages: { copy: VIEW_COPY } },
@@ -1059,11 +1165,15 @@ export function migrated({
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    // Platform storage holds the tab lock that keeps the wallet in one tab.
+    debt && { files: SOURCE, ignores: platformStorage, rules: { "local/cross-tab": "error" } },
     debt && { files: SOURCE, ignores: STORE_PRIMITIVES, rules: { "local/listener-set": "error" } },
     // Guidelines "Repository structure" and "Component structure", and the preamble's rules.
     debt && {
       files: SOURCE,
       rules: {
+        "local/sync-selector": "error",
+        "local/static-artifact": "error",
         "local/ui-session": "error",
         "local/test-export": "error",
         "local/hook-jsx": "error",
@@ -1136,6 +1246,9 @@ export function migrated({
       ignores: [...storageExempt, ...browserStorage],
       rules: STORAGE_RULES,
     },
+    // Engine code runs in plain node, so it reads no browser global.
+    engine.length > 0 && { files: engine, rules: browserRules(false) },
+    engine.length > 0 && { files: engine, ignores: [...storageExempt, ...browserStorage], rules: browserRules(true) },
     react.length + views.length > 0 && {
       files: [...react, ...views],
       ignores: [...storageExempt, ...engine],
@@ -1170,6 +1283,11 @@ export function migrated({
     },
     // The wallet's tests never read its source, listed or not.
     debt && { files: TESTS, plugins: { local }, rules: { "local/source-read": "error" } },
+    debt && {
+      files: [...TESTS, "**/*.{test,spec}.{ts,tsx,js,mjs}"],
+      plugins: { local },
+      rules: { "local/no-snapshot": "error" },
+    },
     pageTime.length > 0 && { files: pageTime, plugins: { local }, rules: { "local/wall-clock": "error" } },
     // The wrappers call React's effect hooks with their callers' deps, which the callers check.
     domEffects.length > 0 && {

@@ -1,5 +1,5 @@
 import path from "node:path"
-import { migrated } from "@obsidion/lint-config"
+import { BROWSER_GLOBALS, migrated } from "@obsidion/lint-config"
 
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
@@ -58,16 +58,6 @@ const OUTSIDE_FLOWS = [
   { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: HERMES, allowTypeImports: true },
   { regex: "^viem(/.*)?$", message: HERMES, allowTypeImports: true },
   { regex: "^(\\.\\.?/)+flows(/.*)?$", message: HERMES, allowTypeImports: true },
-]
-const BROWSER_GLOBALS = [
-  ...["window", "self", "document", "navigator", "location", "history", "screen"],
-  ...["parent", "top", "frames", "opener", "customElements", "caches"],
-  ...["localStorage", "sessionStorage", "indexedDB"],
-  ...["alert", "confirm", "prompt", "matchMedia", "getComputedStyle"],
-  ...["requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback"],
-  ...["addEventListener", "removeEventListener", "dispatchEvent", "postMessage"],
-  ...["Element", "HTMLElement", "CustomEvent", "EventTarget", "DOMParser", "BroadcastChannel"],
-  ...["MutationObserver", "IntersectionObserver", "ResizeObserver"],
 ]
 const JSX = "JSXElement, JSXFragment"
 const REEXPORTS = "ExportAllDeclaration, ExportNamedDeclaration[source]"
