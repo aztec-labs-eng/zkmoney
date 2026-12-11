@@ -1096,11 +1096,7 @@ export function Root({
                   pager={pager}
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
-                  moves={
-                    account
-                      ? { onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }
-                      : undefined
-                  }
+                  moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
                 />
               )}
               {holds === "activity" && (

@@ -1,5 +1,6 @@
 // The account's Savings: the shared moves and Savings line in the Session, as the app reads them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   derived,
   memoryStore,
@@ -141,40 +142,58 @@ export function savingsFeedContext(
 const dollars = (atomic: bigint | undefined): EngineDollars | undefined =>
   atomic === undefined ? undefined : { atomic: atomic.toString(), decimals: DEFAULT_DECIMALS }
 
-/** Whether the wallet lists a vault: undefined until the deployment's holdings are read. */
-export const vaultsListed = (
-  holdings: ReadonlyStore<Parameters<typeof selectSavingsListed>[0]>,
+/** Whether the balance store holds any line's shares, this session's or an earlier one's. */
+const sharesStored = ({ lines }: SavingsLine) => lines.some(({ shares }) => shares !== undefined)
+
+/** Whether every line's shares were read after `sessionStart`, not only stored before it. */
+const sharesReadSince = ({ lines, sharesReadAt }: SavingsLine, sessionStart: number) =>
+  lines.every(({ line }) => (sharesReadAt.get(line.id) ?? 0) > sessionStart)
+
+/**
+ * The ids of the deployment's holdings once they are read, while the wallet lists none of them.
+ * Undefined otherwise. Savings is then empty unless the account already holds one.
+ */
+export const unlistedHoldings = (
+  holdings: ReadonlyStore<QueryState<DeploymentHoldings>>,
   listed: readonly string[] | undefined,
-): ReadonlyStore<boolean | undefined> =>
+): ReadonlyStore<readonly string[] | undefined> =>
   derived([holdings], (read) =>
-    read.status === "ready" ? selectSavingsListed(read, listed) : undefined,
+    read.status === "ready" && !selectSavingsListed(read, listed)
+      ? read.value.holdings.map(({ id }) => id)
+      : undefined,
   )
 
 /**
- * The account's Savings as the web's Savings view reads it: shown once the first balance is in,
- * its figure as last read plus what is on its way in, the rates, and each vault in the profile's
- * words. `firstBalance` holds once the account's first balance is read. `listed`: whether the
- * wallet lists a vault, once the deployment's holdings are read. With none listed or held,
- * Savings is complete at $0, so the app shows it empty instead of loading.
+ * The account's Savings as the web's Savings view reads it: shown once a balance read is in, its
+ * figure as last read plus what is on its way in, the rates, and each vault in the profile's words.
+ * `firstBalance` holds once this session's first balance is read. Shares an earlier session stored
+ * show Savings before it, so Savings keeps its place while the app syncs on open, as the Wallet's
+ * stored balance does. It is complete once every line's shares are read after `sessionStart`,
+ * which the first balance read does not do: Savings' shares join the reads after it. With
+ * `unlisted` ({@link unlistedHoldings}), it is also complete at $0 once this session reads the
+ * account's shares of each and it holds none, so the app shows Savings empty instead of loading.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
-  firstBalance: boolean,
+  read: { firstBalance: boolean; sessionStart: number },
   words: Readonly<Record<string, HoldingWords>>,
-  listed?: boolean,
+  unlisted?: readonly string[],
 ): EngineSavings {
   const { value, earned } = selectSavingsEstimate(line, false, 0)
   const rate = selectSavingsRate(line, arriving.savingsInto)
   const offered = selectOfferedRate(line)
-  const vaultless = listed === false && line.lines.length === 0
-  const total = value ?? (vaultless ? 0n : undefined)
+  const none =
+    !!unlisted &&
+    line.lines.length === 0 &&
+    unlisted.every((id) => (line.sharesReadAt.get(id) ?? 0) > read.sessionStart)
+  const total = none ? 0n : value
   const balance = dollars(total === undefined ? undefined : total + arriving.savings)
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
-    shown: selectSavingsShown(line, firstBalance),
-    complete: line.hydrated || vaultless,
+    shown: selectSavingsShown(line, read.firstBalance || sharesStored(line)),
+    complete: (line.hydrated && sharesReadSince(line, read.sessionStart)) || none,
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
@@ -200,15 +219,17 @@ export function selectSavingsView(
 }
 
 /**
- * The Savings view's Store, which holds back `shown` until the account's first balance is read.
- * `listed` is {@link vaultsListed}.
+ * The Savings view's Store. With no shares stored it holds back `shown` until the account's first
+ * balance is read, and it holds back `complete` until this session, from `sessionStart`, reads
+ * every line's shares.
  */
 export function openSavings(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<SavingsLine>,
   arriving: ReadonlyStore<Arriving>,
   words: Readonly<Record<string, HoldingWords>>,
-  listed: ReadonlyStore<boolean | undefined>,
+  sessionStart: number,
+  unlisted: ReadonlyStore<readonly string[] | undefined>,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
@@ -217,8 +238,9 @@ export function openSavings(
   })
   return {
     view: derived(
-      [line, arriving, firstBalance.readonly, listed] as const,
-      (savings, coming, read, vaults) => selectSavingsView(savings, coming, read, words, vaults),
+      [line, arriving, firstBalance.readonly, unlisted] as const,
+      (savings, coming, read, ids) =>
+        selectSavingsView(savings, coming, { firstBalance: read, sessionStart }, words, ids),
     ),
     close: () => closed.abort(),
   }

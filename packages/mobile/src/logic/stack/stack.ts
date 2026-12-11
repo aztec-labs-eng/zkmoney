@@ -26,11 +26,7 @@ export type BarTab = "accounts" | "wallet" | "savings"
 export const isBarTab = (tab: Tab): tab is BarTab =>
   tab === "accounts" || tab === "wallet" || tab === "savings"
 
-/**
- * The tab bar's tabs in its order, the same from the shell's first frame, so no tab joins or
- * leaves the platform's bar, which Android's draws blank for a tab added later. Savings' page
- * loads like the others while the page reads it.
- */
+/** The tab bar's tabs, in order. They never change: Android's bar draws a tab added later blank. */
 export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings"]
 
 /**

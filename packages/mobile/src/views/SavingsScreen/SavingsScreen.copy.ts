@@ -21,7 +21,7 @@ export const copy = {
    * Proposed copy, pending review: the Vaults card while the wallet lists no vault and the account
    * holds none.
    */
-  empty: { title: "No vaults yet", body: "Vaults you can add money to will show here." },
+  empty: { title: "No vaults yet", body: "Vaults that earn on your money will show here." },
   /** A vault the profile does not name. */
   unnamed: "Vault",
   terms: "Terms",

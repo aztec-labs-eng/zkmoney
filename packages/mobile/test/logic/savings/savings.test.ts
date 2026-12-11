@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { earnedFigure, savingsFigure, savingsMoves } from "../../../src/logic/savings/savings.ts"
+import type { ActivityItem, EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
+import {
+  earnedFigure,
+  savingsFigure,
+  savingsMovable,
+  savingsMoves,
+} from "../../../src/logic/savings/savings.ts"
 
 test("Savings' figure climbs until every vault is read, and is absent before its first", () => {
   const balance = { atomic: "12406800000", decimals: 6 }
@@ -15,6 +20,14 @@ test("Savings' figure climbs until every vault is read, and is absent before its
     ...balance,
     complete: true,
   })
+})
+
+test("a move opens once Savings lists a vault and this session read every vault", () => {
+  const sky: EngineSavingsLine = { id: "fea-sky-v6", open: true, terms: [] }
+  assert.equal(savingsMovable(undefined), false)
+  assert.equal(savingsMovable({ shown: true, complete: false, lines: [sky] }), false)
+  assert.equal(savingsMovable({ shown: false, complete: true, lines: [] }), false)
+  assert.equal(savingsMovable({ shown: true, complete: true, lines: [sky] }), true)
 })
 
 test("Savings' page lists the newest moves alone, as many as it shows", () => {

@@ -43,6 +43,7 @@ import {
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { unreadCount } from "../../logic/notifications/notifications"
+import { savingsMovable } from "../../logic/savings/savings"
 import type { LogOutStops } from "../../logic/signOut/signOut"
 import { BAR_TABS, type BarTab, type Page, type Tab } from "../../logic/stack/stack"
 import type { PayTo } from "../PaySheet/PaySheet"
@@ -279,7 +280,7 @@ export function Shell({
         onNotifications={onNotifications}
         onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
-        savings={!!account?.savings?.shown}
+        savings={savingsMovable(account?.savings)}
       />
       <RoundButton
         big
