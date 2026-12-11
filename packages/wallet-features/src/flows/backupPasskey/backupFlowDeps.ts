@@ -122,6 +122,7 @@ import {
   spendShapes,
   type MoveReads,
 } from "./backupMoveTokens"
+import { savingsState } from "./backupPasskeyFacts"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
 import { fundingSummary, moveSummary } from "./fundingFigures"
 import { runMoveSend } from "./moveSendOperation"
@@ -397,6 +398,12 @@ export function rerootDeps(input: {
       markCreatedHere(page, address)
     },
     switchAccount,
+    savings: () =>
+      savingsState(
+        session.savingsReplayed.get(),
+        session.moves.view.get(),
+        session.withdrawals.list.get(),
+      ),
   }
 }
 

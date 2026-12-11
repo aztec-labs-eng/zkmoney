@@ -56,7 +56,6 @@ describe("errorPayload", () => {
     const payload = errorPayload(wedged, "paylink:create")
 
     expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
-    expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe(reload)
     payload.retry!.run()

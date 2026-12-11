@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { ticketAmountFigure } from "../../../../src/ui/onboarding/steps/GoldenTicketHead"
+import { ticketAmountFigure } from "../../../../src/ui/parts/GoldenTicket/GoldenTicket"
 
 const ONE = 10n ** 18n
 

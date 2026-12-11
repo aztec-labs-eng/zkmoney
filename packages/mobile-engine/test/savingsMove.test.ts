@@ -23,6 +23,13 @@ const WORDS = {
   provider: "Sky",
   terms: [{ label: "Sky's terms", url: "https://sky.test/terms" }],
 } as HoldingWords
+const STEAK = "steakhouse-usdc"
+const STEAK_RATE = (4n * ONE) / 100n
+const STEAK_WORDS = {
+  rateName: "Steakhouse Prime on Morpho",
+  provider: "Morpho",
+  terms: [{ label: "Morpho's terms", url: "https://morpho.test/terms" }],
+} as HoldingWords
 /** Dollars as the bridge carries them. */
 const usd = (atomic: bigint) => ({ atomic: atomic.toString(), decimals: 18 })
 
@@ -35,11 +42,26 @@ const sky = (exitOnly = false) =>
     position: { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18, rate: RATE },
   } as unknown as SavingsLineFigures)
 
+/** Steakhouse's vault, after Sky's, where `held` shares are worth $1.20 each in USDC. */
+const steak = (held: bigint) =>
+  ({
+    line: { id: STEAK, exitOnly: false, held: { portal: `0x${"0c".repeat(20)}` } },
+    price: { assetSymbol: "USDC", assetDecimals: 18, rate: STEAK_RATE },
+    shares: held,
+    position: { shares: held, value: (held * 6n) / 5n, assetDecimals: 18, rate: STEAK_RATE },
+  } as unknown as SavingsLineFigures)
+
 /**
  * An account whose wallet holds $50, with Sky's vault, whose rail takes `fee` out of each move and
- * pays $0.05 of it to the executor's beneficiary.
+ * pays $0.05 of it to the executor's beneficiary. With `steak`, Steakhouse's vault holds that many
+ * shares too.
  */
-function world({ main = 50n * ONE, exitOnly = false, words = true } = {}) {
+function world({
+  main = 50n * ONE,
+  exitOnly = false,
+  words = true,
+  steak: steakShares,
+}: { main?: bigint; exitOnly?: boolean; words?: boolean; steak?: bigint } = {}) {
   const query = queries({
     pace: createPace({ signalled: true }),
     visible: memoryStore(true).readonly,
@@ -60,7 +82,7 @@ function world({ main = 50n * ONE, exitOnly = false, words = true } = {}) {
     },
   })
   const savingsLine = memoryStore<SavingsLine>({
-    lines: [sky(exitOnly)],
+    lines: steakShares === undefined ? [sky(exitOnly)] : [sky(exitOnly), steak(steakShares)],
     hydrated: true,
     sharesReadAt: new Map(),
   })
@@ -81,7 +103,7 @@ function world({ main = 50n * ONE, exitOnly = false, words = true } = {}) {
       get: (id: string) => Promise.resolve(id === "burn-1" ? { l2TxHash: "0xb1" } : undefined),
     },
     page: {
-      config: { holdingCopy: words ? { [SKY]: WORDS } : {} },
+      config: { holdingCopy: words ? { [SKY]: WORDS, [STEAK]: STEAK_WORDS } : {} },
       chain: { currentTxAmountCap: cap, txAmountCap: () => cap },
     },
   } as unknown as SavingsMoveSession
@@ -106,6 +128,43 @@ describe("quoteSavingsMove", () => {
         fee: usd(ONE / 4n),
         protocolFee: { amount: usd(ONE / 20n), to: BENEFICIARY },
       },
+      choices: [SKY],
+      problems: [],
+    })
+  })
+
+  it("offers every listed vault moving in, and each one with shares moving out", async () => {
+    const { session } = world({ steak: 0n })
+    expect((await quoteSavingsMove(session, IN)).choices).toEqual([SKY, STEAK])
+    const out = { direction: "out", amount: "1" } as const
+    expect((await quoteSavingsMove(session, out)).choices).toEqual([SKY])
+    expect((await quoteSavingsMove(world({ steak: ONE }).session, out)).choices).toEqual([
+      SKY,
+      STEAK,
+    ])
+  })
+
+  it("goes into the vault the person picks, with its provider's terms to accept", async () => {
+    const quote = await quoteSavingsMove(world({ steak: 0n }).session, { ...IN, holding: STEAK })
+    expect(quote.vault).toEqual({
+      id: STEAK,
+      symbol: "USDC",
+      name: STEAK_WORDS.rateName,
+      rate: STEAK_RATE.toString(),
+      terms: { provider: "Morpho", links: STEAK_WORDS.terms },
+    })
+  })
+
+  it("moves out of the vault the person picks, up to what it holds", async () => {
+    const { session } = world({ steak: 10n * ONE })
+    const ask = { direction: "out", amount: "5" } as const
+    expect(await quoteSavingsMove(session, ask)).toMatchObject({
+      vault: { id: SKY },
+      available: usd(105n * ONE),
+    })
+    expect(await quoteSavingsMove(session, { ...ask, holding: STEAK })).toMatchObject({
+      vault: { id: STEAK, name: STEAK_WORDS.rateName },
+      available: usd(12n * ONE),
       problems: [],
     })
   })
@@ -198,6 +257,25 @@ describe("moveSavings", () => {
   })
 
   it.each([
+    { name: "into", move: { ...ADD, holding: STEAK, terms: STEAK }, run: "add" as const },
+    {
+      name: "out of",
+      move: { direction: "out", holding: STEAK, amount: "5" },
+      run: "withdraw" as const,
+    },
+  ])("moves $name the vault the person picked", async ({ move, run }) => {
+    const { session, moves } = world({ steak: 10n * ONE })
+    await quoteSavingsMove(session, move as SavingsMove)
+    await moveSavings(session, move as SavingsMove)
+    expect(moves[run]).toHaveBeenCalledWith(
+      STEAK,
+      expect.any(BigInt),
+      expect.any(String),
+      expect.anything(),
+    )
+  })
+
+  it.each([
     { name: "no quote of the move", code: "move.quoteChanged", change: () => {} },
     {
       name: "a wallet that no longer holds it",
@@ -210,6 +288,13 @@ describe("moveSavings", () => {
       name: "terms accepted for another vault",
       code: "invariant",
       move: { ...ADD, terms: "other" },
+      quoted: true,
+    },
+    {
+      name: "a move into the vault picked with the other vault's terms",
+      code: "invariant",
+      over: { steak: 0n },
+      move: { ...ADD, holding: STEAK },
       quoted: true,
     },
     {

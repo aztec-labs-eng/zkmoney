@@ -47,7 +47,7 @@ import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
-import { openSavings, savingsFeedContext } from "./savings"
+import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
@@ -279,6 +279,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const moveTiming = ctx.page.savingsMoveTiming()
     const savingsFeed = savingsFeedContext(
       ctx.page.chain.holdings,
       ctx.page.chain.savingsPrices,
@@ -303,14 +304,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
-      moveTiming: ctx.page.savingsMoveTiming(),
+      moveTiming,
     })
     const savings = openSavings(
       session.milestones,
       session.savingsLine,
       activity.arriving,
       ctx.page.config.holdingCopy,
+      moveTiming,
+      ctx.page.wallClock,
       sessionStart,
+      unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
     )
     const contacts = openContacts({
       book,

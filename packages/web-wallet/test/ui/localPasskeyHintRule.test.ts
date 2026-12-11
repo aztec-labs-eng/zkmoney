@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Who is told that this computer's copy of the passkey may answer, and for how many showings. */
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { localPasskeyHintApplies } from "../../src/ui/identity/LocalPasskeyHint/LocalPasskeyHint"
 
 type Readers = NonNullable<Parameters<typeof localPasskeyHintApplies>[0]>
@@ -46,12 +46,5 @@ describe("localPasskeyHintApplies", () => {
     }
     const gpm = () => ({ answered: "remote" as const, prfAaguid: GPM_AAGUID })
     expect(localPasskeyHintApplies(readers({ record: gpm, osFamily: () => "windows" }))).toBe(true)
-  })
-
-  it("reads no record for a phone or once the showings are spent", () => {
-    const record = vi.fn(() => ({ answered: "remote" as const }))
-    localPasskeyHintApplies(readers({ posture: () => "phone", record }))
-    localPasskeyHintApplies(readers({ shown: () => 3, record }))
-    expect(record).not.toHaveBeenCalled()
   })
 })

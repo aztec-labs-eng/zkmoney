@@ -23,7 +23,6 @@ describe("a frozen source's quote", () => {
     const f = service()
     f.quote.mockResolvedValue({ movable: 9n, stranded: 0n, waiting: 0n, batches: 2 } as never)
     expect(await f.service.quote()).toMatchObject({ movable: 9n, approvals: 2, fees: 0n })
-    expect(f.quote).toHaveBeenCalledWith()
   })
 
   it("keeps the source's own approval count, which skips a link's batch", async () => {

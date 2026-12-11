@@ -5,23 +5,26 @@
 name: Release Prod
 
 # The approver sees only this line before clicking, so it has to name the commit.
-run-name: Release v${{ inputs.version }}${{ inputs.bootstrap && '-bootstrap' || '' }} @ ${{ inputs.commit || github.sha }}
+run-name: Release ${{ inputs.release_type }} ${{ inputs.version }} @ ${{ inputs.commit || github.sha }}
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, no prefix (e.g. 1.2.0)"
+        description: "Version (e.g. 1.2.0)"
         required: true
         type: string
-      bootstrap:
-        description: "First deploy of a profile generation, without the web wallet (-bootstrap tag)"
-        required: false
-        type: boolean
-        default: false
+      release_type:
+        description: "Release type"
+        type: choice
+        options: [App, Periphery, App Bootstrap]
+        default: App
       commit:
-        description: "Commit to release (blank = main's tip at dispatch)"
+        description: "Commit (optional)"
         required: false
+        type: string
+      periphery_inputs:
+        description: "Periphery inputs (JSON)"
         type: string
 
 permissions:
@@ -36,6 +39,9 @@ jobs:
     name: Validate release
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      periphery_inputs: ${{ steps.check.outputs.periphery_inputs }}
     steps:
       - name: Require main
         env:
@@ -58,17 +64,34 @@ jobs:
       # Every check the release job runs, under the default token and no environment. A duplicate
       # version or an unreleasable commit fails here rather than after an approval is spent.
       - name: Validate release
+        id: check
         env:
           VALIDATE_ONLY: "true"
           VERSION: ${{ inputs.version }}
-          BOOTSTRAP: ${{ inputs.bootstrap }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
           COMMIT: ${{ inputs.commit }}
+          PERIPHERY_INPUTS: ${{ inputs.periphery_inputs }}
           EXPECTED_MAIN_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
 
+  validate_periphery:
+    if: ${{ inputs.release_type == 'Periphery' }}
+    needs: validate
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-oxide-periphery.yml
+    with:
+      target: prod
+      validation_sha: ${{ needs.validate.outputs.commit }}
+      periphery_inputs: ${{ needs.validate.outputs.periphery_inputs }}
+
   release:
     name: Create release tag
-    needs: validate
+    needs: [validate, validate_periphery]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success'
+      && (inputs.release_type != 'Periphery' || needs.validate_periphery.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release-production
     timeout-minutes: 10
@@ -91,7 +114,8 @@ jobs:
       - name: Run production release
         env:
           VERSION: ${{ inputs.version }}
-          BOOTSTRAP: ${{ inputs.bootstrap }}
-          COMMIT: ${{ inputs.commit }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          PERIPHERY_INPUTS: ${{ needs.validate.outputs.periphery_inputs }}
           EXPECTED_MAIN_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh

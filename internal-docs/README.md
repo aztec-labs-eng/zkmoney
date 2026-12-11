@@ -24,18 +24,16 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 ## Deposits, withdrawals and savings
 
-- [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md): L1 to L2 deposits through SIPA addresses.
 - [`bridge/withdrawals.md`](bridge/withdrawals.md): L2 to L1 withdrawals.
 - [`bridge/savings-moves.md`](bridge/savings-moves.md): Savings moves between the DAI and sUSDS bridges, and their fees.
 
 ## Oxide periphery
 
-- [`oxide-periphery/relayer.md`](oxide-periphery/relayer.md): how the relayer finds, prices and runs L1 operations.
-- [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md): the subsidies that pay relayers, and why liveness and no farming hold.
 - [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md): FPC fee-juice funding.
 - [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md): the L1 name and account contracts.
 - [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md): the resolver gateway deployment.
 - [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md): the inter-rollup migration tests.
+- [`oxide-periphery/nightly-dev.md`](oxide-periphery/nightly-dev.md): the nightly deployment of the periphery and the wallet to dev, and how it chooses unit IDs.
 
 ## Paylinks and messaging
 

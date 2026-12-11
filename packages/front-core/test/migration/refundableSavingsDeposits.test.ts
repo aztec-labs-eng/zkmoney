@@ -7,6 +7,7 @@ import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
 import { refundableSavingsDeposits } from "../../src/oxide/refundableSavingsDeposits"
 
 const h = vi.hoisted(() => ({ logs: vi.fn() }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("@obsidion/sdk", () => ({ chunkedContractEvents: h.logs }))
 const dai = `0x${"11".repeat(20)}` as const
 const sky = `0x${"22".repeat(20)}` as const
@@ -94,10 +95,12 @@ describe("refundable Savings deposits", () => {
   })
   it("propagates a failed deposit scan instead of reporting no funds", async () => {
     h.logs.mockRejectedValue(new Error("RPC unavailable"))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(refundableSavingsDeposits(input())).rejects.toThrow("RPC unavailable")
   })
   it("rejects incomplete deposit inputs", async () => {
     h.logs.mockResolvedValue([{ ...event, args: { ...event.args, key: undefined } }])
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(refundableSavingsDeposits(input())).rejects.toThrow("incomplete refund inputs")
   })
 })

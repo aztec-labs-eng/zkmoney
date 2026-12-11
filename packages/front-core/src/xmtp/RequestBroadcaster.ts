@@ -1,10 +1,11 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, signal a decline back to the requester, and signal a cancel to the
- * payer. (Fulfillment rides the
- * on-chain `Transfer.meta`, not XMTP.)
+ * to a contact, signal back to the requester a decline, or a split share's payer's other way
+ * to pay, and signal a cancel to the payer. (Fulfillment rides the on-chain `Transfer.meta`, not
+ * XMTP.)
  *
- * Three entry points — `announce`, `signalDeclined`, `signalCancelled`. Each
+ * Five entry points — `announce`, `signalDeclined`, `signalCancelled`,
+ * `signalPaidAnotherWay`, `signalDepositAddress`. Each
  * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
@@ -20,6 +21,8 @@ import {
   buildPaymentRequest,
   buildPaymentRequestCancelled,
   buildPaymentRequestDeclined,
+  buildPaymentRequestDepositAddress,
+  buildPaymentRequestPaidAnotherWay,
 } from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
@@ -46,6 +49,8 @@ export interface AnnounceRequestInput {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -53,6 +58,16 @@ export interface SignalDeclinedInput {
   recipientXmtpAddress: string | null | undefined
   requestId: string
   networkId: string
+}
+
+/** A split share's payer, back to the requester: the pay method they say they used. */
+export interface SignalPaidAnotherWayInput extends SignalDeclinedInput {
+  method: number
+}
+
+/** A split share's payer, back to the requester: the deposit address they were shown. */
+export interface SignalDepositAddressInput extends SignalDeclinedInput {
+  sipaAddress: string
 }
 
 export class RequestBroadcaster {
@@ -71,6 +86,7 @@ export class RequestBroadcaster {
           networkId: input.networkId,
           note: input.note,
           expiresAt: input.expiresAt,
+          splitShare: input.splitShare,
         }),
       signal,
     )
@@ -91,6 +107,26 @@ export class RequestBroadcaster {
       buildPaymentRequestCancelled({
         requestId: input.requestId,
         networkId: input.networkId,
+      }),
+    )
+  }
+
+  async signalPaidAnotherWay(input: SignalPaidAnotherWayInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestPaidAnotherWay({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        method: input.method,
+      }),
+    )
+  }
+
+  async signalDepositAddress(input: SignalDepositAddressInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestDepositAddress({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        sipaAddress: input.sipaAddress,
       }),
     )
   }

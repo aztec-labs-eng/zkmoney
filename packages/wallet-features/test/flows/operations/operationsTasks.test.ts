@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
   createOperations,
+  createPayDetails,
+  createSplits,
   createWithdrawals,
   memoryBackend,
   memoryStore,
@@ -81,6 +83,8 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
       backupRotations: null,
+      splits: null,
+      payDetails: null,
       activeSince: () => 5_000,
       now: () => Date.now(),
     }),
@@ -135,6 +139,8 @@ describe("recoverInterrupted", () => {
     withdrawals: stores.withdrawals,
     operations: testOperations(),
     backupRotations: null,
+    splits: null,
+    payDetails: null,
   })
 
   /** A withdrawal that started before this tab became active, sent when it holds `l2TxHash`. */
@@ -212,6 +218,65 @@ describe("recoverInterrupted", () => {
     await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
     expect(operationRecord("held")?.state).toBe("settled")
     expect(operationRecord("free")).toBeUndefined()
+  })
+
+  /** A link publish's Operation, handed off, that ended `state` at `now`. */
+  const endedPublish = async (operationId: string, state: "failed" | "settled") => {
+    const ops = testOperations()
+    await ops.begin({ operationId, flow: "split", summary: "" }, activeSince + 1)
+    await ops.apply(operationId, { type: "handedOff", at: activeSince + 1 })
+    await ops.apply(
+      operationId,
+      state === "failed"
+        ? { type: "failed", failure: { code: "unknown" }, at: now }
+        : { type: "settled", txHash: hash, at: now },
+    )
+    ops.release(operationId)
+  }
+
+  it("keeps a failed publish past retention while its split or pay details name it, and sweeps the rest", async () => {
+    await endedPublish("split-failed", "failed")
+    await endedPublish("details-failed", "failed")
+    await endedPublish("split-settled", "settled")
+    await endedPublish("replaced", "failed")
+    const linkDb = openDatabase(memoryBackend())
+    const splits = createSplits({ db: linkDb })
+    const payDetails = createPayDetails({ db: linkDb })
+    const split = {
+      createdAt: 0,
+      note: "",
+      token: { address: "0x" + "aa".repeat(32), decimals: 6, symbol: "USDC" },
+      requester: { tag: "joe" },
+      mineAtomic: 0n,
+      shares: [],
+      cancelled: false,
+    }
+    await splits.apply({
+      type: "saved",
+      index: 0,
+      version: 1,
+      operationId: "split-failed",
+      ...split,
+    })
+    await splits.apply({
+      type: "saved",
+      index: 1,
+      version: 1,
+      operationId: "split-settled",
+      ...split,
+    })
+    await payDetails.apply({
+      type: "saved",
+      version: 1,
+      operationId: "details-failed",
+      lastId: 0,
+      methods: [],
+    })
+    await recoverInterrupted({ ...sweepStores(), splits, payDetails }, activeSince, pastRetention)
+    expect(operationRecord("split-failed")?.state).toBe("failed")
+    expect(operationRecord("details-failed")?.state).toBe("failed")
+    expect(operationRecord("split-settled")).toBeUndefined()
+    expect(operationRecord("replaced")).toBeUndefined()
   })
 
   it.each([

@@ -48,7 +48,7 @@ interface Props {
   /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
   onClaimAgain?(): void
   /** Opens the move sheet again with the move's amount, for a move to or from Savings that failed. */
-  onMoveAgain?(direction: "in" | "out", amount: string): void
+  onMoveAgain?(direction: "in" | "out", amount: string, vault?: string): void
 }
 
 /**
@@ -153,15 +153,17 @@ function useHeard(notice: Said | undefined, l1Wallets: readonly EngineL1Wallet[]
 }
 
 /**
- * Try again on a move: its sheet, in its direction, with its amount. None once the node had its
- * burn, since the money may have moved.
+ * Try again on a move: its sheet, in its direction, with its amount and through its vault. None once
+ * the node had its burn, since the money may have moved.
  */
 const moveAgain = (
   payment: EnginePayment,
   onMoveAgain: Props["onMoveAgain"],
 ): (() => void) | undefined => {
-  const { move, amount } = payment
-  return move && onMoveAgain && !atNode(payment) ? () => onMoveAgain(move, amount) : undefined
+  const { move, amount, vault } = payment
+  return move && onMoveAgain && !atNode(payment)
+    ? () => onMoveAgain(move, amount, vault)
+    : undefined
 }
 
 interface TileProps {

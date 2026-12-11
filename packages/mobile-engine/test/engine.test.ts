@@ -134,7 +134,7 @@ const bridged = (
     moveSavings: {
       flow: "savings",
       run: () => Promise.resolve(SENT),
-      about: () => ({ amount: "21", move: "out" }),
+      about: ({ holding }) => ({ amount: "21", move: "out", ...(holding && { vault: holding }) }),
     },
   },
   prepare: () => Promise.resolve(),
@@ -237,7 +237,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 40, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 42, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1588,6 +1588,15 @@ describe("engine payments", () => {
       value: SENT,
     })
     expect(run(page)).toMatchObject({ kind: "moveSavings", amount: "21", move: "out" })
+  })
+
+  it("names the vault a Savings move goes through, so Try again moves through it again", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const move = { direction: "out", holding: "steak", amount: "21" }
+    await page.request("moveSavings", JSON.stringify(move))
+    expect(run(page)).toMatchObject({ kind: "moveSavings", move: "out", vault: "steak" })
   })
 
   it("keeps the contact's request a failed send paid, and a queued one's, for Try again", async () => {

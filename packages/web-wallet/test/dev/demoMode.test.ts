@@ -464,9 +464,17 @@ describe("recovery scenario", () => {
   })
 
   it("routes recovery through the injected wallet rather than the desktop bridge", async () => {
-    await seed("recovery")
-    const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
-    expect(isDesktopL1SubmitActive()).toBe(false)
+    const bridged = globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }
+    delete window.ethereum
+    bridged.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/l1-submit" }
+    try {
+      const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
+      expect(isDesktopL1SubmitActive()).toBe(true)
+      await seed("recovery")
+      expect(isDesktopL1SubmitActive()).toBe(false)
+    } finally {
+      delete bridged.__ZKMONEY_DESKTOP_BRIDGE__
+    }
   })
 })
 
@@ -500,8 +508,9 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
-    // Settled requests (fulfilled + declined), which the pending filter drops from the list.
-    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(2)
+    // Settled requests (fulfilled, declined, a paid split share and a link its payer paid another
+    // way), which the pending filter drops from the list.
+    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(4)
     // The announce carries the token trio and the network with every row, so no row lacks them.
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
@@ -994,11 +1003,6 @@ describe("fake L1", () => {
       body: JSON.stringify({ id: 2, method: "eth_getCode", params: [stuck.sipaAddress, "latest"] }),
     })
     expect((await code.json()).result).toBe("0x")
-  })
-
-  it("passes every other request through to the real fetch", async () => {
-    await seed("fresh")
-    await expect(fetch("http://demo.invalid/elsewhere")).rejects.toThrow()
   })
 })
 

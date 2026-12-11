@@ -14,6 +14,13 @@ export function savingsFigure(savings: EngineSavings | undefined): Figure | unde
 }
 
 /**
+ * Whether a move between the wallet and Savings can be priced: Savings lists a vault, and this
+ * session read every vault's shares and a price.
+ */
+export const savingsMovable = (savings: EngineSavings | undefined): boolean =>
+  !!savings?.complete && savings.lines.length > 0
+
+/**
  * What Savings earned, as the web's Savings head shows it: `+` over a gain, `-` under a loss, as
  * when a vault's worth falls below what its shares cost, and no sign at zero. Only a gain shows in
  * the credit color.

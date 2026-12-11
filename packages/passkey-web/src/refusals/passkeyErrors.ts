@@ -30,7 +30,10 @@ function refusal(code: PasskeyRefusalCode, data: Data = {}, cause?: unknown): Wa
 export type LocalRouteOptions = { localManagers?: readonly LocalManager[] }
 
 /** A line after a refusal, saying how to keep what answered out of the next attempt; Bitwarden's names the page's host. */
-export type Advice = { advice: "bitwarden"; host: string } | { advice: "samsungPass" }
+export type Advice =
+  | { advice: "bitwarden"; host: string }
+  | { advice: "samsungPass" }
+  | { advice: "microsoftPasswordManager" }
 
 /** The laptop's own route ends on the managers its retry names, or the phone when none is left. */
 const localTail = (managers: readonly LocalManager[]): Data =>
@@ -265,21 +268,6 @@ export const relatedOrigin = (
     },
     cause,
   )
-
-const EXTENSION_SCRIPT_RE = /(?:chrome|moz|safari-web)-extension:\/\//
-
-/** A password manager's extension answered the request and failed with a plain `Error` of its own. */
-export function isExtensionPasskeyError(err: unknown): boolean {
-  try {
-    const { name, message, stack } = err as { name?: unknown; message?: unknown; stack?: unknown }
-    if (name !== "Error" || typeof stack !== "string") return false
-    return EXTENSION_SCRIPT_RE.test(
-      typeof message === "string" ? stack.replace(message, "") : stack,
-    )
-  } catch {
-    return false
-  }
-}
 
 /** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
 export function isPasskeyCancelled(err: unknown): boolean {

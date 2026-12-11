@@ -6,4 +6,6 @@ export default {
   wantsToConnect: "Wants to connect",
   add: "Add contact",
   decline: "Decline",
+  // Proposed copy, pending review.
+  tryAgain: "Try again",
 } as const

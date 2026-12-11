@@ -3,19 +3,20 @@ import type {
   MoveItem,
   MoveRecord,
   MoveState,
+  QueryState,
   SavingsLine,
   SavingsLineFigures,
   SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
-import { savingsMoveEta } from "@obsidion/front-core/headless"
+import { memoryStore, moveNowEta, savingsMoveEta } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
-import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { activityItems } from "../src/app/activity"
-import { savingsMoveRow, selectSavingsView } from "../src/app/savings"
+import { openSavings, savingsMoveRow, selectSavingsView } from "../src/app/savings"
 
 const E18 = 10n ** 18n
 const SKY = "fea-sky-v6"
@@ -388,17 +389,43 @@ describe("selectSavingsView", () => {
         rate: (E18 / 20n).toString(),
         rateText: "5.0%",
         balance: { atomic: (110n * E18).toString(), decimals: 18 },
+        symbol: "USDS",
         open: true,
+        held: true,
         terms: WORDS[SKY]!.terms,
+        yieldFrom: WORDS[SKY]!.yieldFrom,
+        moveBack: WORDS[SKY]!.moveBack,
+        risk: WORDS[SKY]!.risk,
       },
       {
         id: STEAK,
         name: "USDC",
         balance: { atomic: (10n * E18).toString(), decimals: 18 },
+        symbol: "USDC",
         open: false,
+        held: true,
         terms: [],
       },
     ])
+  })
+
+  it("marks a vault the profile calls new, and holds nothing of a vault with no shares", () => {
+    const words = { ...WORDS, [STEAK]: { ...WORDS[SKY]!, rateName: "Steakhouse", new: true } }
+    const [sky, steak] = selectSavingsView(
+      line([figures(SKY), figures(STEAK, { shares: 10n * E18 })]),
+      NOTHING_ON_ITS_WAY,
+      SYNCED,
+      words,
+    ).lines
+    expect(steak).toMatchObject({ isNew: true, held: true, open: true })
+    expect(sky).not.toHaveProperty("isNew")
+    expect(sky).not.toHaveProperty("held")
+  })
+
+  it("names how long a move confirmed now takes, once the timing is read", () => {
+    const eta = etaPhrase(2400)
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, SYNCED, WORDS)).not.toHaveProperty("moveEta")
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, SYNCED, WORDS, eta).moveEta).toBe(eta)
   })
 
   it("words each rate as the web shows it, to the nearest tenth", () => {
@@ -435,5 +462,88 @@ describe("selectSavingsView", () => {
     const view = selectSavingsView(line([unread], false), NOTHING_ON_ITS_WAY, SYNCED, WORDS)
     expect(view).toMatchObject({ complete: false, lines: [] })
     expect(view).not.toHaveProperty("balance")
+  })
+
+  describe("with no vault listed", () => {
+    const UNLISTED = [SKY, STEAK]
+    const readAt = (at: number): SavingsLine => ({
+      ...line([], false),
+      sharesReadAt: new Map(UNLISTED.map((id) => [id, at] as const)),
+    })
+
+    it("reads as $0 once this session reads the account's shares of each vault and it holds none", () => {
+      const view = selectSavingsView(
+        readAt(OPENED + 1),
+        NOTHING_ON_ITS_WAY,
+        SYNCED,
+        WORDS,
+        undefined,
+        UNLISTED,
+      )
+      expect(view).toMatchObject({
+        shown: false,
+        complete: true,
+        balance: { atomic: "0" },
+        lines: [],
+      })
+    })
+
+    it.each([
+      ["the holdings are unread, or a vault is listed", readAt(OPENED + 1), undefined],
+      ["this session has not read the shares", line([], false), UNLISTED],
+      ["only an earlier session read the shares", readAt(OPENED), UNLISTED],
+      [
+        "this session read one vault's shares only",
+        { ...readAt(OPENED), sharesReadAt: new Map([[SKY, OPENED + 1]]) },
+        UNLISTED,
+      ],
+    ])("keeps loading while %s", (_, savings, unlisted) => {
+      const view = selectSavingsView(
+        savings,
+        NOTHING_ON_ITS_WAY,
+        SYNCED,
+        WORDS,
+        undefined,
+        unlisted,
+      )
+      expect(view.complete).toBe(false)
+      expect(view).not.toHaveProperty("balance")
+    })
+  })
+})
+
+describe("openSavings", () => {
+  const NOW = 1_000_000_000
+  const LATER = NOW + 3_600_000
+  /** A release that takes half an hour for a burn landing before `LATER`, and ten minutes after. */
+  const TIMING: SavingsMoveTiming = {
+    grid: { l1GenesisTime: 0, slotDuration: 12 },
+    releaseSeconds: (landedAt) => (landedAt * 1000 < LATER ? 1800 : 600),
+  }
+
+  it("names a move's time once the timing is read, and follows the clock", () => {
+    const timing = memoryStore<QueryState<SavingsMoveTiming>>({
+      status: "pending",
+      refreshing: false,
+    })
+    const clock = memoryStore(NOW)
+    const { view, close } = openSavings(
+      { after: async () => true },
+      memoryStore(line([figures(SKY, { shares: E18 })])).readonly,
+      memoryStore({ main: 0n, ...NOTHING_ON_ITS_WAY }).readonly,
+      WORDS,
+      timing.readonly,
+      clock.readonly,
+      OPENED,
+      memoryStore<readonly string[] | undefined>(undefined).readonly,
+    )
+    expect(view.get()).not.toHaveProperty("moveEta")
+    timing.set({ status: "ready", value: TIMING, refreshing: false })
+    const now = view.get().moveEta
+    expect(now).toBe(etaPhrase(moveNowEta(TIMING, NOW)!.seconds))
+    clock.set(LATER)
+    expect(view.get().moveEta).toBe(etaPhrase(moveNowEta(TIMING, LATER)!.seconds))
+    expect(view.get().moveEta).not.toBe(now)
+    close()
   })
 })

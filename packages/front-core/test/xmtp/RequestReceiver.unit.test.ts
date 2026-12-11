@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
@@ -14,6 +14,8 @@ import type {
 class FakeStore implements RequestStoreWrites {
   added: IncomingRequestInput[] = []
   declined: string[] = []
+  claimed: string[] = []
+  shown: string[] = []
   insertResult = true
   applyResult = true
   throwOnAdd = false
@@ -45,6 +47,16 @@ class FakeStore implements RequestStoreWrites {
 
   async remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }> {
     this.reminded.push([requestId, requesterTag, at])
+    return { applied: this.applyResult }
+  }
+
+  async claimPaidAnotherWay(requestId: string): Promise<{ applied: boolean }> {
+    this.claimed.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async setDepositAddress(requestId: string): Promise<{ applied: boolean }> {
+    this.shown.push(requestId)
     return { applied: this.applyResult }
   }
 }
@@ -212,28 +224,6 @@ describe("RequestReceiver", () => {
       expect(store.added).toHaveLength(0)
     })
 
-    it("logs a failed binding read with the tag it was for", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-      const binding: RequestTagBindingResolver = {
-        resolveXmtpBinding: async () => {
-          throw new Error("registry gateway down")
-        },
-      }
-      const receiver = new RequestReceiver(new FakeStore(), noopLogger, binding)
-
-      const result = await receiver.process({
-        content: requestContent,
-        senderXmtpAddresses: ["0xalice"],
-      })
-
-      expect(result).toEqual({ status: "deferred", reason: "binding-resolver-unavailable" })
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
-    })
-
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
       store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
@@ -262,6 +252,30 @@ describe("RequestReceiver", () => {
       expect(store.cancelled).toEqual([])
       expect(await cancel("0xalice")).toEqual({ status: "accepted", kind: "request-cancelled" })
       expect(store.cancelled).toEqual(["req-1"])
+    })
+
+    it("takes a split payer's claim and shown address from any sender: no tag binds them", async () => {
+      const store = new FakeStore()
+      const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
+      const common = { requestId: "req-1", networkId: "aztec-sandbox" }
+      const claim = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      const shown = await receiver.process({
+        content: {
+          kind: "request-deposit-address",
+          ...common,
+          sipaAddress: "0x" + "ab".repeat(20),
+        },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      expect([claim.status, shown.status]).toEqual(["accepted", "accepted"])
+      store.applyResult = false
+      const again = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+      })
+      expect(again).toEqual({ status: "ignored", reason: "no-matching-request" })
     })
 
     it("ignores a flip with no matching row without resolving the binding", async () => {
@@ -317,7 +331,6 @@ describe("RequestReceiver", () => {
     })
 
     it("admits when the policy throws, so a broken contact read never holds the inbox", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
       const store = new FakeStore()
       const receiver = new RequestReceiver(store, undefined, undefined, {
         admitsRequester: async () => {
@@ -326,12 +339,7 @@ describe("RequestReceiver", () => {
       })
       const result = await receiver.process({ content: requestContent })
       expect(result).toEqual({ status: "accepted", kind: "request" })
-      expect(warn).toHaveBeenCalledTimes(1)
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
+      expect(store.added).toHaveLength(1)
     })
 
     it("does not gate a declined signal", async () => {

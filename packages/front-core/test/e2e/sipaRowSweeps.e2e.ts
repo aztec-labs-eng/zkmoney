@@ -31,6 +31,9 @@ import {
 } from "@obsidion/l1-contracts/deploy/index.js"
 import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
   createWalletClient,
   erc20Abi,
@@ -132,7 +135,18 @@ const balanceOf = (token: string, holder: string) =>
 async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   const usds = await l1
     .readContract({ address: token as Address, abi: MockSUsdsAbi, functionName: "USDS" })
-    .catch(() => undefined)
+    // The test token has no USDS(), so the call reverts or returns no data: the token is not sUSDS.
+    .catch((error: unknown) => {
+      const notSusds =
+        error instanceof BaseError &&
+        error.walk(
+          (e) =>
+            e instanceof ContractFunctionRevertedError ||
+            e instanceof ContractFunctionZeroDataError,
+        )
+      if (notSusds) return undefined
+      throw error
+    })
   if (!usds) {
     await confirm(
       await l1Wallet.writeContract({

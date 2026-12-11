@@ -587,15 +587,17 @@ const op = (state: OperationView["state"], more: Partial<OperationView> = {}): O
 test("a payment follows the page's run until its Operation holds the transaction, then the Operation", () => {
   const sentAt = NOW - 1_000
   assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
-  // A move to or from Savings keeps its direction.
+  // A move to or from Savings keeps its direction and its vault.
   const move: PaymentRun = {
     ...RUN,
     kind: "moveSavings",
     flow: "savings",
     tag: undefined,
     move: "in",
+    vault: "steak",
   }
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.move, "in")
+  assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",

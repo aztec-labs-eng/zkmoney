@@ -29,7 +29,10 @@ interface Props {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** A new account's setup card and a payment's notice, under Receive and Send. */
+  /**
+   * Under Receive and Send: where the way in stands, then a new account's setup card and a
+   * payment's notice.
+   */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean

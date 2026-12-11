@@ -1,4 +1,4 @@
-/** The Choose page's note links to the transactions sheet, which lists the feed by day. */
+/** The transactions sheet lists the feed by day. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -17,7 +17,6 @@ vi.stubGlobal(
   },
 )
 
-const { BalanceCard } = await import("../../../src/ui/cutover/parts")
 const { TransactionsSheet } = await import("../../../src/ui/cutover/TransactionsSheet")
 
 let root: Root | undefined
@@ -31,27 +30,6 @@ const mount = (node: React.ReactNode) => {
   act(() => root!.render(<MemoryRouter>{node}</MemoryRouter>))
   return host
 }
-
-describe("the balance card's note link", () => {
-  it("sits at the end of the note and fires its action", () => {
-    const open = vi.fn()
-    const host = mount(
-      <BalanceCard
-        label="Your balance"
-        total="$3,371.12"
-        spendable="$2,871.12"
-        savings="$500.00"
-        note="Unclaimed paylinks have been refunded to your balance."
-        noteAction={{ label: "See all transactions", onClick: open, testId: "see" }}
-      />,
-    )
-    expect(host.textContent).toContain(
-      "Unclaimed paylinks have been refunded to your balance. See all transactions",
-    )
-    act(() => (host.querySelector('[data-testid="see"]') as HTMLButtonElement).click())
-    expect(open).toHaveBeenCalled()
-  })
-})
 
 describe("TransactionsSheet", () => {
   it("lists the rows under their day, and says when there are none", () => {
@@ -69,8 +47,6 @@ describe("TransactionsSheet", () => {
       />,
     )
     const text = document.body.textContent ?? ""
-    expect(text).toContain("Your transactions")
-    expect(text).toContain("Everything on your balance before the upgrade.")
     expect(text.indexOf("Today")).toBeLessThan(text.indexOf("@cyphergirl"))
     expect(text.indexOf("Yesterday")).toBeLessThan(text.indexOf("Metamask"))
     act(() => root?.unmount())

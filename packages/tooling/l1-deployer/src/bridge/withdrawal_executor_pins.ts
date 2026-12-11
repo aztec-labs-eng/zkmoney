@@ -61,7 +61,7 @@ type Artifact = {
   references: Record<string, { start: number; length: number }[]>;
 };
 
-function readArtifact(file: string): Artifact {
+export function readArtifact(file: string): Artifact {
   const compiled = record(parseJson(readFileSync(path.join(l1Artifacts, file)), file), file);
   const hexCode = /^0x([0-9a-fA-F]{2})+$/;
   const deployed = record(compiled.deployedBytecode, `${file} deployedBytecode`);

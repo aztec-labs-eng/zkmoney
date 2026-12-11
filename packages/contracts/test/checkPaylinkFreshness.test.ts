@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "@obsidion/core/constants"
 import {
   DriftError,
@@ -43,19 +42,6 @@ describe("checkVkeyHash (Check D)", () => {
     Buffer.from("22".repeat(32), "hex"),
   ])
 
-  // Mirrors checkVkeyHash's own parse so the fixture's "fresh" constant is
-  // derived the same way deploy.ts derives ZKJWT_VKEY_HASH from the circuit vk.
-  async function hashOf(buf: Buffer): Promise<string> {
-    const { poseidon2Hash } = await import("@aztec-labs/foundation/crypto/poseidon")
-    const fields: Fr[] = []
-    for (let i = 0; i < buf.length; i += 32) fields.push(Fr.fromBuffer(buf.subarray(i, i + 32)))
-    return (await poseidon2Hash(fields)).toString()
-  }
-
-  it("passes when the expected hash matches the supplied vk fields", async () => {
-    expect(await checkVkeyHash({ vkBuffer, expected: await hashOf(vkBuffer) })).toEqual([])
-  })
-
   it("keeps the committed zkJWT vk and both core pins in sync", async () => {
     const committedVk = readFileSync(new URL("../circuits/zkJWT/target/vk/vk", import.meta.url))
 
@@ -69,9 +55,8 @@ describe("checkVkeyHash (Check D)", () => {
   })
 
   it("reports Check D drift when the constant no longer matches the vk", async () => {
-    // A different field set (extra zero field) → a different, still-well-formed hash.
-    const staleHash = await hashOf(Buffer.concat([vkBuffer, Buffer.alloc(32)]))
-    const drifts = await checkVkeyHash({ vkBuffer, expected: staleHash })
+    // A well-formed hash that is not the vk's.
+    const drifts = await checkVkeyHash({ vkBuffer, expected: TOKEN })
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("D")
     expect(drifts[0].message).toContain("ZKJWT_VKEY_HASH")

@@ -21,7 +21,6 @@ const h = vi.hoisted(() => ({
   recoverFromCache: vi.fn(),
   commitSecret: vi.fn(async (): Promise<number | false> => 1),
   recordRecoveryMetadata: vi.fn(),
-  rootCredentialId: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
   previousName: vi.fn(),
@@ -47,7 +46,6 @@ const fakeAuth = () => ({
   markRecordsStale: h.markRecordsStale,
   providerFor: h.providerFor,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
-  rootCredentialId: h.rootCredentialId,
   answeredLocally: () => false,
   // A held key answered no route, so a record mismatch is never the certain wrong key.
   mismatchVerdict: () => "not-reproduced",
@@ -303,10 +301,9 @@ describe("enterWithPasskey from the session's key", () => {
     expect(h.recoverFromCache).not.toHaveBeenCalled()
   })
 
-  it("a laptop enter on a browser with a record still stays discoverable", async () => {
+  it("a laptop plain enter is discoverable", async () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })
     h.recoverFromCache.mockResolvedValue(undefined)
-    h.rootCredentialId.mockResolvedValue("root-a")
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, page, undefined, {
@@ -315,12 +312,8 @@ describe("enterWithPasskey from the session's key", () => {
       gate,
       tiers: [],
     })
-    // The record is never pinned from the screen: the browser's own chooser lists whatever holds
-    // the passkey, and the anchors decide.
+    // The browser's own chooser lists whatever holds the passkey, and the anchors decide.
     expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
-    expect(h.beginRecovery).not.toHaveBeenCalledWith(
-      expect.objectContaining({ credentialId: "root-a" }),
-    )
   })
 
   it("a phone plain enter keeps the pin when the cache is empty", async () => {

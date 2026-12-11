@@ -1,6 +1,6 @@
 ---
 name: start-review
-description: Start a fresh local review of current changes — archive the previous review's threads, then run the full battery (self-review against your own learnings, teammate-pattern review via review-as-team, a wallet-guidelines check, and independent general reviews by Claude and Codex), posting every finding as a To do thread in the Local Review extension for you to decide on and /address-review to act on. Use before opening a PR, when the user says "/start-review", or when the user asks for a full/complete local review before shipping.
+description: Start a fresh local review of current changes, or of every worktree of a change split into several PRs — archive the previous review's threads, then run the full battery (self-review against your own learnings, teammate-pattern review via review-as-team, a wallet-guidelines check, and independent general reviews by Claude and Codex), posting every finding as a To do thread in the Local Review extension for you to decide on and /address-review to act on. Use before opening a PR, when the user says "/start-review", or when the user asks for a full/complete local review before shipping.
 argument-hint: "[PR-number | branch-name | uncommitted] [claude-model] [codex-model] [effort]"
 ---
 
@@ -16,7 +16,7 @@ what happens to each, and `/address-review` carries it out:
    SessionStart digest). Skipped when that file is missing or empty.
 2. **team** — teammate review patterns (the `review-as-team` skill), from
    `<repo_root>/.claude/review/team-rules.md`. Skipped when that file holds no
-   rules (`grep -c '^- \*\*'` prints `0`).
+   rules outside code blocks (`awk '/^```/{f=!f; next} !f && /^- \*\*/' <file> | wc -l` prints `0`).
 3. **guidelines** — the diff checked against
    `<repo_root>/internal-docs/conventions/wallet-architecture.md`, and on a refactor
    branch also `<repo_root>/internal-docs/proposals/web-wallet-refactor-preamble.md`.
@@ -32,12 +32,26 @@ what happens to each, and `/address-review` carries it out:
    as Codex.
 6. **codex** — independent external review (the `review-as-codex` skill).
 
+A change that spans several PRs, each in its own worktree, gets one **stack
+review** over all of them (below).
+
 `<repo_root>` is `git rev-parse --show-toplevel`. Do NOT read the learnings
 files, the team rules, the guideline docs or diff content into main context;
 the reviewer agents read them themselves. Never edit the two guideline docs.
 
 ## 1. Decide everything once
 
+- Find the sub-issue: the `zkm-<n>` in the branch name, or the `ZKM-<n>` in the
+  PR title. Read it with the Linear tools, and write its identifier, title and
+  description to a fresh file (`mktemp -t review-issue.XXXXXX`). That path is
+  `<issue>` below. Without a sub-issue, `<issue>` is `none`.
+- Find the stack: when the sub-issue has a parent umbrella, list the
+  umbrella's open sub-issues (not Done or Canceled) and run
+  `node "<repo_root>/.claude/scripts/review-stack.mjs" find --umbrella <ID> --title "<umbrella title>" --issues <open sub-issue IDs, comma-separated>`.
+  It writes the stack file and prints its path and its worktrees: each local
+  worktree whose branch names one of the sub-issues, bottom PR first, with the
+  base its PR diffs against. With more than one worktree, the review is a
+  stack review unless the user picks this worktree only.
 - Scope: the argument wins; otherwise detect as review-as-team step 2 does
   (uncommitted / all unpushed / PR / full branch).
 - Models and effort, never asked: the learnings, team, guidelines and claude
@@ -55,23 +69,52 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
     `filePath:line — note`. Archiving keeps them in the archive but out of the
     new review; a "no" stops here, so the user can finish them first with
     `/address-review`.
-  - Scope (only if several scopes have content).
+  - Stack (only if `find` printed more than one worktree): list each as
+    `<issue> <branch> (base <base>)`. The options are all of them
+    (recommended) and this worktree only. On this worktree only, run `find`
+    again with `--issues <this sub-issue>`. The stack file then names only
+    this worktree, so the panel and `/address-review` stay in it.
+  - Scope (only if several scopes have content, and not in a stack review).
   - Refactor (only if the guidelines pass runs and the branch name, commit
     subjects and PR title leave it unclear): is this branch part of the web
     wallet refactor?
 - Archive the previous review. This moves every thread to the review's
   `archive/` directory and clears its Reviewed marks:
   `python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" archive`
-- Find the sub-issue: the `zkm-<n>` in the branch name, or the `ZKM-<n>` in the
-  PR title. Read it with the Linear tools, and write its identifier, title and
-  description to a fresh file (`mktemp -t review-issue.XXXXXX`). That path is
-  `<issue>` below. Without a sub-issue, `<issue>` is `none`.
 - Write the diff once, to a fresh file created as in review-as-team step 3, using
   its commands for the chosen scope. That path is `<diff>` below. Decide which
   passes run from the rules in the list above.
 
 The sub-skills invoked below must not re-ask any of these or rewrite the diff —
 enter them at the step noted.
+
+### Stack review
+
+A stack review runs each pass once over every PR in the stack file, and posts
+each finding in the worktree of the PR that changes its line. Every step works
+as written, with these changes:
+
+- Run each `local-review-post.py` command (`ensure-review`, `pending`,
+  `archive`, `post`, `add-passes`, `stats`) once per worktree `<wt>` in the
+  stack file: `(cd <wt> && python3 "<repo_root>/.claude/scripts/local-review-post.py" <command>)`.
+  Show each pending thread with its worktree.
+- Each PR's diff is its branch against its base, uncommitted changes included.
+  Write all of them to `<diff>` with
+  `node "<repo_root>/.claude/scripts/review-stack.mjs" diff <stack file> <diff>`.
+  Each PR's section starts with a `### PR` header that names its sub-issue,
+  branch, worktree and base.
+- `<issue>` holds every sub-issue in the stack, and the scope agent checks
+  each PR's section against that PR's own sub-issue.
+- In each reviewer prompt, replace the paragraph that names `<repo_root>` as
+  the checkout with: "Each `### PR` section of the diff names the worktree its
+  files are checked out in. Paths in that section are relative to it." Codex's
+  scope paragraph is: "Review the stack of PRs in <diff>. Each `### PR`
+  section holds one PR's changes against its base."
+- Merge findings only within one worktree. Post each worktree's findings from
+  that worktree. A finding whose `worktree` is null goes to this worktree.
+- The summary sums each pass's counts over the worktrees, and adds one line
+  per worktree with its thread count. Write the review record in each
+  worktree.
 
 ## 2. Build the general review prompt
 
@@ -241,7 +284,9 @@ Record the reviewed commit and branch. The hook on `gh pr create` refuses a PR w
 `echo "$(git rev-parse HEAD) $(git branch --show-current)" > "$(git rev-parse --git-path local-review-head)"`.
 
 Then remind: run **Local Review: Refresh**, go through To do (**Step through** in
-the Comments view), then `/address-review`. A pass returning zero findings is a
+the Comments view), then `/address-review`. If the panel shows another
+review, run **Local Review: Choose What to Review…** and pick the umbrella's
+**All PRs** row, or this worktree's row under it. A pass returning zero findings is a
 fine outcome — report it, don't force findings.
 
 ## Guidelines

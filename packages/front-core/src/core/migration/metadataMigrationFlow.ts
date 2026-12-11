@@ -156,12 +156,12 @@ export function parseMetadataMigrationRecord(raw: string): MetadataMigrationReco
 }
 
 /**
- * Whether a run can start over for changed deployments. It must have moved no funds, and sent no
- * setup unless the account already has recurring sponsorship: a sent bootstrap spends the one
- * sponsored allowance, so a new run could never send its own.
+ * Whether a run can start over for changed deployments. It must have sent no setup unless the
+ * account already has recurring sponsorship: a sent bootstrap spends the one sponsored allowance,
+ * so a new run could never send its own. Funds it sent do not stop it: the source keeps each sent
+ * batch and follows it to the end.
  */
 export function restartable(record: MetadataMigrationRecord): boolean {
-  if (record.fundsSent) return false
   return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
 }
 
@@ -266,11 +266,12 @@ export async function advanceMetadataMigration(
     if (binding !== record.binding) {
       // What it sent under the old deployments: only a person can reconcile it.
       if (!restartable(record))
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         throw new MigrationHaltedError(
           "account",
           "The account or deployments changed after this upgrade sent a transaction",
         )
-      // Nothing binding was sent, so the user's start prepares it again for what is current.
+      // No setup in flight binds it, so the user's start prepares it again for what is current.
       if (!start || observeOnly) {
         await save({
           phase: "needsApproval",
@@ -282,7 +283,10 @@ export async function advanceMetadataMigration(
         })
         return record
       }
-      record = newMetadataMigration(record.id, binding)
+      record = {
+        ...newMetadataMigration(record.id, binding),
+        ...(record.fundsSent ? { fundsSent: true } : {}),
+      }
       await persist(record)
     }
     if (start && !observeOnly && summary) await save({ summary })
@@ -290,6 +294,7 @@ export async function advanceMetadataMigration(
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
     const unpublished = !record.bootstrapTx && !record.subscriptionTx
     if (observeOnly && !record.plan) return record
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     if (promptless && (!record.plan || record.stale)) throw new ApprovalNeededError()
     if (!observeOnly && record.phase === "needsAttention" && unpublished && record.stale) {
       await save({ plan: undefined, draft: undefined, phase: "preparing", stale: undefined })
@@ -384,6 +389,7 @@ export async function advanceMetadataMigration(
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
           throw new MigrationHaltedError(
             "reverted",
             "The sponsorship transaction reverted. Its consumed attestation and subscription must be reconciled before retrying",
@@ -396,6 +402,7 @@ export async function advanceMetadataMigration(
       await subscribe()
     } else if (record.bootstrapTx && !resend) {
       if (observed.bootstrapStatus === "reverted") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         throw new MigrationHaltedError(
           "reverted",
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
@@ -413,8 +420,10 @@ export async function advanceMetadataMigration(
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       if (promptless) throw new ApprovalNeededError()
       if (resend && record.stale) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         if (!start) throw new ApprovalNeededError()
         // The stale plan and its dropped hash stay until a replacement is saved: a late landing is
         // still observed through them, and a replacement its spent allowance refuses changes nothing.

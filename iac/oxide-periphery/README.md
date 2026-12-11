@@ -67,3 +67,11 @@ Apply the tier's account root first. Its `oxide_periphery_deploy_role_arns` outp
 - a deployment branch rule: `next` for `oxide-periphery-devnext`, and `main` for the others;
 - the variable `AWS_DEPLOYMENT_ROLE_ARN`, set to the environment's role ARN;
 - the variable `AWS_REGION`, set to `eu-west-2`.
+
+### Production release tags
+
+Set up these protections before applying the production release role trust:
+
+1. Require the periphery reviewers on `release-production`. Allow only `main`, prevent self-review, and disable admin bypass.
+2. Protect `periphery-v*` tags with two rulesets. Allow only the release GitHub App to bypass creation restrictions. Block updates and deletions in a ruleset with no bypass actors.
+3. Create `periphery-production`. Select only the `periphery-v*` tag pattern and no branches or required reviewers. Copy the periphery role ARN and any `OXIDE_MAJOR_VERSION` override from `oxide-periphery-prod`. The existing environment still gates the observer.

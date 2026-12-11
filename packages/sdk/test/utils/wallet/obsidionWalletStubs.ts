@@ -13,9 +13,9 @@ export function stubNodeInfo(overrides?: Partial<{ l1ChainId: number; rollupVers
 }
 
 /** v5 `GasSettings.fallback` requires explicit `gasLimits`. */
-export function stubGasSettingsFallback(overrides?: { maxFeesPerGas?: GasFees; gasLimits?: Gas }) {
+export function stubGasSettingsFallback() {
   return GasSettings.fallback({
-    gasLimits: overrides?.gasLimits ?? Gas.from(STUB_TXS_LIMITS_GAS),
-    maxFeesPerGas: overrides?.maxFeesPerGas ?? GasFees.empty(),
+    gasLimits: Gas.from(STUB_TXS_LIMITS_GAS),
+    maxFeesPerGas: GasFees.empty(),
   })
 }

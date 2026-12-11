@@ -15,6 +15,7 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import type { ConnectStash } from "../../connectStash"
+import copy from "../../contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import {
   confirmConnect,
   previewConnect,
@@ -29,7 +30,7 @@ import {
   type ConnectReceiveState,
 } from "./connectReceiveTransition"
 import { messagingClient } from "./inbox"
-import { verifyTag } from "./registryResolution"
+import { readTagForCommit } from "./registryResolution"
 
 export interface ConnectReceiveDeps {
   /** Takes the tab's connect stash, which it gives once. */
@@ -55,7 +56,7 @@ export function connectReceiveFlowDeps(
     preview: (stash) =>
       previewConnect(stashToPayload(stash), {
         decodeInline,
-        verifyTag: (tag) => verifyTag(session.page, tag),
+        verifyTag: (tag) => readTagForCommit(session.page, tag),
         ownTag: own()?.handle,
         ownL2Address: own()?.address,
       }),
@@ -86,9 +87,12 @@ export function openConnectReceiveFlow(
   const state = memoryStore<ConnectReceiveState>({ sheet: { kind: "loading" }, adding: false })
   const s = () => state.get()
   const dispatch = (event: ConnectReceiveEvent) => state.set(connectReceiveTransition(s(), event))
-  const refused = (code: ErrorCode, context: string) => {
-    const error = new WalletError(code)
-    errors.report(error, context, { message: errors.message(error) })
+  const refused = (code: ErrorCode, context: string, detail?: string, retry?: () => void) => {
+    const error = new WalletError(code, detail)
+    errors.report(error, context, {
+      message: errors.message(error),
+      ...(retry && { retry: { label: copy.tryAgain, run: retry } }),
+    })
   }
   /** The latest start's: a replayed start keeps the first one's preview. */
   let shown: AbortSignal | undefined
@@ -98,7 +102,14 @@ export function openConnectReceiveFlow(
     try {
       const result = await deps.preview(stash)
       if (shown?.aborted) return
-      if (result.kind === "error") refused(result.code, "contacts:connect-preview")
+      if (result.kind === "error") {
+        // A failed Registry read can pass on a second try, which opens the same code afresh.
+        const again =
+          result.code === "connect.unchecked"
+            ? () => latest().navigate(`/connect${stash.hash}`)
+            : undefined
+        refused(result.code, "contacts:connect-preview", result.detail, again)
+      }
       dispatch({ type: "previewed", result })
     } catch (error) {
       if (shown?.aborted) return

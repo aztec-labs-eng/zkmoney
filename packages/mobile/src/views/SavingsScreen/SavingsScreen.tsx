@@ -3,16 +3,18 @@ import type {
   EngineSavings,
   EngineSavingsLine,
 } from "@obsidion/mobile-engine/protocol"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   ActivityRow,
   ActivityRowSkeleton,
   Button,
   Card,
+  CoinIcon,
   CrossFade,
   Disc,
   Divider,
+  EmptyState,
   GlyphShimmer,
   Icon,
   Menu,
@@ -32,10 +34,12 @@ import { fill } from "../../logic/fill/fill"
 import {
   earnedFigure,
   savingsFigure,
+  savingsMovable,
   savingsMoves,
   type SavingsMove,
 } from "../../logic/savings/savings"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
+import { copy as balanceCopy } from "../BalanceHead/BalanceHead.copy"
 import { copy } from "./SavingsScreen.copy"
 
 interface Props {
@@ -51,10 +55,18 @@ interface Props {
   /** The tab bar's tabs, as dots under the figure. */
   pager: BalancePager
   onOpen(item: SavingsMove): void
-  /** Opens Activity. */
+  /** Opens a vault's details. */
+  onVault(id: string): void
+  /** Opens Activity on its Savings filter. */
   onViewAll(): void
-  /** Opens Add to Savings and Move to Wallet. Absent with no account open: the buttons hide. */
-  moves?: { onAdd(): void; onMoveOut(): void }
+  /** Opens Add to Savings and Move to Wallet, which stay off until a move can be priced. */
+  moves: SavingsMoves
+}
+
+/** Opens Add to Savings and Move to Wallet. */
+export interface SavingsMoves {
+  onAdd(): void
+  onMoveOut(): void
 }
 
 /** Savings' head: what Savings holds, with the money on its way in under it. */
@@ -76,8 +88,9 @@ export function savingsHead(savings: EngineSavings | undefined, hidden: boolean)
 
 /**
  * Savings' tab, after Paper's S1: what Savings holds, its combined rate and what it earned, each
- * vault with its rate, its figure and its terms, the newest moves between it and the wallet, and
- * Add to Savings and Move to Wallet, with a payment's notice under them.
+ * vault with its coin, its rate, its figure and its terms, which opens its details, the newest
+ * moves between it and the wallet, and Add to Savings and Move to Wallet, with a payment's notice
+ * under them.
  */
 export function SavingsScreen({
   savings,
@@ -87,6 +100,7 @@ export function SavingsScreen({
   notice,
   pager,
   onOpen,
+  onVault,
   onViewAll,
   moves,
 }: Props) {
@@ -96,24 +110,11 @@ export function SavingsScreen({
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
   const incomplete = !savings?.complete
+  const movable = savingsMovable(savings)
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
-        {moves && (
-          <View style={styles.actions}>
-            <View style={styles.action}>
-              <Button icon="arrow-down-left-bold" title={copy.add} onPress={moves.onAdd} />
-            </View>
-            <View style={styles.action}>
-              <Button
-                buttonStyle="secondary"
-                icon="arrow-up-right-bold"
-                title={copy.moveOut}
-                onPress={moves.onMoveOut}
-              />
-            </View>
-          </View>
-        )}
+        <MoveButtons moves={moves} disabled={!movable} />
       </BalanceHead>
       {notice}
       <Card style={styles.rates}>
@@ -144,7 +145,7 @@ export function SavingsScreen({
           {copy.vaults}
         </Text>
         <CrossFade
-          ready={!!savings?.lines.length}
+          ready={!!savings?.lines.length || !incomplete}
           placeholder={
             <Card>
               <ActivityRowSkeleton rows={2} />
@@ -152,12 +153,21 @@ export function SavingsScreen({
           }
         >
           <Card>
-            {savings?.lines.map((line, index) => (
-              <View key={line.id}>
-                {index > 0 && <Divider />}
-                <VaultLine line={line} hidden={hidden} incomplete={incomplete} />
-              </View>
-            ))}
+            {savings?.lines.length ? (
+              savings.lines.map((line, index) => (
+                <View key={line.id}>
+                  {index > 0 && <Divider />}
+                  <VaultLine
+                    line={line}
+                    hidden={hidden}
+                    incomplete={incomplete}
+                    onOpen={() => onVault(line.id)}
+                  />
+                </View>
+              ))
+            ) : (
+              <EmptyState icon="bank" title={copy.empty.title} body={copy.empty.body} />
+            )}
           </Card>
         </CrossFade>
       </View>
@@ -193,87 +203,198 @@ export function SavingsScreen({
 }
 
 /**
- * A vault Savings lists: its mark, its name over its yearly rate, its figure and its terms. Terms
- * opens its one document, or a menu of them when the provider has several, such as Sky's Terms of
- * Use and User Risks. The figure shimmers while Savings is incomplete, as its head does.
+ * Add to Savings and Move to Wallet side by side, as Paper's S1 and P1 draw them. Without `add`,
+ * Move to Wallet stands alone; `outDisabled` turns it off, and `disabled` turns them all off.
  */
-function VaultLine({
-  line,
-  hidden,
-  incomplete,
+export function MoveButtons({
+  moves,
+  add = true,
+  outDisabled,
+  disabled,
 }: {
-  line: EngineSavingsLine
-  hidden: boolean
-  incomplete: boolean
+  moves: SavingsMoves
+  add?: boolean
+  outDisabled?: boolean
+  disabled?: boolean
 }) {
-  const { color } = usePalette()
-  const name = line.name ?? copy.unnamed
-  const rate = line.rateText && fill(copy.yearly, { rate: line.rateText })
-  const figure = line.balance && dollars(line.balance.atomic, line.balance.decimals)
-  const [terms, ...more] = line.terms
   return (
-    <View style={styles.line}>
-      <Disc icon="bank" size={DISC} shape="tile" tone="control" />
-      <View
-        style={styles.text}
-        accessible
-        accessibilityLabel={[name, rate].filter(Boolean).join(", ")}
-      >
-        <Text variant="label">{name}</Text>
-        {rate && (
-          <Text variant="captionMed" tone="good">
-            {rate}
-          </Text>
-        )}
-      </View>
-      <View style={styles.end}>
-        {figure ? (
-          <GlyphShimmer active={incomplete}>
-            <Text variant="label" accessibilityState={{ busy: incomplete }}>
-              {hidden ? copy.hidden : figure}
-            </Text>
-          </GlyphShimmer>
-        ) : (
-          <Shimmer style={skeleton.amount}>
-            <SkeletonBlock {...skeleton.amount} />
-          </Shimmer>
-        )}
-        {terms && more.length > 0 ? (
-          <Menu
-            label={fill(copy.termsOf, { name })}
-            actions={line.terms.map(({ label, url }) => ({
-              icon: "doc.text",
-              label,
-              onPress: () => void Linking.openURL(url),
-            }))}
-          >
-            <TermsFace />
-          </Menu>
-        ) : (
-          terms && (
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel={fill(copy.termsOf, { name })}
-              hitSlop={space[8]}
-              onPress={() => void Linking.openURL(terms.url)}
-              style={({ pressed }) => pressed && styles.pressed}
-            >
-              <TermsFace />
-            </Pressable>
-          )
-        )}
+    <View style={styles.actions}>
+      {add && (
+        <View style={styles.action}>
+          <Button
+            icon="arrow-down-left-bold"
+            title={copy.add}
+            isDisabled={disabled}
+            onPress={moves.onAdd}
+          />
+        </View>
+      )}
+      <View style={styles.action}>
+        <Button
+          buttonStyle="secondary"
+          icon="arrow-up-right-bold"
+          title={copy.moveOut}
+          isDisabled={disabled || outDisabled}
+          onPress={moves.onMoveOut}
+        />
       </View>
     </View>
   )
 }
 
-/** A vault's Terms, in the action color with the mark of a page that opens outside the app. */
-function TermsFace() {
+/**
+ * A vault's mark: the coin it holds, as design-core draws it, or a bank until its asset is read. It
+ * takes no press, and VoiceOver and TalkBack skip it, since the vault's name always comes with it.
+ */
+export function VaultMark({ line, size = DISC }: { line: EngineSavingsLine; size?: number }) {
+  return (
+    <View style={{ width: size, height: size }} pointerEvents="none" {...UNSPOKEN}>
+      {line.symbol ? (
+        <CoinIcon symbol={line.symbol} size={size} />
+      ) : (
+        <Disc icon="bank" size={size} shape="tile" tone="control" />
+      )}
+    </View>
+  )
+}
+
+/**
+ * A vault's words: its name, its yearly rate, its figure as shown, dots while hidden, and what
+ * VoiceOver and TalkBack say for them, with `tag` after the name.
+ */
+export function vaultWords(line: EngineSavingsLine, hidden: boolean, tag?: string | false) {
+  const name = line.name ?? copy.unnamed
+  const rate = line.rateText && fill(copy.yearly, { rate: line.rateText })
+  const figure = line.balance && dollars(line.balance.atomic, line.balance.decimals)
+  const spoken = [name, tag, rate, figure && (hidden ? balanceCopy.hiddenSpoken : figure)]
+  return {
+    name,
+    rate,
+    figure: figure && (hidden ? copy.hidden : figure),
+    spoken: spoken.filter(Boolean).join(", "),
+  }
+}
+
+/**
+ * A vault's figure, or a shimmer until it is read. While `incomplete`, the figure may still change
+ * until this session reads every vault, so it shimmers as the Savings head does.
+ */
+export function VaultFigure({
+  figure,
+  incomplete = false,
+}: {
+  figure: string | undefined
+  incomplete?: boolean
+}) {
+  return figure ? (
+    <GlyphShimmer active={incomplete}>
+      <Text variant="label">{figure}</Text>
+    </GlyphShimmer>
+  ) : (
+    <Shimmer style={skeleton.amount}>
+      <SkeletonBlock {...skeleton.amount} />
+    </Shimmer>
+  )
+}
+
+/**
+ * A vault Savings lists: its coin, its name over its yearly rate, its figure and its terms. A press
+ * opens its details. Terms opens its one document, or a menu of them when the provider has several,
+ * such as Sky's Terms of Use and User Risks. The press lies under the row, so Terms keeps its own
+ * press and VoiceOver and TalkBack reach it apart from the row.
+ */
+function VaultLine({
+  line,
+  hidden,
+  incomplete,
+  onOpen,
+}: {
+  line: EngineSavingsLine
+  hidden: boolean
+  incomplete: boolean
+  onOpen(): void
+}) {
+  const [pressed, setPressed] = useState(false)
+  const { name, rate, figure, spoken } = vaultWords(line, hidden)
+  const [terms, ...more] = line.terms
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        accessibilityState={{ busy: !!figure && incomplete }}
+        onPress={onOpen}
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[styles.line, pressed && styles.pressed]} pointerEvents="box-none">
+        <VaultMark line={line} />
+        <View style={styles.text} pointerEvents="none" {...UNSPOKEN}>
+          <Text variant="label">{name}</Text>
+          {rate && (
+            <Text variant="captionMed" tone="good">
+              {rate}
+            </Text>
+          )}
+        </View>
+        <View style={styles.end} pointerEvents="box-none">
+          <View pointerEvents="none" {...UNSPOKEN}>
+            <VaultFigure figure={figure} incomplete={incomplete} />
+          </View>
+          {terms && more.length > 0 ? (
+            <Menu
+              label={fill(copy.termsOf, { name })}
+              actions={line.terms.map(({ label, url }) => ({
+                icon: "doc.text",
+                label,
+                onPress: () => void Linking.openURL(url),
+              }))}
+            >
+              <TermsFace />
+            </Menu>
+          ) : (
+            terms && (
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={fill(copy.termsOf, { name })}
+                // Short of the figure above it, which opens the details.
+                hitSlop={{ top: space[2], bottom: space[8], left: space[8], right: space[8] }}
+                onPress={() => void Linking.openURL(terms.url)}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <TermsFace />
+              </Pressable>
+            )
+          )}
+        </View>
+      </View>
+    </View>
+  )
+}
+
+/** Hides what the row's press or the vault's name already says from VoiceOver and TalkBack. */
+const UNSPOKEN = {
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const
+
+/**
+ * A vault's Terms, or one of them, in the action color with the mark of a page that opens outside
+ * the app.
+ */
+export function TermsFace({
+  label = copy.terms,
+  variant = "captionMed",
+}: {
+  label?: string
+  variant?: "captionMed" | "bodyMed"
+}) {
   const { color } = usePalette()
   return (
     <View style={styles.terms}>
-      <Text variant="captionMed" style={{ color: color.action }}>
-        {copy.terms}
+      <Text variant={variant} style={{ color: color.action }}>
+        {label}
       </Text>
       <Icon name="share-box" size={TERMS_ICON} color={color.action} />
     </View>

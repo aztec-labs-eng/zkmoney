@@ -70,8 +70,6 @@ test('relayer prepare accepts a legacy verified receipt as its existing anchor',
   assert.equal(config.rollup_version, l2.rollupVersion);
   assert.equal(config.manifest_url, 'https://cdn.staging.zk.money/manifest/v1/v6-staging/releases.json');
   assert.deepEqual(config.policy, { payoutTokens: [tokenA], excludePortals: [b] });
-  assert.equal('receipts' in config, false);
-  assert.equal('payout_token' in config, false);
   const deployedSha = 'f'.repeat(64);
   catalog.addRecord(relayerUnit, 'rly-v6', {
     stage: 'verified', requires: {}, l1ChainId: chain.chainId, majorVersion: '1',

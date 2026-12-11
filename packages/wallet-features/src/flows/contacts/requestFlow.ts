@@ -78,6 +78,7 @@ export async function announceOutgoingRequest(
           networkId: deps.networkId,
           note: request.note,
           expiresAt: request.expiresAt,
+          ...(request.split && { splitShare: true }),
         })
         return status.status === "sent"
       })(),

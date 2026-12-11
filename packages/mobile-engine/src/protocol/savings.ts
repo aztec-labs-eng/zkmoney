@@ -25,10 +25,22 @@ export interface EngineSavingsLine {
   rateText?: string
   /** What its shares are worth; absent until read. */
   balance?: EngineDollars
+  /** Its asset's symbol, such as "USDS", which names its coin; absent until read. */
+  symbol?: string
   /** Money can move into it: the profile lists it and words its terms. */
   open: boolean
+  /** The profile marks it new, as the web's "New" tag does. */
+  isNew?: true
+  /** The account holds shares of it, so money can move out of it. */
+  held?: true
   /** The provider's terms a move into it accepts. Empty when the profile words none. */
   terms: TermsLink[]
+  /** Where its yield comes from, in the profile's words. */
+  yieldFrom?: string
+  /** When money can move back to the wallet, in the profile's words, such as "Any time". */
+  moveBack?: string
+  /** How risky it is, in the profile's words. */
+  risk?: string
 }
 
 /** The account's Savings, as the web wallet's Savings view reads it. */
@@ -38,11 +50,15 @@ export interface EngineSavings {
    * from an earlier session, and the profile lists a vault or the account holds one.
    */
   shown: boolean
-  /** This session read every line's shares, not only an earlier one, and a price read answered. */
+  /**
+   * This session read every line's shares, not only an earlier one, and a price read answered. Also
+   * when the wallet lists no vault and this session read that the account holds none.
+   */
   complete: boolean
   /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never
-   * drops while a move lands. Absent until every line's shares are stored or read, and priced.
+   * drops while a move lands. Absent until every line's shares are stored or read, and priced. $0
+   * once this session reads that the account holds none of the vaults, with none listed.
    */
   balance?: EngineDollars
   /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
@@ -57,6 +73,11 @@ export interface EngineSavings {
   offered?: string
   /** `offered` as the web shows it, to the nearest tenth. */
   offeredText?: string
+  /**
+   * How long a move confirmed now takes, either way, as the web words it after a vault's Move back:
+   * "about 40 min". Absent until the rollup's timing is read.
+   */
+  moveEta?: string
   /**
    * In the profile's order, then each vault the profile no longer lists that the account holds.
    * Empty until every line's shares are stored or read and the first price read answered.
