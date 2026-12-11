@@ -36,7 +36,7 @@ const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
 
 /**
  * Rewrites the session's unfinalized records from their receipts every 30 s while the page is shown.
- * A woken pass then wakes the withdrawal tracker without waiting for it and, once the first balance is in,
+ * A woken pass then wakes the withdrawal tracker without waiting for it and, once the boot settled,
  * syncs the PXE.
  */
 export function reorg({
@@ -61,8 +61,8 @@ export function reorg({
       await pass({ node: receipts(wallet.node), networkId: wallet.networkId })
       if (!woken || signal.aborted) return
       void wake(tracker)
-      // Before it, the first balance read advances the PXE itself.
-      if (reached("firstBalance")) await within(wallet.advance(), "PXE sync", { signal })
+      // Before it, the boot holds its anchor.
+      if (reached("settled")) await within(wallet.advance(), "PXE sync", { signal })
     },
   })
 }

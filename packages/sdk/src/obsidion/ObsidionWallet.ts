@@ -749,16 +749,25 @@ export class ObsidionWallet extends BaseWallet {
   //   - `atAnchor(read, { fresh: true })` advances first, for a read that needs the chain head.
   //   - a send is a fresh lease from its entry until submit, so its simulation, attestation and
   //     proof share one anchor.
-  //   - every other read runs at the current anchor and never syncs.
+  //   - every other read runs at the current anchor and never syncs. The session's first read
+  //     waits for its first advance: a reloaded PXE holds the anchor the last session left.
   // ────────────────────────────────────────────────────────────────────────
 
   private readonly gate = new AnchorGate()
-  /** Settles once the PXE has an anchor. */
+  /** The session's first advance, which every read waits for. A failed one is tried again. */
   private firstAnchor?: Promise<void>
 
   /** Syncs the PXE to the chain head once no lease is open. Calls before it starts share it. */
   advance(): Promise<void> {
-    return this.gate.advance(() => this.pxe.sync())
+    const synced = this.gate.advance(() => this.pxe.sync())
+    if (!this.firstAnchor) {
+      this.firstAnchor = synced
+      // Its caller gets the error. The next read advances again.
+      synced.then(undefined, () => {
+        if (this.firstAnchor === synced) this.firstAnchor = undefined
+      })
+    }
+    return synced
   }
 
   /**
@@ -785,17 +794,9 @@ export class ObsidionWallet extends BaseWallet {
     return this.gate.exclusive(() => this.pxe.debug.getNotes(filter))
   }
 
-  /** Settles once the PXE has an anchor: a fresh PXE advances to its first. */
+  /** Settles once the session's first advance lands, and starts it if nothing did. */
   private anchored(): Promise<void> {
-    this.firstAnchor ??= this.pxe.getSyncedBlockHeader().then(
-      () => undefined,
-      () =>
-        this.advance().catch((err: unknown) => {
-          this.firstAnchor = undefined
-          throw err
-        }),
-    )
-    return this.firstAnchor
+    return this.firstAnchor ?? this.advance()
   }
 
   override async executeUtility(

@@ -482,18 +482,20 @@ export function sipaDepositTransition(
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
-      // The record reads as its latest sweep: a newer one still pending keeps it pending.
-      const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
-      const next: SipaDeposit = newer
+      // The record reads as its latest sweep: a newer one still pending keeps it pending, and one
+      // already claimed keeps its fields.
+      const newerPending = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
+      const newerClaimed = record.claimedInboxIndexes?.some((i) => BigInt(i) > BigInt(index))
+      const next: SipaDeposit = newerPending
         ? ledgered
         : {
             ...ledgered,
-            ...sipaSweepFields(event.sweep),
-            ...(event.endTime === undefined ? {} : { endTime: event.endTime }),
+            ...(newerClaimed ? {} : sipaSweepFields(event.sweep)),
+            ...(event.endTime === undefined || newerClaimed ? {} : { endTime: event.endTime }),
             phase: "claimed",
           }
       next.pendingSweeps = unclaimed(next, record.pendingSweeps)
-      return newer ? next : stampTerminal(next, now)
+      return newerPending ? next : stampTerminal(next, now)
     }
     case "shown": {
       const job = record.broadcast && markShown(record.broadcast, event.at)

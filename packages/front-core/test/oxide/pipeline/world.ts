@@ -241,6 +241,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       claimSipaDeposits({
         now: () => Date.now(),
         store,
+        wallet: l2.wallet,
         node: l2.node as never,
         recipient: RECIPIENT,
         tuple: TUPLE,

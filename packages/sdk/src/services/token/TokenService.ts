@@ -318,21 +318,29 @@ export class TokenService extends ServiceContractBase {
     recipient: AztecAddress
     sharedSecretSalt: Fr
   }): Promise<void> {
-    const tokenContract = await this.requireBridgeContract()
+    // Resolved before the lease: storing the token's immutables never holds the anchor.
+    await this.requireBridgeContract()
     // The message settles in a recent block, so the read runs at the chain head.
-    await this.wallet.atAnchor(
-      () =>
-        tokenContract
-          .withWallet(this.wallet)
-          .methods.store_deposit(
-            new Fr(params.inboxIndex),
-            params.amount,
-            params.recipient,
-            params.sharedSecretSalt,
-          )
-          .simulate({ from: params.recipient }),
-      { fresh: true },
-    )
+    await this.wallet.atAnchor(() => this.storeSweptDeposit(params), { fresh: true })
+  }
+
+  /**
+   * `claimSweptDeposit` at the current anchor, for a caller that holds a lease at the chain head
+   * over several claims.
+   */
+  public async storeSweptDeposit(
+    params: Parameters<TokenService["claimSweptDeposit"]>[0],
+  ): Promise<void> {
+    const tokenContract = await this.requireBridgeContract()
+    await tokenContract
+      .withWallet(this.wallet)
+      .methods.store_deposit(
+        new Fr(params.inboxIndex),
+        params.amount,
+        params.recipient,
+        params.sharedSecretSalt,
+      )
+      .simulate({ from: params.recipient })
   }
 
   /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
