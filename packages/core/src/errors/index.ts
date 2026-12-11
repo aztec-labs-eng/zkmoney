@@ -114,12 +114,15 @@ export type ErrorCode =
   /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
-   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
-   * tag the registry doesn't know is not a mismatch.
+   * The connect's tag is registered, but the registry doesn't back its claimed addresses: they don't
+   * match, or the record is on another rollup, where nothing on this one confirms them. A tag the
+   * registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
   /** A connect landing's preview failed to read its code. */
   | "connect.unreadable"
+  /** The registry read of a connect's tag failed, so nothing was added and nothing was sent. */
+  | "connect.unchecked"
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
   | "request.undeclined"
@@ -282,6 +285,8 @@ export type ErrorCode =
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
+  /** The wallet database does not outlive the page, so a hold saved before an approval would not. */
+  | "deposit.holdNotDurable"
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
@@ -342,7 +347,10 @@ export type ErrorCode =
   | "withdraw.enclaveUnreachable"
   /** L1 did not answer whether a withdrawal was released. */
   | "withdraw.releaseUnread"
-  /** A finalization this wallet sent reverted, and no release shows; `data.hash` names it. */
+  /**
+   * A finalization this wallet sent reverted, or its gas estimate did, and no release shows;
+   * `detail` names the sent one's hash or the estimate's revert reason.
+   */
   | "withdraw.finalizeReverted"
   /** No portal on this network releases the withdrawal; `detail` names the record. */
   | "withdraw.finalizeUnavailable"

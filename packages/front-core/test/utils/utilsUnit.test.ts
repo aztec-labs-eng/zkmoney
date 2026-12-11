@@ -83,12 +83,14 @@ describe("utilsUnitTests", () => {
     })
 
     it("rejects L1 contacts without wallet metadata", () => {
-      expect(() =>
-        addContactSchema.parse({
-          name: "Rainbow",
-          address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
-          addressKind: "ethereum-l1",
-        }),
+      expect(
+        () =>
+          addContactSchema.parse({
+            name: "Rainbow",
+            address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+            addressKind: "ethereum-l1",
+          }),
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       ).toThrow(/L1 wallet metadata is required/)
     })
   })

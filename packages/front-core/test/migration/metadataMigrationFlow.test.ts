@@ -98,12 +98,17 @@ describe("shared metadata migration", () => {
     observed.recurringSponsorship = true
     await drive()
     expect(stored().fundsSent).toBeUndefined()
+    const lost = new Error("receipt lost")
+    let failure: unknown
     vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
       await gate!(async () => {
-        throw new Error("receipt lost")
-      }).catch(() => {})
+        throw lost
+      }).catch((error: unknown) => {
+        failure = error
+      })
     })
     await drive()
+    expect(failure).toBe(lost)
     expect(stored().fundsSent).toBe(true)
   })
 
@@ -513,7 +518,7 @@ describe("shared metadata migration", () => {
     await drive({
       start: true,
       beforeApproval: () => Promise.reject(new Error("Cancelled")),
-    }).catch(() => {})
+    })
     expect(sign).not.toHaveBeenCalled()
   })
 
@@ -870,24 +875,41 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).toHaveBeenCalledTimes(1)
   })
 
-  it("halts once it moved funds when the deployments changed", async () => {
-    const { drive, steps, observed, stored } = fixture()
+  // The source keeps each batch it sent, so funds on their way do not stop the run.
+  it("prepares a run again that moved funds when the deployments changed", async () => {
+    const { drive, steps, observed, persist, stored } = fixture()
     observed.metadataSettled = true
     observed.recurringSponsorship = true
-    vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
-      await gate!(async () => {})
-    })
-    await drive()
     steps.binding = vi.fn(async () => "redeployed")
+    // An earlier version halted such a run.
+    await persist({
+      ...newMetadataMigration("migration", "bound-deployments"),
+      phase: "needsAttention",
+      plan: "signed-plan",
+      allowance: "registered",
+      fundsSent: true,
+      halt: "account",
+      haltedIn: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "changed" },
+    })
+    expect(hardHalt(stored())).toBe(false)
+    await drive()
+    expect(stored()).toMatchObject({ phase: "needsApproval", binding: "bound-deployments" })
+    expect(steps.recoverRemaining).not.toHaveBeenCalled()
+    vi.mocked(steps.prepare).mockResolvedValueOnce("redeployed-plan")
     await drive({ start: true })
     expect(stored()).toMatchObject({
-      phase: "needsAttention",
-      halt: "account",
-      haltedIn: "recovering",
+      binding: "redeployed",
+      plan: "redeployed-plan",
+      phase: "recovering",
       fundsSent: true,
-      binding: "bound-deployments",
     })
-    expect(steps.prepare).toHaveBeenCalledTimes(1)
+    expect(stored().halt).toBeUndefined()
+    expect(steps.recoverRemaining).toHaveBeenCalledWith(
+      "redeployed-plan",
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it("keeps a registration run waiting until its record update reaches the destination", async () => {

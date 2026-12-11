@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
+import { createRequests } from "../../src/engine/messaging/requests"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../src/engine/store/store"
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
 import type { TokenTransaction } from "../../src/types/transactions"
 import type {
@@ -10,6 +14,7 @@ import type {
   RequestTagBindingResolver,
   StoredRequestView,
 } from "../../src/xmtp/requestReceiverTypes"
+import { storeWrites } from "./requestStoreWrites"
 
 class FakeStore implements RequestStoreWrites {
   added: IncomingRequestInput[] = []
@@ -17,6 +22,7 @@ class FakeStore implements RequestStoreWrites {
   claimed: string[] = []
   shown: string[] = []
   insertResult = true
+  overBudget = false
   applyResult = true
   throwOnAdd = false
   rows: Record<string, StoredRequestView> = {}
@@ -25,9 +31,12 @@ class FakeStore implements RequestStoreWrites {
     return this.rows[requestId] ?? null
   }
 
-  async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
+  async addIncomingRequest(
+    input: IncomingRequestInput,
+  ): Promise<{ inserted: boolean; overBudget?: true }> {
     if (this.throwOnAdd) throw new Error("storage down")
     this.added.push(input)
+    if (this.overBudget) return { inserted: false, overBudget: true }
     return { inserted: this.insertResult }
   }
 
@@ -94,6 +103,46 @@ describe("RequestReceiver", () => {
     store.insertResult = false
     const result = await new RequestReceiver(store).process({ content: requestContent })
     expect(result).toEqual({ status: "duplicate" })
+  })
+
+  it("ignores a request the store's budgets are too full to keep", async () => {
+    const store = new FakeStore()
+    store.overBudget = true
+    const result = await new RequestReceiver(store).process({ content: requestContent })
+    expect(result).toEqual({ status: "ignored", reason: "over-budget" })
+  })
+
+  it.each([" Alice ", "@alice.zk.money"])(
+    "binds a request from %j to alice and saves it under her tag",
+    async (claimed) => {
+      const requests = createRequests({
+        milestones: { reached: () => true },
+        db: openDatabase(memoryBackend()),
+        payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+      })
+      await requests.ready
+      const binding: RequestTagBindingResolver = {
+        resolveXmtpBinding: async (tag) => (tag === "alice" ? "0xalice" : null),
+      }
+      const receiver = new RequestReceiver(storeWrites(requests), undefined, binding)
+      const result = await receiver.process({
+        content: { ...requestContent, requesterTag: claimed },
+        senderXmtpAddresses: ["0xalice"],
+      })
+
+      expect(result).toEqual({ status: "accepted", kind: "request" })
+      const [saved] = await requests.all()
+      expect(saved.contactTag).toBe("alice")
+    },
+  )
+
+  it("ignores a request whose requester tag is no tag, and saves nothing", async () => {
+    const store = new FakeStore()
+    const result = await new RequestReceiver(store).process({
+      content: { ...requestContent, requesterTag: "bob smith" },
+    })
+    expect(result).toEqual({ status: "ignored", reason: "invalid-requester-tag" })
+    expect(store.added).toHaveLength(0)
   })
 
   it("applies a declined signal", async () => {

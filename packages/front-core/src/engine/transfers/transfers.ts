@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
 import type { OnNetwork } from "../../types/networkStamp"
 import { normalizeTag } from "../../utils/normalizeTag"
@@ -34,8 +35,11 @@ export const RECENT_ROWS = 10
  * - `request`: the payment request it carries.
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
  * - `pending`: every pending row, under `PENDING`.
+ * - `unfinalized`: a row with a hash and a network whose fate the chain can still change, under its
+ *   network and time, so the reorg pass reads it at any age. A row leaves once its tier is FINALIZED,
+ *   or DROPPED for a failed one the chain can no longer include.
  */
-export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending"
+export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending" | "unfinalized"
 
 export const PENDING = "1"
 
@@ -85,6 +89,8 @@ export interface Transfers {
   ): Promise<Recorded<T>>
   /** Sets the memo on the row with this hash when it has none. */
   backfillMemo(txHash: string, memo: string, w?: Write): Promise<boolean>
+  /** Applies {@link untagged} to every row that carries `tag`; resolves to how many changed. */
+  untag(tag: string, address: string, w?: Write): Promise<number>
   /** Reorg: every row of the hash back to pending under a new epoch, or failed for good. */
   demoteByTxHash(
     txHash: string,
@@ -172,6 +178,32 @@ const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = 
     return []
   },
   pending: (row) => (row.status === "pending" ? [PENDING] : []),
+  unfinalized: (row) =>
+    row.detailedStatus !== QueueStatus.CANCELLED &&
+    row.tier !== TxStatus.FINALIZED &&
+    row.tier !== TxStatus.DROPPED &&
+    row.txHash &&
+    row.networkId
+      ? values(`${row.networkId}:${timeKey(row.timestamp)}`)
+      : [],
+}
+
+/**
+ * The `unfinalized` rows on `networkId` from before `beforeMs`, oldest first, at most `limit`, and
+ * after the row `after` when given.
+ */
+export const unfinalizedBefore = (
+  networkId: string,
+  beforeMs: number,
+  limit: number,
+  after?: Transaction,
+): IndexRange => {
+  const net = lower(networkId)
+  return {
+    after: after ? `${net}:${timeKey(after.timestamp)}/${after.id}` : `${net}:`,
+    before: `${net}:${timeKey(beforeMs)}`,
+    limit,
+  }
 }
 
 /**
@@ -203,7 +235,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 5,
+    version: 6,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,
@@ -272,6 +304,25 @@ export function createTransfers(deps: TransfersDeps): Transfers {
           (current) => current && keepOwned(current, { ...current, memo } as Transaction),
           w,
         ))
+      }),
+    untag: (tag, address, w) =>
+      writing(w, async (w) => {
+        const peer = peerOf(tag)
+        if (!peer) return 0
+        let changed = 0
+        for (const row of await loadRecords(store.where("peer", peer))) {
+          if (!untagged(row, tag, address)) continue
+          const next = await store.apply(
+            row.id,
+            (current) => {
+              const plain = current && untagged(current, tag, address)
+              return plain && keepOwned(current, plain)
+            },
+            w,
+          )
+          if (next) changed++
+        }
+        return changed
       }),
     demoteByTxHash: (txHash, opts = {}) =>
       writing(undefined, async (w) => {
@@ -371,6 +422,25 @@ function withCounterpartyTag(held: Transaction, row: Transaction): Transaction |
     into.from?.toLowerCase() === from.senderL2Address.toLowerCase()
   ) {
     return { ...held, from: from.from } as Transaction
+  }
+  return undefined
+}
+
+/**
+ * `row` named by `address` where it names that address by `tag`: a receive's `from` becomes its
+ * sender, and a send loses its `toTag`. For a tag the Registry never vouched for at that address.
+ * Undefined when `row` makes no such claim.
+ */
+export function untagged(row: Transaction, tag: string, address: string): Transaction | undefined {
+  const tx = row as TokenTransaction
+  const peer = peerOf(tag)
+  const at = (raw: string | undefined) => !!raw && lower(raw) === lower(address)
+  if (tx.action === TokenActionEnum.RECEIVE && peerOf(tx.from) === peer && at(tx.senderL2Address))
+    return { ...row, from: tx.senderL2Address } as Transaction
+  if (tx.action === TokenActionEnum.SEND && peerOf(tx.toTag) === peer && at(tx.to)) {
+    const plain = { ...tx }
+    delete plain.toTag
+    return plain as Transaction
   }
   return undefined
 }
