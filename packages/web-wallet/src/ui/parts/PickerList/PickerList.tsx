@@ -71,6 +71,10 @@ export function PickerList({
         <label className={`${styles.search} zkm-field-focus`}>
           <Icon name="search" size={18} />
           <input
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             type="search"
             placeholder={searchLabel}
             aria-label={searchLabel}

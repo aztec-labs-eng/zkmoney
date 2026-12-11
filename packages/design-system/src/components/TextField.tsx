@@ -10,6 +10,12 @@ export interface TextFieldProps {
   /** HTML input type. Default "text". */
   type?: string
   inputMode?: "text" | "email" | "decimal" | "numeric" | "search" | "tel" | "url"
+  /** Off unless a field asks for the browser's fill, such as "name". Autocorrect is always off. */
+  autoComplete?: string
+  /** "none" unless set, such as "words" for a name or "sentences" for a note. */
+  autoCapitalize?: "none" | "sentences" | "words" | "characters"
+  /** Off unless set, as for a note. */
+  spellCheck?: boolean
   autoFocus?: boolean
   disabled?: boolean
   /** Message under the field; also paints the error ring. */
@@ -38,6 +44,9 @@ export function TextField({
   placeholder,
   type = "text",
   inputMode,
+  autoComplete = "off",
+  autoCapitalize = "none",
+  spellCheck = false,
   autoFocus = false,
   disabled = false,
   error,
@@ -78,6 +87,10 @@ export function TextField({
           placeholder={placeholder}
           type={type}
           inputMode={inputMode}
+          autoComplete={autoComplete}
+          autoCorrect="off"
+          autoCapitalize={autoCapitalize}
+          spellCheck={spellCheck}
           autoFocus={autoFocus}
           disabled={disabled}
           onBlur={onBlur}

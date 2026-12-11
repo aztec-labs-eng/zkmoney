@@ -260,6 +260,8 @@ export function NewLinkScreen() {
                 <TextField
                   label={copy.note}
                   placeholder={copy.notePlaceholder}
+                  autoCapitalize="sentences"
+                  spellCheck
                   value={note}
                   onChange={(v) => setNote(truncateUtf8(v, PAYLINK_MEMO_MAX_BYTES))}
                   onSubmit={() => canNext && setPhase("options")}

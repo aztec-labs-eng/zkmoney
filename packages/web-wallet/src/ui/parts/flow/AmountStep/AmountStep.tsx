@@ -79,6 +79,10 @@ export function AmountStep({
   const [pressedAt, setPressedAt] = useState<string>()
   const input = (field: AmountField, label: string, autoFocus = false) => (
     <input
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="none"
+      spellCheck={false}
       data-autofocus={autoFocus || undefined}
       inputMode="decimal"
       placeholder="0"

@@ -597,6 +597,10 @@ export function MoveFundsSheet({
             >
               <span>
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   aria-label={fmt(copy.amountFrom, { account: from })}
                   inputMode="decimal"
                   autoFocus

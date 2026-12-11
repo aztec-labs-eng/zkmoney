@@ -233,6 +233,10 @@ export function ReceiveScreen() {
           >
             <span className="ww-request-form__currency">$</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               ref={amountInput}
               className="zkm-field__input"
               aria-label={copy.amount}
@@ -265,6 +269,10 @@ export function ReceiveScreen() {
           <span className="zkm-field__label">{copy.noteOptional}</span>
           <label className="zkm-field__box">
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="sentences"
+              spellCheck={true}
               className="zkm-field__input"
               aria-label={copy.note}
               maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}

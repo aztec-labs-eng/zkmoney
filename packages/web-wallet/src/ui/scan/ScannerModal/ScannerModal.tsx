@@ -217,6 +217,7 @@ export function ScannerModal(props: ScannerModalProps) {
           <label htmlFor={fieldId}>{copy.pasteLabel}</label>
           <div className={styles.pasteRow}>
             <input
+              autoCorrect="off"
               id={fieldId}
               className="zkm-field-focus"
               type="text"

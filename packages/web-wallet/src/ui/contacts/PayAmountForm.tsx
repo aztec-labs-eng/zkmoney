@@ -93,6 +93,8 @@ export function PayAmountForm({
       <TextField
         label={copy.note}
         placeholder={copy.notePlaceholder}
+        autoCapitalize="sentences"
+        spellCheck
         value={note}
         onChange={(v) => onNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
         onSubmit={go}

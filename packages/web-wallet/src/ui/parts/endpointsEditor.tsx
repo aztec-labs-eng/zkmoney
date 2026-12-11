@@ -191,6 +191,7 @@ export function EndpointFields({
                 )}
               </div>
               <input
+                autoCorrect="off"
                 id={id}
                 type="url"
                 className="zkm-field-focus ww-endpoints__input"
@@ -222,6 +223,7 @@ export function EndpointFields({
                 </div>
                 {/* CSS-masked, not type="password", so password managers leave it alone. */}
                 <input
+                  autoCorrect="off"
                   id="endpoint-nodeApiKey"
                   type="text"
                   className="zkm-field-focus ww-endpoints__input ww-endpoints__input--secret"

@@ -9,11 +9,14 @@ export function PayeeName({
   value,
   placeholder,
   label,
+  own = false,
   onCommit,
 }: {
   value: string
   placeholder: string
   label: string
+  /** The user's own name, which the browser may fill. */
+  own?: boolean
   onCommit: (name: string) => void
 }) {
   const [draft, setDraft] = useState(value)
@@ -27,6 +30,10 @@ export function PayeeName({
       className={styles.name}
       aria-label={label}
       placeholder={placeholder}
+      autoComplete={own ? "name" : "off"}
+      autoCorrect="off"
+      autoCapitalize="words"
+      spellCheck={false}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => draft !== value && onCommit(draft)}

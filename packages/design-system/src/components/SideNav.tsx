@@ -264,7 +264,15 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         .join(" ")}
     >
       <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />
-      <input ref={ref} className="zkm-search-field__input" {...inputProps} />
+      <input
+        ref={ref}
+        className="zkm-search-field__input"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        {...inputProps}
+      />
       {suffix && <span className="zkm-search-field__suffix">{suffix}</span>}
       {trailing}
     </label>

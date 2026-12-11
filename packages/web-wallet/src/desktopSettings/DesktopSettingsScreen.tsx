@@ -286,6 +286,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       <div className="ww-endpoints__field">
         <label htmlFor="config-profile-url">{copy.url.label}</label>
         <input
+          autoCorrect="off"
           id="config-profile-url"
           type="url"
           className="zkm-field-focus ww-endpoints__input"

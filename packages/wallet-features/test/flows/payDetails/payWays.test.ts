@@ -143,3 +143,19 @@ it("edits a bank or an app method, and no other kind", () => {
     handle: "joe",
   })
 })
+
+it("opens a saved account's numbers for editing as its row prints them, and saves them back", () => {
+  const typed: PayWayDraft = { ...gb, fields: { sortCode: "01-02-03", account: "31926819" } }
+  const method = saved(withPayWay(undefined, typed)).methods[0]!
+  const draft = draftOf(method)
+  expect(draft).toEqual({ ...typed, fields: { sortCode: "01-02-03", account: "31926819" } })
+  expect(saved(withPayWay(undefined, draft!)).methods[0]).toEqual(method)
+  const iban: PayWayDraft = {
+    kind: "bank",
+    country: "DE",
+    format: "iban",
+    name: "Joe Andrews",
+    fields: { iban: "DE89 3704 0044 0532 0130 00" },
+  }
+  expect(draftOf(saved(withPayWay(undefined, iban)).methods[0]!)).toEqual(iban)
+})

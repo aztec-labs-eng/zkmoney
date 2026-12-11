@@ -171,6 +171,10 @@ export function SplitFormScreen() {
     <span className={`zkm-field__box ${styles.amount}`}>
       <span className={styles.currency}>$</span>
       <input
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
         className="zkm-field__input"
         aria-label={label}
         inputMode="decimal"
@@ -257,6 +261,10 @@ export function SplitFormScreen() {
       <div className={styles.add} data-full={full || undefined}>
         <StepButton icon="plus" size="sm" />
         <input
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className={styles.addInput}
           aria-label={copy.addPlaceholder}
           placeholder={copy.addPlaceholder}
@@ -336,6 +344,7 @@ export function SplitFormScreen() {
               value={s.myName}
               placeholder={copy.you}
               label={copy.yourName}
+              own
               onCommit={flow.setMyName}
             />,
             copy.yourShare,
@@ -423,6 +432,10 @@ export function SplitFormScreen() {
           <label className="zkm-field__box ww-request-form__amount">
             <span className="ww-request-form__currency">$</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               className="zkm-field__input"
               aria-label={copy.total}
               placeholder="0.00"
@@ -437,6 +450,10 @@ export function SplitFormScreen() {
           <span className="zkm-field__label">{copy.note}</span>
           <label className="zkm-field__box">
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="sentences"
+              spellCheck={true}
               className="zkm-field__input"
               aria-label={copy.note}
               maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}

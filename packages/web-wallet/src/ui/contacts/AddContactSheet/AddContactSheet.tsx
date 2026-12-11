@@ -282,6 +282,7 @@ function WalletStep({
         value={etherfi ? ETHERFI_CONTACT_NAME : name}
         onChange={setName}
         placeholder={copy.wallet.namePlaceholder}
+        autoCapitalize="words"
         disabled={etherfi}
         onSubmit={() => void save()}
       />

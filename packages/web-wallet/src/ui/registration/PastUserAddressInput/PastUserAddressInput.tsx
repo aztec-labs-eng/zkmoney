@@ -50,6 +50,8 @@ export function PastUserAddressInput(props: {
       <div className="ww-verify-field__input zkm-field-focus" data-error={bad || undefined}>
         {showRaw ? (
           <input
+            autoCorrect="off"
+            autoCapitalize="none"
             ref={inputRef}
             aria-label={copy.inputLabel}
             placeholder={copy.placeholder}

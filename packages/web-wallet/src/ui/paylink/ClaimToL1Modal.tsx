@@ -560,6 +560,9 @@ export function ClaimToL1Modal({
               <span>{claimCopy.claimManually}</span>
               <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
                   aria-label={claimCopy.claimManually}
                   placeholder={claimCopy.pasteAddress}
                   spellCheck={false}

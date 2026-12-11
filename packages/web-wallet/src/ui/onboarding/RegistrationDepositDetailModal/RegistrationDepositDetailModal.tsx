@@ -417,6 +417,10 @@ export function ManualSweepAction({
       )}
       {stage === "destination" && (
         <input
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className="ww-manual-sweep__destination zkm-field-focus"
           placeholder={copy.destination}
           value={destination}

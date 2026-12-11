@@ -3,6 +3,8 @@ import { Icon } from "@obsidion/web-ds"
 import {
   BANK_FORMATS,
   bankFormatsFor,
+  type BankFieldKey,
+  type BankFormatId,
   type PayMethodField,
   type PayMethodProblems,
 } from "@obsidion/front-core"
@@ -16,6 +18,24 @@ import { countryOptions } from "./countryOptions"
 import styles from "./PayWayForm.module.css"
 
 /** The fields of one way to pay: a bank account in its country's format, or an app's handle. */
+/** How a field asks the keyboard and the browser to help: by default, not at all. */
+interface Typing {
+  inputMode?: "numeric"
+  autoComplete?: "name"
+  autoCapitalize?: "words" | "characters"
+}
+
+/** The account holder is the user, whose name the browser may fill. */
+const OWN_NAME: Typing = { autoComplete: "name", autoCapitalize: "words" }
+
+/** Codes in capitals; numbers on the number pad, but a Czech or Slovak account, which takes a dash. */
+function bankTyping(key: BankFieldKey, format: BankFormatId): Typing {
+  if (key === "iban" || key === "bic" || key === "ifsc") return { autoCapitalize: "characters" }
+  if (key === "bankName") return { autoCapitalize: "words" }
+  if (key === "account" && format === "czLocal") return {}
+  return { inputMode: "numeric" }
+}
+
 export function PayWayForm({
   draft,
   problems,
@@ -49,6 +69,7 @@ export function PayWayForm({
     label: string,
     value: string,
     set: (value: string) => void,
+    typing: Typing = {},
   ) => (
     <div key={key} className={`zkm-field${problem(key) ? " zkm-field--error" : ""}`}>
       <span className="zkm-field__label">{label}</span>
@@ -57,6 +78,11 @@ export function PayWayForm({
           ref={shake === key ? focus : undefined}
           className="zkm-field__input"
           aria-label={label}
+          inputMode={typing.inputMode}
+          autoComplete={typing.autoComplete ?? "off"}
+          autoCorrect="off"
+          autoCapitalize={typing.autoCapitalize ?? "none"}
+          spellCheck={false}
           value={value}
           onChange={(e) => set(e.target.value)}
         />
@@ -126,11 +152,15 @@ export function PayWayForm({
             </option>
           )),
         )}
-      {field("name", copy.holder, draft.name, (name) => onChange({ ...draft, name }))}
+      {field("name", copy.holder, draft.name, (name) => onChange({ ...draft, name }), OWN_NAME)}
       {draft.country &&
         BANK_FORMATS[draft.format].fields.map(({ key }) =>
-          field(key, copy.fields[key], draft.fields[key] ?? "", (value) =>
-            onChange({ ...draft, fields: { ...draft.fields, [key]: value } }),
+          field(
+            key,
+            copy.fields[key],
+            draft.fields[key] ?? "",
+            (value) => onChange({ ...draft, fields: { ...draft.fields, [key]: value } }),
+            bankTyping(key, draft.format),
           ),
         )}
     </div>

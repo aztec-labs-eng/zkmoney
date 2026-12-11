@@ -75,6 +75,8 @@ export function RequestContactPicker({
         value={query}
         onChange={setQuery}
         placeholder={copy.search}
+        type="search"
+        inputMode="search"
         onClear={() => setQuery("")}
         clearLabel={searchCopy.clear}
       />

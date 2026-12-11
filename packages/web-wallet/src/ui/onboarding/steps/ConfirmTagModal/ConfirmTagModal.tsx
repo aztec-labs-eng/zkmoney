@@ -367,6 +367,10 @@ export function ConfirmTagModal({
           <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               aria-label={copy.yourTag}
               placeholder={copy.placeholder}
               value={typed}

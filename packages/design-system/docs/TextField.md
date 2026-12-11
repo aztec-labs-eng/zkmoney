@@ -8,6 +8,11 @@ as a pasted Ethereum address. `suffix` is fixed text after the value, such as ".
 tag. `onClear` shows a `ClearButton` while the field holds a value. `trailing` takes any other
 control, such as a paste chip.
 
+The browser's help is off by default: `autoComplete` is "off", `autoCapitalize` is "none" and
+`spellCheck` is false, so an address, a tag or a code stays as typed. A field that wants help sets it,
+such as `autoComplete="name"` for the user's own name or `autoCapitalize="sentences"` and
+`spellCheck` for a note. Autocorrect is always off.
+
 A click anywhere in the box focuses the input. The label above it does not: it only names the input.
 
 While it is typed in, the box draws a 1px ring in the indigo accent (#5762EA), the

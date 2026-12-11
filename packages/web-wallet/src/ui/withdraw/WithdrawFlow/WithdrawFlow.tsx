@@ -640,6 +640,9 @@ export function WithdrawFlow({
                 <AddressParts address={target} />
               ) : (
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
                   data-autofocus
                   aria-label={copy.address.field}
                   placeholder={copy.address.placeholder}
@@ -736,6 +739,10 @@ export function WithdrawFlow({
               <span>{copy.address.name}</span>
               <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="words"
+                  spellCheck={false}
                   aria-label={copy.address.name}
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
@@ -860,6 +867,9 @@ export function WithdrawFlow({
                     <AddressParts address={target} />
                   ) : (
                     <input
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
                       data-autofocus
                       aria-label={ec.field}
                       placeholder={ec.placeholder}

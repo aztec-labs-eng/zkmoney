@@ -91,6 +91,10 @@ export function InvitationStep({
           <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               data-testid="invite-tag-field"
               aria-label={copy.tagLabel}
               placeholder={copy.tagPlaceholder}
@@ -142,6 +146,10 @@ export function InvitationStep({
       <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
       <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className={styles.input}
           data-testid="invite-tag-field"
           aria-label={copy.tagLabel}

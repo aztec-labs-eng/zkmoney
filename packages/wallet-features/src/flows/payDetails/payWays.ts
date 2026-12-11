@@ -136,10 +136,16 @@ export const bankDraft = (country: string): BankDraft => ({
   fields: {},
 })
 
-/** The form of a saved method; a method no form edits has none. */
+/**
+ * The form of a saved method; a method no form edits has none. A bank account's numbers read as its
+ * row prints them, a sort code in pairs and an IBAN in groups of four, not as stored digits.
+ */
 export function draftOf(method: PayMethod): PayWayDraft | undefined {
   if (method.kind === "bank") {
-    const { country, format, name, fields } = method
+    const { country, format, name } = method
+    const fields = Object.fromEntries(
+      Object.entries(method.fields).map(([key, value]) => [key, shown(key as BankFieldKey, value)]),
+    )
     return { kind: "bank", country, format, name, fields }
   }
   if (method.kind === "app") return { kind: "app", app: method.app, handle: method.handle }

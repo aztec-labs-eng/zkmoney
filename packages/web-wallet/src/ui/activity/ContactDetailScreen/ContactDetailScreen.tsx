@@ -775,6 +775,10 @@ function ContactDetail() {
                 person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
                 amount={
                   <input
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     autoFocus
                     inputMode="decimal"
                     placeholder="0.00"
@@ -802,6 +806,10 @@ function ContactDetail() {
                 style={{ borderRadius: "4px 4px 12px 12px" }}
               >
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="sentences"
+                  spellCheck={true}
                   placeholder={copy.requestForm.note}
                   value={requestDraft.note}
                   onChange={(e) =>
@@ -854,6 +862,7 @@ function ContactDetail() {
             <TextField
               label={copy.renameForm.name}
               placeholder={copy.renameForm.placeholder}
+              autoCapitalize="words"
               autoFocus
               value={alias}
               onChange={setAlias}
