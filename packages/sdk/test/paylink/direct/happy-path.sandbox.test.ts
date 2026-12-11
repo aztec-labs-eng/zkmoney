@@ -188,7 +188,8 @@ describe("PaylinkDirect: deposit flows", () => {
     expect(isClaimed).toBe(false)
 
     // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
-    // whose `from` is the creator.
+    // whose `from` is the creator. The claimer's PXE moves to the block the deposit landed in.
+    await receiverWallet.advance()
     const deposit = await receiverPaylinkService.readDepositMeta(paylinkParams)
     expect(deposit?.memo).toBe(memo)
     expect(deposit?.senderTag).toBe("creator-tag")
