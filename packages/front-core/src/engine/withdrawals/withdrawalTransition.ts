@@ -137,6 +137,7 @@ export function withdrawalTransition(
         phase: "l2_mined",
         reorgEpoch: epoch + 1,
         revivedFrom: epoch,
+        revivedAt: now,
         phaseEnteredAt: now,
         endTime: undefined,
         failure: undefined,

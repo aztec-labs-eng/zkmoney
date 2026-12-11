@@ -101,7 +101,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
 - **Tx row status transitions** (the primary signal): confirmed → in-progress (demote) → confirmed
   (re-confirm, no alert) or failed (alert). Anchors (`blockNumber`/`blockHash`/`tier`) rewrite on
   re-confirm at the new block.
-- **Reorg fields on the records**: a demoted transfer row carries `reorgEpoch` and `demotedAt`, and `overdueAt` once a pass finds it still out of the chain after its grace window. A revived withdrawal carries `revivedFrom`. The `reorgEvents` Selector reads them, and the `reorgReports` Task files its events in the bell. Each event's id names the tx hash and the epoch, so re-running a scenario must not duplicate alerts.
+- **Reorg fields on the records**: a demoted transfer row carries `reorgEpoch` and `demotedAt`, and `overdueAt` once a pass finds it still out of the chain after its grace window. A revived withdrawal carries `revivedFrom` and `revivedAt`. The `reorgEvents` Selector reads them, and the `reorgReports` Task files its events in the bell. Each event's id names the tx hash and the epoch, so re-running a scenario must not duplicate alerts.
 - **Notification center**: a failed event once a row fails, or once a pass finds it still out of the chain after the 90 s grace window; a reconfirmed event after a re-inclusion whose failure the bell reported. A dropped withdrawal burn is reported once, by the withdrawal's own entry, and the reorg Selector files only the reconfirmed event of a revived burn.
 - **Logs**: the happy path is silent by design. Grep for `[runtime] reorg failed` (pass, tracker wake or PXE sync failures) in the browser console.
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded

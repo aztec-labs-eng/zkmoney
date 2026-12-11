@@ -107,6 +107,9 @@ export interface WithdrawalRecord {
    */
   revivedFrom?: number
 
+  /** When the last revival returned the record to tracking. */
+  revivedAt?: number
+
   /**
    * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.

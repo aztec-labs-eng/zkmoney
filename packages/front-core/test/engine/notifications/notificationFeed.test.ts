@@ -567,7 +567,7 @@ describe("reorg notices", () => {
     expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
-  it("reports a withdrawal's revival while it still waits where the revival put it", () => {
+  it("reports a withdrawal's revival for a day, whatever phase the withdrawal has reached", () => {
     const at = (over: Partial<WithdrawalRecord>) =>
       reorgEvents(
         [],
@@ -575,7 +575,8 @@ describe("reorg notices", () => {
           burn({
             l2TxHash: "0xW1",
             revivedFrom: 1,
-            phase: "l2_mined",
+            revivedAt: NOW - 60_000,
+            phase: "awaiting_proven",
             phaseEnteredAt: NOW,
             ...over,
           }),
@@ -584,8 +585,7 @@ describe("reorg notices", () => {
         NOW,
       ).map((report) => report.event.id)
     expect(at({})).toEqual(["reorg:reconfirmed:0xw1:1"])
-    expect(at({ phaseEnteredAt: NOW - NOTIFICATION_WINDOW_MS - 1 })).toEqual([])
-    expect(at({ phase: "done" })).toEqual([])
+    expect(at({ revivedAt: NOW - NOTIFICATION_WINDOW_MS - 1 })).toEqual([])
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {

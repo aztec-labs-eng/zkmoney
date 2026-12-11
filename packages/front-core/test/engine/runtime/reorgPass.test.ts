@@ -884,6 +884,7 @@ describe("reorgPass withdrawal burns", () => {
       expect((await record()).phase).toBe("l2_mined")
       expect((await record()).reorgEpoch).toBe(2)
       expect((await record()).phaseEnteredAt).toBeGreaterThanOrEqual(before)
+      expect((await record()).revivedAt).toBeGreaterThanOrEqual(before)
       expect((await record()).endTime).toBeUndefined()
       expect((await record()).failure).toBeUndefined()
       expect((await record()).droppedBurn).toBeUndefined()

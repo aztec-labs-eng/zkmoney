@@ -728,8 +728,7 @@ export function reorgEvents(
     }
   }
   for (const record of withdrawals) {
-    // A revival moves the withdrawal back to `l2_mined`; once it moves on, the news is old.
-    const revivedAt = record.phase === "l2_mined" ? record.phaseEnteredAt : undefined
+    const { revivedAt } = record
     if (record.revivedFrom === undefined || !record.l2TxHash || revivedAt === undefined) continue
     if (!recent(revivedAt)) continue
     const txHash = record.l2TxHash
