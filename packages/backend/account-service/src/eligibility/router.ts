@@ -82,6 +82,7 @@ export interface PastUserDeps {
   listed: (address: Hex) => Promise<boolean>
   /** The paylink supply. Absent without the link key, and then the link route answers none. */
   links?: Pick<PgPastUserLinkStore, "assign">
+  linkViewerHash?: (req: Request) => Buffer
 }
 
 /** A subject `/grant` spends a proof on: a name hash, not an account. */
@@ -113,7 +114,17 @@ async function signer(signature: Hex): Promise<Hex> {
 export function createPastUserRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiter: RequestHandler,
-  { root, store, mintGrant, assertGrantable, revokeGrant, holdsGrant, listed, links }: PastUserDeps,
+  {
+    root,
+    store,
+    mintGrant,
+    assertGrantable,
+    revokeGrant,
+    holdsGrant,
+    listed,
+    links,
+    linkViewerHash,
+  }: PastUserDeps,
 ): Router {
   const router = Router()
   router.post(
@@ -159,9 +170,7 @@ export function createPastUserRouter(
         const onName = typeof spentOn === "string" && NAME_HASH.test(spentOn)
         const spent =
           spentOn !== undefined && !(onName && (await holdsGrant?.(spentOn as Hex, nullifier)))
-        // No supply or none left answers no link. A store error fails the request, so the wallet
-        // reads again.
-        const link = await links?.assign(address)
+        const link = await links?.assign(address, linkViewerHash?.(req))
         res.json({ ...(link === undefined ? {} : { link }), ...(spent ? { spent: true } : {}) })
       } catch (err) {
         respondHttpError(res, err, "domain/eligibility/link")

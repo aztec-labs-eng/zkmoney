@@ -55,7 +55,7 @@ export class PgPastUserLinkStore {
    * none and none is free. Calls for one address run one at a time, so a repeat waits for the first
    * and returns its link.
    */
-  async assign(address: Hex): Promise<string | undefined> {
+  async assign(address: Hex, viewerIpHash?: Buffer): Promise<string | undefined> {
     const held = Buffer.from(hexToBytes(address))
     const client = await this.pool.connect()
     try {
@@ -70,16 +70,23 @@ export class PgPastUserLinkStore {
       const { rows } = own.rows[0]
         ? own
         : await client.query<SealedLink>(
-            `UPDATE past_user_links SET address = $1
+            `UPDATE past_user_links SET address = $1, viewer_ip_hash = $2
              WHERE id = (SELECT id FROM past_user_links WHERE address IS NULL
                          ORDER BY random() LIMIT 1 FOR UPDATE SKIP LOCKED)
              RETURNING iv, ciphertext, auth_tag`,
-            [held],
+            [held, viewerIpHash ?? null],
           )
       await client.query("COMMIT")
       return rows[0] && this.open(rows[0])
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined)
+      const violation = err as { code?: string; constraint?: string } | null
+      if (
+        violation?.code === "23505" &&
+        violation.constraint === "past_user_links_viewer_ip_hash_key"
+      ) {
+        return undefined
+      }
       throw err
     } finally {
       client.release()
