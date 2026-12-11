@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { submittedTransactionCases } from "./submittedTransactionCases"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -26,7 +27,7 @@ import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_callda
 // and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.
 const chain = vi.hoisted(() => ({
   recurring: false,
-  attestation: false,
+  attestationBlock: undefined as bigint | undefined,
   /** The SIPAs, and direct deposits' commitments, whose every deposit the rail has claimed. */
   received: new Set<string>(),
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
@@ -49,8 +50,15 @@ vi.mock("../../../sdk/src/services/claimFpc/claimSponsor.js", () => ({
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/services/name/registrationMessage.js", () => ({
   registrationInbox: () => ({}),
-  findRegistrationMessage: async () =>
-    chain.attestation ? { status: "ready", leafIndex: 3n } : undefined,
+  findRegistrationMessage: async (
+    _inbox: unknown,
+    _node: unknown,
+    _target: unknown,
+    { fromBlock }: { fromBlock: bigint },
+  ) =>
+    chain.attestationBlock !== undefined && fromBlock <= chain.attestationBlock
+      ? { status: "ready", leafIndex: 3n }
+      : undefined,
 }))
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
@@ -93,6 +101,7 @@ function fixture() {
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
     nonce: 0n,
+    interruptBeforePublish: false,
   }
   const readContract = vi.fn(
     async ({
@@ -138,6 +147,8 @@ function fixture() {
           ]
         case "TX_AMOUNT_CAP":
           return 10n ** 30n
+        case "$sweepGasCeilings":
+          return [100_000n, 100_000n]
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
@@ -145,6 +156,10 @@ function fixture() {
           return destination.generation.depositSIPAFactory
         case "ROLLUP_VERSION":
           return destination.rollupVersion
+        case "ROLLUP":
+          return addr(90)
+        case "INBOX":
+          return addr(91)
         case "isValidSignature":
           return "0x1626ba7e"
         default:
@@ -159,12 +174,16 @@ function fixture() {
     readContract,
     getCode: async () => "0x",
     getLogs: vi.fn(async () => []),
+    getContractEvents: vi.fn(async () => []),
     call: vi.fn(async () => ({})),
   }
   const sends: any[] = []
+  let proven = 0
   const wallet = {
     node: {
+      getL1Constants: async () => ({ l1StartBlock: 1n }),
       getNodeInfo: vi.fn(async () => ({
+        l1ChainId: 31337,
         rollupVersion: 60001,
         l1ContractAddresses: {
           rollupAddress: EthAddress.fromString(addr(90)),
@@ -179,9 +198,11 @@ function fixture() {
       }),
     },
     sendTx: vi.fn(async (payload, options) => {
-      await options.onTxHash(field(80 + sends.length))
+      const txHash = field(80 + proven++)
+      await options.onTxHash(txHash, { expiresAtMs: 1000 })
+      if (state.interruptBeforePublish) throw new Error("Stopped before submission")
       sends.push(payload)
-      return { txHash: field(79 + sends.length) }
+      return { txHash }
     }),
   }
   const calls = {
@@ -282,7 +303,7 @@ function fixture() {
     bootstrap: { ...registered, railId: 1 },
     registered,
     nameClaim: async () => ({ kind: "nameClaim" }),
-    registrationKeyProof: () => ({} as never),
+    registrationKeyProof: () => ({ keyWitness: new Uint8Array(32) } as never),
     recordPasskey: passkey,
     signRecordUpdate,
   }
@@ -310,12 +331,15 @@ function fixture() {
     return {
       source,
       service,
-      controller: new MetadataMigrationController(storage, service, "future-rollup"),
+      controller: new MetadataMigrationController(storage, service, "future-rollup", (fn) =>
+        navigator.locks.request("future-rollup", fn),
+      ),
     }
   }
   return {
     ...make(),
     make,
+    storage,
     state,
     options,
     runtime,
@@ -330,19 +354,190 @@ function fixture() {
   }
 }
 
+export type InterRollupFixture = ReturnType<typeof fixture>
+
 beforeEach(() => {
   vi.clearAllMocks()
-  chain.recurring = chain.attestation = false
+  chain.recurring = false
+  chain.attestationBlock = undefined
   chain.received.clear()
 })
 
 describe("inter-rollup wallet behavior against a synthetic future destination", () => {
+  it.each(["controller replaced", "fingerprint replaced", "plan encoding replaced"])(
+    "settles a submitted account upgrade after reopening with the %s",
+    async (change) => {
+      const f = fixture()
+      const submitted = f.make({ external: true })
+      await submitted.controller.advance(true)
+      const raw = JSON.parse((await f.storage.getItem())!)
+      expect(raw.bootstrapTx).toBe(field(80))
+      const plan =
+        change === "plan encoding replaced"
+          ? "obsolete encoding"
+          : submitted.controller.getSnapshot()!.plan
+      const binding = change === "fingerprint replaced" ? field(99) : raw.binding
+      await f.storage.setItem("future-rollup", JSON.stringify({ ...raw, plan, binding }))
+      if (change === "controller replaced") f.options.destination.controller = addr(81)
+      const reopened = f.make({ external: true })
+      chain.recurring = true
+      f.state.hash = userRecordStateHash(f.options.record)
+      expect(
+        await reopened.controller.advance(false, undefined, { observeOnly: true }),
+      ).toMatchObject({
+        phase: "done",
+        bootstrapTx: raw.bootstrapTx,
+      })
+      expect(f.sends).toHaveLength(1)
+      expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("plans a frozen source as funds only, even when the run is not marked so", async () => {
     const f = fixture()
     const plan = JSON.parse(await f.make({}).service.prepare())
     expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
     expect(plan.sourceBatch).toBeUndefined()
     expect(f.signRecordUpdate).not.toHaveBeenCalled()
+  })
+
+  it("settles an empty source only when both the destination record and sponsorship are current", async () => {
+    const f = fixture()
+    f.candidates.length = 0
+    const plan = await f.service.prepare()
+    chain.recurring = true
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: false })
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recurring = false
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: false })
+    chain.recurring = true
+    await expect(f.service.observe({ plan })).resolves.toMatchObject({ complete: true })
+    expect(f.sends).toHaveLength(0)
+  })
+
+  it.each([
+    [TxStatus.PENDING, undefined, false, false, "waiting"],
+    [TxStatus.DROPPED, undefined, false, false, "replan"],
+    [TxStatus.DROPPED, undefined, true, false, "waiting"],
+    [TxStatus.CHECKPOINTED, TxExecutionResult.SUCCESS, true, false, "waiting"],
+    [TxStatus.PROPOSED, TxExecutionResult.REVERTED, false, false, "waiting"],
+    [TxStatus.FINALIZED, TxExecutionResult.SUCCESS, true, false, "waiting"],
+    [TxStatus.FINALIZED, TxExecutionResult.SUCCESS, true, true, "replan"],
+    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, true, "reverted"],
+  ] as const)(
+    "recovers a %s/%s setup with spent=%s and recurring=%s as %s",
+    async (status, executionResult, spent, recurring, kind) => {
+      const f = fixture()
+      f.state.bootstrapSpent = spent
+      chain.recurring = recurring
+      Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status, executionResult }) })
+      const observed = f
+        .make({ external: true })
+        .service.observeSubmitted({ bootstrapTx: field(80), recordNonce: "0" })
+      if (kind === "reverted") await expect(observed).rejects.toMatchObject({ halt: kind })
+      else await expect(observed).resolves.toEqual({ kind })
+    },
+  )
+
+  // With the allowance spent, only the record update a landed bootstrap carries can go on.
+  it.each([
+    ["0", 0n, "waiting"],
+    ["0", 1n, "unknown"],
+    [undefined, 0n, "unknown"],
+  ] as const)(
+    "recovers a landed bootstrap with saved nonce %s and account nonce %s as %s",
+    async (recordNonce, accountNonce, kind) => {
+      const f = fixture()
+      f.state.bootstrapSpent = true
+      f.state.nonce = accountNonce
+      Object.assign(f.wallet.node, {
+        getTxReceipt: async () => ({
+          status: TxStatus.FINALIZED,
+          executionResult: TxExecutionResult.SUCCESS,
+        }),
+      })
+      await expect(
+        f
+          .make({ external: true })
+          .service.observeSubmitted({ bootstrapTx: field(80), recordNonce }),
+      ).resolves.toEqual({ kind })
+    },
+  )
+
+  it("waits for a record update that ran while the reopen read its nonce", async () => {
+    const f = fixture()
+    f.state.bootstrapSpent = true
+    Object.assign(f.wallet.node, {
+      getTxReceipt: async () => ({
+        status: TxStatus.FINALIZED,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
+    })
+    const read = f.readContract.getMockImplementation()!
+    f.readContract.mockImplementation(async (args) => {
+      if (args.functionName !== "getNonce") return read(args)
+      f.state.hash = userRecordStateHash(f.options.record)
+      return 1n
+    })
+    await expect(
+      f
+        .make({ external: true })
+        .service.observeSubmitted({ bootstrapTx: field(80), recordNonce: "0" }),
+    ).resolves.toEqual({ kind: "waiting" })
+  })
+
+  it("does not declare an unjournaled refund settled", async () => {
+    const f = fixture()
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recurring = true
+    await expect(
+      f.make({ external: true }).service.observeSubmitted({ fundsSent: true }),
+    ).resolves.toEqual({ kind: "unknown" })
+  })
+
+  it("prepares a finished upgrade again when the account's record must change", async () => {
+    const f = fixture()
+    await f.make({ external: true }).controller.advance(true)
+    chain.recurring = true
+    f.state.hash = userRecordStateHash(f.options.record)
+    await expect(
+      f.make({ external: true }).controller.advance(false, undefined, { observeOnly: true }),
+    ).resolves.toMatchObject({ phase: "done" })
+    f.options.record.resolverOperator = addr(200)
+    Object.assign(f.wallet.node, {
+      getTxReceipt: async () => ({
+        status: TxStatus.FINALIZED,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
+    })
+    await expect(f.make({ external: true }).controller.advance(true)).resolves.toMatchObject({
+      phase: "broadcasting",
+      bootstrapTx: field(81),
+    })
+    expect(f.sends).toHaveLength(2)
+    expect(f.signRecordUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  submittedTransactionCases(() => ({ ...fixture(), chain, addr, field }))
+
+  it("finds an attestation at rollup genesis and does not subscribe again if another device subscribes first", async () => {
+    const f = fixture()
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.attestationBlock = 170n
+    f.options.client.getBlockNumber = async () => 190n
+    Object.assign(f.wallet.node, { getL1Constants: async () => ({ l1StartBlock: 170n }) })
+    Object.assign(f.wallet, {
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read() }),
+      pxe: { getSyncedBlockHeader: async () => ({ hash: () => field(9) }) },
+    })
+    const { service } = f.make({ external: true })
+    await expect(service.observeSubmitted({ bootstrapTx: field(80) })).resolves.toEqual({
+      kind: "subscribe",
+    })
+    f.state.bootstrapSpent = true
+    chain.recurring = true
+    await service.subscribeSubmitted(async () => {})
+    expect(f.sends).toHaveLength(0)
   })
 
   it("proves every batch up front and sends each straight into the destination portal", async () => {

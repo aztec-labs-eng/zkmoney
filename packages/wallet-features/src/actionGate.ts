@@ -1,11 +1,10 @@
 /**
- * Whether the signed-in account may start an action now, and why not. One policy for the action
- * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then a backup passkey's balance move, then the sponsored rail. A new link or Savings move also
- * waits while a backup passkey add has yet to switch the account. A deposit stays open to the
- * registration that owes it, and Receive to an account whose registrations can't be read, since it
- * shows that itself and holds its code. Withdraw refunds an old version's funds to L1 before
- * anything else, since that needs none of them.
+ * Whether a route or button may start an action for the signed-in account. Outside demo mode,
+ * an unread or held upgrade lock, or a running or stopped upgrade, blocks every action.
+ * Otherwise Withdraw may refund an old balance to L1. Without a refund, each action checks
+ * the name, tag claim and upgrade it needs before the backup passkey and sponsored rail.
+ * An owed deposit can open after the name check; Receive handles unread registrations itself.
+ * New links and Savings moves also wait for a backup passkey add to switch the account.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
@@ -93,12 +92,14 @@ const NEEDS: Record<
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
   const needs = NEEDS[action]
+  const upgrade = s.demo ? undefined : upgradeVerdict(s)
+  if (upgrade && (s.locked || !s.lockChecked || s.upgrade === "running" || s.upgrade === "stopped"))
+    return upgrade
   if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending && !(action === "receive" && s.registrationsUnread))
     return "home"
-  const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"
   if (needs.switched && !s.demo && s.rerootPending !== false)

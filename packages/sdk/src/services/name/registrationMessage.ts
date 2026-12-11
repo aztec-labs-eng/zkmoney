@@ -61,7 +61,13 @@ export type RegistrationMessageNode = Pick<AztecNode, "getBlockData" | "getL1ToL
 /** The Inbox slice the scan reads; `InboxContract` satisfies it, tests pass fakes. */
 export interface RegistrationInbox {
   address: string
-  client: { getBlockNumber(): Promise<bigint | number> }
+  client: {
+    getBlockNumber(): Promise<bigint | number>
+    getBlock(at: { blockTag: "latest" } | { blockNumber: bigint }): Promise<{
+      number: bigint
+      hash: Hex
+    }>
+  }
   getMessageSentEvents(
     fromBlock: bigint,
     toBlock: bigint,
@@ -96,11 +102,11 @@ export interface FindRegistrationMessageOptions {
   chunkBudget?: number
 }
 
-/** The head each complete scan that found nothing read to, by Inbox, target and floor. */
-const scannedThrough = new Map<string, bigint>()
+/** A complete window's newest matching index, bound to its L1 head, Inbox, target and floor. */
+const scans = new Map<string, { through: bigint; hash: Hex; index: bigint | undefined }>()
 
 export function resetRegistrationMessageScansForTests(): void {
-  scannedThrough.clear()
+  scans.clear()
 }
 
 /**
@@ -137,8 +143,14 @@ export async function findRegistrationMessage(
     }
     return undefined
   }
-  // Every chunk of the window, a few at a time: the window is read whole, so there is no early exit to keep.
-  const readChunks = async (floor: bigint, head: bigint) => {
+  const readWindow = async (floor: bigint, head: bigint) => {
+    if (head - floor >= SCAN_CHUNK_BLOCKS) {
+      try {
+        return newest(await inbox.getMessageSentEvents(floor, head))
+      } catch {
+        // Over the RPC's range or result cap: read it in chunks.
+      }
+    }
     const ranges: [bigint, bigint][] = []
     for (let to = head; to >= floor; to -= SCAN_CHUNK_BLOCKS) {
       const from = to - SCAN_CHUNK_BLOCKS + 1n > floor ? to - SCAN_CHUNK_BLOCKS + 1n : floor
@@ -158,10 +170,10 @@ export async function findRegistrationMessage(
     return newest(logs)
   }
 
-  const head = BigInt(await inbox.client.getBlockNumber())
-  let log
+  let index: bigint | undefined
   if (opts.fromBlock === undefined) {
-    log = await walk(0n, head, opts.chunkBudget ?? SCAN_CHUNK_BUDGET)
+    const head = BigInt(await inbox.client.getBlockNumber())
+    index = (await walk(0n, head, opts.chunkBudget ?? SCAN_CHUNK_BUDGET))?.args.index
   } else {
     const key = [
       inbox.address.toLowerCase(),
@@ -172,25 +184,29 @@ export async function findRegistrationMessage(
       content.toString(),
       opts.fromBlock,
     ].join(":")
-    const through = scannedThrough.get(key)
-    const resume = through === undefined ? opts.fromBlock : through + 1n - SCAN_REORG_OVERLAP_BLOCKS
-    const from = resume > opts.fromBlock ? resume : opts.fromBlock
-    if (head - from >= SCAN_CHUNK_BLOCKS) {
-      try {
-        log = newest(await inbox.getMessageSentEvents(from, head))
-      } catch {
-        // Over the RPC's range or result cap: read it in chunks.
-        log = await readChunks(from, head)
-      }
+    const { number: head, hash } = await inbox.client.getBlock({ blockTag: "latest" })
+    const prior = scans.get(key)
+    if (prior?.through === head && prior.hash === hash) {
+      index = prior.index
     } else {
-      log = await readChunks(from, head)
+      const extendsPrior =
+        prior &&
+        head > prior.through &&
+        (await inbox.client.getBlock({ blockNumber: prior.through })).hash === prior.hash
+      const resume = extendsPrior ? prior.through + 1n - SCAN_REORG_OVERLAP_BLOCKS : opts.fromBlock
+      const from = resume > opts.fromBlock ? resume : opts.fromBlock
+      const log = await readWindow(from, head)
+      if ((await inbox.client.getBlock({ blockNumber: head })).hash !== hash) {
+        throw new Error("L1 changed during the registration message scan")
+      }
+      index = log?.args.index ?? (extendsPrior ? prior.index : undefined)
+      scans.set(key, { through: head, hash, index })
     }
-    if (!log) scannedThrough.set(key, head)
   }
-  if (!log) return undefined
-  const messageHash = leafFor(log.args.index)
+  if (index === undefined) return undefined
+  const messageHash = leafFor(index)
   return {
-    leafIndex: log.args.index,
+    leafIndex: index,
     messageHash,
     status: await registrationMessageStatus(node, messageHash),
   }
