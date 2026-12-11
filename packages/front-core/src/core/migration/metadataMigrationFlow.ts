@@ -156,12 +156,12 @@ export function parseMetadataMigrationRecord(raw: string): MetadataMigrationReco
 }
 
 /**
- * Whether a run can start over for changed deployments. It must have moved no funds, and sent no
- * setup unless the account already has recurring sponsorship: a sent bootstrap spends the one
- * sponsored allowance, so a new run could never send its own.
+ * Whether a run can start over for changed deployments. It must have sent no setup unless the
+ * account already has recurring sponsorship: a sent bootstrap spends the one sponsored allowance,
+ * so a new run could never send its own. Funds it sent do not stop it: the source keeps each sent
+ * batch and follows it to the end.
  */
 export function restartable(record: MetadataMigrationRecord): boolean {
-  if (record.fundsSent) return false
   return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
 }
 
@@ -271,7 +271,7 @@ export async function advanceMetadataMigration(
           "account",
           "The account or deployments changed after this upgrade sent a transaction",
         )
-      // Nothing binding was sent, so the user's start prepares it again for what is current.
+      // No setup in flight binds it, so the user's start prepares it again for what is current.
       if (!start || observeOnly) {
         await save({
           phase: "needsApproval",
@@ -283,7 +283,10 @@ export async function advanceMetadataMigration(
         })
         return record
       }
-      record = newMetadataMigration(record.id, binding)
+      record = {
+        ...newMetadataMigration(record.id, binding),
+        ...(record.fundsSent ? { fundsSent: true } : {}),
+      }
       await persist(record)
     }
     if (start && !observeOnly && summary) await save({ summary })

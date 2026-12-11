@@ -214,16 +214,18 @@ Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v
 
 ## PR previews
 
-A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)).
+A labeled pull request publishes its bundle to a per-PR prefix in its backend tier's wallet bucket, or a staging-account bucket for a prod-backed preview. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)). A PR carries at most one of `preview-staging`, `preview-dev` and `preview-prod`.
 
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |
-| `preview-wallet`, `preview-full` | staging | `wallet-pr-<n>.staging.zk.money` | `obsidion-staging-web-wallet`, prefix `previews/` |
+| `preview-staging` | staging | `wallet-pr-<n>.staging.zk.money` | `obsidion-staging-web-wallet`, prefix `previews/` |
+| `preview-dev` | dev | `wallet-pr-<n>.dev.zk.money` | `obsidion-dev-web-wallet` (dev account), prefix `previews/` |
 | `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` | `obsidion-staging-web-wallet-prod-previews` |
 | `preview-keep` | | Keeps the preview past the nightly cleanup | |
 
 - Previews idle for three days are deleted nightly (`cleanup-previews.yml`) unless the PR is open and labeled `preview-keep`. Buckets expire previews after 14 days regardless; push to the PR to bring it back.
-- Staging previews share the canonical wallet's basic-auth key.
+- A tier's previews share its wallet's basic-auth key: staging's ask for the staging wallet password, and dev's are public.
+- Staging and prod-backed previews screen addresses with Predicate. Dev previews build without screening, like the dev wallet.
 - A PR whose base is older than the link pages must merge `main` before its preview publishes.
 
 ### Shared preview role cutover
@@ -235,6 +237,14 @@ Wallet and marketing preview publication and cleanup use `github-actions-preview
 3. Merge the workflow switch and verify publication and cleanup for both wallet preview kinds and marketing previews. Let jobs using the old role or environment finish.
 4. Remove the legacy `github-actions-web-wallet-prod-preview-staging` role and its `web_wallet_prod_preview_publish_role_arn` output from `iac/zkmoney-app`. Review a staging app plan that deletes only the obsolete role and policy before applying it.
 5. After checking workflow and live-job references and preserving any needed environment values, delete `web-wallet-preview-prod`. Keep `Preview` and `preview-prod`.
+
+### Set up dev previews
+
+Dev previews publish with `github-actions-preview-dev` in the dev account, through the same `preview-deployments` environment's `AWS_PREVIEW_ROLE_ARN_DEV` variable. The PR build reads `preview-dev`.
+
+1. Apply `iac/accounts/dev` from a workstation with `-target=module.preview` ([accounts/dev](../accounts/dev/README.md#apply)), then set `preview-deployments`'s `AWS_PREVIEW_ROLE_ARN_DEV` variable from the `preview_role_arn` output.
+2. Apply `iac/zkmoney-app` as dev. It adds the `*.dev.zk.money` preview distribution and wildcard record, and fills the `web-wallet/preview-distribution-id` fact.
+3. Create the `preview-dev` environment. Copy the `dev` environment's values to variables named `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,V5_ARCHIVE_NODE_URL,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,L1_RPC_URL}`, and set `WEB_WALLET_PREVIEW_HOST_ZONE` to `dev.zk.money`. Like `Preview`, it holds no secrets: each value is already in the public dev bundle.
 
 ## Prod-backed preview host
 

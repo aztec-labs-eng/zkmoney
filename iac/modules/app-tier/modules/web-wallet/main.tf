@@ -323,7 +323,7 @@ resource "aws_cloudfront_distribution" "this" {
   tags = var.tags
 }
 
-# All PR hosts share one staging-only distribution. Keeping previews off the canonical wallet
+# All of a tier's PR hosts share one distribution. Keeping previews off the canonical wallet
 # distribution lets their viewer and rewritten paths be invalidated together without flushing the
 # deployed wallet's cache.
 resource "aws_cloudfront_distribution" "previews" {

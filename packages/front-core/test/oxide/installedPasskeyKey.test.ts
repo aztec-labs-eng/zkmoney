@@ -279,6 +279,7 @@ describe("readInstalledPasskeyKey", () => {
       if (account === accountOf(first)) throw new Error("RPC down")
       return "0x6080" as Hex
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(read(reader, [first, second], [FACTORY], stop.signal)).rejects.toThrow(/RPC down/)
     stop.abort()
     releaseSecond()
@@ -292,6 +293,7 @@ describe("readInstalledPasskeyKey", () => {
     for (const failing of ["readNameOf", "getCode", "readAuthKeysCounted"] as const) {
       const reader = readerOver(chain)
       reader[failing].mockRejectedValue(new Error("RPC down"))
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       await expect(read(reader)).rejects.toThrow(/RPC down/)
     }
   })

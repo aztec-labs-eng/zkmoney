@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
 import {
   transferPages,
   createTransfers,
   PENDING,
   storedTransfers,
+  unfinalizedBefore,
   type Transfers,
 } from "../../../src/engine/transfers/transfers"
 import { openDatabase, type DatabaseBackend } from "../../../src/engine/store/database"
@@ -406,7 +408,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/transfers")).toBe("5")
+    expect(backend.entries.get("acct/meta/transfers")).toBe("6")
     expect((await transfers.byHash("0xc"))?.id).toBe("0xc")
   })
 
@@ -447,7 +449,7 @@ describe("activity: migration", () => {
       expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
       const keys = [...backend.entries.keys()]
       expect(keys.filter((k) => k.includes("activity"))).toEqual([])
-      expect(backend.entries.get("acct/meta/transfers")).toBe("5")
+      expect(backend.entries.get("acct/meta/transfers")).toBe("6")
       const moved = new Map(backend.entries)
       await open(backend).ready
       expect(new Map(backend.entries)).toEqual(moved)
@@ -525,5 +527,34 @@ describe("activity: migration", () => {
     expect(stored.map((row) => [row.txHash, row.action, row.to])).toEqual([
       ["0xs1", "send", "0xbob"],
     ])
+  })
+})
+
+describe("activity: unfinalized rows", () => {
+  it("a version 5 store indexes the rows whose fate the chain can still change, per network, oldest first", async () => {
+    const backend = memoryBackend()
+    backend.entries.set("acct/meta/transfers", "5")
+    const rows = [
+      { id: "0xa", status: "success", timestamp: 3, networkId: "net" },
+      { id: "0xb", status: "pending", timestamp: 2, networkId: "net" },
+      { id: "0xc", status: "success", timestamp: 1, networkId: "net", tier: TxStatus.FINALIZED },
+      { id: "0xd", status: "failed", timestamp: 1, networkId: "net" },
+      { id: "0xe", status: "success", timestamp: 1, networkId: "other" },
+      { id: "0xf", status: "failed", timestamp: 1, networkId: "net", tier: TxStatus.DROPPED },
+    ]
+    for (const row of rows) {
+      const saved = { action: "receive", token, amountAtomic: 0n, txHash: row.id, ...row }
+      backend.entries.set(`acct/transfers/${row.id}`, encodeRecord(saved))
+    }
+    const transfers = open(backend)
+    const unfinalized = async (before: number) =>
+      (await loadRecords(transfers.where("unfinalized", unfinalizedBefore("net", before, 5)))).map(
+        (row) => row.id,
+      )
+
+    expect(await unfinalized(10)).toEqual(["0xd", "0xb", "0xa"])
+    expect(await unfinalized(3)).toEqual(["0xd", "0xb"])
+    await transfers.apply("0xa", { type: "anchored", tier: TxStatus.FINALIZED })
+    expect(await unfinalized(10)).toEqual(["0xd", "0xb"])
   })
 })
