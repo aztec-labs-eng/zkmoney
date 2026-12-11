@@ -61,9 +61,9 @@ export default {
       failed: "Request link not created",
       busy: "Waiting for your request link",
     },
+    // Saving is no news: the bell lists only a save that failed.
     "pay-details": {
       live: "Saving",
-      settled: "Other ways to pay saved",
       failed: "Other ways to pay not saved",
       busy: "Waiting for your other ways to pay to save",
     },

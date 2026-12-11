@@ -452,6 +452,45 @@ describe("split share entries", () => {
   })
 })
 
+describe("claimed paid entries", () => {
+  const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
+    id: "0xAB",
+    contactTag: "",
+    amount: 31,
+    asset: "DAI",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: NOW - 2 * HOUR,
+    kind: "link",
+    claimedPaid: { method: 1, at: NOW - HOUR },
+    ...over,
+  })
+  const listed = (requests: PaymentRequest[]) =>
+    deriveNotifications(sources({ requests }), new Map(), NOW)
+
+  it("lists a link or split share its payer said they paid, at when they said it", () => {
+    const [link] = listed([request({ status: "fulfilled", paidOutside: true })])
+    expect(link).toMatchObject({
+      id: "claimed-paid:0xab",
+      timestampMs: NOW - HOUR,
+      target: { type: "request.share", requestId: "0xAB" },
+    })
+    const [share] = listed([request({ split: { index: 2, share: 1 } })])
+    expect(share!.target).toEqual({ type: "split.detail", index: 2 })
+  })
+
+  it("lists no request nobody said was paid, nor a cancelled, unlisted or incoming one", () => {
+    expect(
+      listed([
+        request({ claimedPaid: undefined }),
+        request({ id: "0xC1", status: "cancelled" }),
+        request({ id: "0xC2", unlisted: true }),
+        request({ id: "0xC3", direction: "incoming" }),
+      ]),
+    ).toEqual([])
+  })
+})
+
 describe("the join", () => {
   it("lists only entries the writer has seen, hides dismissed ones, and reads unread off the state", () => {
     const s = sources({ rows: [receive(), receive({ id: "0xr2", txHash: "0xR2" })] })

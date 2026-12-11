@@ -478,7 +478,7 @@ function VisitorChoices({
             <b>{copy.receiveToAccount}</b>
             <OptionNote pending={account.pending}>{account.note}</OptionNote>
           </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
         </button>
         <button
           type="button"
@@ -493,7 +493,7 @@ function VisitorChoices({
             <b>{copy.claimToEthereum}</b>
             <OptionNote pending={external.pending}>{external.note}</OptionNote>
           </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
         </button>
       </div>
       {error && (

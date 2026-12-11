@@ -10,6 +10,7 @@ import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
+  buildRequestShareUrl,
   depositDetailItem,
   depositDetailOffer,
   isWithdrawalDelayed,
@@ -120,6 +121,7 @@ import {
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import { Opened } from "../../parts/useScreenFlow"
 import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -180,6 +182,8 @@ export interface ActivityHost {
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
+  /** A request link's address to copy: its short link once published, else its full one. */
+  requestUrl(request: PaymentRequest): string | undefined
   /** The page's network, which names the short-link host. */
   network: Network
   /** The origins a row's shared link opens on. */
@@ -411,6 +415,14 @@ export function ActivityDetailHost({
           )
       }),
     copyLink: (id, url) => void copyLink(id, url),
+    requestUrl: (request) =>
+      request.shortLink ??
+      buildRequestShareUrl(
+        request,
+        handle ?? "",
+        requestLinkOrigin(window.location.origin, session.network),
+      ) ??
+      undefined,
     network: session.network,
     links: session.page.platform.links,
     l1ChainId: session.page.config.l1ChainId,

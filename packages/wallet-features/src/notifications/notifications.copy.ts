@@ -113,6 +113,13 @@ export default {
     asked: "{tag} asked for {amount}",
     pay: "Pay",
   },
+  /** A payer said they paid a request link or split share of the account's another way. */
+  claimedPaid: {
+    title: "Marked as paid",
+    amount: "Someone says they paid {amount}. Check it arrived.",
+    forNote: "Someone says they paid {amount} for {note}. Check it arrived.",
+    anyAmount: "Someone says they paid your request. Check it arrived.",
+  },
   paylink: {
     amount: "{amount} ",
     to: " to {to}",

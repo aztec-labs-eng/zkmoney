@@ -636,7 +636,7 @@ export function ClaimToL1Modal({
                         : claimCopy.walletOptions}
                     </span>
                   </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
                 </button>
               </>
             )}

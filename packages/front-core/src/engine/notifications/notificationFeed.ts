@@ -67,6 +67,7 @@ export type NotificationTarget =
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
   | { type: "split.share"; requestId: string }
+  | { type: "split.detail"; index: number }
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
   | { type: "previous.move" }
@@ -104,6 +105,8 @@ export type NotificationAbout =
   | { kind: "previousMove"; state: PreviousMove["state"] }
   /** A share of someone's split bill this account was tagged in: owed, then paid. */
   | { kind: "splitShare"; request: PaymentRequest }
+  /** A payer said they paid one of the account's request links or split shares another way. */
+  | { kind: "claimedPaid"; request: PaymentRequest }
   /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
   | {
       kind: "event"
@@ -412,6 +415,32 @@ function splitShareEntries(sources: NotificationSources): DerivedNotification[] 
   })
 }
 
+/**
+ * One entry per request link or split share of the account's that a payer said they paid another
+ * way, as of when they said it. Its row opens the split, or the link's sheet.
+ */
+function claimedPaidEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.requests.flatMap((request): DerivedNotification[] => {
+    const claim = request.claimedPaid
+    if (request.direction !== "outgoing" || !claim || request.unlisted) return []
+    if (request.status === "cancelled") return []
+    return [
+      {
+        id: `claimed-paid:${lower(request.id)}`,
+        about: { kind: "claimedPaid", request },
+        timestampMs: claim.at,
+        severity: "info",
+        icon: "checkmark.circle.fill",
+        pending: false,
+        target: request.split
+          ? { type: "split.detail", index: request.split.index }
+          : { type: "request.share", requestId: request.id },
+        settledAt: claim.at,
+      },
+    ]
+  })
+}
+
 /** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
 const quietReceive = (tx: Transaction, previousAccount?: string) =>
   isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
@@ -535,6 +564,7 @@ export function deriveNotifications(
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
     ...splitShareEntries(sources),
+    ...claimedPaidEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
       .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))

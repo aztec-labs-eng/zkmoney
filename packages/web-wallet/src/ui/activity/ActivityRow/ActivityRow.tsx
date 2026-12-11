@@ -231,7 +231,7 @@ export function useRowBehavior(item: FeedItem): {
   }
 }
 
-/** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on a link. */
+/** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Copy link on a link. */
 export function useRequestRow(item: Of<"request">) {
   const host = useActivityHost()
   const { request, role, contact } = item
@@ -271,7 +271,14 @@ export function useRequestRow(item: Of<"request">) {
             title: copy.action.cancel,
             onClick: () => host.open({ kind: "cancelLink", id: request.id }),
           },
-          { title: copy.action.share, actionStyle: gradient, onClick: open },
+          {
+            title: host.copiedLinkId === request.id ? copy.action.copied : copy.action.copyLink,
+            actionStyle: gradient,
+            onClick: () => {
+              const url = host.requestUrl(request)
+              if (url) host.copyLink(request.id, url)
+            },
+          },
         ]
   return {
     open,

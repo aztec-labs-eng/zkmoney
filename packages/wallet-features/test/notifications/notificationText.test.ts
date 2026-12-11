@@ -115,6 +115,25 @@ describe("an operation's entry", () => {
   })
 })
 
+describe("a payer's word that they paid", () => {
+  const claimed = (request: Record<string, unknown>) =>
+    notificationText({
+      about: {
+        kind: "claimedPaid",
+        request: { amountAtomic: "31000000", tokenDecimals: 6, ...request },
+      },
+    } as unknown as Pick<NotificationEntry, "about">)
+
+  it("names the amount and the note, and asks the requester to check it arrived", () => {
+    expect(claimed({ note: "Dinner" })).toEqual({
+      title: copy.claimedPaid.title,
+      description: fmt(copy.claimedPaid.forNote, { amount: "$31.00", note: "Dinner" }),
+    })
+    expect(claimed({}).description).toBe(fmt(copy.claimedPaid.amount, { amount: "$31.00" }))
+    expect(claimed({ amountAtomic: "0" }).description).toBe(copy.claimedPaid.anyAmount)
+  })
+})
+
 describe("a vault move's burn", () => {
   const burn = (record: Partial<WithdrawalRecord>) =>
     ({ localId: "w1", phase: "done", amount: "25", startTime: 0, ...record } as WithdrawalRecord)

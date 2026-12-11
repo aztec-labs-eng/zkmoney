@@ -438,6 +438,20 @@ export function notificationText(
             : fmt(copy.splitShare.asked, { tag: request.contactTag, amount }),
       }
     }
+    case "claimedPaid": {
+      const { request } = about
+      const words = copy.claimedPaid
+      const any = (request.amountAtomic ?? "0") === "0"
+      const amount = shareRequestAmount(request)
+      return {
+        title: words.title,
+        description: any
+          ? words.anyAmount
+          : request.note
+          ? fmt(words.forNote, { amount, note: request.note })
+          : fmt(words.amount, { amount }),
+      }
+    }
     case "paylinkClaimed": {
       const { link } = about
       const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""

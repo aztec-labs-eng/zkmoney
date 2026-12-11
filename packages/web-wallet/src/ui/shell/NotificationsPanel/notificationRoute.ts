@@ -41,6 +41,10 @@ export function notificationRoute(
     const requestId = (entry.target as { requestId?: string }).requestId
     return requestId ? { to: "/activity", state: { openRequestId: requestId } } : null
   }
+  if (t.type === "split.detail") {
+    const index = (entry.target as { index?: number }).index
+    return index === undefined ? null : { to: `/splits/${index}` }
+  }
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
   if (t.type === "withdraw.oldVersion") return { to: "/activity" }

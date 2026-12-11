@@ -122,6 +122,7 @@
 /* I’m not on the list: a small link under Continue. */
 :global(.zkm-btn-reset).notListed {
   align-self: center;
+  width: auto;
   font-size: 13px;
   font-weight: 500;
   line-height: 16px;
