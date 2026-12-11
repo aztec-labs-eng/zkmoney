@@ -7,6 +7,7 @@ import {
   buildVaultSwap,
   encodeWithdrawalMemo,
   HOLDING_ADAPTERS,
+  OxidePortalAbi,
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
@@ -14,6 +15,7 @@ import {
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import {
+  encodeFunctionData,
   erc20Abi,
   erc4626Abi,
   isAddressEqual,
@@ -232,6 +234,16 @@ export function executorRoutes(
         deadline: block.timestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S,
       })
     },
+
+    // The release runs the route, as a relayer's would; a route that cannot run reverts it.
+    releaseCall: async (route, move, release, tipRecipient) => ({
+      to: movePortals(route, move.direction).source,
+      data: encodeFunctionData({
+        abi: OxidePortalAbi,
+        functionName: "withdraw",
+        args: [await release(route.executor.address as Address, tipRecipient)],
+      }),
+    }),
 
     // The route runs in the release, so the outcome sits in the release's tx, whatever the range.
     outcome: (route, move, _range, signal) => {

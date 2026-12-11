@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
-import { getAddress, type Address } from "viem"
+import { decodeFunctionData, getAddress, isAddressEqual, type Address } from "viem"
+import { OxidePortalAbi } from "@obsidion/sdk"
+import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
 import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
 import {
   openMoves,
@@ -16,7 +18,7 @@ import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTr
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
-import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import { DAI_PORTAL, RECOVERY_ACCOUNT, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import { moveWorld, runRoute, runVaultRoute, type MoveWorld, type WorldOptions } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
@@ -338,7 +340,7 @@ describe("openMoves", () => {
         const world = await vaultWorld()
         const move = await moveOn(world, direction)
         expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
-        world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+        world.clock.now += WITHDRAWAL_DELAYED_THRESHOLD_MS
 
         const txHash = await world.service.recover(move.id, TO)
         const recovered = await world.read(move.id)
@@ -360,17 +362,20 @@ describe("openMoves", () => {
       },
     )
 
-    it("refuses a recovery before the relayer is given up on or the burn's epoch is proven", async () => {
+    it("refuses a recovery before the release is late or the burn's epoch is proven", async () => {
       const world = await vaultWorld()
       const move = await moveOn(world, "in")
       const burn = await burnOf(world, move)
-      const refused = { code: "move.noRecovery" }
 
-      world.clock.now += RELAYER_MAX_PENDING_AGE_MS - 1
-      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject(refused)
+      world.clock.now += WITHDRAWAL_DELAYED_THRESHOLD_MS - 1
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
       world.clock.now += 1
       world.l1.unproven.add(burn)
-      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject(refused)
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+        code: "move.notProven",
+      })
       expect(world.l1.executorRecoveries).toEqual([])
       expect((await world.read(move.id)).phase).toBe("burned")
 
@@ -418,6 +423,27 @@ describe("openMoves", () => {
       expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 900n })
       expect(world.l1.executorRecoveries).toEqual([])
     })
+
+    it.each(["in", "out"] as const)(
+      "sends a move %s's release itself, which pays its tip to the account that sends it",
+      async (direction) => {
+        const world = await vaultWorld()
+        const move = await moveOn(world, direction)
+        const burn = await burnOf(world, move)
+        world.l1.unproven.add(burn)
+        await expect(world.service.run(move.id)).rejects.toMatchObject({ code: "move.notProven" })
+        world.l1.unproven.delete(burn)
+
+        await world.service.run(move.id)
+        const [sent] = world.l1.sentReleases
+        expect(isAddressEqual(sent!.to, direction === "in" ? DAI_PORTAL : VAULT_PORTAL)).toBe(true)
+        const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: sent!.data })
+        expect(functionName).toBe("withdraw")
+        const [release] = args as [{ withdrawalId: string; relayerPayload: Address }]
+        expect(release.withdrawalId).toBe(await world.withdrawalId(move))
+        expect(isAddressEqual(release.relayerPayload, RECOVERY_ACCOUNT)).toBe(true)
+      },
+    )
 
     it("settles a released vault move in one pass, from burned to its claim", async () => {
       const world = await vaultWorld()

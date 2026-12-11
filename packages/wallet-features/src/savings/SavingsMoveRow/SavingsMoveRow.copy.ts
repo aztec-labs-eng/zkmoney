@@ -13,6 +13,7 @@ export default {
   stranded: "Needs recovery",
   // Proposed copy for what a delayed move waits on, pending review.
   delay: {
+    releaseLate: "Taking longer than usual",
     relayerDropped: "Taking longer than usual",
   },
   noFigure: "—",
