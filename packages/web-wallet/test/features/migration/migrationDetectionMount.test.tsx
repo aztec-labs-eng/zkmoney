@@ -169,6 +169,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     page: {
       prover: core.createProver({ now: () => Date.now() }),
       now: () => Date.now(),
+      seconds: core.createClock(1_000, () => Date.now()),
       config: h.config,
       demo: (await import("../../support/demo")).testDemo(),
       // Read at each render, so a test sets whether the network has proven a checkpoint.
