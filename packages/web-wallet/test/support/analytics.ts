@@ -7,7 +7,7 @@ const SUITE_ANALYTICS = Symbol.for("zk.money/test-analytics")
 
 /** A node suite has no address bar, so its landing is untagged and changes nothing. */
 const UNTAGGED: Landing = {
-  attribution: () => ({ channel: "none", source: "direct" }),
+  attribution: () => ({ channel: "none", source: "direct", campaign: "none" }),
   withSource: (url) => url,
   stamp: () => {},
   markTicket: () => {},

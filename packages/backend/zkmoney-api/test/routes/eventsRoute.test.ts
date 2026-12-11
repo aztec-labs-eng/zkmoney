@@ -1763,7 +1763,13 @@ describe("POST /events", () => {
         await postHandoff({
           event: "onboarding_failed",
           platform: "web-signup",
-          props: { step: "draw", code: "tag_taken", tag: "alice", address: "0xabc" },
+          props: {
+            step: "draw",
+            code: "tag_taken",
+            tag: "alice",
+            address: "0xabc",
+            campaign: "alice-0xabc",
+          },
         })
         await postHandoff({
           event: "onboarding_account_created",
@@ -1772,6 +1778,7 @@ describe("POST /events", () => {
             mode: "create",
             duration_ms: 1234.6,
             route: "paid",
+            campaign: "railgun",
             step: "draw",
             viewport: "sm",
           },
@@ -1783,7 +1790,7 @@ describe("POST /events", () => {
         })
         expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
           { step: "draw", code: "tag_taken" },
-          { mode: "create", duration_ms: 1235, route: "paid" },
+          { mode: "create", duration_ms: 1235, route: "paid", campaign: "railgun" },
           { shuffle: true },
         ])
       })

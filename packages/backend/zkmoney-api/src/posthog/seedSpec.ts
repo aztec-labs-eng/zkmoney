@@ -228,6 +228,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "enclave_ms",
   "entry",
   "channel",
+  "campaign",
   "fee_waived",
   "flow",
   "fulfills_request",
@@ -718,6 +719,7 @@ const PAYLINK_FAILURE_ACTIONS = [
 const ACQUISITION_ROWS = `
   select distinct uuid, event, timestamp, properties.mode as mode, properties.attempt as attempt,
     coalesce(properties.channel, 'unknown') as channel, coalesce(properties.source, 'unknown') as source,
+    coalesce(properties.campaign, 'unknown') as campaign,
     properties.page as page, properties.method as method, properties.code as code
   from events
   where event in ('landing_viewed', 'onboarding_started', 'onboarding_create_attempted',
@@ -802,6 +804,22 @@ group by week order by week`,
           x: "week",
           y: ["x", "search", "communities", "email", "other_sites", "direct", "unknown"],
         },
+      ),
+    },
+    {
+      name: "Accounts by source and campaign",
+      description:
+        "Accounts with a new passkey, and the landings before them, per source and campaign: a known utm_campaign, other for a tag off the wallet's list, none for no tag, unknown for a build from before campaigns. Compare campaigns by cost per account. accounts_per_landing divides two counts, not the same people.",
+      query: hogql(
+        `
+select source, campaign,
+  countIf(event = 'onboarding_account_created' and mode = 'create') as accounts,
+  countIf(event = 'landing_viewed') as landings,
+  round(accounts / nullIf(landings, 0), 3) as accounts_per_landing
+from (${ACQUISITION_ROWS})
+group by source, campaign order by accounts desc, landings desc`,
+        "-90d",
+        { display: "table" },
       ),
     },
     {
