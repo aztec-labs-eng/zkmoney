@@ -20,6 +20,9 @@ export const copy: FailureCopy = {
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     /** A request's @tag names another account than the one it was made for. `{tag}` is the payee's. */
     "contact.requestMismatch": errors["contact.requestMismatch"],
+    // A new account has no fee rail until its @tag reaches the network.
+    "registration.pending":
+      "Your @tag isn't registered yet. Add money to register it, then try again.",
     "sponsorship.paused": "Payments aren't available on this network yet.",
     "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
     // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
@@ -36,3 +39,6 @@ export const copy: FailureCopy = {
 
 // Proposed copy, pending review.
 export const tryAgain = "Try again"
+
+/** A development build's Copy details, under a failure. */
+export const debugCopy = { copyDetails: "Copy details", copied: "Copied" }

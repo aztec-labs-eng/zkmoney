@@ -21,7 +21,7 @@ import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 42,
+  protocol: 48,
   build: "b",
   network: "staging",
   threads: true,
@@ -176,7 +176,7 @@ test("a sign-in's failure shows under the welcome's buttons, unless a sheet rise
   }
 })
 
-test("once the passkey answered, the shell draws, and finding the account fills its notice in place", () => {
+test("once the passkey answered, Wallet draws, and finding the account fills its notice in place", () => {
   assert.deepEqual(show(step(READY, "finding", 3_000), ASKED), {
     mark: AVATAR,
     notice: { kind: "finding", elapsedMs: 3_000, slow: false },
@@ -228,7 +228,7 @@ test("a passkey that answered before the boot ended says so while the wallet sta
   assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
 })
 
-test("the account the phone kept spins Unlock on the welcome, then opens the shell with no word of a passkey", () => {
+test("the account the phone kept spins Unlock on the welcome, then opens on Wallet with no word of a passkey", () => {
   assert.deepEqual(show(READY, IDLE, { unlocking: "faceID" }).welcome, {
     ...BACK,
     asking: { kind: "unlock", method: "faceID" },
@@ -298,6 +298,14 @@ test("a sign-up that ended without an account says why under the welcome's butto
   assert.deepEqual(
     show(READY, IDLE, { remembered: null, signUp: afterSignUp(opening, UNREACHABLE) }).welcome,
     { ...FIRST, signUp: { kind: "saved", failure: UNREACHABLE } },
+  )
+})
+
+test("a paylink's sign-up says why it ended on its own sheet, not under the welcome's buttons", () => {
+  const creating = reach(trying({ ...OFFERED, link: "l1", linkOffer: "ticket" }), "creating")
+  assert.deepEqual(
+    show(READY, IDLE, { remembered: null, signUp: afterSignUp(creating, UNREACHABLE) }).welcome,
+    FIRST,
   )
 })
 

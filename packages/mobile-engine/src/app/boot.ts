@@ -116,6 +116,7 @@ export async function bootWallet(
       linkOrigin,
       usage: page.usage,
       origin: page.origin,
+      nativeProver: prove !== undefined,
     }),
     {
       network,
@@ -228,6 +229,7 @@ export async function bootWallet(
       find: accounts.find,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
+      checkTag: accounts.checkTag,
       created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

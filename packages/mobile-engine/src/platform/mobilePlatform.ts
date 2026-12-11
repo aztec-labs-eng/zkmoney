@@ -1,18 +1,21 @@
+import { Barretenberg } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   frontAskRules,
   stageIdentity,
   type DatabaseBackend,
   type PlatformErrors,
+  type PlatformProvers,
   type PlatformTelemetry,
   type ReadonlyStore,
   type TabStash,
   type Usage,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { browserGoldenTicketProver, pageNoirWasm } from "@obsidion/front-core/noir"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
 
 const log = createLogger("mobile-engine:platform")
@@ -90,6 +93,47 @@ function pageTelemetry(usage: Usage): PlatformTelemetry {
   }
 }
 
+/** The log the PXE's prover passes bb.js, so its lines read as the prover's. */
+const proverLog = createLogger("pxe:prover")
+
+/**
+ * The page's golden ticket prover, on bb.js's proving instance for the page. Without the app's
+ * native prover, the PXE's own prover starts that instance with the same options, and the two share
+ * it. With it, nothing else proves with bb.js, so the last proof in flight lets the instance go
+ * rather than hold its memory for the page's life, and a start waits for that release. A warm that
+ * no proof follows keeps it.
+ */
+function pageProvers(
+  telemetry: PlatformTelemetry,
+  now: () => number,
+  nativeProver: boolean,
+): PlatformProvers {
+  let releasing: Promise<unknown> | undefined
+  const backend = async () => {
+    await releasing
+    return Barretenberg.initSingleton({ logger: proverLog.verbose })
+  }
+  const prover = browserGoldenTicketProver(pageNoirWasm(), backend, telemetry, now)
+  if (!nativeProver) return { goldenTicket: prover }
+  let proving = 0
+  return {
+    goldenTicket: {
+      ...prover,
+      async prove(inputs) {
+        proving++
+        try {
+          return await prover.prove(inputs)
+        } finally {
+          if (--proving === 0) {
+            releasing = bestEffort("unknown", Barretenberg.destroySingleton())
+            await releasing
+          }
+        }
+      },
+    },
+  }
+}
+
 /** This build's registration asks: the build's figures, else core's constants. */
 const registrationAsks = frontAskRules({
   earned_tag: {
@@ -134,11 +178,15 @@ export interface MobilePlatformDeps {
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** The app proves transactions natively, so the PXE never starts bb.js's proving instance. */
+  nativeProver: boolean
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin, nativeProver } =
+    deps
+  const telemetry = pageTelemetry(usage)
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -166,8 +214,8 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),
     errors: pageErrors(usage, origin),
-    telemetry: pageTelemetry(usage),
-    provers: absent("provers"),
+    telemetry,
+    provers: pageProvers(telemetry, now, nativeProver),
     links: {
       origin: linkOrigin,
       linkHost: false,

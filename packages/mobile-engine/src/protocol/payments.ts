@@ -67,7 +67,10 @@ export interface PaymentRun {
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
-  /** Decimal text in whole tokens, as the request gave it. */
+  /**
+   * Decimal text in whole tokens, as the request gave it. A paylink's claim that also paid for the
+   * account's @tag says what the account got, once it landed.
+   */
   amount: string
   /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
   tag?: string

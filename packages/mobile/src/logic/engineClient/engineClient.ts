@@ -5,6 +5,7 @@ import type {
   EngineActivity,
   EngineChats,
   EngineContacts,
+  EngineFailure,
   EngineMethod,
   EngineNotifications,
   EngineReply,
@@ -22,7 +23,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 42
+export const PROTOCOL: ProtocolVersion = 48
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -297,7 +298,9 @@ export function createEngineClient(native: EngineNative): EngineClient {
     params: unknown,
   ) => {
     try {
-      return JSON.parse(await native[via](method, JSON.stringify(params)))
+      const reply = JSON.parse(await native[via](method, JSON.stringify(params)))
+      traceInDev(method, reply)
+      return reply
     } catch (e) {
       // The page could not take the request: it has not loaded. Or it took it, and the phone ended
       // its process or a new page replaced it before it replied, so what it ran may still go on.
@@ -310,6 +313,26 @@ export function createEngineClient(native: EngineNative): EngineClient {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
       if (method === "signIn" || method === "signUp") reread()
     }
+  }
+  /**
+   * A development build logs each failed reply's trace from the page, which Metro's terminal and
+   * the phone's log box show, so a failure can be copied whatever screen shows it.
+   */
+  const traceInDev = (method: string, reply: { ok: boolean; failure?: EngineFailure }) => {
+    if (reply.ok || !reply.failure || reply.failure.code === "aborted") return
+    const { failure } = reply
+    const id = failure.report
+    const head = `[engine] ${method} failed: ${failure.code}${
+      failure.detail ? `: ${failure.detail}` : ""
+    }`
+    if (!id || method === "failureTrace") return console.warn(head)
+    void native
+      .request("failureTrace", JSON.stringify({ failure: id }))
+      .then((json) => {
+        const trace = JSON.parse(json) as { ok: boolean; value?: string }
+        console.warn(trace.ok ? `${head}\n${trace.value}` : head)
+      })
+      .catch(() => console.warn(head))
   }
   const store = <S extends StoreName>(name: S): EngineStore<BridgedStores[S]> => {
     let handle = handles.get(name)

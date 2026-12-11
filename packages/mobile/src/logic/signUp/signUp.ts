@@ -1,4 +1,4 @@
-import type { EngineFailure, SignUpStep } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkSplit, SignUpStep } from "@obsidion/mobile-engine/protocol"
 
 /**
  * Where the app's sign-up stands, from Create an account on, until its account opens or the person
@@ -16,12 +16,47 @@ export interface SignUp {
   closed?: true
   /** The last try failed. */
   failure?: EngineFailure
+  /** The id of the shown paylink the sign-up started from. */
+  link?: string
+  /** How that paylink pays for the @tag, as its claim sheet offered the sign-up. */
+  linkOffer?: LinkSignUpOffer
+  /** The split the paylink's claim commits to, as its claim sheet priced it. */
+  split?: LinkSplit
+  /** The split for a @tag the person picks instead, priced as a chosen name. */
+  chosenSplit?: LinkSplit
 }
+
+/**
+ * Step three of a sign-up from the paylink `id`: the new account's @tag, which the account's own
+ * claim pays the paylink to, and the split that claim commits to.
+ */
+export interface LinkReview {
+  id: string
+  tag: string
+  split?: LinkSplit
+}
+
+/**
+ * How a paylink pays for a sign-up's @tag: its golden ticket, which pays for any free tag the
+ * person picks, the drawn tag's own price, or nothing, when the link is claimed after.
+ */
+export type LinkSignUpOffer = "ticket" | "paid" | "none"
 
 /** Create an account was tapped, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
 
-const ORDER: readonly SignUpStep[] = ["waiting", "drawing", "creating", "opening", "claiming"]
+const ORDER: readonly SignUpStep[] = [
+  "waiting",
+  "drawing",
+  "creating",
+  "opening",
+  "proving",
+  "claiming",
+]
+
+/** From `opening` on, the page holds the account until its tag is claimed. */
+const opened = (step: SignUpStep | undefined) =>
+  step !== undefined && ORDER.indexOf(step) >= ORDER.indexOf("opening")
 
 /** The sign-up once the page posts `step`. The same object when nothing moved, so a screen can set it as it draws. */
 export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
@@ -35,20 +70,40 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
  * the page opened the account: the page holds that account until its tag is claimed, so it can't
  * log in to another one before then.
  */
-export const closable = ({ busy, reached }: SignUp): boolean => !busy && reached !== "claiming"
+export const closable = ({ busy, reached }: SignUp): boolean =>
+  !busy && reached !== "proving" && reached !== "claiming"
 
-/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
-export const passkeySaved = ({ reached }: SignUp): boolean =>
-  reached === "opening" || reached === "claiming"
-
-/** A try asked: the last try's words go, and the step it reached stays. */
-export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })
+/** A try asked: the last try's words go, and the step it reached and the paylink stay. */
+export const trying = ({ reached, link, linkOffer, split, chosenSplit }: SignUp): SignUp => ({
+  busy: true,
+  ...(reached && { reached }),
+  ...(link && { link }),
+  ...(linkOffer && { linkOffer }),
+  ...(split && { split }),
+  ...(chosenSplit && { chosenSplit }),
+})
 
 /** Where a failed try leaves the sign-up. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp({ reached }: SignUp, failure: EngineFailure): SignUp {
-  const kept = { busy: false, ...(reached && { reached }) }
+export function afterSignUp(
+  { reached, link, linkOffer, split, chosenSplit }: SignUp,
+  failure: EngineFailure,
+): SignUp {
+  const kept = {
+    busy: false,
+    ...(reached && { reached }),
+    ...(link && { link }),
+    ...(linkOffer && { linkOffer }),
+    ...(split && { split }),
+    ...(chosenSplit && { chosenSplit }),
+  }
   return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
 }
+
+/** The sign-up's @tag can no longer change: a try runs, or the passkey exists, named for its tag. */
+export const tagLocked = ({ busy, reached }: SignUp): boolean => busy || opened(reached)
+
+/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
+export const passkeySaved = ({ reached }: SignUp): boolean => opened(reached)
 
 /** What the welcome says once a try ended without an account. */
 export type SignUpTrouble =

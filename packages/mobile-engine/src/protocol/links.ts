@@ -41,18 +41,75 @@ export interface LinkAmount {
 }
 
 /** A claim of the shown paylink from this page. */
-export type LinkClaimRun =
-  /** It runs: `paymentRun` says which step. */
+export type LinkClaimRun = LinkClaimState & {
+  /**
+   * The account's own claim of a link that paid for its sign-up, as the web's Home makes it: no
+   * payment of the sheet's carries it, and `paymentRun` says nothing of it. It runs from when it
+   * is due, once the link's window opens, so the sheet offers no Claim of its own meanwhile.
+   */
+  auto?: true
+}
+
+/** Where a claim of the shown paylink stands. */
+export type LinkClaimState =
+  /** It runs: `paymentRun` says which step of the sheet's own claim. */
   | { state: "running" }
   /**
    * Its transaction may have reached the node, so the chain decides: the payment's Operation says
    * whether it lands. Claiming again could spend the link twice.
    */
   | { state: "sent" }
-  /** It landed in a block: the money is the account's. */
-  | { state: "claimed"; txHash: string }
+  /**
+   * It landed in a block: the money is the account's. `received` is what the account got when the
+   * claim also paid for its @tag: the paylink less the burn that paid the registration.
+   */
+  | { state: "claimed"; txHash: string; received?: LinkAmount }
   /** It failed, and the money stayed in the link. */
   | { state: "failed"; failure: EngineFailure }
+
+/**
+ * Why no golden ticket pays a sign-up's @tag: the network offers none, this phone saw the link's
+ * ticket refused as spent, or the link holds less than a ticket needs.
+ */
+export type NoTicket = "noOffer" | "spent" | "belowThreshold"
+
+/**
+ * How a paylink-funded sign-up's claim splits the link, as the web's review rows show it. The three
+ * add up to the link's amount.
+ */
+export interface LinkSplit {
+  /** What the @tag itself costs: zero when the ticket or the drawn tag's grant makes it free. */
+  tag: LinkAmount
+  /** The network's part: the registration's sweep, the relayer, the proof and the withdrawal. */
+  network: LinkAmount
+  /** What the new account holds once the registration's sweep returns its minimum. */
+  balance: LinkAmount
+}
+
+/**
+ * What signing up from the shown paylink offers a phone with no account, by the web's rules for a
+ * link's visitor.
+ */
+export type LinkSignUp =
+  /**
+   * The link's golden ticket pays for any free @tag the person picks, and the link's claim pays the
+   * registration as `split` says, once priced.
+   */
+  | { offer: "ticket"; split?: LinkSplit }
+  /**
+   * No ticket applies, for `why`, and the link's note covers the drawn @tag's own price: its claim
+   * pays the registration as `split` says. `chosenSplit` is the split for a @tag the person picks,
+   * priced as a chosen name, while the note covers that too.
+   */
+  | { offer: "paid"; split: LinkSplit; chosenSplit?: LinkSplit; why: NoTicket }
+  /**
+   * The link pays nothing toward the account: it can't pay for its own claim (`noVoucher`), or its
+   * note is less than the tag's price (`short`). The sign-up is the app's own, and the link is
+   * claimed to the account after.
+   */
+  | { offer: "none"; why: "noVoucher" | "short" }
+  /** A read that decides failed: `readLinkAgain` reads it again. */
+  | { offer: "unread" }
 
 /**
  * The paylink the app opened last, as the page reads it: the `linkClaim` Store. The fragment never
@@ -98,6 +155,16 @@ export interface LinkClaim {
   /** An account is signed in on this page, which a claim pays. */
   signedIn: boolean
   claim?: LinkClaimRun
+  /**
+   * The @tag this link's claim paid for, without the @, while the network sweeps the registration's
+   * deposit: the tag registers once it does.
+   */
+  registering?: string
+  /**
+   * While nobody is signed in and the link is unclaimed, what a sign-up from it offers. Absent while
+   * the page reads what decides it.
+   */
+  signUp?: LinkSignUp
 }
 
 /**

@@ -68,6 +68,7 @@ import {
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
+  type RailQuery,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
@@ -88,7 +89,7 @@ import {
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
-import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
+import { accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -140,7 +141,7 @@ import {
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
-import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
+import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
   PendingDepositsDevice,
@@ -194,6 +195,8 @@ declare module "@obsidion/front-core/headless" {
     /** What a ticket's claim rebuilds the registration's broadcast with, from the registration's work. */
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
+    /** Whether the account can ride the sponsored rail yet, which pays every payment's fee. */
+    railPending: RailQuery
     savingsLine: ReadonlyStore<SavingsLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
@@ -345,8 +348,7 @@ export function mobilePage(
     savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
-    // The app redeems no paylink ticket at sign-up.
-    preparedTicket: absent<PreparedTicket>("paylink ticket"),
+    preparedTicket: createPreparedTicket(page.platform.provers.goldenTicket),
     /** Whether the claim server issues paylink tickets, and on what terms. */
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     /** The phone's ticket keys, which a paylink's signup binds its account in. */
@@ -577,6 +579,10 @@ const mobileFront =
     })
     // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
     // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    const railPending = sponsoredRail(
+      { wallet: core.wallet, account, contractService: core.contractService },
+      sponsored,
+    )
     const sipaAddresses = createSipaAddresses({
       page,
       store: core.sipaDeposits,
@@ -584,10 +590,7 @@ const mobileFront =
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: core.identity,
-      railPending: sponsoredRail(
-        { wallet: core.wallet, account, contractService: core.contractService },
-        sponsored,
-      ),
+      railPending,
       wakeBroadcasts,
       wake: core.wake,
     })
@@ -647,7 +650,10 @@ const mobileFront =
       onSighted: () => sighted.set(true),
     }
     const rescan = rescanWithdrawals(rescanDeps)
-    // Claims the link that paid for this account's ticket signup, once the link's window opens.
+    // Claims the link that paid for this account's ticket signup, once the link's window opens. A
+    // voucher claim that burns through the escrow's `claim_with_withdrawal` asks for no passkey;
+    // one the account must sign is refused outside a request the app started, and the claim sheet's
+    // Claim is then its retry.
     const ticket = ticketClaim(
       {
         wallet: core.wallet,
@@ -772,6 +778,7 @@ const mobileFront =
       parts: {
         ...registration.parts,
         moveCommands: savings.moves,
+        railPending,
         moveQuote: savings.moveQuote,
         movePrice: savings.movePrice,
         savingsLine: savings.line,

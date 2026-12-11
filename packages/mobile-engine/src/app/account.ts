@@ -15,7 +15,9 @@ import {
   derived,
   drawTag,
   isLogoutBlockedByRegistration,
+  probeNameAvailability,
   loadedRegistrations,
+  railPendingOf,
   registrationUiState,
   sponsoredRailPending,
   within,
@@ -28,12 +30,16 @@ import {
   TokenService,
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
+  isPaylinkKeyAccount,
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { settleTicketClaim } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
+import { linkDeposit } from "@obsidion/wallet-features/paylink/linkDeposit"
+import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
@@ -151,6 +157,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+  /** The accounts the PXE holds. A paylink the page read leaves its escrow's keys there, and is none. */
+  const heldAccounts = async () =>
+    (await wallet.pxe.getRegisteredAccounts())
+      .filter(({ address }) => !isPaylinkKeyAccount(wallet, address))
+      .map(({ address }) => address.toString())
 
   /**
    * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
@@ -390,6 +401,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       registering: derived([session.registrations.view, session.identity], () =>
         isLogoutBlockedByRegistration(session),
       ),
+      registrationOwed: registrationOwed(session),
+      railPending: derived([session.railPending], (rail) => {
+        const waiting = railPendingOf(rail)
+        return !!waiting && waiting.pending !== "read-error"
+      }),
       unregistered: derived([session.registrations.view, session.identity], () => {
         if (isLogoutBlockedByRegistration(session)) return false
         const address = session.identity.get().value?.address.toLowerCase()
@@ -402,8 +418,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
-      async claimTag(grantToken, onStage) {
-        session.signup.stashDrawnGrant(tag, grantToken)
+      async claimTag(grantToken, onStage, ticket) {
+        if (grantToken) session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
           secretKey: found.msk,
@@ -411,6 +427,29 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           pubkeyHex: `0x${found.pubkeyHex}`,
         }
         const { askRules } = ctx.page.platform.registrationAsks
+        if (ticket) {
+          // The link pays the tag, by its ticket or the tag's own price, and its claim pays the
+          // registration with the burn. A paid marker redeems no ticket, as on the web.
+          const outcome = await claimTag(
+            askRules,
+            session,
+            tag,
+            keys,
+            ctx.page.config,
+            wallet,
+            onStage,
+            false,
+            undefined,
+            undefined,
+            ticket.paid ? null : ticket,
+            linkDeposit(ticket),
+            "ticket",
+          )
+          if (outcome.kind === "pending") await settleTicketClaim(session, outcome)
+          return
+        }
+        // A drawn tag comes with its grant at the earned price. A tag the person picked has none, and
+        // is priced as a chosen name, which the account's first deposit pays.
         await claimTag(
           askRules,
           session,
@@ -419,14 +458,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           ctx.page.config,
           wallet,
           onStage,
-          true,
+          !!grantToken,
           undefined,
           undefined,
           null,
           undefined,
-          "random",
+          grantToken ? "random" : "paid",
         )
-        // A drawn tag is settled once claimed, so its registration's address may be broadcast.
+        // The tag is settled once claimed, so its registration's address may be broadcast.
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
@@ -441,9 +480,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
-        other.address.toString(),
-      )
+      const held = await heldAccounts()
       const found = await signIn(await signInChain(tuple, held), assertion)
       return {
         stale: await holdsOtherAccount(held, found, deriveAddress),
@@ -454,6 +491,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    checkTag: async (tag: string) => (await probeNameAvailability(ctx.page, tag)).status,
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
     async created(creation: PasskeyCreation): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
@@ -461,10 +499,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
       const passkeys = [pubkeyHex]
       const address = await deriveAddress(msk, passkeys)
-      const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: await holdsOtherAccount(
-          held.map((other) => other.address.toString()),
+          await heldAccounts(),
           { msk, address, passkeys },
           deriveAddress,
         ),
@@ -480,11 +517,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const derived = await deriveAddress(msk, kept.passkeys)
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
-      const held = await wallet.pxe.getRegisteredAccounts()
       const { pubkeyHex, passkeys, tag, credentialId, backup } = kept
       return {
         stale: await holdsOtherAccount(
-          held.map((other) => other.address.toString()),
+          await heldAccounts(),
           { msk, address: derived, passkeys },
           deriveAddress,
         ),

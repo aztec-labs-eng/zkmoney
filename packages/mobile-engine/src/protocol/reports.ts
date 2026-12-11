@@ -14,4 +14,9 @@ export interface ReportRequests {
    * Replies whether the reports took it.
    */
   reportPageLoss: { params: { losses: number }; result: boolean }
+  /**
+   * The failure whose `report` id is `failure` as text a development build copies: each error's
+   * name, message and stack, down its causes. Sends nothing.
+   */
+  failureTrace: { params: { failure: string }; result: string }
 }

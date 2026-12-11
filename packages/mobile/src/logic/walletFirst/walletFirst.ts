@@ -212,7 +212,8 @@ export function walletFirst(
     way.account === "needsTag"
       ? { kind: "needsTag", ...(way.wrongTag !== undefined && { wrongTag: way.wrongTag }) }
       : sheetFor(way, last)
-  const tried = signUp && troubleOf(signUp)
+  // A paylink's sign-up says its trouble on its own sheet, over the welcome.
+  const tried = signUp && !signUp.link ? troubleOf(signUp) : undefined
   const failure = !sheet && way.error?.failure
   const held = !!signUp && !signUp.busy && !closable(signUp)
   const welcome: Welcome = {

@@ -105,6 +105,7 @@ describe("mobilePage", () => {
       visible,
       wallet: memoryStore({ status: "pending" }).readonly,
       config: { network: Network.SANDBOX },
+      platform: { provers: { goldenTicket: {} } },
       chain: { l1Client: () => ({}), oxideDeployment: { read: async () => pinned } },
     } as unknown as Page
     const profile = {
@@ -131,6 +132,7 @@ describe("mobilePage", () => {
       visible,
       wallet: memoryStore({ status: "pending" }).readonly,
       config: { network: Network.SANDBOX },
+      platform: { provers: { goldenTicket: {} } },
       chain: { l1Client: () => ({}) },
     } as unknown as Page
     const profile = {

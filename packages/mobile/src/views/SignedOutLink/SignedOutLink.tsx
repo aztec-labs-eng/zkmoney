@@ -62,7 +62,7 @@ export function signedOutLink({
 
 /** A link's sheet while the page reads the link. */
 export function LinkReading({ title }: { title: string }) {
-  return <Notice icon="link" title={title} busy />
+  return <Notice center icon="link" title={title} busy />
 }
 
 /** A link the page can't take, over Close. */
@@ -79,7 +79,7 @@ export function LinkRefused({
 }) {
   return (
     <>
-      <Notice icon="alert" tone="bad" title={title} body={body} />
+      <Notice center icon="alert" tone="bad" title={title} body={body} />
       <Button buttonStyle="secondary" title={close} onPress={onClose} />
     </>
   )

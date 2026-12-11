@@ -188,6 +188,9 @@ export function PaySheet({
   const [last, setLast] = useState<EnginePayment>()
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
+  // Until the account's registration reaches the rollup, no rail pays a payment's fee, so it would
+  // fail.
+  const registering = !!account.registering || !!account.railPending
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
@@ -232,7 +235,7 @@ export function PaySheet({
   const edit = (next: { amount: string; note: string }) => {
     setAmount(next.amount)
     setNote(next.note)
-    draftSend(engine, to, next, account.balance)
+    if (!registering) draftSend(engine, to, next, account.balance)
   }
   const figure = shownAmount(amount)
   /** The confirmed payment's amount, which its wait and link show. */
@@ -255,7 +258,7 @@ export function PaySheet({
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
-    if (!request) return
+    if (!request || registering) return
     onConfirmed?.()
     sends.pay(request)
   }
@@ -386,7 +389,7 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!swapped || !!arrival)}
+        ready={!!request && !registering && (!swapped || !!arrival)}
         onSubmit={onConfirm}
         footnote={
           demo
@@ -410,6 +413,14 @@ export function PaySheet({
             : copy.link.note
         }
       >
+        {registering && (
+          <NoteLine
+            icon="clock"
+            label={
+              account.tag ? fill(copy.registering, { tag: account.tag }) : copy.registeringNoTag
+            }
+          />
+        )}
         {failure && (
           <FailureMessage
             failure={failure}

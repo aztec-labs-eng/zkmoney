@@ -4,6 +4,8 @@ import { Disc, NoteLine, Sheet, SheetHead, size, space } from "@obsidion/mobile-
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { ShownLink } from "../../logic/links/links"
+import type { LinkSplit } from "@obsidion/mobile-engine/protocol"
+import type { LinkReview, LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { copy } from "./LinkSheetFrame.copy"
 
 /** What a link's sheet takes, whichever kind of link it shows. */
@@ -16,6 +18,13 @@ export interface LinkSheetProps {
   /** A sign-in runs. */
   signingIn: boolean
   onLogIn(): void
+  /**
+   * Creates an account from the paylink, which pays for its @tag as `offer` says, with the `split`
+   * its claim sheet priced, and the `chosenSplit` for a @tag the person picks.
+   */
+  onSignUp?(offer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit): void
+  /** Step three of the sign-up this paylink paid for. */
+  review?: LinkReview
   onClose(): void
 }
 
@@ -31,14 +40,18 @@ interface Props {
   children: ReactNode
 }
 
-/** A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its step. */
+/**
+ * A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its
+ * step. Only its close button closes it: a stray tap beside it while the link loads keeps it.
+ */
 export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Props) {
   return (
-    <Sheet onClose={onClose}>
+    <Sheet>
       <SheetHead
         title={title}
         subtitle={subtitle}
         mark={<Disc icon="link" size={size.optionMark} />}
+        onClose={onClose}
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
