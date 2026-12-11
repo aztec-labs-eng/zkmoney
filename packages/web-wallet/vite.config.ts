@@ -194,10 +194,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
   const passkeyRpId = origin && { VITE_PASSKEY_RP_ID: origin.hostname }
   const env: Record<string, string> = { ...loadEnv(mode, process.cwd(), "VITE_"), ...passkeyRpId }
   return {
-    // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
-    // builds emit circuit/oracle traces.
+    // Aztec reads LOG_LEVEL at module init through `getEnv()`, which takes `process.env` whole.
+    // PXE_LOG_LEVEL takes Aztec's format, such as `debug` or `info;debug:pxe:block_synchronizer`.
     define: {
-      "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
+      "process.env": JSON.stringify({ LOG_LEVEL: process.env.PXE_LOG_LEVEL ?? "info" }),
       "__BUILD_COMMIT__": JSON.stringify(resolveBuildCommit(env)),
       // The kv-store patch's test switch (internal-docs/conventions/dependency-patches.md): only an E2E
       // build keeps it, so no other bundle can turn it on.
