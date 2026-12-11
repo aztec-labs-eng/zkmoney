@@ -31,6 +31,12 @@ export default {
       message:
         "If you opened this link inside another app, open it in your device's browser instead.",
     },
+    // Proposed copy, pending review: an iOS browser with no platform authenticator.
+    "NoPlatformAuthenticator": {
+      title: "This browser can't use passkeys",
+      message:
+        "Open this page in Safari. If you're already in Safari, set a passcode in Settings, then try again.",
+    },
     "passkey.claimMismatch": { title: "This passkey opens a different account" },
     "NotAllowedError": { title: "The passkey prompt was closed" },
     // The screen writes the bodies of the by-tag cards: they name the tag and the device.
