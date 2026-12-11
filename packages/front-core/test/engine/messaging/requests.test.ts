@@ -127,7 +127,7 @@ describe("requests store", () => {
     expect((await again.get("other"))?.unlisted).toBeUndefined()
   })
 
-  it("keeps a version 3 store's amounts in base units only, recovering or scaling where it must", async () => {
+  it("keeps a version 4 store's amounts in base units only, recovering or scaling where it must", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/requests", "4")
     const { amountAtomic: _, tokenDecimals: __, ...bare } = request()
