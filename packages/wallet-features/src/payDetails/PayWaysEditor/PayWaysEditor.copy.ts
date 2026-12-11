@@ -48,12 +48,11 @@ export default {
     bankName: "Bank name",
     details: "Account details",
   },
-  app: "App",
+  app: "Method",
   searchApps: "Search apps",
   handle: "Username, phone or email",
   /** A way the account names itself. */
-  method: "Method",
-  methodPlaceholder: "Name of the payment method",
+  name: "Name",
   details: "Payment details",
   detailsPlaceholder: "Email, username, or account details",
   unchecked: "We can't check these details. Make sure they're correct before you share them.",
@@ -63,11 +62,11 @@ export default {
   cancel: "Cancel",
   close: "Close",
   removeTitle: "Remove payment method?",
-  removeBody: "New links won't offer it, and links you've already shared will stop showing it.",
+  removeBody: "Links you've already shared will stop showing it.",
   /** Saving a change to a method: links already shared show the new details too. */
   updateTitle: "Update this payment method?",
   updateBody: "Links you've already shared will show the new details too.",
-  confirmUpdate: "Confirm and update",
+  confirmUpdate: "Update",
   problems: {
     required: "Fill this in",
     tooLong: "That's too long",

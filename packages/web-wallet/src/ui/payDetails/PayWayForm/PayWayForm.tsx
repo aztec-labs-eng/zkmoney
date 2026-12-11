@@ -185,8 +185,7 @@ export function PayWayForm({
     return (
       <div className="ww-request-form">
         {!saved && <AppField value="other" onChange={pickApp} />}
-        {field("label", copy.method, draft.label, (label) => onChange({ ...draft, label }), {
-          placeholder: copy.methodPlaceholder,
+        {field("label", copy.name, draft.label, (label) => onChange({ ...draft, label }), {
           autoCapitalize: "words",
         })}
         {field(

@@ -194,7 +194,6 @@ export function PayWaysEditor({
             body={copy.updateBody}
             secondary={copy.cancel}
             primary={copy.confirmUpdate}
-            stacked
             busy={busy}
             failure={failure}
             onSecondary={() => setUpdating(false)}
@@ -276,7 +275,7 @@ export function PayWaysEditor({
             )
           })}
           <SettingsRow
-            leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+            leading={<IconCircle name="add-large-line" size={32} glyphSize={16} square />}
             label={copy.addWay}
             labelSize={15}
             onClick={() => setAdding(true)}

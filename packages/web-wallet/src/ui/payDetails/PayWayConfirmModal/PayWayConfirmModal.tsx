@@ -10,7 +10,6 @@ export function PayWayConfirmModal({
   secondary,
   primary,
   danger = false,
-  stacked = false,
   busy,
   failure,
   onSecondary,
@@ -23,8 +22,6 @@ export function PayWayConfirmModal({
   primary: string
   /** The primary answer removes something. */
   danger?: boolean
-  /** The primary answer sits above the secondary, for a label too long to share a row. */
-  stacked?: boolean
   busy: boolean
   /** Why the last try failed, in words. */
   failure?: string
@@ -41,7 +38,7 @@ export function PayWayConfirmModal({
       <div className={styles.body}>
         <p className={styles.text}>{body}</p>
         {failure && <span className="ww-receive__error">{failure}</span>}
-        <div className={stacked ? `${styles.actions} ${styles.stacked}` : styles.actions}>
+        <div className={styles.actions}>
           <PrimaryGradientButton
             title={secondary}
             buttonStyle="secondary"
