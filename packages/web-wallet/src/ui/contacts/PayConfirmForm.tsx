@@ -34,7 +34,7 @@ export function PayConfirmForm({
   limitError?: string
   isSend: boolean
   /** Paying a request or a pay page: the amount leads, with the balance under it. */
-  payee?: { tag: string; savesContact: boolean; balance?: string }
+  payee?: { tag: string; savesContact: boolean; amount: string; balance?: string }
   onConfirm: () => void
   /** Opens Add money; the button offers it in place of the send while the balance is short. */
   onAddMoney?: () => void
@@ -49,7 +49,7 @@ export function PayConfirmForm({
       {payee ? (
         <>
           <div className="ww-paylink-summary">
-            <span className="ww-paylink-summary__amount">{usd(amount)}</span>
+            <span className="ww-paylink-summary__amount">{payee.amount}</span>
             {payee.balance && (
               <span className="ww-paylink-summary__note" aria-busy={checking}>
                 {fmt(copy.balance, { amount: payee.balance })}

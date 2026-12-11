@@ -209,6 +209,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
                     ? {
                         tag: handle,
                         savesContact: savesPayee,
+                        amount: validAmount
+                          ? usdAtomicFloor(parseUnits(amount, decimals), decimals)
+                          : usd(parsed),
                         balance: main ? usdAtomicFloor(main.atomic, decimals) : undefined,
                       }
                     : undefined
