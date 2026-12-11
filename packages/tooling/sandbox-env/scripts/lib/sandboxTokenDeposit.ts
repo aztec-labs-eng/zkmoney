@@ -1,4 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { depositThroughPortal, type SandboxDepositParams } from "@obsidion/sdk/test"
 import {
@@ -46,6 +47,8 @@ export interface SandboxTokenDeposit {
   depositorKey: Hex
   recipient: AztecAddress
   amount: bigint
+  /** The secret the deposit's commitment opens to with `recipient`; random when absent. */
+  secret?: Fr
   /** Produces at least one L2 block: the sandbox makes one only for a tx. */
   advance: () => Promise<unknown>
   log?: (entry: Record<string, string>) => void
@@ -78,6 +81,7 @@ export async function depositSandboxToken(
     depositorKey,
     recipient: opts.recipient,
     amount,
+    secret: opts.secret,
     advance: opts.advance,
     timeoutMs: DRIVE_TIMEOUT_MS,
     log: opts.log,

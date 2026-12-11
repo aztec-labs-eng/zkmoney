@@ -46,7 +46,7 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
     claimable: async (l1, account) => {
       const secret = account.salts(NONCE, SKY_HOLDING.rail).recipient
       const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
-      return { ...made.deposit, secret }
+      return { ...made.deposit, secret, recipient: account.address }
     },
     burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
@@ -78,7 +78,7 @@ describe("frontAccount keeps the MovesAccount contract", () => {
     claimable: async (l1, account) => {
       const secret = account.salts(NONCE, SKY_HOLDING.rail).recipient
       const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
-      return { ...made.deposit, secret }
+      return { ...made.deposit, secret, recipient: account.address }
     },
     burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
@@ -107,7 +107,7 @@ describe("fakeAccount keeps the MovesAccount contract for a vault's moves", () =
     claimable: async (l1, account) => {
       const secret = account.salts(NONCE, VAULT_HOLDING.rail).recipient
       const made = await l1.deposit(VAULT_PORTAL, l1.commitment(secret, account.address), 98n)
-      return { ...made.deposit, secret }
+      return { ...made.deposit, secret, recipient: account.address }
     },
     burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
