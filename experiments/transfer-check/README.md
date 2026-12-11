@@ -6,7 +6,11 @@ This directory is not a pnpm workspace member, and no package test runs it.
 
 ## Files
 
-- `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since the export, adds 20 tags for each, then queries `node_getPrivateLogsByTags` with all the tags, decrypts each log, drops note messages, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
+- `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since `fromBlock`, adds 20 tags for each, queries `node_getPrivateLogsByTags` with all the tags, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
+- `src/bundle.rs`: the check bundle. `src/node.rs`: the node's JSON-RPC calls.
+- `src/tags.rs`: message and announcement tags. `src/handshake.rs`: a new sender's tagging secret from its announcement.
+- `src/decrypt.rs`: message decryption. `src/transfer.rs`: the `Transfer` event.
+- `src/field.rs` and `src/poseidon2.rs`: field, curve and hash helpers.
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
 - `vitest.config.mts`: runs the driver from `packages/sdk` and resolves its imports through the sdk package.
 
