@@ -141,6 +141,7 @@ async function released(
   chain: EscrowChain,
   status: (runTx: Hex) => BridgeInStatus | undefined = () => ({ status: "pending" }),
   rebuilt = false,
+  finalization = finalizationReader,
 ) {
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
@@ -169,7 +170,7 @@ async function released(
       getTxReceipt: async () => ({ status: TxStatus.PROVEN }),
     } as unknown as WithdrawalTrackerNode,
     deployment: { portal: `0x${"aa".repeat(20)}` as Hex, l2Token: `0x${"0b".repeat(32)}` },
-    finalizationReader,
+    finalizationReader: finalization,
     swapEscrowReader: escrowReader(chain),
     bridgeOut: () => bridge,
     withdrawalIds: (async () => [
@@ -181,7 +182,7 @@ async function released(
   // Derive and see the burn proven, then see its release.
   await pass()
   await pass()
-  return { pass, get: async () => (await store.get("w1"))! }
+  return { pass, get: async () => (await store.get("w1"))!, store, wiring }
 }
 
 describe("the escrow run a withdrawal follows", () => {
@@ -237,6 +238,33 @@ describe("the escrow run a withdrawal follows", () => {
       expect(canRecoverSwap(refunded)).toBe(true)
     },
   )
+
+  it("a bridge-out an earlier build left bridging on a stranger's run follows the run after its release", async () => {
+    const [, early] = EARLY_RUNS[0]
+    const reports = new Map<Hex, BridgeInStatus>([
+      [early.txHash, { status: "pending" }],
+      [RUN.txHash, { status: "refunded" }],
+    ])
+    // The earlier build never read where its release logged, so it took the first run in the window.
+    const { releaseIn: _, ...unplaced } = finalizationReader
+    const { store, wiring, get } = await released(
+      BRIDGE,
+      { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
+      (runTx) => reports.get(runTx),
+      false,
+      unplaced,
+    )
+    expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
+
+    await withdrawalStepper(store, { ...wiring, finalizationReader }, () => Date.now())()
+    const upgraded = await get()
+    expect(upgraded).toMatchObject({
+      phase: "recoverable",
+      swapExecuteTxHash: RUN.txHash,
+      releasedIn: { blockNumber: "200", logIndex: 4 },
+    })
+    expect(canRecoverSwap(upgraded)).toBe(true)
+  })
 
   it.each(ON_BOTH_DEVICES)(
     "a swap on %s settles on the run after its release",
