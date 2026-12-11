@@ -22,7 +22,7 @@ internal class UnlockPrompt(private val activity: FragmentActivity) {
   }
 
   suspend fun check(cipher: Cipher, tag: String?): UnlockCheck {
-    resumed()
+    awaitInFront(activity)
     return suspendCancellableCoroutine { done ->
       val prompt = BiometricPrompt(
         activity,
@@ -59,20 +59,25 @@ internal class UnlockPrompt(private val activity: FragmentActivity) {
     BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> UnlockCheck.UNAVAILABLE
     else -> UnlockCheck.CANCELLED
   }
+}
 
-  private suspend fun resumed() {
-    val lifecycle = activity.lifecycle
-    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-    suspendCancellableCoroutine { done ->
-      val observer = object : LifecycleEventObserver {
-        override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) {
-          if (event != Lifecycle.Event.ON_RESUME) return
-          lifecycle.removeObserver(this)
-          if (done.isActive) done.resume(Unit)
-        }
+/**
+ * Returns once `activity` is in front, where a fingerprint or face sheet comes up: at once when it
+ * is, and otherwise at its next resume, as when Android replaced the page while the app was away.
+ * Called on the main thread.
+ */
+internal suspend fun awaitInFront(activity: FragmentActivity) {
+  val lifecycle = activity.lifecycle
+  if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+  suspendCancellableCoroutine { done ->
+    val observer = object : LifecycleEventObserver {
+      override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) {
+        if (event != Lifecycle.Event.ON_RESUME) return
+        lifecycle.removeObserver(this)
+        if (done.isActive) done.resume(Unit)
       }
-      lifecycle.addObserver(observer)
-      done.invokeOnCancellation { activity.runOnUiThread { lifecycle.removeObserver(observer) } }
     }
+    lifecycle.addObserver(observer)
+    done.invokeOnCancellation { activity.runOnUiThread { lifecycle.removeObserver(observer) } }
   }
 }
