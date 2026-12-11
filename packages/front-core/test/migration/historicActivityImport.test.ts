@@ -197,6 +197,17 @@ describe("importHistoricActivity", () => {
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toContain('"databases":["7"]')
   })
 
+  it("imports a row's amount in base units only, without its token's display copy", async () => {
+    const { transactions, deps } = setup()
+
+    await importHistoricActivity(deps([database("7", { scanned: [OLD], rows: [row({})] })]))
+
+    const [imported] = (await transactions.all()) as TokenTransaction[]
+    expect(imported.amountAtomic).toBe(5_000_000n)
+    expect(imported.token).not.toHaveProperty("amount")
+    expect(imported.token).not.toHaveProperty("price")
+  })
+
   it("runs once: a later call reads nothing", async () => {
     const { deps } = setup()
     const read = vi.fn(readOf([database("7", { rows: [row({})] })]))
