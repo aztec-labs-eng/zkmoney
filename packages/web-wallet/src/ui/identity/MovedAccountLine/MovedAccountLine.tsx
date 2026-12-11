@@ -31,11 +31,10 @@ export function MovedAccountLine({ onMove }: { onMove: () => void }) {
   const mark = useStore(session.rotationMarks.view, (set) =>
     address ? leftBehind(set.records, address) : undefined,
   )
-  const history = useStore(session.accountHistory)
   const line =
     dismissed || !address
       ? undefined
-      : selectMovedLine(once !== undefined && sameAddress(once, address), mark, history)
+      : selectMovedLine(once !== undefined && sameAddress(once, address), mark)
   if (!line) return null
   return (
     <div className={`ww-banner ${styles.line}`} data-testid="moved-account-line" aria-live="polite">
