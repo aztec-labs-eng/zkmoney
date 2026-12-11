@@ -12,19 +12,19 @@ import {
   isRevertedInclusion,
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
-} from "../chain/receiptTypes"
-import { loadRecords, timeKey } from "../../../engine/store/persistentStore"
+} from "../../core/services/chain/receiptTypes"
+import { loadRecords, timeKey } from "../store/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
-import { PENDING, unfinalizedBefore, type Transfers } from "../../../engine/transfers/transfers"
-import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
-import type { Operations } from "../../../engine/operations/operations"
-import type { OperationRecord } from "../../../engine/operations/operationTransition"
-import type { WithdrawalRecord } from "../bridge/types"
-import type { Transaction } from "../../../types"
-import { stampedOn } from "../../../types/networkStamp"
-import { makeLimiter } from "../../../utils/makeLimiter"
+import { PENDING, unfinalizedBefore, type Transfers } from "../transfers/transfers"
+import type { Withdrawals } from "../withdrawals/withdrawals"
+import type { Operations } from "../operations/operations"
+import type { OperationRecord } from "../operations/operationTransition"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import type { Transaction } from "../../types"
+import { stampedOn } from "../../types/networkStamp"
+import { makeLimiter } from "../../utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAX_TX_LIFETIME } from "@aztec-labs/constants"
 

@@ -11,10 +11,7 @@ import type { Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/engine/transfers/transferEvents"
-import {
-  ReorgMonitor,
-  type ConfirmationOutcome,
-} from "../../src/core/services/coordination/ReorgMonitor"
+import { ReorgMonitor, type ConfirmationOutcome } from "../../src/engine/runtime/reorgPass"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { PausableSerialTask } from "./PausableSerialTask"

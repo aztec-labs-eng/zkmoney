@@ -2,7 +2,7 @@
  * The bell as a selector: entries read off the records and the events, joined with what the user
  * did with each. Nothing here is stored; the view words each entry from its `about`.
  */
-import type { ConfirmationOutcome } from "../../core/services/coordination/ReorgMonitor"
+import type { ConfirmationOutcome } from "../runtime/reorgPass"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
 import { operationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"

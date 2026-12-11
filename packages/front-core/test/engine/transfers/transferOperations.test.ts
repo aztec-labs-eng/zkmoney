@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import { REORG_BACKLOG, ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
+import { REORG_BACKLOG, ReorgMonitor } from "../../../src/engine/runtime/reorgPass"
 import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

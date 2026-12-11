@@ -14,7 +14,7 @@ import {
   type ConfirmationOutcome,
   type ReorgChain,
   type ReorgMonitorDeps,
-} from "../../../src/core/services/coordination/ReorgMonitor"
+} from "../../../src/engine/runtime/reorgPass"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
 import type { TokenTransaction } from "../../../src/types/transactions"

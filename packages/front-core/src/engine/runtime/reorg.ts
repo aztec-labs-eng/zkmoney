@@ -7,7 +7,7 @@ import {
   type ReorgOperationStore,
   type ReorgTransactionStore,
   type ReorgWithdrawalStore,
-} from "../../core/services/coordination/ReorgMonitor"
+} from "./reorgPass"
 import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 
