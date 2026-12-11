@@ -25,6 +25,7 @@ describe("activePath", () => {
     ["/receive", "/requests"],
     ["/splits/new", "/requests"],
     ["/splits/2", "/requests"],
+    ["/request-links/0x0d", "/requests"],
     ["/pay-ways", "/requests"],
     ["/paylinks", "/wallet"],
     ["/settings", "/settings"],
