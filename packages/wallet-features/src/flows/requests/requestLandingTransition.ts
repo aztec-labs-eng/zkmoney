@@ -31,6 +31,44 @@ export type AccountlessPanelEvent =
   /** A resolve starts. A requote keeps the last quote on screen, so an open pay sheet stays open. */
   { type: "resolving" } | { type: "settled"; panel: AccountlessPanel }
 
+/** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
+export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
+
+/**
+ * An accountless payer's way through the requester's own ways to be paid: the ways, one way's page
+ * with the payer telling the requester they paid by it, and the page once the requester heard.
+ */
+export type RequestWay =
+  | { step: "ways" }
+  | { step: "method"; method: number; report: Report }
+  | { step: "sent" }
+
+export type RequestWayEvent =
+  | { type: "method"; method: number }
+  | { type: "back" }
+  | { type: "reporting" }
+  | { type: "reportFailed"; error: unknown }
+  | { type: "reported" }
+
+export function requestWayTransition(s: RequestWay, e: RequestWayEvent): RequestWay {
+  switch (e.type) {
+    case "method":
+      return s.step === "ways" ? { step: "method", method: e.method, report: { kind: "idle" } } : s
+    case "back":
+      return s.step === "method" && s.report.kind !== "sending" ? { step: "ways" } : s
+    case "reporting":
+      return s.step === "method" && s.report.kind !== "sending"
+        ? { ...s, report: { kind: "sending" } }
+        : s
+    case "reportFailed":
+      return s.step === "method" && s.report.kind === "sending"
+        ? { ...s, report: { kind: "failed", error: e.error } }
+        : s
+    case "reported":
+      return s.step === "method" && s.report.kind === "sending" ? { step: "sent" } : s
+  }
+}
+
 export function accountlessPanelTransition(
   s: AccountlessPanel,
   e: AccountlessPanelEvent,

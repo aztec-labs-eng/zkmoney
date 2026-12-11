@@ -5,7 +5,6 @@ import {
   TransferEventScanner,
   type ScannedTransferEvent,
   type TransferEventScannerOptions,
-  type TransferEventSource,
   type TransferScanPass,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { seededActivity } from "../../utils/transferFixture"

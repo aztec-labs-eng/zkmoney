@@ -26,6 +26,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   queries,
+  screenerOf,
   screenings,
   service,
   type AddressScreener,
@@ -93,7 +94,7 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
-import { pageNoirWasm } from "../../src/platform/noirWasmStart"
+import { pageNoirWasm } from "@obsidion/front-core/noir"
 import { chainClock, checkpointedTip } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
 import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
@@ -273,9 +274,11 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const screening = screenings(query, passThroughScreener)
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const leaving = memoryStore<Leaving>("no")
+  const claims = createClaims()
   const page: Page = {
     ...testCore(),
     config,
@@ -321,8 +324,10 @@ export function testPage(
       config,
       now,
       { isRejection: isWalletRejection },
+      claims,
+      screenerOf(screening),
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
@@ -411,11 +416,13 @@ export function testPage(
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
-    screening: screenings(query, passThroughScreener),
+    screening,
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
+    payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),

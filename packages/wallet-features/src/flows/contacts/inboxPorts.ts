@@ -11,6 +11,7 @@ import {
   contactRowFromEntry,
   incomingRequestToRow,
   isPaymentContactEntry,
+  tagVouched,
   type Contact,
   type Contacts,
   type ContactsByL2,
@@ -25,12 +26,14 @@ import {
 type ContactReads = { all(): Promise<readonly Contact[]> }
 
 /**
- * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
- * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
- * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
- * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
- * an unsolicited transfer can never finish a handshake the user is still waiting on. The row is
- * `autoAdded`: a transfer does not make the sender a contact who may send requests.
+ * Contact lookup + auto-add for transfer attribution. The lookup names only a contact whose tag the
+ * Registry vouched for at that address: a scanned code's unconfirmed tag never labels a transfer
+ * the scanner files. `registerL2`: a first-time verified sender (tag registry-resolved and proven
+ * against the on-chain event) is added to the contact book via the idempotent `addOrMergeContact` —
+ * an existing colliding row wins unchanged, EXCEPT a `pending-handshake` row, which that method
+ * replaces outright. This path skips those, so an unsolicited transfer can never finish a handshake
+ * the user is still waiting on. The row is `autoAdded`: a transfer does not make the sender a
+ * contact who may send requests.
  */
 export function createContactsByL2(
   contacts: ContactReads & Pick<Contacts, "addOrMergeContact">,
@@ -42,7 +45,8 @@ export function createContactsByL2(
         (e) =>
           e.tag &&
           (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-          e.address.toLowerCase() === needle,
+          e.address.toLowerCase() === needle &&
+          tagVouched(e),
       )
       return match?.tag ? { tag: match.tag } : null
     },
@@ -109,5 +113,9 @@ export function createRequestStoreWrites(store: Requests, now: () => number): Re
     cancel: (requestId) => store.markCancelReceived(requestId),
     remind: (requestId, requesterTag, sentAt) =>
       store.markReminderReceived(requestId, { from: requesterTag, sentAt, now: now() }),
+    // Dated by its send time, never ahead of this device's clock.
+    claimPaidAnotherWay: (requestId, method, sentAt) =>
+      store.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? now(), now())),
+    setDepositAddress: (requestId, sipaAddress) => store.setDepositAddress(requestId, sipaAddress),
   }
 }

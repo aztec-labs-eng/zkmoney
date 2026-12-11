@@ -50,6 +50,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     page("trust", "Trust model", "About the system"),
     page("privacy", "Privacy", "About the system"),
     page("exit", "Exiting zk.money", "About the system", "Exiting zk.money"),
+    page("upgrades", "Upgrades", "About the system"),
     page("glossary", "Glossary", "About the system"),
     page("download", "Download the desktop app", "Run zk.money locally"),
     page("desktop", "How to run the desktop app", "Run zk.money locally"),

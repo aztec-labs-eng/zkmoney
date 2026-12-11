@@ -13,6 +13,7 @@ import {
   bridgeInTracker,
   createCatchUp,
   createRequests,
+  selectContactDirectory,
   createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
@@ -51,6 +52,7 @@ import {
   savingsLookup,
   sipaBroadcasts,
   type BalanceStore,
+  type ContactDirectory,
   type Contacts,
   type Loaded,
   type MoveRail,
@@ -135,6 +137,8 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
+import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
@@ -191,6 +195,12 @@ const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
   kind: "none",
 }).readonly
 
+const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirectory>({
+  contacts: [],
+  hydrated: true,
+  failed: false,
+}).readonly
+
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
   new Set(),
 ).readonly
@@ -198,6 +208,8 @@ const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<M
 const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = memoryStore<
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
+
+const NOT_REPLAYED: ReadonlyStore<boolean> = memoryStore(false).readonly
 
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
@@ -266,6 +278,8 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
+    requests,
+    session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -304,6 +318,7 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "requests"
   | "backupRotation"
 
 type Listed = readonly [TaskGroup, Task]
@@ -618,7 +633,14 @@ export function sessionFront(
       balances: balanceStore.view,
       sighted: sighted.readonly,
     })
-    const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
+    const movesDeps = {
+      db,
+      moves: session.moves,
+      withdrawals,
+      now: page.now,
+      activeSince: () => page.activeSince.get(),
+      ports,
+    }
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
@@ -649,13 +671,18 @@ export function sessionFront(
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+      shareRescanTokens(page, account),
+    )
+    // A move into a vault the profile does not list binds its rail only once the rescan sights
+    // its burn, so the replay counts only after the rescan.
+    const savingsReplayed = derived(
+      [rebuild.rescanned, replay.replayed],
+      (rescanned, replayed) => rescanned && replayed,
+    )
     const tasks: Listed[] = [
       ...tagged("scan", [scan.task]),
-      ...tagged("withdrawals", [
-        withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-          shareRescanTokens(page, account),
-        ),
-      ]),
+      ...tagged("withdrawals", [rebuild.task]),
       ...tagged("savings", [
         savingsLookup({
           wallet,
@@ -670,7 +697,7 @@ export function sessionFront(
           },
         }),
         settle,
-        replay,
+        replay.task,
       ]),
       ...tagged("withdrawals", [
         oldVersionWithdrawalTask({
@@ -804,7 +831,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -888,6 +915,8 @@ export function sessionFront(
                 sipaAddresses,
                 requests: signedIn.requests,
                 page,
+                auth: page.auth,
+                payDetails: core.payDetails,
               },
               owner,
             )
@@ -983,6 +1012,14 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  /** What the account's other ways to pay and its split bills read; null for a visitor. */
+  const requesting = signedIn && {
+    ...session,
+    network: page.config.network,
+    requests: signedIn.requests,
+    sipaAddresses,
+    xmtpClient: messaging?.client ?? null,
+  }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -994,6 +1031,19 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("requests", [
+      ...(core.payDetails && account
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: core.payDetails,
+              auth: page.auth,
+            }),
+          ]
+        : []),
+      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+    ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
       reorg({
@@ -1161,6 +1211,8 @@ export function sessionFront(
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
       runnableRails: work?.rails.runnable ?? NO_RAILS,
+      /** The rescan finished and the replay read every rail bound now; never for a visitor. */
+      savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
@@ -1234,6 +1286,7 @@ declare module "@obsidion/front-core/headless" {
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsReplayed: ReadonlyStore<boolean>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
     previousAccount: PreviousAccountWatcher | null
   }

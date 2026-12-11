@@ -79,8 +79,13 @@ describe("v5 frozen source reads", () => {
     sandbox = await setupMigrationSandbox(true)
   })
   afterEach(async () => {
-    for (const bundle of bundles.splice(0)) await bundle.close().catch(() => {})
-    await v5?.stop().catch(() => {})
+    for (const bundle of bundles.splice(0))
+      await bundle
+        .close()
+        .catch((error: unknown) => console.error("Closing a v5 bundle failed", error))
+    await v5
+      ?.stop()
+      .catch((error: unknown) => console.error("Stopping the v5 source failed", error))
     v5 = undefined
   })
   afterAll(async () => {
@@ -218,6 +223,7 @@ describe("v5 frozen source reads", () => {
     expect(await listed(false)).toEqual(left)
     for (const [i, picked] of refunds.entries())
       expect(String(await rejection(runtime.build(selectionOf(picked), executorCall(i))))).toMatch(
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         /no longer refundable/,
       )
     const notesLeft = (await bundle.frozenSummary(tuple)) as { notes: string; links: string }

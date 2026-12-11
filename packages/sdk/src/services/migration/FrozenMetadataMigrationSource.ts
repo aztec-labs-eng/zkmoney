@@ -111,14 +111,6 @@ export interface MigrationExecutorRoute {
  */
 export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 
-/** A refund to an L1 address, sent in a sponsored broadcast. `txHash` is the L2 transaction. */
-export interface FrozenAddressRefund {
-  ids: string[]
-  deposits: RefundedDeposit[]
-  amount: bigint
-  txHash: string
-}
-
 /** A deposit a refund returns, by its Inbox leaf index and its amount. */
 export interface RefundedDeposit {
   leafIndex: string
@@ -520,8 +512,22 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return this.candidates({ fresh })
   }
 
+  /**
+   * Frozen while it holds funds to move, or while the run has a sent batch: a run prepared again
+   * after it sent every batch still follows them to the end.
+   */
   async state(): Promise<"frozen" | "empty"> {
-    return (await this.inventory()).candidates.length ? "frozen" : "empty"
+    if ((await this.inventory()).candidates.length) return "frozen"
+    return (await this.sentAny()) ? "frozen" : "empty"
+  }
+
+  /** Whether the run saved a batch it sent and did not abandon. */
+  private async sentAny(): Promise<boolean> {
+    for (let index = 0; ; index++) {
+      const batch = await this.o.batches.get(`remaining-${index}`)
+      if (!batch) return false
+      if (!batch.abandoned && batch.broadcastTx) return true
+    }
   }
 
   /** Whether one batch moves at least the subsidy's minimum. */
@@ -591,83 +597,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     }
     const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
     return { movable, stranded, waiting, batches, approvals }
-  }
-
-  /** The refund runtime, for a withdrawal the user submits on L1 in place of the upgrade. */
-  get runtime(): FrozenMigrationRuntime {
-    return this.o.runtime
-  }
-
-  /**
-   * Withdraw in place of the upgrade, with no ETH: refund every batch to the L1 address `to`, each
-   * in a broadcast that the account's recurring sponsorship pays. The relayer that runs a refund
-   * takes `relayerTip` from it. Each send waits for L2 inclusion, not for the refund on L1. A batch
-   * never takes an id in `skip`, such as one sent earlier whose refund has not run yet. `onSent`
-   * runs once a refund is submitted, before its inclusion, and must save it: a send whose receipt
-   * read fails may still land.
-   */
-  async refundTo(
-    to: Address,
-    relayerTip: bigint,
-    {
-      skip = new Set<string>(),
-      onSent,
-      signal,
-      gate = (step) => step(),
-    }: {
-      skip?: ReadonlySet<string>
-      onSent?: (batch: FrozenAddressRefund) => Promise<void> | void
-      signal?: AbortSignal
-      gate?: MigrationSendGate
-    } = {},
-  ) {
-    const o = this.o
-    await o.runtime.validate(o.destinationAsset)
-    const sent: FrozenAddressRefund[] = []
-    const taken = new Set(skip)
-    for (let fresh = true; ; fresh = false) {
-      signal?.throwIfAborted()
-      const { candidates, waiting = 0n, ...limits } = await o.runtime.candidates({ fresh })
-      const left = candidates.filter((c) => !taken.has(c.id))
-      const batch = selectFrozenBatch({
-        ...limits,
-        candidates: left,
-        minimumAmount: relayerTip + 1n,
-      })
-      if (!batch)
-        return { sent, stranded: left.reduce((sum, c) => sum + BigInt(c.amount), 0n), waiting }
-      const { amount, operation } = await o.runtime.build(batch, to, relayerTip)
-      // A refund that would revert on L1 must not spend a sponsored send.
-      await o.client.call({
-        account: o.owner,
-        to: operation.target.toString() as Address,
-        data: `0x${operation.calldata.toString("hex")}`,
-      })
-      const innerCalls = (await broadcastL1Operation(o.broadcaster, operation).request()).calls
-      const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-      await gate(async (operationId, opSent) => {
-        signal?.throwIfAborted()
-        await o.wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: o.registered.user,
-          additionalScopes: [o.registered.user],
-          fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-          operationId,
-          onTxHash: async (txHash) => {
-            batch.ids.forEach((id) => taken.add(id))
-            const refund = {
-              ids: batch.ids,
-              deposits: refundedDeposits(candidates, batch.ids),
-              amount,
-              txHash,
-            }
-            sent.push(refund)
-            await onSent?.(refund)
-            await opSent?.(txHash)
-          },
-        })
-      })
-    }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
@@ -795,6 +724,24 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     }
   }
 
+  /**
+   * A batch sent under other deployments, bound to these. Its refund is valid on chain whatever the
+   * deployments, and its deposit is this account's while its coordinates derive its commitment.
+   * Otherwise only a person can reconcile it, so the run halts.
+   */
+  private async rebound(batch: MigrationFundingBatch): Promise<MigrationFundingBatch> {
+    const direct = batch.direct
+    const derived =
+      direct && (await migrationDirectCommitment(this.account, direct.day, direct.nonce))
+    if (
+      !direct ||
+      !derived ||
+      !sameAddress(derived.recipientCommitment, direct.recipientCommitment)
+    )
+      throw new MigrationHaltedError("recipient", "Direct deposit commitment changed")
+    return { ...batch, binding: this.identity }
+  }
+
   private async nextIndex() {
     for (let index = 0; ; index++)
       if (!(await this.o.batches.get(`remaining-${index}`))) return index
@@ -825,13 +772,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
-    // An unsent batch planned for other deployments is planned again for these.
+    // An unsent batch planned for other deployments is planned again for these. A sent one is bound
+    // to these, so the run follows it to the end and never plans its funds again.
     for (let index = 0; ; index++) {
       const id = `remaining-${index}`
       const batch = await o.batches.get(id)
       if (!batch) break
-      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
-        await o.batches.set(id, { ...batch, abandoned: true })
+      if (batch.abandoned || batch.binding === this.identity) continue
+      await o.batches.set(
+        id,
+        batch.broadcastTx ? await this.rebound(batch) : { ...batch, abandoned: true },
+      )
     }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on

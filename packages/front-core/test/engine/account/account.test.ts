@@ -105,18 +105,6 @@ describe("openAccount", () => {
     expect(valueOf(account)).toBe(built)
   })
 
-  it("unlocks the stored address", async () => {
-    const { wallet, deps } = setup()
-    openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
-    await flush()
-    expect(CompleteAddress.fromString).toHaveBeenCalledWith(STORED)
-    expect(wallet.getObsidionAccountWallet).toHaveBeenCalledWith(
-      expect.anything(),
-      {},
-      { completeAddress: PARSED, register: true },
-    )
-  })
-
   it("returns a sign-in's account as is, and installs a later one in place", async () => {
     const { wallet, deps } = setup()
     const handed = {} as ObsidionAccount

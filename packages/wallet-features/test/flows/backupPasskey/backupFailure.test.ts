@@ -2,7 +2,12 @@
 /** A coded refusal from the add or the older network's signer names its failure by its code. */
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
-import { backupFailure, failureLine } from "../../../src/flows/backupPasskey/backupFailure"
+import { panelCopy } from "../../../src/backupPasskey/backupPasskeyCopy"
+import {
+  backupFailure,
+  failureLine,
+  failureScreen,
+} from "../../../src/flows/backupPasskey/backupFailure"
 import type { BackupScreenPasskey } from "../../../src/flows/backupPasskey/backupScreen"
 
 /** No passkey failure: a coded refusal reads none. */
@@ -18,6 +23,18 @@ describe("backupFailure", () => {
     ["backupPasskey.upgradeUnfinished", "upgrade"],
   ] as [ErrorCode, string][])("names %s as %s", (code, kind) => {
     expect(backupFailure(new WalletError(code), "approve", PASSKEY).kind).toBe(kind)
+  })
+
+  it("names a switch held for a Savings move on the resume's own line", () => {
+    const failure = backupFailure(new WalletError("backupPasskey.savingsMoving"), "resume", PASSKEY)
+    expect(failure.kind).toBe("savings-moving")
+    expect(failureLine(failure)).toBe(panelCopy.savingsMoving)
+  })
+
+  it("shows a switch held while the Savings moves are unread as the step's own screen", () => {
+    const failure = backupFailure(new WalletError("backupPasskey.savingsUnread"), "resume", PASSKEY)
+    expect(failure.kind).toBe("savings-unread")
+    expect(failureScreen(failure)).toBe("entry")
   })
 
   it("names every other code the backup steps throw as a plain error, with its line", () => {

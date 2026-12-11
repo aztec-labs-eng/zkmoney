@@ -35,7 +35,7 @@ The deployer's `fees` unit deploys the `FeePool`, its `FPCFunderFeePool` and the
 
 The `FeePool` owner, the Portal owner, also signs the factory call that creates the jar. The jar's salt comes from the fees ID, so the jar, and with it the fee asset, the converter and the spender terms, are fixed for the ID. The forwarding table of the run pays the jar, and so do the withdrawal executors of each bridge of the run. The fee beneficiary is an immutable of each executor, so a bridge whose executors paid another address gets new executors and withdrawal subsidies. The minimum of the funder can change: a new minimum deploys a new funder, which the owner appends to the pool. Other changes need a new fees ID.
 
-The deployment's manifest entry lists the fees under `fees`: the funded FPC's L2 address (`fpcBeneficiary`), the fee asset, and the addresses of the pool, the funder, the jar, the releaser and the setter. The composer requires a bridge of the deployment with that FPC. A relayer started with `--allow-unprofitable` calls the funder of the fees that fund its pinned bridge's FPC ([relayer.md](./relayer.md)).
+The deployment's manifest entry lists the fees under `fees`: the funded FPC's L2 address (`fpcBeneficiary`), the fee asset, and the addresses of the pool, the funder, the jar, the releaser and the setter. The composer requires a bridge of the deployment with that FPC. A relayer started with `--allow-unprofitable` calls the funder of the fees that fund its pinned bridge's FPC.
 
 ## Claiming on L2
 

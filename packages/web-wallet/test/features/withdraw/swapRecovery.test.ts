@@ -93,6 +93,7 @@ const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
   deriveSwapEscrowRecoverySalt,
+  runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
 const { planSwapOnWithdraw } = await import("@obsidion/sdk")
@@ -200,16 +201,17 @@ describe("swapExitReasonFor", () => {
 })
 
 describe("executeSwapWithdrawal", () => {
-  it("signs over the injected wallet and hands the runner the escrow reader and store", async () => {
+  it("runs the escrow over the injected wallet and settles the session's record", async () => {
+    h.runSwapEscrowExecute.mockImplementation(runExecuteForReal)
     await expect(executeSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).resolves.toBe(
       HASH,
     )
     expect(h.injectedWalletChannel).toHaveBeenCalledWith(expect.objectContaining({ from: WALLET }))
-    const deps = h.runSwapEscrowExecute.mock.calls[0]![0] as Record<string, unknown>
-    expect(deps.channel).toEqual(expect.objectContaining({ kind: "injected" }))
-    expect(deps.reader).toEqual(expect.objectContaining({ config: { dai: TOKEN } }))
-    expect(deps.store).toBe(session.withdrawals)
-    expect(deps.record).toEqual(record())
+    expect(h.sendTransaction).toHaveBeenCalledWith(FACTORY, expect.stringMatching(/^0x/))
+    expect(await session.withdrawals.get(L2_TX)).toMatchObject({
+      phase: "done",
+      swapExecuteTxHash: HASH,
+    })
   })
 })
 

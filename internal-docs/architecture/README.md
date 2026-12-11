@@ -138,5 +138,5 @@ Services check the profile at boot and refuse to start if its id or network does
 ## Related docs
 
 - [Package layering](../../CLAUDE.md#package-layering): which package owns which kind of code.
-- [SIPA deposits](../bridge/sipa-deposits.md) and [Withdrawals](../bridge/withdrawals.md): the bridge protocols in depth.
+- [Withdrawals](../bridge/withdrawals.md): the withdrawal protocol in depth.
 - [Custom endpoints](../web-wallet/custom-endpoints.md): how users can point the wallet at their own node or RPC.

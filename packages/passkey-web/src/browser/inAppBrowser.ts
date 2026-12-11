@@ -76,11 +76,6 @@ export function brandEvidence(brands: unknown): BrandEvidence {
   return names.length > 0 ? "other" : "none"
 }
 
-/** Chromium's WebView names itself in the Client Hints brands; no real browser does. */
-export function isAndroidWebViewBrand(brands: unknown): boolean {
-  return brandEvidence(brands) === "webview"
-}
-
 /**
  * A link that opens `url` in the phone's browser: Safari on iOS, Chrome on Android. Whether it
  * works is up to the app hosting the page, so callers keep a manual way out beside it. Built

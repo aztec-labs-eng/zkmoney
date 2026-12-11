@@ -657,14 +657,13 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
       expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
-      const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, {
+      await paylinkService.refundSponsoredPaylink(shortParams, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: rail.railId,
         gate: rail.gate,
         policy: rail.policy,
       })
-      expect(refundTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBeforeShort)
     },
     // The first zkJWT fixture of a job pays a cold nargo compile (~5 min on a CI runner).

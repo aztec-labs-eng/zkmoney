@@ -32,9 +32,8 @@ describe("the rail stage", () => {
   })
 
   it("reads the processing state of the record's own address", () => {
-    const asked: string[] = []
-    railStage(record, deposits(deposit()), (sipa) => void asked.push(sipa), NOW)
-    expect(asked).toEqual([SIPA])
+    const state = (sipa: string) => (sipa === SIPA ? capacity : undefined)
+    expect(railStage(record, deposits(deposit()), state, NOW).shown).toBe(capacity)
   })
 })
 

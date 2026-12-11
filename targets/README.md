@@ -37,7 +37,7 @@ The settings of the target's Oxide periphery, which were Oxide's profile for the
 | `sharedSeeds` | Required, `true` or `false`: whether a hashed unit ID reads the seed of its seed name (`src/lib/seed_name.ts`). The deploy workflow selects seeds by it and fails without it. |
 | `allowUnprofitableRelayer` | Optional. Relayers may execute operations that pay less than their gas cost. The deployer and `iac/oxide-periphery/services.tf` read it. |
 | `allowAccountsAdoption` | Optional. An accounts seed may adopt contracts that an earlier pipeline deployed. |
-| `nightly` | Optional. Oxide's nightly plan for the environment: its `branch` and `features`. No wallet code reads it. |
+| `nightly` | Optional. The target's nightly deployment (`nightly-dev.yml`): the `features` of its app. `plan_nightly_ids` reads it and requires `sharedSeeds` ([nightly-dev.md](../internal-docs/oxide-periphery/nightly-dev.md)). |
 | `l1ObserverTokenSymbols` | Optional. The tokens that get the observer's balance alarms, every token when absent. `iac/oxide-periphery/services.tf` reads it. |
 | `globalMetricsEnabled` | Optional, `true` or `false`. The target's OTel collector also forwards metrics to the global Aztec collector (`https://otel.aztec-labs.com`); absent or `false`, the target is CloudWatch-only. Set it only once `<ssmPrefix>/oxide-periphery/<target>/secrets/global-otel-api-key` exists, because the collector doesn't start without that token. `iac/oxide-periphery/services.tf` reads it. |
 

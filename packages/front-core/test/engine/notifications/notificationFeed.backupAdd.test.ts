@@ -39,6 +39,7 @@ const sources = (
   moves: [],
   processing: new Map(),
   registrations: [],
+  requests: [],
   operations: { ended: [], running: [], records },
   loaded: true,
   rotations,

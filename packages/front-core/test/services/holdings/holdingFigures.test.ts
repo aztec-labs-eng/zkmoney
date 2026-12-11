@@ -8,12 +8,8 @@ import {
   RATE_SCALE,
   RATE_WINDOW_BLOCKS,
   holdingPrices,
-  selectHoldingFigures,
 } from "../../../src/core/services/holdings/holdingFigures"
-import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
-import type { LedgerMove } from "../../../src/engine/balances/holdingLedger"
 import { queries } from "../../../src/engine/runtime/query"
-import type { QueryState } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
 import { FakeL1 } from "../../oxide/pipeline/fakeL1"
 
@@ -174,68 +170,5 @@ describe("holdingPrices", () => {
       error: expect.anything(),
     })
     expect(mostAtOnce()).toBe(3)
-  })
-})
-
-describe("selectHoldingFigures", () => {
-  const SCOPE = "s"
-  const line = { l2Token: "0xAB", holdingIds: ["fea-sky-v5", "fea-sky-v6"] }
-  const price: HoldingPrice = {
-    sharePrice: (107n * ONE) / 100n,
-    shareDecimals: 18,
-    rate: RATE_SCALE / 20n,
-    readAt: 1,
-  }
-  const ready: QueryState<HoldingPrice> = { status: "ready", value: price, refreshing: false }
-  const balances = (atomic: bigint) => ({
-    records: [{ scope: SCOPE, token: "0xab", atomic }],
-    loaded: true,
-    failed: false,
-  })
-  const moveIn = (holdingId: string, cost: bigint, shares: bigint): LedgerMove => ({
-    id: holdingId,
-    holdingId,
-    direction: "in",
-    amount: cost,
-    phase: "claimed",
-    quote: { conversionOut: cost },
-    deposit: { amount: shares },
-    startTime: 0,
-    endTime: 1,
-  })
-  const moves = [
-    moveIn("fea-sky-v5", 100n * ONE, 100n * ONE),
-    moveIn("fea-sky-v6", 7n * ONE, 5n * ONE),
-    moveIn("fea-vault-v6", 50n * ONE, 50n * ONE),
-  ]
-
-  it("values the shares at the price, and earns on the moves of every holding on the token", () => {
-    expect(
-      selectHoldingFigures(line, ready, balances(105n * ONE), SCOPE, moves, new Map()),
-    ).toEqual({
-      shares: 105n * ONE,
-      rate: RATE_SCALE / 20n,
-      value: (11235n * ONE) / 100n,
-      earned: (11235n * ONE) / 100n - 107n * ONE,
-      earnedPending: false,
-    })
-  })
-
-  it("keeps a price through a failed re-read, and has no value before the price or the shares", () => {
-    const kept = { ...ready, error: new Error("down") }
-    const held = balances(105n * ONE)
-    expect(selectHoldingFigures(line, kept, held, SCOPE, moves, new Map()).value).toBe(
-      (11235n * ONE) / 100n,
-    )
-    const failed: QueryState<HoldingPrice> = { status: "failed", error: new Error("down") }
-    expect(selectHoldingFigures(line, failed, held, SCOPE, moves, new Map())).toEqual({
-      shares: 105n * ONE,
-      earnedPending: false,
-    })
-    const unread = { records: [], loaded: false, failed: false }
-    expect(selectHoldingFigures(line, ready, unread, SCOPE, moves, new Map())).toEqual({
-      rate: RATE_SCALE / 20n,
-      earnedPending: false,
-    })
   })
 })
