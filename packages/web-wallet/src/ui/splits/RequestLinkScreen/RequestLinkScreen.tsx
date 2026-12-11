@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { createPortal } from "react-dom"
-import { useParams } from "react-router-dom"
+import { Navigate, useParams } from "react-router-dom"
 import {
   GradientInitialAvatar,
   Icon,
@@ -49,18 +49,16 @@ export function RequestLinkScreen() {
   const session = useSession()
   const feed = useStore(session.feed)
   const request = feed.requests.find((r) => r.id === id)
-  return request ? (
-    <RequestLinkPage request={request} back={back} />
-  ) : (
+  if (request) return <RequestLinkPage request={request} back={back} />
+  if (feed.requestsLoaded) return <Navigate to={REQUESTS_PATH} replace />
+  return (
     <SecondaryPage
       title={copy.untitled}
       back={{ label: copy.back, onClick: back }}
       width="form"
       className="ww-receive"
     >
-      <div className={`ww-receive__body ${styles.body}`}>
-        {feed.requestsLoaded && <span className="ww-receive__hint">{copy.missing}</span>}
-      </div>
+      <div className={`ww-receive__body ${styles.body}`} />
     </SecondaryPage>
   )
 }

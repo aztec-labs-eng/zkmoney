@@ -14,7 +14,6 @@ export default {
   paid: "This request is paid.",
   done: "Done",
   cancelled: "You cancelled this request.",
-  missing: "This request isn't on this device yet.",
   confirmFailed: "That wasn't saved. Try again.",
   close: "Close",
 } as const
