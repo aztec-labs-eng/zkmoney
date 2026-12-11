@@ -64,12 +64,12 @@ export interface StoredRequest {
   shortLink?: string
   /** A share of one of the account's split bills: the split's index, and the share's place in it. */
   split?: { index: number; share: number }
-  /**
-   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
-   * share. It reads paid, with no payment to show.
-   */
+  /** Paid another way, as its requester confirmed. It reads paid, with no payment to show. */
   paidOutside?: boolean
-  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  /**
+   * Its payer said they paid with the requester's pay method `method`, at `at`. It stays unpaid
+   * until its requester confirms the payment arrived.
+   */
   claimedPaid?: { method: number; at: number }
   /** An incoming request for this account's share of someone's split bill. */
   splitShare?: boolean
@@ -225,8 +225,7 @@ export function requestTransition(
       return { ...row, paidOutside: true }
     case "claimPaid": {
       if (row.claimedPaid) return undefined
-      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
-      return row.split ? claimed : { ...claimed, paidOutside: true }
+      return { ...row, claimedPaid: { method: event.method, at: event.at } }
     }
     case "depositAddress":
       return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)

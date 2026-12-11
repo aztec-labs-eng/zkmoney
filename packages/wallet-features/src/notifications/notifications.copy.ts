@@ -115,10 +115,13 @@ export default {
   },
   /** A payer said they paid a request link or split share of the account's another way. */
   claimedPaid: {
-    title: "Marked as paid",
-    amount: "Someone says they paid {amount}. Check it arrived.",
-    forNote: "Someone says they paid {amount} for {note}. Check it arrived.",
-    anyAmount: "Someone says they paid your request. Check it arrived.",
+    title: "{who} says they paid {amount}",
+    anyAmount: "{who} says they paid you",
+    someone: "Someone",
+    byFor: "By {method}, for {note}. Check it arrived.",
+    by: "By {method}. Check it arrived.",
+    for: "For {note}. Check it arrived.",
+    check: "Check it arrived.",
   },
   paylink: {
     amount: "{amount} ",

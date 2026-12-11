@@ -251,7 +251,7 @@ describe("requestTransition", () => {
     ).toBeUndefined()
   })
 
-  it("reads a plain request the feed lists paid on its payer's claim, and gives a shown address only to a split share", () => {
+  it("keeps a plain request unpaid on its payer's claim until its requester confirms, and gives a shown address only to a split share", () => {
     const link = request({ kind: "link", contactTag: "" })
     const confirm = { type: "paidOutside" } as const
     const claim = { type: "claimPaid", method: 2, at: 9 } as const
@@ -270,7 +270,8 @@ describe("requestTransition", () => {
     expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
     const claimed = requestTransition(link, claim, "pending")!
     expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
-    expect(resolve([claimed])[REQ]).toMatchObject({
+    expect(resolve([claimed])[REQ]?.status).toBe("pending")
+    expect(resolve([requestTransition(claimed, confirm, "pending")!])[REQ]).toMatchObject({
       status: "fulfilled",
       fulfillmentTxHash: undefined,
     })

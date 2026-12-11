@@ -1,5 +1,4 @@
-import { useMemo } from "react"
-import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
+import type { PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
@@ -16,10 +15,9 @@ import {
   requestShareText,
 } from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { useRequestLinkUrl } from "./useRequestLinkUrl"
 import { fmt } from "../../lib/fmt"
 import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
@@ -46,20 +44,8 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { network } = session
-  const full =
-    buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
-    undefined
-  // A request with no short link yet publishes one on its first share, as Receive does.
-  const unpublished = useMemo(
-    () =>
-      full && !request.shortLink
-        ? { requestId: request.id, url: full, amount: request.amount }
-        : undefined,
-    [full, request.shortLink, request.id, request.amount],
-  )
-  const short = useShortRequestLink(session, unpublished)
-  const url = request.shortLink ?? short.url
+  const short = useRequestLinkUrl(request, requesterTag)
+  const { url } = short
   const sharing = useLinkSharing(
     session.page,
     url,

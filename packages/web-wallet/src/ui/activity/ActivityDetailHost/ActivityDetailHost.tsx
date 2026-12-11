@@ -300,6 +300,9 @@ export function ActivityDetailHost({
   const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
+      // A request link opens its page, as a split does.
+      if (target.kind === "requestLink")
+        return navigate(`/request-links/${encodeURIComponent(target.id)}`)
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
       if (target.kind === "tx" && target.item.kind === "link") sweep.recheck()
       const running =
@@ -307,7 +310,7 @@ export function ActivityDetailHost({
         feed.items.some((i) => i.kind === "withdrawal" && i.id === target.id && i.running)
       setSheet(running ? { passkeys: {} } : { detail: target })
     },
-    [sweep, feed.items],
+    [sweep, feed.items, navigate],
   )
   const regs = { records: registrations, handle }
 

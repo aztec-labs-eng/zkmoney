@@ -4,6 +4,7 @@ import {
   INTERRUPTED_ERRORS,
   type NotificationEntry,
   type OperationRecord,
+  type PayMethod,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -13,7 +14,8 @@ import { operationText } from "../../src/operations/operationEntries"
 import { errorCatalog } from "../../src/errorCatalog"
 import { fmt } from "../../src/fmt"
 import copy from "../../src/notifications/notifications.copy"
-import { notificationText } from "../../src/flows/notifications/notificationText"
+import { notificationText, type ClaimSources } from "../../src/flows/notifications/notificationText"
+import { payWayInline } from "../../src/flows/payDetails/payWays"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
@@ -116,21 +118,54 @@ describe("an operation's entry", () => {
 })
 
 describe("a payer's word that they paid", () => {
-  const claimed = (request: Record<string, unknown>) =>
-    notificationText({
-      about: {
-        kind: "claimedPaid",
-        request: { amountAtomic: "31000000", tokenDecimals: 6, ...request },
-      },
-    } as unknown as Pick<NotificationEntry, "about">)
+  const bank = { id: 2, kind: "bank", country: "GB", format: "gb", name: "Joe", fields: {} }
+  const claims = {
+    methods: [bank],
+    splits: [{ index: 4, shares: [{ payer: { name: "Mia" } }, { payer: { open: true } }] }],
+    contacts: [],
+  } as unknown as ClaimSources
+  const claimed = (request: Record<string, unknown>, known = true) =>
+    notificationText(
+      {
+        about: {
+          kind: "claimedPaid",
+          request: {
+            amountAtomic: "31000000",
+            tokenDecimals: 6,
+            contactTag: "",
+            claimedPaid: { method: 2, at: 1 },
+            ...request,
+          },
+        },
+      } as unknown as Pick<NotificationEntry, "about">,
+      undefined,
+      known ? claims : undefined,
+    )
+  const way = payWayInline(bank as unknown as PayMethod)
 
-  it("names the amount and the note, and asks the requester to check it arrived", () => {
-    expect(claimed({ note: "Dinner" })).toEqual({
-      title: copy.claimedPaid.title,
-      description: fmt(copy.claimedPaid.forNote, { amount: "$31.00", note: "Dinner" }),
+  it("names who says they paid, how much and how, and asks the requester to check it arrived", () => {
+    expect(claimed({ split: { index: 4, share: 0 }, note: "Dinner" })).toEqual({
+      title: fmt(copy.claimedPaid.title, { who: "Mia", amount: "$31.00" }),
+      description: fmt(copy.claimedPaid.byFor, { method: way, note: "Dinner" }),
     })
-    expect(claimed({}).description).toBe(fmt(copy.claimedPaid.amount, { amount: "$31.00" }))
-    expect(claimed({ amountAtomic: "0" }).description).toBe(copy.claimedPaid.anyAmount)
+    expect(claimed({ contactTag: "ada" }).title).toBe(
+      fmt(copy.claimedPaid.title, { who: "@ada", amount: "$31.00" }),
+    )
+    expect(claimed({}).description).toBe(fmt(copy.claimedPaid.by, { method: way }))
+  })
+
+  it("says someone where the payer is open or unknown, and any amount as paid you", () => {
+    const someone = copy.claimedPaid.someone
+    expect(claimed({ split: { index: 4, share: 1 } }).title).toBe(
+      fmt(copy.claimedPaid.title, { who: someone, amount: "$31.00" }),
+    )
+    expect(claimed({ amountAtomic: "0" }).title).toBe(
+      fmt(copy.claimedPaid.anyAmount, { who: someone }),
+    )
+    expect(claimed({ note: "Dinner" }, false).description).toBe(
+      fmt(copy.claimedPaid.for, { note: "Dinner" }),
+    )
+    expect(claimed({}, false).description).toBe(copy.claimedPaid.check)
   })
 })
 

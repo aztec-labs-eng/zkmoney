@@ -8,10 +8,14 @@ import {
   tokenAmount,
   type BridgeActivityItem,
   type BurnMove,
+  type ContactRow,
   type MoveDirection,
   type NotificationAbout,
   type NotificationEntry,
   type PaylinkRecord,
+  type PaymentRequest,
+  type PayMethod,
+  type SplitRecord,
   type TokenTransaction,
   type WithdrawalPhase,
   bridgeInReturned,
@@ -37,6 +41,8 @@ import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
 import landingCopy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { taggedPayerName } from "../../splits/splitPayer"
+import { payWayInline } from "../payDetails/payWays"
 
 /** The chains a bridge-in may come from, which name its origin. */
 export interface BridgeChains {
@@ -343,10 +349,53 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
   }
 }
 
-/** `bridge` names a bridge-in's origin chain. */
+/** What names a payer who says they paid: the account's ways to pay, its splits and contacts. */
+export interface ClaimSources {
+  methods: readonly PayMethod[]
+  splits: readonly SplitRecord[]
+  contacts: readonly ContactRow[]
+}
+
+/** The payer a request asked: a split share's tag or name, or a request's contact; none if open. */
+function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
+  const { split } = request
+  const payer = split
+    ? claims.splits.find((s) => s.index === split.index)?.shares[split.share]?.payer
+    : request.contactTag
+    ? { tag: request.contactTag }
+    : undefined
+  if (!payer || "open" in payer) return undefined
+  return "tag" in payer ? taggedPayerName(payer.tag, claims.contacts) : payer.name
+}
+
+/** "Ada says they paid $20.00", then the way and what for: "By bank transfer, for Dinner." */
+function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): NotificationText {
+  const words = copy.claimedPaid
+  const who = (claims && claimPayer(request, claims)) ?? words.someone
+  const any = (request.amountAtomic ?? "0") === "0"
+  const way = claims?.methods.find((m) => m.id === request.claimedPaid?.method)
+  const method = way && payWayInline(way)
+  const { note } = request
+  return {
+    title: any
+      ? fmt(words.anyAmount, { who })
+      : fmt(words.title, { who, amount: shareRequestAmount(request) }),
+    description:
+      method && note
+        ? fmt(words.byFor, { method, note })
+        : method
+        ? fmt(words.by, { method })
+        : note
+        ? fmt(words.for, { note })
+        : words.check,
+  }
+}
+
+/** `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how. */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
   bridge?: BridgeChains,
+  claims?: ClaimSources,
 ): NotificationText {
   const { about } = entry
   switch (about.kind) {
@@ -438,20 +487,8 @@ export function notificationText(
             : fmt(copy.splitShare.asked, { tag: request.contactTag, amount }),
       }
     }
-    case "claimedPaid": {
-      const { request } = about
-      const words = copy.claimedPaid
-      const any = (request.amountAtomic ?? "0") === "0"
-      const amount = shareRequestAmount(request)
-      return {
-        title: words.title,
-        description: any
-          ? words.anyAmount
-          : request.note
-          ? fmt(words.forNote, { amount, note: request.note })
-          : fmt(words.amount, { amount }),
-      }
-    }
+    case "claimedPaid":
+      return claimedPaidText(about.request, claims)
     case "paylinkClaimed": {
       const { link } = about
       const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""

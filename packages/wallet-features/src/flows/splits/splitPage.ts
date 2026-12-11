@@ -92,6 +92,34 @@ function openPayer(via: SplitShareRow["via"], from: string | undefined): ShareWh
   return /^0x[0-9a-f]+$/i.test(from) ? { address: from } : { tag: from.replace(/^@/, "") }
 }
 
+/** A request's status as its row reads it. */
+const statusOf = (request: PaymentRequest): ShareStatus =>
+  request.status === "fulfilled"
+    ? request.paidOutside
+      ? "paidOutside"
+      : "paid"
+    : request.claimedPaid
+    ? "claimed"
+    : "owed"
+
+/**
+ * A plain request link's one row, read as a split's open place: who paid it and how, or the way its
+ * payer says they paid, for the requester to confirm. A request sent to a contact names them.
+ */
+export function requestLinkRow(
+  request: PaymentRequest,
+  sources: Omit<SplitPageSources, "requests">,
+): SplitShareRow {
+  const status = statusOf(request)
+  const method = sources.methods.find((m) => m.id === request.claimedPaid?.method)
+  const amount = BigInt(request.amountAtomic ?? "0")
+  const base = { share: 0, amount, status, ...(method && { method }) }
+  const who: ShareWho = request.contactTag ? { tag: request.contactTag } : { open: true }
+  if (status !== "paid") return { ...base, who }
+  const { from, ...how } = paidBy(request, sources)
+  return { ...base, ...how, who: "open" in who ? openPayer(how.via, from) : who }
+}
+
 /** Split `record`'s page: each share's status as its request reads, and how it was paid. */
 export function splitPageView(record: SplitRecord, sources: SplitPageSources): SplitPageView {
   const byShare = new Map(
@@ -101,15 +129,7 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
   )
   const rows = record.shares.map((share, i): SplitShareRow => {
     const request = byShare.get(i)
-    const status: ShareStatus = request
-      ? request.status === "fulfilled"
-        ? request.paidOutside
-          ? "paidOutside"
-          : "paid"
-        : request.claimedPaid
-        ? "claimed"
-        : "owed"
-      : share.state
+    const status = request ? statusOf(request) : share.state
     const claimed = request?.claimedPaid?.method
     const method = sources.methods.find((m) => m.id === claimed)
     const base = { share: i, amount: share.amountAtomic, status, ...(method && { method }) }

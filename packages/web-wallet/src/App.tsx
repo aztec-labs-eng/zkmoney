@@ -55,6 +55,7 @@ import { PaylinksScreen } from "./ui/wallet/PaylinksScreen/PaylinksScreen"
 import { PayWaysScreen } from "./ui/payDetails/PayWaysScreen/PayWaysScreen"
 import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
 import { SplitScreen } from "./ui/splits/SplitScreen/SplitScreen"
+import { RequestLinkScreen } from "./ui/splits/RequestLinkScreen/RequestLinkScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
@@ -657,6 +658,10 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <Route path="pay-ways" element={<PayWaysScreen />} />
                                           <Route path="splits/new" element={<SplitFormScreen />} />
                                           <Route path="splits/:index" element={<SplitScreen />} />
+                                          <Route
+                                            path="request-links/:id"
+                                            element={<RequestLinkScreen />}
+                                          />
                                         </Route>
                                         <Route element={<ClaimPendingGate />}>
                                           <Route

@@ -28,6 +28,8 @@ import {
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useContactDirectory } from "../../../session/contacts"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 
@@ -171,7 +173,9 @@ function EntryRow({
   onOpen: (entry: NotificationEntry) => void
   onDismiss: (id: string) => void
 }) {
-  const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
+  const session = useSession()
+  const claims = useClaimSources(session, useContactDirectory().contacts)
+  const { title, description } = notificationText(entry, acrossBridge(session.page.config), claims)
   // A split share names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)

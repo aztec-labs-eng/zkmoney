@@ -29,6 +29,8 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useAttention } from "../../parts/AttentionProvider/AttentionProvider"
+import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useContactDirectory } from "../../../session/contacts"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({
@@ -93,6 +95,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
     return () => (status === "pending" ? guard("send", () => setShare(id)) : setShare(id))
   }
   const bridge = acrossBridge(session.page.config)
+  const claims = useClaimSources(session, useContactDirectory().contacts)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, unreadCount } = useNotificationList(scope)
@@ -186,7 +189,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={fmt(copy.panel.toast, notificationText(toast, bridge))}
+          message={fmt(copy.panel.toast, notificationText(toast, bridge, claims))}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
           onDismiss={flow.dropToast}
