@@ -12,6 +12,8 @@ export type CardView = {
   status: CardStatus
   last4: string | null
   vault: string | null
+  /** The provider's card id. The card key on the Vault is a hash of it. */
+  providerCardId?: string
   locks: string[]
   /** False when the Vault Manager lost the Vault keys: the app registers the Vault again with no user step. */
   keysLoaded: boolean
