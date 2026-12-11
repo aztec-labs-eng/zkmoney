@@ -1,14 +1,14 @@
+import { diagnosticText } from "@obsidion/core/errors"
+import type { ProfileNetwork } from "../schema.js"
+import { fetchFeaturesDocument } from "./client.js"
 import {
   FeaturesDocumentError,
-  featuresUrlOf,
-  fetchFeaturesDocument,
   parseServedFeatures,
-  type Features,
   type FeaturesDocumentErrorCode,
-  type ProfileNetwork,
   type RejectedFeature,
-} from "@obsidion/config-client"
-import { diagnosticText } from "@obsidion/core/errors"
+} from "./document.js"
+import type { Features } from "./registry.js"
+import { featuresUrlOf } from "./url.js"
 
 /** The features the wallet boots with. A failure turns features off; it never stops the boot. */
 export interface WalletFeaturesBoot {
@@ -28,6 +28,8 @@ export interface LoadWalletFeaturesInput {
   /** The host asked for the shipped configuration: nothing is fetched. */
   forceBaked?: boolean
   fetchImpl?: typeof fetch
+  /** How long the fetch may take before the store counts as unreachable. */
+  timeoutMs?: number
   now?: () => Date
 }
 

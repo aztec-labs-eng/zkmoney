@@ -262,7 +262,6 @@ outside config/features.ts  # ZKM-1668
 outside config/oxideTuple.ts  # ZKM-1668
 outside config/profilePolicy.ts  # ZKM-1668
 outside config/profilePrefetch.ts  # ZKM-1668
-outside config/walletFeatures.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.copy.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
 outside desktopSettings/index.tsx  # ZKM-1668

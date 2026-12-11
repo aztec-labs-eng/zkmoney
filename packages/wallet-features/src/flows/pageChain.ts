@@ -28,7 +28,7 @@ import {
   createChainReads,
   etherfiDeps,
   l1PublicClient,
-  l1Transport,
+  l1EnsClient,
   type BridgeOutTracking,
   type ChainReads,
   type ChainReadsConfig,
@@ -262,11 +262,8 @@ export function createPageChain<E>(
       client,
       now,
       bridgeChainClient: bridgeChainClients(config),
-      ensClient: () => {
-        const chain = l1ChainFor(config.l1ChainId)
-        if (!chain.contracts?.ensUniversalResolver) return null
-        return createPublicClient({ chain, transport: l1Transport(config) })
-      },
+      ensClient: () =>
+        l1EnsClient({ l1Chain: l1ChainFor(config.l1ChainId), l1RpcUrl: config.l1RpcUrl }),
       recordedRowToken: async (pinned, intent, token) =>
         recordedRowToken(config, pinned, intent, token),
     },

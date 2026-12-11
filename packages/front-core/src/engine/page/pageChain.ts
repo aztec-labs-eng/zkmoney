@@ -137,6 +137,13 @@ export function l1PublicClient(
   }) as PublicClient
 }
 
+/** A client that reads ENS names on the configured L1, or null where its chain has no ENS registry. */
+export function l1EnsClient(
+  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
+): PublicClient | null {
+  return config.l1Chain.contracts?.ensUniversalResolver ? l1PublicClient(config) : null
+}
+
 /** An L1 client that folds the contract reads it is handed within 50 ms into one Multicall3 call. */
 export function l1MulticallClient(
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
