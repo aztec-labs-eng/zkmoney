@@ -249,6 +249,8 @@ export class ServiceBase extends EventEmitter {
             { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
             this.wallet.pace,
           )
+          // The tx's effects are readable once `txPromise` resolves.
+          await this.wallet.advance()
           if (!options?.silent) this.emitSuccess(init.txHash)
           const { interaction, sendOpts, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<

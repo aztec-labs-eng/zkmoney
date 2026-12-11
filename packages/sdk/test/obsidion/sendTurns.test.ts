@@ -246,14 +246,16 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     expect(waits).toEqual([true, false])
   })
 
-  it("leaves nothing to wait for after a send that waited for its own receipt", async () => {
+  it("advances after a send that waited for its own receipt, and leaves nothing to wait for", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const { chain, syncs, waits, send } = sendsOverFakeChain()
     chain.mined = true
 
     await send()
-    await send(NO_WAIT)
+    // The entry sync, then one more once the receipt is in, so reads see the tx.
     expect(syncs).toHaveLength(2)
+    await send(NO_WAIT)
+    expect(syncs).toHaveLength(3)
     expect(waits).toEqual([])
   })
 })

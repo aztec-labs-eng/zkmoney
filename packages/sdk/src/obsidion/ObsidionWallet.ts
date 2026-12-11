@@ -1255,6 +1255,8 @@ export class ObsidionWallet extends BaseWallet {
       this.pace,
     )
     this.submitted = undefined
+    // The tx's effects are readable once the send returns.
+    await this.advance()
 
     if (receipt.isMined() && receipt.debugLogs?.length) {
       await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
