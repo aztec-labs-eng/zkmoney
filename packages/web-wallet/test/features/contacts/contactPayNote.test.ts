@@ -90,7 +90,7 @@ const runContactPay = (
   onStage: Parameters<typeof contactPay.runContactPay>[1],
 ) =>
   contactPay.runContactPay(
-    args.mode === "send" ? { ...args, walletAsset: { logo: "", price: 1 } } : args,
+    args.mode === "send" ? { ...args, walletAsset: { logo: "" } } : args,
     onStage,
     reads as never,
   )

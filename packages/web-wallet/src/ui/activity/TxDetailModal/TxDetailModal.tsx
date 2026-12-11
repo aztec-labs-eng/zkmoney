@@ -15,6 +15,7 @@
  * on the feed row: an unsettled create or a refund in flight offers no recovery.
  */
 import { useState } from "react"
+import { formatUnits } from "viem"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -359,13 +360,13 @@ export function TxDetailModal({
               isDisabled={checking}
               onClick={() =>
                 pauseForMove(() => {
-                  const token = row.paylinkRow?.token
+                  const link = row.paylinkRow!
                   setRecovering({
                     action: recovery,
                     fragment,
-                    paylinkRow: row.paylinkRow!,
-                    amount: token
-                      ? usdFigure(String(token.amount))
+                    paylinkRow: link,
+                    amount: link.token
+                      ? usdFigure(formatUnits(link.amountAtomic, link.token.decimals))
                       : row.amount.replace(/^[+-]/, ""),
                     createdMs: row.timestampMs,
                   })

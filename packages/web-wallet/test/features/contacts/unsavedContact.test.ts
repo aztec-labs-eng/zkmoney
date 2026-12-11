@@ -58,7 +58,7 @@ describe("lookUpUnsavedContact", () => {
     expect(await lookUpUnsavedContact(session, "grace", OWN)).toEqual(unsavedContact("grace", ""))
 
     const txHash = `0x${"5a".repeat(32)}`
-    const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
+    const sent = { action: "send", token: {}, toTag: "Grace", to: ADDRESS }
     await session.transfers.record({
       ...sent,
       id: txHash,

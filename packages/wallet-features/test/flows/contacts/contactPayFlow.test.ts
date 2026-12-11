@@ -69,7 +69,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
         }
         paying.push({ args, stage, resolve, reject })
       }),
-    walletAsset: { logo: "dai.svg", price: 1 },
+    walletAsset: { logo: "dai.svg" },
     platform: {
       telemetry: {
         event: (name: string, props?: object) => void events.push({ name, props }),

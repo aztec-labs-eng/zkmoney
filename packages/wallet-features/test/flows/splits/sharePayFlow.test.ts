@@ -63,7 +63,7 @@ function world(link?: ShareLink, savesRequester?: boolean) {
           reject,
         })
       }),
-    walletAsset: { logo: "dai.svg", price: 1 },
+    walletAsset: { logo: "dai.svg" },
     platform: {
       telemetry: {
         event: (name: string, props?: Record<string, unknown>) => void events.push([name, props]),

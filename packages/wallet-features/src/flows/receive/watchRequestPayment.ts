@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   isUnfundedSipaDeposit,
@@ -87,7 +88,7 @@ export function watchRequestPayment(
       const payer = payerForPaidLink(row, receives, deps.contacts())
       deps.onPaid({
         via: "private",
-        amount: tx.token.amount * (tx.token.price || 1),
+        amount: Number(formatUnits(tx.amountAtomic, tx.token.decimals)),
         payer: payer?.displayName,
         payerId: payer?.contact?.id,
       })

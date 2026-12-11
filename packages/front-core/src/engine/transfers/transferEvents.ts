@@ -543,7 +543,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
         action: PaylinkActionEnum.CLAIM,
         txHash: event.txHash,
         flavor,
-        token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
+        token: buildTokenInTxService(deps.token),
         amountAtomic: BigInt(event.amount),
         timestamp,
         blockNumber: event.blockNumber,
@@ -593,7 +593,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
       recipientL2Address: event.to,
-      token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
+      token: buildTokenInTxService(deps.token),
       timestamp,
       memo: event.memo,
       blockNumber: event.blockNumber,
@@ -721,12 +721,11 @@ export function payoutRow(input: NewPaylinkPayoutTx): OnNetwork<PaylinkTransacti
   }
 }
 
-/** Row token for a verified receive; the display amount follows the send path's `Number` model. */
+/** Row token for a verified receive. The row keeps the amount, in base units. */
 export function buildTokenInTxService(args: {
   address: string
   symbol: string | undefined
   decimals: number
-  rawAmount: string
 }): TokenInTxService {
   const symbol = args.symbol?.trim() || "?"
   return {
@@ -735,19 +734,5 @@ export function buildTokenInTxService(args: {
     symbol,
     decimals: args.decimals,
     logo: "",
-    amount: rawToDisplay(args.rawAmount, args.decimals),
-    price: 0,
   }
-}
-
-function rawToDisplay(rawAmount: string, decimals: number): number {
-  let raw: bigint
-  try {
-    raw = BigInt(rawAmount)
-  } catch {
-    return 0
-  }
-  if (decimals <= 0) return Number(raw)
-  const divisor = 10n ** BigInt(decimals)
-  return Number(raw / divisor) + Number(raw % divisor) / Number(divisor)
 }

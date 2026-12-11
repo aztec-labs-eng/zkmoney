@@ -66,7 +66,7 @@ export async function capturePaylinkRows() {
         kind: row.kind,
         status: row.status,
         txHash: row.txHash,
-        amount: row.token?.amount,
+        amount: row.token ? Number(formatUnits(row.amountAtomic, row.token.decimals)) : undefined,
         paylink: row.paylink,
         secret: row.payToEmailSecret,
       }
@@ -113,7 +113,7 @@ const fakeCreate = async (
     networkId: ROLLUP,
     flavor: link.flavor,
     kind: "paylink-create" as const,
-    token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
+    token: { ...TOKEN_INFO, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
     obsidionAccountAddress: payerAddress(deps),
     tokenAddress: TOKEN_INFO.address,
@@ -167,12 +167,7 @@ async function fakeClaim(
       flavor: link.flavor,
       linkId: linkIdFor(params),
       amountAtomic: amount.toString(),
-      token: {
-        ...TOKEN_INFO,
-        amount: Number(formatUnits(amount, TOKEN_INFO.decimals)),
-        price: 1,
-        logo: "",
-      },
+      token: { ...TOKEN_INFO, logo: "" },
     },
   })
   await operation("paylink-claim", onStage, true, {

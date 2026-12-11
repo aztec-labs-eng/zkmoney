@@ -182,7 +182,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
-          walletAsset: { logo: "", price: 1 },
+          walletAsset: { logo: "" },
         },
         (stage) => {
           if (stage === "proving") throw cancelled
@@ -211,8 +211,6 @@ describe("capture service boundary contracts", () => {
             name: "DAI",
             symbol: "DAI",
             decimals: 18,
-            amount: 7,
-            price: 1,
             logo: "",
           },
         },
@@ -227,7 +225,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
-          walletAsset: { logo: "", price: 1 },
+          walletAsset: { logo: "" },
         },
         () => {},
       ),
@@ -364,7 +362,7 @@ describe("capture service boundary contracts", () => {
         emailPaymentAction: PaylinkActionEnum.CLAIM,
         status: "success",
         txHash: value,
-        token: { amount: 100 },
+        amountAtomic: 100n * 10n ** 18n,
       })
       expect(value).toMatch(/^0x[0-9a-f]{64}$/)
       expect(value).not.toBe(funding)

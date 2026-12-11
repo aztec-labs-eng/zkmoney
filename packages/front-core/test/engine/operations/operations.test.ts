@@ -4,7 +4,7 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { OPERATIONS_STORAGE_KEY } from "../../../src/storageMigrations/operations"
-import { loadRecords } from "../../../src/engine/store/persistentStore"
+import { encodeRecord, loadRecords } from "../../../src/engine/store/persistentStore"
 import {
   operationTransition,
   type OperationEvent,
@@ -399,5 +399,24 @@ describe("the move out of the page-wide blob", () => {
     await first.remove("mine")
     const second = open(entries).operations
     expect(await loadRecords(second.view)).toEqual([])
+  })
+})
+
+describe("the token's display copy", () => {
+  it("a version 3 store drops a send's display copy of its amount, and keeps its base units", async () => {
+    const token = { address: "0xt", name: "Dai", symbol: "DAI", decimals: 18, logo: "" }
+    const payload = { networkId: "net", token, amountAtomic: "25", to: "0xbob" }
+    const send = record({ state: "sent", txHash: hash, kind: "send", payload })
+    const entries = new Map([
+      ["ns.acct.acct/meta/operations", "3"],
+      [
+        "ns.acct.acct/operations/op",
+        encodeRecord({
+          ...send,
+          payload: { ...payload, token: { ...token, amount: 25, price: 1 } },
+        }),
+      ],
+    ])
+    expect(await loadRecords(open(entries).operations.view)).toEqual([send])
   })
 })
