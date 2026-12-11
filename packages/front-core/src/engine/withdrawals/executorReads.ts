@@ -42,6 +42,7 @@ export function trackerRails(
       swapEscrowReader: new L1SwapEscrowReader(publicClient, {
         dai: requireTupleField(tuple, "token") as Address,
       }),
+      dai: requireTupleField(tuple, "token") as Address,
       bridgeOut,
       l1BlockAt: async (ms) =>
         findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),

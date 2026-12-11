@@ -50,7 +50,7 @@ Periphery deploy jobs use the role `github-actions-oxide-periphery-<target>` and
 | `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest |
 | `oxide-periphery-relayer.yml` | Releases one relayer: image, release, keys, start, verified record |
 | `oxide-periphery-observer.yml` | Releases the L1 observer by image digest |
-| `nightly-dev.yml` | Every night, plans the unit IDs of `dev` (`plan_nightly_ids`), then calls `deploy-oxide-periphery.yml`, which also takes `workflow_call`, and deploys the dev wallet ([nightly-dev.md](../../../internal-docs/oxide-periphery/nightly-dev.md)) |
+| `scheduled-deploy.yml` | Plans the unit IDs of a target (`plan_nightly_ids`), then calls `deploy-oxide-periphery.yml`, which also takes `workflow_call`, and deploys the target's wallet. `nightly-dev.yml` runs it for `dev` every night and `weekly-staging.yml` for `staging` every Monday ([nightly-dev.md](../../../internal-docs/oxide-periphery/nightly-dev.md)) |
 | `release-oxide-relayer.yml` | Publishes the public `azteclabs/oxide-relayer` image on `relayer/vX.Y.Z` tags, from the `release` environment |
 
 The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/<target>/deploy/*`); `test_secrets_manifest` keeps that list equal to the root's `env.json`.
