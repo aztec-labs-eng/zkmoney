@@ -12,6 +12,7 @@ import {
   CrossFade,
   Disc,
   Divider,
+  GlyphShimmer,
   Icon,
   Menu,
   MoreButton,
@@ -90,6 +91,7 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
+  const incomplete = !savings?.complete
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
@@ -119,13 +121,17 @@ export function SavingsScreen({
           </Text>
         </View>
         <View style={[styles.rule, { backgroundColor: color.divider }]} />
-        <View style={styles.rate} accessible>
+        <View style={styles.rate} accessible accessibilityState={{ busy: !!earned && incomplete }}>
           <Text variant="caption" tone="secondary">
             {copy.earned}
           </Text>
-          <Text variant="section" tone={earned?.gain && !hidden ? "good" : "primary"}>
-            {earned ? shown(earned.text) : copy.noValue}
-          </Text>
+          <View style={styles.hug}>
+            <GlyphShimmer active={!!earned && incomplete}>
+              <Text variant="section" tone={earned?.gain && !hidden ? "good" : "primary"}>
+                {earned ? shown(earned.text) : copy.noValue}
+              </Text>
+            </GlyphShimmer>
+          </View>
         </View>
       </Card>
       <View style={styles.section}>
@@ -144,7 +150,7 @@ export function SavingsScreen({
             {savings?.lines.map((line, index) => (
               <View key={line.id}>
                 {index > 0 && <Divider />}
-                <VaultLine line={line} hidden={hidden} />
+                <VaultLine line={line} hidden={hidden} incomplete={incomplete} />
               </View>
             ))}
           </Card>
@@ -184,9 +190,17 @@ export function SavingsScreen({
 /**
  * A vault Savings lists: its mark, its name over its yearly rate, its figure and its terms. Terms
  * opens its one document, or a menu of them when the provider has several, such as Sky's Terms of
- * Use and User Risks.
+ * Use and User Risks. The figure shimmers while Savings is incomplete, as its head does.
  */
-function VaultLine({ line, hidden }: { line: EngineSavingsLine; hidden: boolean }) {
+function VaultLine({
+  line,
+  hidden,
+  incomplete,
+}: {
+  line: EngineSavingsLine
+  hidden: boolean
+  incomplete: boolean
+}) {
   const { color } = usePalette()
   const name = line.name ?? copy.unnamed
   const rate = line.rateText && fill(copy.yearly, { rate: line.rateText })
@@ -209,7 +223,11 @@ function VaultLine({ line, hidden }: { line: EngineSavingsLine; hidden: boolean 
       </View>
       <View style={styles.end}>
         {figure ? (
-          <Text variant="label">{hidden ? copy.hidden : figure}</Text>
+          <GlyphShimmer active={incomplete}>
+            <Text variant="label" accessibilityState={{ busy: incomplete }}>
+              {hidden ? copy.hidden : figure}
+            </Text>
+          </GlyphShimmer>
         ) : (
           <Shimmer style={skeleton.amount}>
             <SkeletonBlock {...skeleton.amount} />
@@ -269,6 +287,7 @@ const styles = StyleSheet.create({
   action: { flex: 1 },
   rates: { flexDirection: "row", paddingVertical: space[16] },
   rate: { flex: 1, gap: space[4], paddingHorizontal: space[16] },
+  hug: { alignSelf: "flex-start" },
   rule: { width: StyleSheet.hairlineWidth },
   section: { gap: space[12] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
