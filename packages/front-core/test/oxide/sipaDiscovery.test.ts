@@ -68,6 +68,7 @@ const RESOLVER_RECORD = {
   l2Address: "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456",
   url: "https://gw.example/{sender}/{data}.json",
   oxidePortal: "0x2c5a54e7fff0593778371ee02a8b31e39c0cf8fc",
+  forwardingTable: "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb",
 }
 
 const INSTANCE = { address: "instance-marker" }
@@ -244,6 +245,42 @@ describe("setupSipaDiscovery", () => {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow(/no resolver record/)
   })
+
+  // A SIPA-set replacement moves the operator's record and republishes the manifest one after the
+  // other. The scan waits on this setup, so it must not stop in between.
+  const OLD_TABLE = TUPLE.forwardingTable!
+  const NEW_TABLE = "0x7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
+  it.each([
+    [
+      "the manifest moved first",
+      { forwardingTable: NEW_TABLE, priorSipaGenerations: [{ forwardingTable: OLD_TABLE }] },
+      OLD_TABLE,
+    ],
+    ["the operator record moved first", { forwardingTable: OLD_TABLE }, NEW_TABLE],
+  ])(
+    "registers the named operator while its record and the manifest name different tables: %s",
+    async (_, manifest, recordTable) => {
+      const actual = await vi.importActual<typeof import("@obsidion/sdk")>("@obsidion/sdk")
+      selectResolverMock.mockImplementation(actual.selectManifestResolverOperator)
+      const record = { ...RESOLVER_RECORD, forwardingTable: recordTable }
+      fetchRecordsMock.mockResolvedValue([{ record, blockNumber: DEPLOY_BLOCK, logIndex: 0 }])
+      const pxe = makePxe()
+
+      const result = await setupSipaDiscovery({
+        pxe,
+        node: makeNode(),
+        publicClient: CLIENT,
+        tuple: { ...TUPLE, ...manifest } as OxideEnvTuple,
+      })
+
+      expect(result.resolver).toEqual(record)
+      expect(
+        (
+          pxe.registerTaggingSecretSource.mock.calls[0]![0] as { sender: { toString(): string } }
+        ).sender.toString(),
+      ).toBe(record.l2Address)
+    },
+  )
 
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
     for (const missing of ["accountMetadataRegistry", "portal", "l2Broadcaster"]) {

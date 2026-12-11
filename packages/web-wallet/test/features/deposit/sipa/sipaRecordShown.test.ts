@@ -14,12 +14,15 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  RESOLVER_SLOTS,
   SELF_SLOTS,
   selfDeployment,
   type IdentityView,
+  type ResolverDeployment,
   windowKeys,
   type SipaKeys,
 } from "@obsidion/front-core"
+import { secp256k1 } from "@noble/curves/secp256k1"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
@@ -85,6 +88,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The account's addresses on a fake L2 whose head is `timestamp`, with `deployments` the resolver's. */
+function sipaAddresses(timestamp: bigint, deployments: ResolverDeployment[] = []) {
+  const store = createSipaDeposits({
+    db: openDatabase(memoryBackend()),
+    account: true,
+    now: () => Date.now(),
+  })
+  const addresses = createSipaAddresses({
+    page: {
+      config: defaultConfig,
+      chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
+      now: () => Date.now(),
+    },
+    store,
+    wallet: fixed("wallet", {
+      node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
+      networkId: "0xnet",
+      getPrivateEvents: async () => [],
+    } as never),
+    keys: fixed("keys", KEYS),
+    discovery: () => fixed("discovery", {} as never),
+    deployments: () => ({ read: async () => deployments } as never),
+    identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
+    railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
+    wakeBroadcasts: () => {},
+    wake: async () => {},
+  })
+  return { store, addresses }
+}
+
 describe("recordShown", () => {
   it("finds an address shown on today's chain day while the device clock is still on yesterday", async () => {
     const deployment = selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [])!
@@ -94,35 +127,50 @@ describe("recordShown", () => {
     fakeL1(shown.sipaAddress)
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
-    const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
-    const store = createSipaDeposits({
-      db: openDatabase(memoryBackend()),
-      account: true,
-      now: () => Date.now(),
-    })
-    const addresses = createSipaAddresses({
-      page: {
-        config: defaultConfig,
-        chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
-        now: () => Date.now(),
-      },
-      store,
-      wallet: fixed("wallet", {
-        node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
-        networkId: "0xnet",
-        getPrivateEvents: async () => [],
-      } as never),
-      keys: fixed("keys", KEYS),
-      discovery: () => fixed("discovery", {} as never),
-      identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
-      wakeBroadcasts: () => {},
-      wake: async () => {},
-    })
+    const { store, addresses } = sipaAddresses(BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000))
 
     expect(await addresses.recordShown(shown.sipaAddress)).toBe(true)
     expect((await loadRecords(store.view)).map((r) => r.slot)).toEqual([
       { day: CHAIN_DAY, nonce: selfSipaNonce(0) },
     ])
+  })
+
+  it("finds a name payment to an address the resolver handed out on a set the deployment replaced", async () => {
+    const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
+    const current: ResolverDeployment = {
+      ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
+        { address: TOKEN, symbol: "DAI", decimals: 18 },
+      ])!,
+      resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
+    }
+    const earlier: ResolverDeployment = {
+      ...current,
+      sipaFactory: "0x00000000000000000000000000000000000000f0",
+      forwardingTable: "0x00000000000000000000000000000000000000fa",
+      implementation: "0x00000000000000000000000000000000000000e0",
+    }
+    const paid = (
+      await createResolverWindow(RESOLVER_SLOTS)(
+        windowKeys(KEYS),
+        [earlier],
+        [],
+        CHAIN_DAY * DAY_MS,
+      )
+    ).find((c) => c.day === CHAIN_DAY - 1 && c.nonce === 2)!
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000), [
+      current,
+      earlier,
+    ])
+
+    expect(await addresses.recordShown(paid.sipaAddress)).toBe(true)
+    const [record] = await loadRecords(store.view)
+    expect(record).toMatchObject({
+      sipaAddress: paid.sipaAddress,
+      messageSecret: paid.messageSecret,
+      recipientHash: paid.recipientHash,
+      origin: { sipaFactory: earlier.sipaFactory, forwardingTable: earlier.forwardingTable },
+      broadcast: { kind: "deposit", state: "queued" },
+    })
   })
 })

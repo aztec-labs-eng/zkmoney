@@ -11,7 +11,11 @@ import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_c
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
-const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  readAccountResolution: vi.fn(),
+  /** A factory's deposit implementation, where a test sets one. */
+  pointers: new Map<string, string>(),
+}))
 
 // The derivation runs for real. Only the chain reads are stubbed: the resolver's records and each
 // factory's deposit implementation.
@@ -23,9 +27,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     readAccountResolution: mocks.readAccountResolution,
     readDepositSIPAImplementation: vi.fn(
       async (_client: unknown, generation: { sipaFactory: string }) =>
-        generation.sipaFactory.toLowerCase() === SUSDS_FACTORY
+        mocks.pointers.get(generation.sipaFactory.toLowerCase()) ??
+        (generation.sipaFactory.toLowerCase() === SUSDS_FACTORY
           ? SUSDS_IMPLEMENTATION
-          : DAI_IMPLEMENTATION,
+          : DAI_IMPLEMENTATION),
     ),
   }
 })
@@ -145,6 +150,7 @@ const addresses = (candidates: { sipaAddress: string }[]) =>
 
 beforeEach(() => {
   mocks.readAccountResolution.mockReset()
+  mocks.pointers.clear()
 })
 
 // Each case derives hundreds of real addresses.
@@ -308,6 +314,86 @@ describe("readResolverDeployments", () => {
       deployment("DAI"),
       deployment("sUSDS"),
     ])
+  })
+
+  describe("after the deployment replaced its SIPA set in place", { timeout: 30_000 }, () => {
+    const EARLIER_FACTORY = "0x5e7100000000000000000000000000000000000a"
+    const EARLIER_TABLE = "0x5e7200000000000000000000000000000000000b"
+    const EARLIER_IMPLEMENTATION = "0x5e7300000000000000000000000000000000000c"
+    const OUTSIDE_TABLE = "0x5e7400000000000000000000000000000000000d"
+    const upgraded = {
+      ...daiTuple,
+      depositSIPAImplementation: DAI_IMPLEMENTATION,
+      priorSipaGenerations: [
+        {
+          sipaFactory: EARLIER_FACTORY,
+          forwardingTable: EARLIER_TABLE,
+          depositSIPAImplementation: EARLIER_IMPLEMENTATION,
+        },
+      ],
+    } as unknown as OxideEnvTuple
+    const earlier: ResolverDeployment = {
+      ...deployment("DAI"),
+      sipaFactory: EARLIER_FACTORY as Address,
+      forwardingTable: EARLIER_TABLE as Address,
+      implementation: EARLIER_IMPLEMENTATION as Address,
+    }
+    /** The window the scan reads over what `readResolverDeployments` serves. */
+    const windowOf = async (tuple: OxideEnvTuple) =>
+      addresses(
+        await createResolverWindow(RESOLVER_SLOTS)(
+          KEYS,
+          await read([{ tuple, tokens: [DAI_TOKEN] }]),
+          [],
+          NOW,
+        ),
+      )
+
+    beforeEach(() => mocks.pointers.set(EARLIER_FACTORY, EARLIER_IMPLEMENTATION))
+
+    it.each([
+      ["the operator record moved to the current set's table", DAI_TABLE],
+      [
+        "the manifest moved first and the operator record still names the earlier table",
+        EARLIER_TABLE,
+      ],
+      ["the operator record moved first, to a table the manifest does not list yet", OUTSIDE_TABLE],
+    ])("serves every set the manifest lists when %s", async (_, operatorTable) => {
+      mocks.readAccountResolution.mockResolvedValue(resolution(operatorTable))
+
+      expect(await read([{ tuple: upgraded, tokens: [DAI_TOKEN] }])).toEqual([
+        deployment("DAI"),
+        earlier,
+      ])
+      // An address the resolver handed out on the earlier set, paid before or after the
+      // replacement, and one it hands out on the current set.
+      const window = await windowOf(upgraded)
+      expect(window).toContain((await resolverHandsOut(earlier, TODAY - 1, 3)).address)
+      expect(window).toContain((await resolverHandsOut(deployment("DAI"), TODAY, 0)).address)
+    })
+
+    it("keeps the implementation the manifest pins after the factory re-points to a new one", async () => {
+      const REPOINTED = "0x5e7500000000000000000000000000000000000e"
+      mocks.pointers.set(DAI_FACTORY, REPOINTED)
+      mocks.readAccountResolution.mockResolvedValue(resolution(DAI_TABLE))
+      const pinned = { ...daiTuple, depositSIPAImplementation: DAI_IMPLEMENTATION }
+
+      expect(await read([{ tuple: pinned, tokens: [DAI_TOKEN] }])).toEqual([
+        { ...deployment("DAI"), implementation: REPOINTED },
+        deployment("DAI"),
+      ])
+      const window = await windowOf(pinned as OxideEnvTuple)
+      expect(window).toContain((await resolverHandsOut(deployment("DAI"), TODAY, 3)).address)
+      expect(window).toContain(
+        (
+          await resolverHandsOut(
+            { ...deployment("DAI"), implementation: REPOINTED as Address },
+            TODAY,
+            0,
+          )
+        ).address,
+      )
+    })
   })
 
   it("skips an account with no record, or one recorded under another key", async () => {

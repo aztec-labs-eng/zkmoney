@@ -121,10 +121,17 @@ const sameKey = (a: SipaK1Point, b: SipaK1Point) => a.x === b.x && a.y === b.y
 
 /**
  * The deployments whose resolver can hand out addresses for `recoveryAccount`: per metadata
- * registry, the account's user record names one operator, and that operator's forwarding table is
- * the only one its addresses route through. Read the way the resolver gateway reads them, so the derivation
- * agrees with it. A record bound to another key or L2 account derives addresses this wallet could
- * never claim, so it is skipped.
+ * registry, the account's user record names one operator, and that operator's forwarding table names
+ * the deployment its addresses route through. Read the way the resolver gateway reads them, so the
+ * derivation agrees with it. A record bound to another key or L2 account derives addresses this
+ * wallet could never claim, so it is skipped.
+ *
+ * Every SIPA set of that deployment is served, not only the one the table names. An address handed
+ * out before the set was replaced in place still commits to the earlier set, and while the operator
+ * record and the manifest name different tables, in either order, the resolver still hands out on
+ * one of the sets the manifest lists. A table outside the profile serves every set of the
+ * registry's deployments. Each set is served on its factory's deposit implementation and on the one
+ * the manifest pins, which differ after an implementation-only re-point.
  */
 export async function readResolverDeployments(deps: {
   publicClient: PublicClient
@@ -145,8 +152,7 @@ export async function readResolverDeployments(deps: {
     sipaGenerations(source.tuple).map((generation) => ({ source, generation })),
   )
   // Each set's deposit implementation is read beside the account's records rather than after them,
-  // which name the set. Only the set the resolver routes through is awaited, and only its failure
-  // counts.
+  // which name the sets. Only the sets served are awaited, and only their failures count.
   const implementations = sets.map(({ generation }) =>
     readDepositSIPAImplementation(deps.publicClient, generation).then(
       (value) => ({ ok: true as const, value }),
@@ -170,32 +176,42 @@ export async function readResolverDeployments(deps: {
       continue
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
-    const index = sets.findIndex(
-      ({ generation }) => generation.forwardingTable?.toLowerCase() === table,
-    )
-    const found = sets[index]
-    const source = found?.source
-    const sipaFactory = found && sipaFactoryFor(found.generation, "deposit")
-    const accountFactory = source?.tuple.accountFactory
-    if (!found || !source || !sipaFactory || !accountFactory) {
+    const named = sets.find(({ generation }) => generation.forwardingTable?.toLowerCase() === table)
+    if (!named)
       logger.warn(`[resolverPayments] the resolver routes through ${table}, outside this profile`)
-      continue
+    for (const [index, { source, generation }] of sets.entries()) {
+      if (
+        named
+          ? source !== named.source
+          : source.tuple.accountMetadataRegistry?.toLowerCase() !== registry
+      )
+        continue
+      const sipaFactory = sipaFactoryFor(generation, "deposit")
+      const { accountFactory } = source.tuple
+      if (!sipaFactory || !generation.forwardingTable || !accountFactory) continue
+      const pointer = await implementations[index]!
+      if (!pointer.ok) throw pointer.reason
+      const pinned = generation.depositSIPAImplementation
+      for (const implementation of [pointer.value, ...(pinned ? [pinned as Address] : [])]) {
+        const served = (d: ResolverDeployment) =>
+          d.sipaFactory.toLowerCase() === sipaFactory.toLowerCase() &&
+          d.forwardingTable.toLowerCase() === generation.forwardingTable!.toLowerCase() &&
+          d.implementation.toLowerCase() === implementation.toLowerCase()
+        if (out.some(served)) continue
+        out.push({
+          portal: source.tuple.portal as Address,
+          sipaFactory: sipaFactory as Address,
+          protocol: isIntentGeneration(generation) ? "account" : "factory",
+          forwardingTable: generation.forwardingTable as Address,
+          implementation,
+          rollupVersion: resolution.rollupVersion,
+          resolverPublicKey: resolution.operator.resolverPublicKey,
+          recoveryAccount: deps.recoveryAccount,
+          accountFactory: accountFactory as Address,
+          tokens: source.tokens,
+        })
+      }
     }
-    if (out.some((d) => d.forwardingTable.toLowerCase() === table)) continue
-    const implementation = await implementations[index]!
-    if (!implementation.ok) throw implementation.reason
-    out.push({
-      portal: source.tuple.portal as Address,
-      sipaFactory: sipaFactory as Address,
-      protocol: isIntentGeneration(found.generation) ? "account" : "factory",
-      forwardingTable: found.generation.forwardingTable as Address,
-      implementation: implementation.value,
-      rollupVersion: resolution.rollupVersion,
-      resolverPublicKey: resolution.operator.resolverPublicKey,
-      recoveryAccount: deps.recoveryAccount,
-      accountFactory: accountFactory as Address,
-      tokens: source.tokens,
-    })
   }
   return out
 }
@@ -385,10 +401,33 @@ export function createResolverWindow<D extends SipaDeployment>(
 }
 
 /**
- * This account's own address `sipa`, searched offline from chain day `fromDay` to `toDay`, past the
- * slots in `records` and its `SIPA` event `salts`.
+ * The address `sipa` among those `slots` hands out on `deployments`, searched offline from chain
+ * day `fromDay` to `toDay`, past the slots in `records` and the account's `SIPA` event `salts`.
  */
-export async function findOwnSlot(
+export async function findSlot<D extends SipaDeployment>(
+  slots: SipaSlots<D>,
+  keys: ResolverPaymentKeys,
+  deployments: readonly D[],
+  sipa: Address,
+  records: readonly SipaDeposit[],
+  salts: ReadonlySet<string>,
+  fromDay: number,
+  toDay: number,
+): Promise<ResolverCandidate | undefined> {
+  const days = toDay - fromDay + 1
+  const all = await createResolverWindow(slots)(
+    keys,
+    deployments,
+    records,
+    toDay * DAY_MS,
+    salts,
+    days,
+  )
+  return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+}
+
+/** This account's own address `sipa`, searched as {@link findSlot} searches. */
+export function findOwnSlot(
   keys: ResolverPaymentKeys,
   deployment: SipaDeployment,
   sipa: Address,
@@ -397,16 +436,39 @@ export async function findOwnSlot(
   fromDay: number,
   toDay: number,
 ): Promise<ResolverCandidate | undefined> {
-  const days = toDay - fromDay + 1
-  const all = await createResolverWindow(SELF_SLOTS)(
-    keys,
-    [deployment],
-    records,
-    toDay * DAY_MS,
-    salts,
-    days,
-  )
-  return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+  return findSlot(SELF_SLOTS, keys, [deployment], sipa, records, salts, fromDay, toDay)
+}
+
+/** What a record of the account's addresses is stamped with. */
+export interface ResolverRecordContext {
+  recipient: AztecAddress
+  l1ChainId: number
+  networkId: string
+  now: number
+}
+
+/** The record `candidate` opens before its funds are read: in its deployment's credited token. */
+export function resolverCandidateFields(
+  candidate: ResolverCandidate,
+  context: ResolverRecordContext,
+): SipaDepositFields {
+  const token = candidate.deployment.tokens[0] ?? NATIVE_ETH
+  return {
+    sipaAddress: candidate.sipaAddress,
+    phase: "resolved",
+    recipientL2Address: context.recipient.toString(),
+    messageSecret: candidate.messageSecret,
+    recipientHash: candidate.recipientHash,
+    recoveryAddress: "",
+    origin: candidate.origin,
+    l1ChainId: context.l1ChainId,
+    networkId: context.networkId,
+    amount: "0",
+    tokenAddress: token.address,
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    startTime: context.now,
+  }
 }
 
 /**
@@ -416,27 +478,19 @@ export async function findOwnSlot(
 export function resolverPaymentFields(
   candidate: ResolverCandidate,
   balances: ReadonlyMap<string, bigint>,
-  context: { recipient: AztecAddress; l1ChainId: number; networkId: string; now: number },
+  context: ResolverRecordContext,
 ): SipaDepositFields | undefined {
   const held = holding(candidate, balances)
   if (!held) return undefined
   const { token, balance } = held
   return {
-    sipaAddress: candidate.sipaAddress,
+    ...resolverCandidateFields(candidate, context),
     phase: "sweeping",
-    recipientL2Address: context.recipient.toString(),
-    messageSecret: candidate.messageSecret,
-    recipientHash: candidate.recipientHash,
-    recoveryAddress: "",
-    origin: candidate.origin,
-    l1ChainId: context.l1ChainId,
-    networkId: context.networkId,
     amount: formatUnits(balance, token.decimals),
     tokenAddress: token.address,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
     fundingTokenSymbol: token.symbol,
-    startTime: context.now,
   }
 }
 
