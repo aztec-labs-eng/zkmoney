@@ -130,15 +130,8 @@ export function LinkRecoverModal({
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {words.explainer}
+              {previous ? words.previous : words.explainer}
             </p>
-            {previous && (
-              <p
-                style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
-              >
-                {copy.previous}
-              </p>
-            )}
             <div>
               <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
               <ConfirmationSheetDetailRow

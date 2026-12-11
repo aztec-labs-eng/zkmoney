@@ -37,7 +37,7 @@ describe("LinkRecoverModal", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
   const onClose = vi.fn()
-  const render = (action: "reclaim" | "cancel", deps: unknown = DEPS) =>
+  const render = (action: "reclaim" | "cancel", deps: unknown = DEPS, previous = false) =>
     // `deps` is passed through as-is; pass null (not undefined) for the still-loading case, or the
     // default parameter takes over.
     act(async () => {
@@ -49,6 +49,7 @@ describe("LinkRecoverModal", () => {
           amount="30 DAI"
           createdMs={CREATED_MS}
           untilClaimableSec={Math.floor(CREATED_MS / 1000) + 86_400}
+          previous={previous}
           onClose={onClose}
         />,
       )
@@ -126,4 +127,13 @@ describe("LinkRecoverModal", () => {
       { message: errorCatalog.unknown.words, context: "paylink:cancel", showReport: true },
     ])
   })
+
+  it.each(["cancel", "reclaim"] as const)(
+    "says a %s of a link the earlier address made refunds there, in place of the balance",
+    async (action) => {
+      await render(action, DEPS, true)
+      expect(container.textContent).toContain(copy.actions[action].previous)
+      expect(container.textContent).not.toContain(copy.actions[action].explainer)
+    },
+  )
 })
