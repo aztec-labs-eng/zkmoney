@@ -7,6 +7,7 @@ import { Modal, ModalSteps } from "../../parts/Modal"
 import flowStyles from "../../parts/flow/flow.module.css"
 import { settleStep } from "../../parts/flow/useFlowSteps"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { l2ContactLabel } from "@obsidion/wallet-features/contacts/contactsView"
 import { useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
@@ -122,7 +123,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Paying a request or a pay page.
   const paying = isSend && !!request
   const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
-  const payTitle = paying ? fmt(copy.payRequest, { handle }) : title
+  const payTitle = paying
+    ? fmt(copy.payRequest, { name: (entry && l2ContactLabel(entry)) ?? `@${handle}` })
+    : title
 
   // Hosted, so a sheet it replaces on the page's overlay, as the request it pays, slides away.
   return (
