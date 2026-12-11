@@ -115,8 +115,11 @@ export type * from "./protocol/withdraw"
  * marks a live entry read as its row opens.
  * Version 41 adds a move quote's `choices`: the vaults the move can go through, which the app's
  * `holding` picks from, and a move's `vault` on its payment.
+ * Version 42 gives each Savings line what the web's Vault details shows: its asset's `symbol`,
+ * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
+ * `moveEta`, how long a move confirmed now takes.
  */
-export type ProtocolVersion = 41
+export type ProtocolVersion = 42
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
