@@ -74,12 +74,16 @@ internal object TransferCheck {
         val id = event.getString("id")
         seen.add(id)
         prefs.edit().putStringSet(SEEN, seen.toSet()).apply()
-        // The bell's words for a received transfer, and the sender's contact tag, as the page left them.
+        // The bell's words for a received transfer, as the page left them. The sender is its contact
+        // tag, else the tag it claims in the transfer, unchecked, else its cut address.
         val notice = meta.getJSONObject("notice")
         val from = event.getString("from").lowercase()
+        val name = meta.optJSONObject("names")?.optString(from)?.ifEmpty { null }
+          ?: event.optString("senderTag").takeIf { !event.isNull("senderTag") && it.isNotEmpty() }
+          ?: truncateMiddle(from, 15)
         val description = notice.getString("description")
           .replace("{amount}", dollars(BigInteger(event.getString("amount")), meta.optInt("decimals", 18)))
-          .replace("{from}", meta.optJSONObject("names")?.optString(from)?.ifEmpty { null } ?: truncateMiddle(from, 15))
+          .replace("{from}", name)
         val shown = ActivityNotice.post(app, "transfer-check:$id", notice.getString("title"), description, System.currentTimeMillis())
         timer.log(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
       }

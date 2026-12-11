@@ -44,7 +44,8 @@ impl std::fmt::Display for CheckError {
 /// The incoming `Transfer` events since the bundle's `fromBlock`, from the senders the bundle's
 /// tags cover and from senders who handshaked since, as a JSON list. It drops events whose `to` is
 /// not the bundle's `recipient` (the sender's copy of a send) and events whose id,
-/// `<txHash>:<tagIndex>`, is in `seen_json`. Each event also carries its `id` and `memo` (or null).
+/// `<txHash>:<tagIndex>`, is in `seen_json`. Each event also carries its `id`, its `memo` and the
+/// `senderTag` the sender claims (each or null). Nothing here checks the claimed tag.
 #[uniffi::export]
 pub fn check_transfers(bundle_json: String, seen_json: String) -> Result<String, CheckError> {
     // The modules panic on a bad bundle or a failed call: the check is all or nothing.
@@ -115,15 +116,29 @@ fn check(bundle_json: &str, seen_json: &str) -> String {
             out["txHash"] = json!(log.tx_hash);
             out["blockNumber"] = log.block.clone();
             out["memo"] = memo(&transfer.meta).into();
+            out["senderTag"] = sender_tag(&transfer.meta).into();
             events.push(out);
         }
     }
     serde_json::to_string(&events).unwrap()
 }
 
-/// The memo of sdk `transferMeta.ts`: the TLV stream in each meta field's low 31 bytes, version 1,
-/// entry type 1.
+/// The memo of sdk `transferMeta.ts`: entry type 1.
 fn memo(meta: &[Fr]) -> Option<String> {
+    entry(meta, 1)
+}
+
+/// The tag the sender claims, as sdk `transferMeta.ts` reads it: entry type 3, at most 31 bytes of
+/// `[a-z0-9_-]`.
+fn sender_tag(meta: &[Fr]) -> Option<String> {
+    entry(meta, 3).filter(|t| {
+        t.len() <= 31 && t.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+    })
+}
+
+/// The first non-empty text entry of `kind` in sdk `transferMeta.ts`'s TLV stream: each meta
+/// field's low 31 bytes, version 1.
+fn entry(meta: &[Fr], kind: u8) -> Option<String> {
     let buf: Vec<u8> = meta.iter().flat_map(|f| fr_be(f)[1..].to_vec()).collect();
     if buf.first() != Some(&1) {
         return None;
@@ -132,7 +147,7 @@ fn memo(meta: &[Fr]) -> Option<String> {
     while pos + 1 < buf.len() && buf[pos] != 0 {
         let end = pos + 2 + buf[pos + 1] as usize;
         let value = buf.get(pos + 2..end)?;
-        if buf[pos] == 1 && !value.is_empty() {
+        if buf[pos] == kind && !value.is_empty() {
             return String::from_utf8(value.to_vec()).ok();
         }
         pos = end;
@@ -152,6 +167,8 @@ mod tests {
         buf[..12].copy_from_slice(&[1, 3, 5, b'a', b'l', b'i', b'c', b'e', 1, 2, b'h', b'i']);
         let meta: Vec<Fr> = buf.chunks(31).map(Fr::from_be_bytes_mod_order).collect();
         assert_eq!(memo(&meta).as_deref(), Some("hi"));
+        assert_eq!(sender_tag(&meta).as_deref(), Some("alice"));
         assert_eq!(memo(&[Fr::from(0u64); 7]), None);
+        assert_eq!(sender_tag(&[Fr::from(0u64); 7]), None);
     }
 }
