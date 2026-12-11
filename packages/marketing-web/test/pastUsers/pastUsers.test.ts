@@ -93,13 +93,14 @@ describe("tier hosts", () => {
   it("keeps the wallet's past-user check on the visit's tagged Verify link", () => {
     const href = walletHref(
       walletUrl("zk.money"),
-      "https://zk.money/welcome-back/?utm_source=email",
+      "https://zk.money/welcome-back/?utm_source=email&utm_campaign=past-users",
       "",
     )
     const url = new URL(href)
     expect(url.origin + url.pathname).toBe("https://wallet.zk.money/")
     expect(url.searchParams.has("welcome-back")).toBe(true)
     expect(url.searchParams.get("utm_source")).toBe("email")
+    expect(url.searchParams.get("utm_campaign")).toBe("past-users")
     expect(url.searchParams.get("via")).toBe("site")
   })
 })

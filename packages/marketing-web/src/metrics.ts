@@ -7,7 +7,21 @@ const PROD_HOST = /^(www\.)?zk\.money$/
 const WALLET_HOST = /^wallet(\.staging)?\.zk\.money$/
 
 /** The wallet's TrafficSource values (web-wallet lib/trafficSource.ts), the API's `source` enum. */
-const TAGGED = ["email", "x-post", "x-ads", "search", "telegram", "discord", "reddit", "other"]
+const TAGGED = [
+  "email",
+  "x-post",
+  "x-ads",
+  "search",
+  "telegram",
+  "discord",
+  "reddit",
+  "partner",
+  "creator",
+  "newsletter",
+  "podcast",
+  "brave-ads",
+  "other",
+]
 const REFERRER_SOURCES: [string, RegExp][] = [
   ["x-post", /^((www|mobile)\.)?(x|twitter)\.com$|^t\.co$/],
   ["search", /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.brave\.com|yahoo\.com)$/],

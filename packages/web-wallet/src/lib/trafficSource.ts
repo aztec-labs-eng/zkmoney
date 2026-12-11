@@ -27,14 +27,35 @@ export const TRAFFIC_SOURCES = [
   "telegram",
   "discord",
   "reddit",
+  "partner",
+  "creator",
+  "newsletter",
+  "podcast",
+  "brave-ads",
   "other",
   "direct",
 ] as const
 export type TrafficSource = (typeof TRAFFIC_SOURCES)[number]
 
-export type Attribution = { channel: Channel; source: TrafficSource }
+/**
+ * The campaign a link names in its utm_campaign. A tag off this list is `other`, so no link can
+ * carry a value of its own that would tie an account to it. `none` is a visit with no tag.
+ */
+export const CAMPAIGNS = [
+  "relaunch",
+  "past-users",
+  "railgun",
+  "privacy-pools",
+  "privacy-protocols",
+  "eth-payments",
+  "other",
+  "none",
+] as const
+export type Campaign = (typeof CAMPAIGNS)[number]
 
-const NO_ATTRIBUTION: Attribution = { channel: "none", source: "direct" }
+export type Attribution = { channel: Channel; source: TrafficSource; campaign: Campaign }
+
+const NO_ATTRIBUTION: Attribution = { channel: "none", source: "direct", campaign: "none" }
 
 const REFERRER_SOURCES: readonly [TrafficSource, RegExp][] = [
   ["x-post", /^((www|mobile)\.)?(x|twitter)\.com$|^t\.co$/],
@@ -48,6 +69,11 @@ const OWN_HOST = /(^|\.)zk\.money$|^localhost$/
 
 function isTagged(value: string | null): value is Exclude<TrafficSource, "direct"> {
   return value !== "direct" && (TRAFFIC_SOURCES as readonly (string | null)[]).includes(value)
+}
+
+function campaignOf(tag: string | null): Campaign {
+  if (!tag || tag === "none") return "none"
+  return CAMPAIGNS.find((campaign) => campaign === tag) ?? "other"
 }
 
 function referrerHost(referrer: string): string | undefined {
@@ -75,10 +101,11 @@ function channelOf(url: URL): Channel {
 }
 
 /**
- * The link from the path, the source from a known utm_source, else the referrer. An unknown
- * utm_source is still a tagged visit, so it counts as `other`. `ref` is the referrer's host as a
- * hop that became the referrer saw it (marketing-web). `inX`: X's own browser, which can send no
- * referrer. Only the resolved values leave this function.
+ * The link from the path, the source from a known utm_source, else the referrer, and the campaign
+ * from a known utm_campaign. An unknown utm_source or utm_campaign is still a tagged visit, so it
+ * counts as `other`. `ref` is the referrer's host as a hop that became the referrer saw it
+ * (marketing-web). `inX`: X's own browser, which can send no referrer. Only the resolved values
+ * leave this function.
  */
 export function attribution(href: string, referrer: string, inX = false): Attribution {
   let url: URL
@@ -90,21 +117,25 @@ export function attribution(href: string, referrer: string, inX = false): Attrib
   const utm = url.searchParams.get("utm_source")
   const host = url.searchParams.get("ref") || referrerHost(referrer)
   const tagged = isTagged(utm) ? utm : utm && utm !== "direct" ? "other" : referrerSource(host)
-  return { channel: channelOf(url), source: tagged === "direct" && inX ? "x-post" : tagged }
+  return {
+    channel: channelOf(url),
+    source: tagged === "direct" && inX ? "x-post" : tagged,
+    campaign: campaignOf(url.searchParams.get("utm_campaign")),
+  }
 }
 
 const STORAGE_KEY = "webwallet.attribution"
-/** A visit within this long of the last tagged one keeps its channel and source. */
+/** A visit within this long of the last tagged one keeps its channel, source and campaign. */
 export const ATTRIBUTION_TTL_MS = 60 * 60 * 1000
 
 function readStored(now: number): Attribution {
   const raw = bestEffortSync("storage.unavailable", () => deviceStorage.getItem(STORAGE_KEY), null)
   if (!raw) return NO_ATTRIBUTION
   try {
-    const { channel, source, at } = JSON.parse(raw) as Attribution & { at: number }
+    const { channel, source, campaign, at } = JSON.parse(raw) as Attribution & { at: number }
     if (!(now - at < ATTRIBUTION_TTL_MS)) return NO_ATTRIBUTION
     if (!CHANNELS.includes(channel) || !TRAFFIC_SOURCES.includes(source)) return NO_ATTRIBUTION
-    return { channel, source }
+    return { channel, source, campaign: CAMPAIGNS.includes(campaign) ? campaign : "none" }
   } catch {
     return NO_ATTRIBUTION
   }
@@ -124,11 +155,15 @@ export interface Landing {
   attribution(): Attribution
   /**
    * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
-   * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
-   * browser sees only what the link carries.
+   * unless it has one, and the landing's campaign as its utm_campaign unless it names a source of
+   * its own. An app's browser keeps its storage and referrer to itself, so the phone's browser sees
+   * only what the link carries.
    */
   withSource(url: string): string
-  /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
+  /**
+   * Puts the landing's source and campaign in the address bar, which an app's own Open in browser
+   * menu opens.
+   */
   stamp(): void
   /** A payment link turned out to pay for the account. */
   markTicket(now: number): void
@@ -145,12 +180,14 @@ export function captureLanding(now: number): Landing {
   let landing: Attribution = {
     channel: current.channel !== "none" ? current.channel : stored.channel,
     source: current.source !== "direct" ? current.source : stored.source,
+    campaign: current.campaign !== "none" ? current.campaign : stored.campaign,
   }
   // Only a tagged visit restarts the hour; untagged visits read it without extending it.
-  if (current.channel !== "none" || current.source !== "direct") store(landing, now)
+  if (current.channel !== "none" || current.source !== "direct" || current.campaign !== "none")
+    store(landing, now)
   const withSource = (url: string): string => {
     const site = landing.channel === "site"
-    if (landing.source === "direct" && !site) return url
+    if (landing.source === "direct" && landing.campaign === "none" && !site) return url
     let parsed: URL
     try {
       parsed = new URL(url)
@@ -158,8 +195,10 @@ export function captureLanding(now: number): Landing {
       return url
     }
     const params = parsed.searchParams
-    if (landing.source !== "direct" && !params.has("utm_source"))
-      params.set("utm_source", landing.source)
+    const ownSource = params.has("utm_source")
+    if (landing.source !== "direct" && !ownSource) params.set("utm_source", landing.source)
+    if (landing.campaign !== "none" && !ownSource && !params.has("utm_campaign"))
+      params.set("utm_campaign", landing.campaign)
     if (site && !params.has("via")) params.set("via", "site")
     const href = parsed.toString()
     return href === new URL(url).toString() ? url : href

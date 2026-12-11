@@ -131,13 +131,14 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on), `source` (utm tag, else referrer) and `campaign`, kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `campaign` is a `utm_campaign` on the wallet's `CAMPAIGNS` list, `other` for any other tag and `none` without one, so no link can tie an account to a value of its own. A new campaign goes on that list and on zkmoney-api's `ATTRIBUTION.campaign` in the same change. The API drops a value it does not list, and a wallet without the campaign sends `other`, so the campaign counts from the wallet release that lists it, once the API lists it too. `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
 | Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel`, `ticket` counted with `paylink` | `onboarding_account_created` |
 | Accounts by source | HogQL stacked bars: accounts saved with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
+| Accounts by source and campaign | HogQL table, default 90 days, per `source` and `campaign`: accounts saved with a new passkey, landings, accounts per landing. A campaign's spend over its accounts is its cost per account | `onboarding_account_created`, `landing_viewed` |
 | Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
 | Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `split_link`, `pay_page`) | `onboarding_account_created` |
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |

@@ -59,7 +59,8 @@ describe("ingest", () => {
 describe("trafficSource", () => {
   it("takes a known utm_source, and any other tag as other", () => {
     expect(trafficSource("https://zk.money/?utm_source=x-ads", "")).toBe("x-ads")
-    expect(trafficSource("https://zk.money/?utm_source=newsletter", "")).toBe("other")
+    expect(trafficSource("https://zk.money/?utm_source=newsletter", "")).toBe("newsletter")
+    expect(trafficSource("https://zk.money/?utm_source=hackernews", "")).toBe("other")
   })
 
   it("falls back to the referrer's site", () => {

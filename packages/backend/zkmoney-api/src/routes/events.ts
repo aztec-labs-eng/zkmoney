@@ -813,6 +813,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "telegram",
     "discord",
     "reddit",
+    "partner",
+    "creator",
+    "newsletter",
+    "podcast",
+    "brave-ads",
     "other",
     "v6",
     "v6-sky",
@@ -1142,8 +1147,8 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
 const ENTRY = enumOf("direct", "link", "invite", "ticket")
 
 /**
- * The landing's link and source (web-wallet lib/trafficSource.ts), on every acquisition step.
- * `invite` as a source is an older build's.
+ * The landing's link, source and campaign (web-wallet lib/trafficSource.ts), on every acquisition
+ * step. `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
   channel: enumOf(
@@ -1165,8 +1170,24 @@ const ATTRIBUTION = {
     "telegram",
     "discord",
     "reddit",
+    "partner",
+    "creator",
+    "newsletter",
+    "podcast",
+    "brave-ads",
     "other",
     "direct",
+  ),
+  // A known utm_campaign, `other` for any other tag, `none` without one: never the link's own text.
+  campaign: enumOf(
+    "relaunch",
+    "past-users",
+    "railgun",
+    "privacy-pools",
+    "privacy-protocols",
+    "eth-payments",
+    "other",
+    "none",
   ),
 }
 const LOGIN_METHOD = enumOf("chooser", "pinned")
