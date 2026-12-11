@@ -111,11 +111,9 @@ export function PaylinkVisitorScreen({
       session,
       sentHere: receivesToAccount(routeState),
       analytics: {
-        markTicket: () => analytics.landing.markTicket(session.page.now()),
-        ticketStarted: () => {
-          analytics.landing.markTicket(session.page.now())
-          analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
-        },
+        markLink: (channel) => analytics.landing.markLink(channel, session.page.now()),
+        ticketStarted: () =>
+          analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" }),
         chose: (choice, ticket) => analytics.fireEvent("paylink_visitor_chose", { choice, ticket }),
       } satisfies VisitorAnalytics,
     },

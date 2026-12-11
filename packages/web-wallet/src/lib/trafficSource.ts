@@ -74,7 +74,8 @@ function channelOf(url: URL): Channel {
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
   if (url.searchParams.has(PAST_USER_PARAM)) return "welcome_back"
-  if (url.searchParams.get("via") === "site") return "site"
+  const via = url.searchParams.get("via")
+  if (via === "site" || via === "welcome_back") return via
   return "none"
 }
 
@@ -127,15 +128,15 @@ function store(value: Attribution, now: number): void {
 export interface Landing {
   attribution(): Attribution
   /**
-   * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
-   * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
-   * browser sees only what the link carries.
+   * `url` with the landing's source as its utm_source and a website or welcome-back landing's
+   * channel as its `via`, each unless it has one. An app's browser keeps its storage and referrer
+   * to itself, so the phone's browser sees only what the link carries.
    */
   withSource(url: string): string
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
-  /** A payment link turned out to pay for the account. */
-  markTicket(now: number): void
+  /** A payment link turned out to pay for the account: a ticket's, or the past-user check's. */
+  markLink(channel: "ticket" | "welcome_back", now: number): void
 }
 
 /**
@@ -153,8 +154,8 @@ export function captureLanding(now: number): Landing {
   // Only a tagged visit restarts the hour; untagged visits read it without extending it.
   if (current.channel !== "none" || current.source !== "direct") store(landing, now)
   const withSource = (url: string): string => {
-    const site = landing.channel === "site"
-    if (landing.source === "direct" && !site) return url
+    const via = landing.channel === "site" || landing.channel === "welcome_back"
+    if (landing.source === "direct" && !via) return url
     let parsed: URL
     try {
       parsed = new URL(url)
@@ -164,7 +165,7 @@ export function captureLanding(now: number): Landing {
     const params = parsed.searchParams
     if (landing.source !== "direct" && !params.has("utm_source"))
       params.set("utm_source", landing.source)
-    if (site && !params.has("via")) params.set("via", "site")
+    if (via && !params.has("via")) params.set("via", landing.channel)
     const href = parsed.toString()
     return href === new URL(url).toString() ? url : href
   }
@@ -178,8 +179,8 @@ export function captureLanding(now: number): Landing {
     attribution: () => landing,
     withSource,
     stamp,
-    markTicket(at) {
-      landing = { ...landing, channel: "ticket" }
+    markLink(channel, at) {
+      landing = { ...landing, channel }
       store(landing, at)
     },
   }

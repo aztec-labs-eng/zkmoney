@@ -131,7 +131,7 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and a past user's paylink keeps it rather than becoming `ticket`. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and a past user's paylink keeps it rather than becoming `ticket`. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -580,14 +580,14 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 
 `marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
 
-The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_back` once its first paylink count read ends, with `offer` set to what it shows: `left`, `claimed` or `unavailable`. A visit that leaves before that read ends is not counted. Its Verify button sends `marketing_cta_clicked` with `cta = welcome_back_verify` and the `offer` shown at the click, `loading` before the first read ends. The wallet's `past_user_check` reports each check's `outcome` (`passed`, `linked`, `claimed`, `not_found`, `blocked`, `unsigned` or `failed`) and whether it earned a paylink that can still be claimed (`link`).
+The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_back` once its first paylink count read ends, with `offer` set to what it shows: `left`, `claimed` or `unavailable`. A visit that leaves before that read ends is not counted. Its Verify button sends `marketing_cta_clicked` with `cta = welcome_back_verify` and the `offer` shown at the click, `loading` before the first read ends. The wallet's `past_user_check` reports each check's `outcome` (`passed`, `linked`, `claimed`, `not_found`, `blocked`, `unsigned` or `failed`, or `none` for a registered account's check that earned nothing to show) and whether it earned a paylink that a read found unclaimed (`link`).
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors, of every page but `/welcome-back` | `marketing_landing_view` without `page = welcome_back` |
 | Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
 | Film opens | Trends | `marketing_film_opened` |
-| Welcome-back funnel per day | HogQL table, last 60 days: `/welcome-back` views and Verify clicks split by `offer` (`left` when paylinks remained, `claimed` when none did), then the wallet's `past_user_check` passes by whether they earned a paylink (`link`), checks that did not pass, and the accounts and names past users took. The page streams and the wallet streams are not joined: counts per day, not a per-person conversion | `marketing_landing_view`, `marketing_cta_clicked`, `past_user_check`, `onboarding_account_created`, `name_route_chosen` |
+| Welcome-back funnel per day | HogQL table, last 60 days: `/welcome-back` views and Verify clicks split by `offer` (`left` when paylinks remained, `claimed` when none did), then the wallet's `past_user_check` passes by whether they earned a paylink (`link`), checks that did not pass, the accounts past users made, and the free past-user name picks (`name_route_chosen` with `route = past_user`, sent at the pick, so an abandoned signup's pick counts too). The page streams and the wallet streams are not joined: counts per day, not a per-person conversion | `marketing_landing_view`, `marketing_cta_clicked`, `past_user_check`, `onboarding_account_created`, `name_route_chosen` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
 
 ### 11. Docs site

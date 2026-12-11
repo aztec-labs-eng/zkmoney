@@ -3414,10 +3414,18 @@ group by day order by day`,
       {
         name: "Page views by source",
         description:
-          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again.",
-        query: trends([ev("marketing_landing_view", { label: "Page views" })], {
-          breakdown: ["source"],
-        }),
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel instead.",
+        query: trends(
+          [
+            ev("marketing_landing_view", {
+              label: "Page views",
+              filters: [whereNot("page", "welcome_back")],
+            }),
+          ],
+          {
+            breakdown: ["source"],
+          },
+        ),
       },
       {
         name: "Clicks by call to action",
@@ -3443,7 +3451,7 @@ group by day order by day`,
       {
         name: "Welcome-back funnel per day",
         description:
-          "The past-user offer, by date: /welcome-back page views and Verify clicks by whether paylinks were left (left) or not (claimed), then the wallet's checks by whether they earned a paylink, and the free names they led to. The page counts loads after the first count read; the wallet counts reach PostHog by the hour. Unjoined streams: counts by day, never a per-person conversion.",
+          "The past-user offer, by day: /welcome-back views and Verify clicks by whether paylinks were left (left) or not (claimed), then the wallet's checks by whether they earned a paylink, past users' accounts, and free past-user name picks, abandoned ones too. The wallet counts land hourly. Unjoined streams: counts per day, not a per-person conversion.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
@@ -3455,7 +3463,7 @@ select toStartOfDay(timestamp) as day,
   countIf(event = 'past_user_check' and outcome in ('passed', 'linked') and not link) as passes_without_link,
   countIf(event = 'past_user_check' and outcome not in ('passed', 'linked')) as checks_not_passed,
   countIf(event = 'onboarding_account_created' and route = 'past_user') as past_user_accounts,
-  countIf(event = 'name_route_chosen' and route = 'past_user') as signed_in_claims
+  countIf(event = 'name_route_chosen' and route = 'past_user') as free_name_picks
 from (
   select distinct uuid, event, timestamp, properties.offer as offer,
     properties.outcome as outcome, properties.link = true as link, properties.route as route

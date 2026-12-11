@@ -10,7 +10,7 @@ const UNTAGGED: Landing = {
   attribution: () => ({ channel: "none", source: "direct" }),
   withSource: (url) => url,
   stamp: () => {},
-  markTicket: () => {},
+  markLink: () => {},
 }
 
 /**

@@ -131,18 +131,20 @@ export function createPastUser(
     ) {
       const owner = obsidionAccount?.getAddress().toString()
       /**
-       * `fragment` while its link can still be claimed. A failed read says nothing, so the link is
-       * offered, and Home's claim sheet reads it again.
+       * `fragment` while its link can still be claimed, and whether a read confirmed it can. A
+       * failed read says nothing, so the link is offered, and Home's claim sheet reads it again.
        */
       const unclaimed = async (fragment: string | undefined) => {
-        if (fragment === undefined) return undefined
+        if (fragment === undefined) return { fragment, confirmed: false }
         const read = await bestEffort("paylink.statusUnread", linkStatus(fragment).read())
-        return read && read.link.status !== "unclaimed" ? undefined : fragment
+        if (!read) return { fragment, confirmed: false }
+        const open = read.link.status === "unclaimed"
+        return { fragment: open ? fragment : undefined, confirmed: open }
       }
       patch({ running: true })
       /** Off when a check that earns only a paylink has none the tab can take: nothing to show. */
       let shown = true
-      /** The check earned a paylink that can still be claimed. */
+      /** The check earned a paylink that a read says can still be claimed. */
       let link = false
       dispatch(owner, { type: "connected", account })
       try {
@@ -166,8 +168,8 @@ export function createPastUser(
             ? await pastUserLink(deps.accountService, signature)
             : await claimPastUser(signature, deps)
           const handed = claimed.listed ? claimed.fragment : undefined
-          const fragment = await unclaimed(handed)
-          link = fragment !== undefined
+          const { fragment, confirmed } = await unclaimed(handed)
+          link = confirmed
           // Home's claim review opens on the link, unless another link waits there already.
           const offered = fragment !== undefined && offerClaimLink(stash, fragment, true)
           if (offered) claims.request(fragment)
@@ -202,8 +204,8 @@ export function createPastUser(
           else {
             const { proof, publicInputs } = proven
             const { spent, linkUnread } = linked
-            const fragment = await open
-            link = fragment !== undefined
+            const { fragment, confirmed } = await open
+            link = confirmed
             if (linkUnread) dispatch(owner, { type: "failed", error: "pastUser.unchecked" })
             // A proof spent before earns no free tag: only the paylink, when the address holds one.
             else if (spent && !fragment) dispatch(owner, { type: "ended", step: "claimed" })

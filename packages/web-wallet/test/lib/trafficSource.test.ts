@@ -23,12 +23,6 @@ it("every attributed event's channel and source survive the API's projection", (
   }
 })
 
-it("reads a link to the past-user check as the welcome_back channel, even from the website", () => {
-  expect(
-    attribution("https://wallet.zk.money/?welcome-back&utm_source=email&via=site", ""),
-  ).toEqual({ channel: "welcome_back", source: "email" })
-})
-
 const X_IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80"
 
@@ -73,6 +67,19 @@ describe("a visit handed out of an app's browser", () => {
       "https://wallet.zk.money/claim?via=site&utm_source=x-post",
     )
   })
+
+  it("carries a welcome-back landing's channel, which the past-user check drops from the address", () => {
+    window.history.replaceState(null, "", "/?welcome-back&utm_source=email")
+    const landing = captureLanding(0)
+    expect(landing.attribution()).toEqual({ channel: "welcome_back", source: "email" })
+    const handed = landing.withSource("https://wallet.zk.money/")
+    expect(handed).toBe("https://wallet.zk.money/?utm_source=email&via=welcome_back")
+    // The phone's browser holds no stored attribution.
+    localStorage.removeItem("webwallet.attribution")
+    window.history.replaceState(null, "", new URL(handed).search)
+    expect(captureLanding(0).attribution()).toEqual({ channel: "welcome_back", source: "email" })
+    localStorage.removeItem("webwallet.attribution")
+  })
 })
 
 it("reads a link from zk.money's website as the site channel, keeping the visit's source", () => {
@@ -85,6 +92,9 @@ it("reads a link from zk.money's website as the site channel, keeping the visit'
     source: "x-post",
   })
   expect(attribution("https://wallet.zk.money/?invite=abc&via=site", "").channel).toBe("invite")
+  expect(attribution("https://wallet.zk.money/?welcome-back&via=site", "").channel).toBe(
+    "welcome_back",
+  )
 })
 
 it("reads a split bill's link as the split_link channel", () => {
@@ -95,13 +105,13 @@ it("reads an address it cannot parse as a direct visit to no link", () => {
   expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
 })
 
-describe("markTicket", () => {
+describe("markLink", () => {
   afterEach(() => localStorage.removeItem("webwallet.attribution"))
 
   it("files the landing under the ticket channel, which an untagged visit within the hour keeps", () => {
     window.history.replaceState(null, "", "/")
     const landing = captureLanding(1_000)
-    landing.markTicket(1_000)
+    landing.markLink("ticket", 1_000)
     expect(landing.attribution().channel).toBe("ticket")
     expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS - 1).attribution().channel).toBe("ticket")
     expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS).attribution().channel).toBe("none")

@@ -40,6 +40,17 @@ describe("past-user check", () => {
       account: OLD,
     })
   })
+
+  it.each([
+    ["passed", { step: "confirmed" }],
+    ["claimed", { step: "claimed" }],
+    ["blocked", { step: "blocked" }],
+    ["none", { step: "connect" }],
+    ["unsigned", { step: "sign", error: "pastUser.unsigned" }],
+    ["failed", { step: "check", error: "pastUser.unchecked" }],
+  ] as const)("reports a check that ended %s", (outcome, state) => {
+    expect(pastUserOutcome(state)).toBe(outcome)
+  })
 })
 
 describe("a past user's free pick", () => {
@@ -66,18 +77,5 @@ describe("a past user's free pick", () => {
     ["a new pick for a proof spent before", verified(undefined, true), undefined, false],
   ] as const)("%s", (_, check, name, free) => {
     expect(pastUserPickFree(check, name)).toBe(free)
-  })
-
-  it.each([
-    ["passed", { step: "confirmed" }],
-    ["linked", { step: "linked" }],
-    ["claimed", { step: "claimed" }],
-    ["not_found", { step: "not_found" }],
-    ["blocked", { step: "blocked" }],
-    ["none", { step: "connect" }],
-    ["unsigned", { step: "sign", error: "pastUser.unsigned" }],
-    ["failed", { step: "check", error: "pastUser.unchecked" }],
-  ] as const)("reports a check that ended %s", (outcome, state) => {
-    expect(pastUserOutcome(state)).toBe(outcome)
   })
 })

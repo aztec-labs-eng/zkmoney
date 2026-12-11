@@ -58,8 +58,8 @@ export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
 
 /** The signup funnel's reports, which the web sends. */
 export interface VisitorAnalytics {
-  /** The visitor's way in is the link's ticket. */
-  markTicket(): void
+  /** The visitor's way in is the link: its ticket, or the past-user check that sent it here. */
+  markLink(channel: "ticket" | "welcome_back"): void
   /** The signup funnel's first ticket step. */
   ticketStarted(): void
   /** How the visitor chose to take the money. */
@@ -159,9 +159,14 @@ export function openVisitorFlow(
     if (began) offVoucher = voucherEntry(began.token).subscribe(react)
   }
 
+  // A past user's link keeps the channel its visit arrived on: the check's, not a ticket's.
+  const markLink = () =>
+    latest().analytics.markLink(pastUserClaimLink(tabStash, fragment) ? "welcome_back" : "ticket")
+
   const reportTicketStart = () => {
     if (ticketShown) return
     ticketShown = true
+    markLink()
     latest().analytics.ticketStarted()
   }
 
@@ -205,9 +210,8 @@ export function openVisitorFlow(
         ...(link.txHash ? { txHash: link.txHash } : {}),
       })
     } else clearTicketSignup(tabStash)
+    if (ticket) markLink()
     if (ticket && paid) reportTicketStart()
-    // A past user's link keeps the channel its visit arrived on: the check's link, not a ticket's.
-    if (ticket && !pastUser) analytics.markTicket()
     dispatch({ type: "signup", ticket })
     return true
   }
@@ -222,10 +226,10 @@ export function openVisitorFlow(
     const r = read()
     if (resumed || state.get().signup || r.tracking) return r
     if (r.offer === undefined || !r.known) return r
-    const { sentHere, analytics } = latest()
+    const { sentHere } = latest()
     if (r.resumable && peekTicketSignup(tabStash)?.fragment === fragment) {
       resumed = true
-      if (!pastUserClaimLink(tabStash, fragment)) analytics.markTicket()
+      markLink()
       dispatch({ type: "resume" })
     } else if (r.resumable || (sentHere && r.eligibility === "eligible")) {
       resumed = true

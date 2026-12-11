@@ -32,6 +32,12 @@ const linkStatusOf = (status: string) =>
     read: async () => ({ link: { status }, missed: false }),
   })) as unknown as PastUserLinkStatus
 const OPEN = linkStatusOf("unclaimed")
+/** Link reads that fail. */
+const UNREAD = (() => ({
+  read: async () => {
+    throw new Error("node down")
+  },
+})) as unknown as PastUserLinkStatus
 
 /** A tab's stash over `saved`. */
 const stashOf = (saved: Map<string, string>): TabStash => ({
@@ -290,25 +296,31 @@ describe("past-user check", () => {
     },
   )
 
-  it("ends a registered account's check on its paylink, stashed and offered to Home, spending nothing", async () => {
-    const asked = accountAnswers(
-      200,
-      { status: "repeat" },
-      { link: `https://wallet.zk.money/link#${LINK}` },
-    )
-    const saved = new Map<string, string>()
-    const claims = createClaims()
-    const reports: [string, unknown][] = []
-    const pastUser = pastUserOf(saved, { sign: async () => "0x5151", claims, reports })
-    await pastUser.check(OLD, ACCOUNT, OPEN, true)
-    expect(pastUser.current(OWNER)).toMatchObject({ step: "linked", account: OLD })
-    expect(reports).toEqual([["past_user_check", { outcome: "linked", link: true }]])
-    expect(pastUser.state.get().open).toBe(true)
-    expect(saved.get(CLAIM_STASH_KEY)).toBe(LINK)
-    expect(pastUserClaimLink(stashOf(saved), LINK)).toBe(true)
-    expect(claims.state.get().requested).toBe(LINK)
-    expect(asked.some((url) => url.endsWith("/eligibility/claim"))).toBe(false)
-  })
+  it.each([
+    ["a read finds unclaimed", OPEN, true],
+    ["a failed read leaves unknown", UNREAD, false],
+  ] as const)(
+    "ends a registered account's check on its paylink, which %s, stashed and offered to Home, spending nothing",
+    async (_, linkStatus, link) => {
+      const asked = accountAnswers(
+        200,
+        { status: "repeat" },
+        { link: `https://wallet.zk.money/link#${LINK}` },
+      )
+      const saved = new Map<string, string>()
+      const claims = createClaims()
+      const reports: [string, unknown][] = []
+      const pastUser = pastUserOf(saved, { sign: async () => "0x5151", claims, reports })
+      await pastUser.check(OLD, ACCOUNT, linkStatus, true)
+      expect(pastUser.current(OWNER)).toMatchObject({ step: "linked", account: OLD })
+      expect(reports).toEqual([["past_user_check", { outcome: "linked", link }]])
+      expect(pastUser.state.get().open).toBe(true)
+      expect(saved.get(CLAIM_STASH_KEY)).toBe(LINK)
+      expect(pastUserClaimLink(stashOf(saved), LINK)).toBe(true)
+      expect(claims.state.get().requested).toBe(LINK)
+      expect(asked.some((url) => url.endsWith("/eligibility/claim"))).toBe(false)
+    },
+  )
 
   describe("screening the old wallet's address", () => {
     const checks = [
