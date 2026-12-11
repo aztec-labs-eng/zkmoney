@@ -48,8 +48,8 @@ export type After = Partial<Record<Milestone, Wait>>
 type Units = { done: number; total: number }
 
 export interface MilestoneState {
-  /** Page ms each milestone was reached at. */
-  at: Partial<Record<Milestone, number>>
+  /** Page ms each milestone was marked at. */
+  at: Partial<Record<MarkedMilestone, number>>
   syncOpenedAt?: number
   depositsWaitEnded: boolean
   /** The boot sync stopped waiting for the replays, or for a first balance that never came. */
@@ -84,11 +84,13 @@ export interface Milestones {
   stop(): void
 }
 
-const has = (s: MilestoneState, m: Milestone) => s.at[m] !== undefined
+const marked = (s: MilestoneState, m: MarkedMilestone) => s.at[m] !== undefined
 
 const settled = (s: MilestoneState) =>
-  has(s, "firstBalance") &&
-  ((has(s, "depositsReplayed") && has(s, "movesReplayed")) || s.depositsWaitEnded)
+  marked(s, "firstBalance") &&
+  ((marked(s, "depositsReplayed") && marked(s, "movesReplayed")) || s.depositsWaitEnded)
+
+const has = (s: MilestoneState, m: Milestone) => (m === "settled" ? settled(s) : marked(s, m))
 
 export function selectSync(s: MilestoneState): BalanceSync {
   const replayed =
@@ -125,18 +127,15 @@ export function createMilestones(deps: {
     if (ended.signal.aborted) return
     const before = state.get()
     state.update((s) => {
-      let next = change(s)
-      if (!has(next, "settled") && settled(next))
-        next = { ...next, at: { ...next.at, settled: now() } }
+      const next = change(s)
       return { ...next, shown: selectSync(next).progress ?? next.shown }
     })
     const s = state.get()
     for (const [m, at] of Object.entries(s.at))
-      if (m !== "settled" && !has(before, m as Milestone))
-        logger.log(`[boot] ${m} at ${Math.round(at)}ms`)
-    if (!has(before, "settled") && has(s, "settled")) {
+      if (!marked(before, m as MarkedMilestone)) logger.log(`[boot] ${m} at ${Math.round(at)}ms`)
+    if (!settled(before) && settled(s)) {
       unwatch()
-      logger.log(`[boot] balance settled at ${Math.round(s.at.settled!)}ms`)
+      logger.log(`[boot] balance settled at ${Math.round(now())}ms`)
     }
     if (hold && !selectSync(s).syncing) hold = void hold()
   }

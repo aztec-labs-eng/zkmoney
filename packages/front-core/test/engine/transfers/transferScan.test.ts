@@ -49,8 +49,6 @@ describe("transferScan task", () => {
       incomplete?: boolean
       deferred?: boolean
       tag?: string
-      /** Whether the boot settled; never, when absent. */
-      settled?: () => boolean
     } = {},
   ) {
     const events: string[] = []
@@ -63,12 +61,7 @@ describe("transferScan task", () => {
     const token = later<TokenService>("token")
     const account = later<ObsidionAccount>("account")
     const wallet = fixed("wallet", { networkId: "net" } as ObsidionWallet)
-    const h = sessions(startRuntime, {
-      after: async () => true,
-      reached: (m) => m === "settled" && !!opts.settled?.(),
-    })
-    // The PXE syncs a full pass makes: a pass that holds the anchor makes none.
-    let syncs = 0
+    const h = sessions(startRuntime)
     const scan = transferScan({
       wallet,
       account: account.service,
@@ -85,7 +78,6 @@ describe("transferScan task", () => {
             contexts.push(context)
             const full = pass?.idleAt === undefined
             events.push(full ? "full" : "idle")
-            if (full && !pass?.holdAnchor) syncs++
             // Head stands at 100: an idle pass reads no events and reports no head.
             if (opts.deferred) return { complete: false, deferred: true, filed: [] }
             return { complete: !opts.incomplete, atHead: full ? 100 : undefined, filed: [] }
@@ -124,7 +116,6 @@ describe("transferScan task", () => {
       lookups,
       readBalance,
       read,
-      syncs: () => syncs,
     }
   }
 
@@ -143,23 +134,6 @@ describe("transferScan task", () => {
       networkId: "net",
       endpointScope: "edge",
     })
-  })
-
-  it("holds the boot's PXE anchor until the boot settled, then a full pass advances it", async () => {
-    let settled = false
-    const t = start({ settled: () => settled })
-    t.account.ready(ME)
-    t.token.ready(mainToken())
-    t.h.start()
-    await vi.advanceTimersByTimeAsync(TRANSFER_SCAN_FULL_PASS_MS)
-    expect(t.events.filter((e) => e === "full").length).toBeGreaterThan(1)
-    expect(t.syncs()).toBe(0)
-
-    settled = true
-    t.h.hide()
-    t.h.show()
-    await flush()
-    expect(t.syncs()).toBe(1)
   })
 
   it("builds a scanner per value of Main's token, and names the account by its tag", async () => {

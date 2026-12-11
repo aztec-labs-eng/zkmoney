@@ -418,6 +418,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         // As the wallet's token service does: every token function reads the stored immutables.
         await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
+          getTokenContract: async () => token as never,
           storeSweptDeposit: async (p) => {
             await token.methods
               .store_deposit(new Fr(p.inboxIndex), p.amount, p.recipient, p.sharedSecretSalt)

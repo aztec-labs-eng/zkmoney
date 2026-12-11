@@ -451,7 +451,8 @@ async function freshStore(seed?: Record<string, string>) {
 
 /** Every deposit was claimed on another device; the one still unswept has nothing to claim. */
 const tokenService = {
-  claimSweptDeposit: async () => {
+  getTokenContract: async () => undefined as never,
+  storeSweptDeposit: async () => {
     l2.calls += 1
     await sleep(LATENCY_MS)
     throw new Error("deposit already stored")
@@ -551,7 +552,8 @@ async function pass(
         recipient: RECIPIENT,
         tuple: TUPLE,
         rows: rows as never,
-        tokenServiceFor: async () => tokenService as never,
+        tokenServiceFor: async () => tokenService,
+        wallet: { atAnchor: async (read) => ({ value: await read(), anchorBlock: 100 }) },
         refreshBalance: async () => {
           l2.calls += 1
           await sleep(LATENCY_MS)

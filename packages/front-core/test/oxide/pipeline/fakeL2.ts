@@ -108,6 +108,7 @@ export class FakeL2 {
   /** The token service of `l2Token`. */
   tokenService(l2Token: string) {
     return {
+      getTokenContract: async () => undefined as never,
       storeSweptDeposit: async (args: {
         inboxIndex: bigint
         amount: bigint

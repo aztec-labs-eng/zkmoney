@@ -42,7 +42,9 @@ export interface SipaClaimDeps {
    * The token service of a row's L2 token: a sweep is claimed on the token of the row it settled
    * on. Without it the run claims nothing and settles only the sweeps already spent.
    */
-  tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "storeSweptDeposit">>
+  tokenServiceFor?: (
+    l2Token: string,
+  ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>
   /**
    * Reads the balance once the claims landed. The claims are saved once this settles, so the
    * balance holds a deposit before its record reads `claimed`. A failed read is logged and the
@@ -146,9 +148,18 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
     const ready = readiness[i]!
     return !sweep.spent && !!tokenServiceFor && ready.status === "fulfilled" && ready.value
   })
-  // Resolved before the lease: a token service that reads the PXE never waits on it.
+  // Resolved before the lease, with each token's contract: neither PXE setup holds the anchor.
   const tokenServices = new Map(
-    claimable.map(({ row }) => [row.l2Token, tokenServiceFor!(row.l2Token)] as const),
+    [...new Set(claimable.map(({ row }) => row.l2Token))].map(
+      (l2Token) =>
+        [
+          l2Token,
+          tokenServiceFor!(l2Token).then(async (service) => {
+            await service.getTokenContract()
+            return service
+          }),
+        ] as const,
+    ),
   )
   await Promise.allSettled(tokenServices.values())
   /** One sweep: settled when spent, else claimed at the run's anchor. */

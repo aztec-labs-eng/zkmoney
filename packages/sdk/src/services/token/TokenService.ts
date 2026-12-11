@@ -318,6 +318,8 @@ export class TokenService extends ServiceContractBase {
     recipient: AztecAddress
     sharedSecretSalt: Fr
   }): Promise<void> {
+    // Resolved before the lease: storing the token's immutables never holds the anchor.
+    await this.requireBridgeContract()
     // The message settles in a recent block, so the read runs at the chain head.
     await this.wallet.atAnchor(() => this.storeSweptDeposit(params), { fresh: true })
   }

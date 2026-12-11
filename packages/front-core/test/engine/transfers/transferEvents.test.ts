@@ -482,11 +482,11 @@ describe("transferEvents", () => {
     ])
   })
 
-  it("advances a trailing PXE once per snapshot pass, and the pass reaches head", async () => {
+  it("advances a trailing PXE once per pass, and under a hold only on the session's first and after a failure", async () => {
     let head = 25_000
     const h = harness({ head: () => head, events: [] })
-    // A PXE anchored behind head: only a fresh read moves its anchor, and each move is one sync.
-    const pxe = { anchor: 0, syncs: 0 }
+    // A reloaded PXE anchored behind head: only a fresh read moves its anchor, one sync per move.
+    const pxe = { anchor: 12_000, syncs: 0 }
     const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
       if (opts?.fresh) {
         pxe.anchor = head
@@ -495,32 +495,21 @@ describe("transferEvents", () => {
       return { events: [], anchorBlock: pxe.anchor }
     }
     Object.assign(h.source, { readSnapshot })
-    await h.pass()
-    expect(await h.cursor()).toBe(25_000)
-    expect(pxe.syncs).toBe(1)
-    head = 30_000
-    await h.pass()
-    expect(await h.cursor()).toBe(30_000)
-    expect(pxe.syncs).toBe(2)
-  })
-
-  it("reads at the held anchor without a sync, and reaches head once the hold ends", async () => {
-    const h = harness({ head: 25_000, events: [] })
-    const pxe = { anchor: 12_000, syncs: 0 }
-    const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
-      if (opts?.fresh) {
-        pxe.anchor = 25_000
-        pxe.syncs++
-      }
-      return { events: [], anchorBlock: pxe.anchor }
-    }
-    Object.assign(h.source, { readSnapshot })
     await h.pass({ holdAnchor: true })
-    expect(await h.cursor()).toBe(12_000)
-    expect(pxe.syncs).toBe(0)
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 1])
+    head = 30_000
+    await h.pass({ holdAnchor: true })
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 1])
     await h.pass()
-    expect(await h.cursor()).toBe(25_000)
-    expect(pxe.syncs).toBe(1)
+    expect([await h.cursor(), pxe.syncs]).toEqual([30_000, 2])
+    // A held anchor whose read failed moves to head on the next pass.
+    head = 35_000
+    const read = h.source.readSnapshot!
+    h.source.readSnapshot = async () => Promise.reject(new Error("anchor gone"))
+    expect((await h.pass({ holdAnchor: true })).complete).toBe(false)
+    h.source.readSnapshot = read
+    await h.pass({ holdAnchor: true })
+    expect([await h.cursor(), pxe.syncs]).toEqual([35_000, 3])
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {
