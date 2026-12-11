@@ -1831,7 +1831,8 @@ export function MigrationDetectionMount({
         run.signal,
       )
       const unsubscribe = migration.controller.subscribe(() => {
-        if (!run.signal.aborted) setDialogRun({ source, record: migration.controller.getSnapshot() })
+        if (!run.signal.aborted)
+          setDialogRun({ source, record: migration.controller.getSnapshot() })
       })
       try {
         await migration.controller.load()
