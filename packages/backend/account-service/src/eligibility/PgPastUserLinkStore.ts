@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { hexToBytes, type Hex } from "viem"
 
 interface SealedLink {
@@ -51,11 +51,13 @@ export class PgPastUserLinkStore {
   }
 
   /**
-   * The link `address` holds, taking a free one on its first call. Undefined when the address holds
-   * none and none is free. Calls for one address run one at a time, so a repeat waits for the first
-   * and returns its link.
+   * Return the link the address holds. A new assignment commits with its viewer window.
+   * An empty supply or a refused window leaves the address without a link.
    */
-  async assign(address: Hex): Promise<string | undefined> {
+  async assign(
+    address: Hex,
+    claimViewer?: (client: PoolClient) => Promise<boolean>,
+  ): Promise<string | undefined> {
     const held = Buffer.from(hexToBytes(address))
     const client = await this.pool.connect()
     try {
@@ -76,6 +78,10 @@ export class PgPastUserLinkStore {
              RETURNING iv, ciphertext, auth_tag`,
             [held],
           )
+      if (!own.rows[0] && rows[0] && claimViewer && !(await claimViewer(client))) {
+        await client.query("ROLLBACK")
+        return undefined
+      }
       await client.query("COMMIT")
       return rows[0] && this.open(rows[0])
     } catch (err) {
