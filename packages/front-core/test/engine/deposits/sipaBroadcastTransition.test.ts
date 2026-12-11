@@ -33,7 +33,7 @@ const record = (broadcast?: SipaBroadcast): SipaDeposit => ({
   recoveryAddress: "",
   l1ChainId: 1,
   networkId: "0xnet",
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,
@@ -204,7 +204,7 @@ describe("sipaDepositTransition: broadcasts", () => {
     })
     const funded = sipaDepositTransition(
       record(job("queued", { retryAt: NOW + 9 })),
-      { type: "observed", fields: { amount: "1.5" } },
+      { type: "observed", fields: { amountAtomic: "1500000000000000000" } },
       NOW,
     )
     expect(funded?.broadcast).toMatchObject({ fundedAt: NOW, retryAt: undefined })

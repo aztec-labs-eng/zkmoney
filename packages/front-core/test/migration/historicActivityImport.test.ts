@@ -62,7 +62,7 @@ const deposit = (overrides: Partial<SipaDeposit>): SipaDeposit =>
     recipientHash: "h",
     recoveryAddress: "0xrecover",
     l1ChainId: 1,
-    amount: "100",
+    amountAtomic: (100n * 10n ** 18n).toString(),
     tokenSymbol: "USDC",
     phase: "claimed",
     startTime: 1_000,
@@ -232,11 +232,11 @@ describe("importHistoricActivity", () => {
         networkId: ACTIVE,
       }),
     )
-    await sipaDeposits.adopt({ ...deposit({ amount: "1" }), networkId: ACTIVE })
+    await sipaDeposits.adopt({ ...deposit({ amountAtomic: "1" }), networkId: ACTIVE })
     const db = database("7", {
       scanned: [OLD],
       rows: [row({ txHash: "0xA1" }), row({ txHash: "0xA2", networkId: "0xother" })],
-      deposits: [deposit({ amount: "999" })],
+      deposits: [deposit({ amountAtomic: "999" })],
     })
 
     const result = await importHistoricActivity(deps([db]))
@@ -247,7 +247,10 @@ describe("importHistoricActivity", () => {
       ["0xa1", ACTIVE],
       ["0xA2", "0xother"],
     ])
-    expect(await sipaDeposits.get("0xsipa1")).toMatchObject({ amount: "1", networkId: ACTIVE })
+    expect(await sipaDeposits.get("0xsipa1")).toMatchObject({
+      amountAtomic: "1",
+      networkId: ACTIVE,
+    })
   })
 
   it("carries a settled Sky burn's Savings move into the moves store, unsettled ones as migrated", async () => {
@@ -680,11 +683,12 @@ describe("importHistoricActivity from a source generation", () => {
 })
 
 describe("retiredSipaDeposit", () => {
-  it("finds an unswept deposit the import skips, stamped with the database's network", () => {
-    const unswept = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
-    const db = database("7", { scanned: [OLD], deposits: [unswept] })
+  it("finds an unswept deposit the import skips, in base units and stamped with the database's network", () => {
+    const { amountAtomic, ...saved } = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
+    const legacy = { ...saved, amount: "100" } as unknown as SipaDeposit
+    const db = database("7", { scanned: [OLD], deposits: [legacy] })
 
-    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...unswept, networkId: OLD })
+    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...saved, amountAtomic, networkId: OLD })
     expect(retiredSipaDeposit(db, "0xother")).toBeNull()
   })
 

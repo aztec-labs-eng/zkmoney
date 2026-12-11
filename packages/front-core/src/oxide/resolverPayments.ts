@@ -16,7 +16,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildDepositIntent,
@@ -431,7 +431,7 @@ export function resolverPaymentFields(
     origin: candidate.origin,
     l1ChainId: context.l1ChainId,
     networkId: context.networkId,
-    amount: formatUnits(balance, token.decimals),
+    amountAtomic: balance.toString(),
     tokenAddress: token.address,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,

@@ -114,15 +114,20 @@ describe("receive codes", () => {
   const code: ReceiveCode = {
     requestId: "0xr1",
     url: "https://wallet.test/pay/river#0xr1",
-    amount: 0,
+    amountAtomic: "12500000000000000000",
+    tokenDecimals: 18,
     expiresAt: 9_000,
   }
+  /** `code` as builds before version 2 saved it: dollars, no base units. */
+  const { amountAtomic: _, tokenDecimals: __, ...bare } = code
+  const legacy = { ...bare, amount: 12.5 }
 
   it("carries each root code only into the namespace whose requests hold it", async () => {
     const other = { ...code, requestId: "0xr2", url: "https://wallet.test/pay/sea#0xr2" }
+    const legacyOther = { ...legacy, requestId: "0xr2", url: other.url }
     const entries = new Map([
-      ["webwallet.receiveCode.0xnet.river", JSON.stringify(code)],
-      ["webwallet.receiveCode.0xnet.sea", JSON.stringify(other)],
+      ["webwallet.receiveCode.0xnet.river", JSON.stringify(legacy)],
+      ["webwallet.receiveCode.0xnet.sea", JSON.stringify(legacyOther)],
       ["webwallet.receiveCode.0xnet.broken", "{"],
       ["webwallet.receiveCode.unlisted", JSON.stringify(["0xr2"])],
       // River's requests sit in its store, sea's in the legacy blob.
@@ -138,7 +143,17 @@ describe("receive codes", () => {
     expect(await sea.get("0xnet.sea")).toEqual(other)
     expect(await sea.get("0xnet.river")).toBeNull()
     expect(await sea.get("0xnet.broken")).toBeNull()
-    expect(entries.get("webwallet.receiveCode.0xnet.river")).toBe(JSON.stringify(code))
+    expect(entries.get("webwallet.receiveCode.0xnet.river")).toBe(JSON.stringify(legacy))
+  })
+
+  it("keeps a version 1 code's dollar amount in base units of the wallet token", async () => {
+    const entries = new Map([
+      [`${NS}acct/meta/receiveCodes`, "1"],
+      [`${NS}acct/receiveCodes/0xnet.river`, JSON.stringify({ id: "0xnet.river", code: legacy })],
+    ])
+    const page = openDatabase(memoryBackend(entries))
+    const codes = createReceiveCodes({ db: page.scoped(NS), legacy: page })
+    expect(await codes.get("0xnet.river")).toEqual(code)
   })
 
   it("shows a put code in its view, by id, once committed", async () => {

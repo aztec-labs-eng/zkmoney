@@ -177,11 +177,9 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const requestStoreWrites: RequestStoreWrites = {
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
-      const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const result = await requests.addIfAbsent({
         id: input.requestId,
         contactTag: input.requesterTag,
-        amount: Number.isFinite(amount) ? amount : 0,
         asset: input.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
         direction: "incoming",
         status: "pending",

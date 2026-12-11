@@ -174,7 +174,7 @@ describe("DepositScreen with the address sheet", () => {
         phase: "claimed",
         tokenAddress: MAINNET_DAI,
         tokenSymbol: "DAI",
-        amount: "50",
+        amountAtomic: "50000000000000000000",
         fee: (25n * 10n ** 16n).toString(),
         netAmount: (4975n * 10n ** 16n).toString(),
         claimedInboxIndexes: ["0"],

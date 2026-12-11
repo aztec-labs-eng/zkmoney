@@ -8,8 +8,10 @@ import type { ReadonlyStore } from "../store/store"
 export interface ReceiveCode {
   requestId: string
   url: string
-  /** Dollars; 0 is any amount. */
-  amount: number
+  /** Base units, stringified. `"0"` is any amount. */
+  amountAtomic: string
+  /** The exponent `amountAtomic` was scaled by. */
+  tokenDecimals: number
   note?: string
   address?: Address
   /** Chain epoch day the address was derived on. */
@@ -51,9 +53,9 @@ export function createReceiveCodes({
   const prefix = "acct/receiveCodes"
   const store = persistentStore<StoredReceiveCode>(db, {
     prefix,
-    version: 1,
+    version: 2,
     id: (code) => code.id,
-    migrate: (from, w) => migrateReceiveCodes(from, w, { prefix, legacy }),
+    migrate: (from, w) => migrateReceiveCodes(from, w, { db, prefix, legacy }),
     load: "all",
   })
   return {

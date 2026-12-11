@@ -36,7 +36,7 @@ const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
   recoveryAddress: "",
   l1ChainId: 31337,
   networkId: "0xnet",
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,

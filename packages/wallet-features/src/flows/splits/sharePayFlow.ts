@@ -12,6 +12,7 @@ import {
   lapTimer,
   memoryStore,
   normalizeTag,
+  requestAmountBucket,
   TxInFlightError,
   WalletError,
   type Page,
@@ -87,10 +88,12 @@ export interface SharePayInputs {
   close(): void
 }
 
-/** The share's request bucket, as `requestAmountBucket` reads its dollars. */
+/** The share's request bucket. */
 function shareBucket(share: PayableShare): string {
-  const atomic = BigInt(share.amountAtomic ?? 0)
-  return atomic > 0n ? amountBucket(atomic, share.tokenDecimals ?? DEFAULT_DECIMALS) : "any"
+  return requestAmountBucket(
+    BigInt(share.amountAtomic ?? 0),
+    share.tokenDecimals ?? DEFAULT_DECIMALS,
+  )
 }
 
 export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInputs) {

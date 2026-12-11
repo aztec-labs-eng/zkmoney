@@ -142,7 +142,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     sipaAddress: SIPA,
     tokenAddress: MAIN,
     phase: "claimed",
-    amount: "20",
+    amountAtomic: (20n * E18).toString(),
     netAmount: (20n * E18).toString(),
     fee: "0",
     startTime: NOW - 7_200_000,

@@ -224,7 +224,6 @@ describe("switchSession", () => {
     await open.requests.add({
       id: "0xreq",
       contactTag: "bob",
-      amount: 1,
       amountAtomic: "1000000",
       tokenDecimals: 6,
       asset: "USD",

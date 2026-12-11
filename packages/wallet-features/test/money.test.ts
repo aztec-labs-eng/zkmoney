@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { fixedCents } from "../src/money"
+import { fixedCents, plainDecimal } from "../src/money"
 
 describe("fixedCents", () => {
   it("rounds half up to cents for any token decimals", () => {
@@ -16,5 +16,15 @@ describe("fixedCents", () => {
 
   it("reads no balance as zero", () => {
     expect(fixedCents(null)).toBe("0.00")
+  })
+})
+
+describe("plainDecimal", () => {
+  it("reads base units exactly, with no trailing zeros", () => {
+    expect(plainDecimal({ atomic: 12_500_000_000_000_000_000n, decimals: 18 })).toBe("12.5")
+    expect(plainDecimal({ atomic: 1_234_000n, decimals: 6 })).toBe("1.234")
+    expect(plainDecimal({ atomic: 7_000_000n, decimals: 6 })).toBe("7")
+    expect(plainDecimal({ atomic: 1n, decimals: 18 })).toBe("0.000000000000000001")
+    expect(plainDecimal({ atomic: 7n, decimals: 0 })).toBe("7")
   })
 })

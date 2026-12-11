@@ -79,7 +79,7 @@ function fallback(over: Partial<SipaDeposit> = {}): SipaDeposit {
       forwardingTable: OLD_TABLE,
     },
     l1ChainId: CHAIN,
-    amount: "101",
+    amountAtomic: "101000000000000000000",
     tokenSymbol: "DAI",
     tokenAddress: DAI,
     tokenDecimals: 18,
@@ -384,8 +384,15 @@ describe("createSipaProcessingObserver", () => {
   })
 
   const described = () => {
-    const { l1ChainId, origin, amount, tokenAddress, tokenDecimals } = fallback()
-    return { l1ChainId, origin, amount, tokenAddress, tokenDecimals, phase: "funded" as const }
+    const { l1ChainId, origin, amountAtomic, tokenAddress, tokenDecimals } = fallback()
+    return {
+      l1ChainId,
+      origin,
+      amountAtomic,
+      tokenAddress,
+      tokenDecimals,
+      phase: "funded" as const,
+    }
   }
 
   it("reads a deposit with no record against the origin its address commits to", async () => {
@@ -419,7 +426,7 @@ describe("createSipaProcessingObserver", () => {
 
   it("funds a stored placeholder from the live read, keeping its origin", async () => {
     const { observer, read, readTerms, upsert } = setup()
-    await upsert({ amount: "0" }, "broadcast")
+    await upsert({ amountAtomic: "0" }, "broadcast")
     const { origin, ...rest } = described()
     const state = await observer.refreshForSweep(SIPA, {
       ...rest,
@@ -433,7 +440,7 @@ describe("createSipaProcessingObserver", () => {
 
   it("keeps a placeholder's confirmed blocker through a failed read", async () => {
     const { observer, capacity, upsert } = setup()
-    await upsert({ amount: "0" }, "broadcast")
+    await upsert({ amountAtomic: "0" }, "broadcast")
     expect(sipaSweepAllowed(await observer.refreshForSweep(SIPA, described()))).toBe(false)
     capacity.set(OLD_PORTAL, new Error("rpc down"))
     await vi.advanceTimersByTimeAsync(1_000)
@@ -444,7 +451,7 @@ describe("createSipaProcessingObserver", () => {
 
   it("checks a topped-up record at the balance a sweep read, and keeps it for later reads", async () => {
     const { observer, capacity, upsert } = setup()
-    await upsert({ amount: "40" })
+    await upsert({ amountAtomic: "40000000000000000000" })
     const stop = observer.states.subscribe(() => {})
     await vi.advanceTimersByTimeAsync(0)
     expect(observer.stateFor(SIPA)?.reason.kind).toBe("processing")
@@ -469,12 +476,18 @@ describe("createSipaProcessingObserver", () => {
   it("keeps the largest live balance when a lagging smaller read arrives later", async () => {
     const { observer, capacity, upsert } = setup()
     capacity.set(OLD_PORTAL, 150n * E18)
-    await upsert({ amount: "100" })
-    const held = await observer.refreshForSweep(SIPA, { ...described(), amount: "200" })
+    await upsert({ amountAtomic: "100000000000000000000" })
+    const held = await observer.refreshForSweep(SIPA, {
+      ...described(),
+      amountAtomic: "200000000000000000000",
+    })
     expect(held?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 199n * E18 })
 
     await vi.advanceTimersByTimeAsync(1_000)
-    const lagging = await observer.refreshForSweep(SIPA, { ...described(), amount: "100" })
+    const lagging = await observer.refreshForSweep(SIPA, {
+      ...described(),
+      amountAtomic: "100000000000000000000",
+    })
     expect(sipaSweepAllowed(lagging)).toBe(false)
     await vi.advanceTimersByTimeAsync(1_000)
     await observer.retry(SIPA)
@@ -484,15 +497,15 @@ describe("createSipaProcessingObserver", () => {
 
   it("measures a later stored top-up above the live read", async () => {
     const { observer, upsert } = setup()
-    await upsert({ amount: "40" })
+    await upsert({ amountAtomic: "40000000000000000000" })
     await observer.refreshForSweep(SIPA, described())
-    await upsert({ amount: "201" })
+    await upsert({ amountAtomic: "201000000000000000000" })
     expect(observer.stateFor(SIPA)?.reason).toMatchObject({ requiredAtomic: 200n * E18 })
   })
 
   it("checks a resolved placeholder the live read found funded", async () => {
     const { observer, read, upsert } = setup()
-    await upsert({ amount: "0" }, "resolved")
+    await upsert({ amountAtomic: "0" }, "resolved")
     const state = await observer.refreshForSweep(SIPA, described())
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD_PORTAL }))
     expect(state?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 100n * E18 })
@@ -545,7 +558,7 @@ describe("createSipaProcessingObserver", () => {
 
   it("publishes an over-cap deposit once while the clock ticks", async () => {
     const { observer, upsert } = setup()
-    await upsert({ amount: "20000" })
+    await upsert({ amountAtomic: "20000000000000000000000" })
     const listener = vi.fn()
     const stop = observer.states.subscribe(listener)
     await vi.advanceTimersByTimeAsync(0)

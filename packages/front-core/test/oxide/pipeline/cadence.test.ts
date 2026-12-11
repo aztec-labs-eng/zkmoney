@@ -230,7 +230,7 @@ describe("the in-flight count", () => {
   it("counts an in-flight sweep as active however old the record is", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "sweeping", startTime: 1, amount: "1" })
+    await w.saved(sipa, { phase: "sweeping", startTime: 1, amountAtomic: "1000000000000000000" })
     w.pay(sipa.address, ONE)
 
     expect(await w.scan()).toMatchObject({ active: 1 })
@@ -243,7 +243,7 @@ describe("the in-flight count", () => {
   ])("counts %s as active: %s", async (_label, fields, active) => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "broadcast", amount: "0", ...fields })
+    await w.saved(sipa, { phase: "broadcast", amountAtomic: "0", ...fields })
 
     expect(await w.scan()).toMatchObject({ active })
   })
@@ -279,7 +279,7 @@ describe("the request budget", () => {
       phase: "claimed",
       startTime: 1,
       endTime: 1,
-      amount: "0.99",
+      amountAtomic: "990000000000000000",
       fee: FEE.toString(),
     })
     for (const index of [7n, 8n]) {

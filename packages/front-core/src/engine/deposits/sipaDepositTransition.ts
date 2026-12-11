@@ -1,4 +1,3 @@
-import { formatUnits } from "viem"
 import type { Address, Hash } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { notElsewhere, type OnNetwork } from "../../types/networkStamp"
@@ -181,7 +180,7 @@ function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaD
 
 /** Evidence of funds new to a settled record: a balance, or a sweep it has not claimed. */
 function newFunds(record: SipaDeposit, fields: SipaObservation): boolean {
-  if (fields.amount !== undefined && /[1-9]/.test(fields.amount)) return true
+  if (fields.amountAtomic !== undefined && BigInt(fields.amountAtomic) > 0n) return true
   return fields.inboxIndex !== undefined && !record.claimedInboxIndexes?.includes(fields.inboxIndex)
 }
 
@@ -200,9 +199,7 @@ export function sipaSweepFields(sweep: SIPASweep): SipaObservation {
   return {
     inboxIndex: sweep.inboxIndex,
     netAmount: sweep.netAmount,
-    ...(sweep.tokenDecimals === undefined
-      ? {}
-      : { amount: formatUnits(BigInt(sweep.netAmount), sweep.tokenDecimals) }),
+    ...(sweep.tokenDecimals === undefined ? {} : { amountAtomic: sweep.netAmount }),
     tokenAddress: sweep.tokenAddress,
     rowToken: undefined,
     tokenSymbol: sweep.tokenSymbol,
@@ -226,7 +223,7 @@ function sweepReorged(record: SipaDeposit): SipaDeposit {
   return {
     ...record,
     phase: "broadcast",
-    amount: "0",
+    amountAtomic: "0",
     netAmount: undefined,
     inboxIndex: undefined,
     sweepTxHash: undefined,
@@ -381,7 +378,7 @@ export function broadcastStub(address: string, job: SipaBroadcast): SipaDeposit 
     recipientHash: "",
     recoveryAddress: "",
     l1ChainId: 0,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: "",
     phase: "resolved",
     startTime: job.createdAt,
@@ -457,7 +454,7 @@ export function sipaDepositTransition(
           next = sweepReorged(next)
       }
       // A sender paid an address whose broadcast is still owed: it moves to the front.
-      if (next.broadcast?.source.type === "slot" && /[1-9]/.test(next.amount))
+      if (next.broadcast?.source.type === "slot" && BigInt(next.amountAtomic) > 0n)
         next.broadcast = markFunded(next.broadcast, now)
       return stampTerminal(next, now)
     }
@@ -548,7 +545,7 @@ export function sipaDepositTransition(
         ? {
             ...record,
             phase: "broadcast",
-            amount: "0",
+            amountAtomic: "0",
             recoveryTxHash: undefined,
             endTime: undefined,
           }
@@ -576,15 +573,15 @@ export function maybeMisfiled(record: SipaDeposit | null | undefined): record is
 
 /**
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
- * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
- * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
- * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
- * advanced phase) shows the row.
+ * whether or not the visitor goes on to send anything, and discovery records it at
+ * `amountAtomic: "0"`. Publishing an address is not an incoming payment, so it must neither sit in
+ * the feed as "Pending" nor spin under the bell. Any evidence that funds arrived (a nonzero amount,
+ * a sweep, an advanced phase) shows the row.
  */
 export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
   return (
     (record.phase === "broadcast" || record.phase === "resolved") &&
-    Number(record.amount) === 0 &&
+    BigInt(record.amountAtomic) === 0n &&
     !record.sweepTxHash &&
     !record.inboxIndex
   )

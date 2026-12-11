@@ -33,7 +33,7 @@ const terms: SipaPortalTerms = {
 }
 
 const deposit = (over: Partial<SipaDeposit> = {}) => ({
-  amount: "100",
+  amountAtomic: "100000000000000000000",
   tokenAddress: DAI,
   tokenDecimals: 18,
   ...over,
@@ -112,12 +112,11 @@ describe("sipaRequiredCredit", () => {
     expect(sipaRequiredCredit(checksummed, terms).status).toBe("known")
   })
 
-  it("is unknown without a token, decimals, a parseable amount or a positive credit", () => {
+  it("is unknown without a token, decimals or a positive credit", () => {
     for (const record of [
       deposit({ tokenAddress: undefined }),
       deposit({ tokenDecimals: undefined }),
-      deposit({ amount: "not a number" }),
-      deposit({ amount: "1" }),
+      deposit({ amountAtomic: "1000000000000000000" }),
     ]) {
       expect(sipaRequiredCredit(record, terms)).toEqual({ status: "unknown" })
     }
@@ -318,7 +317,7 @@ describe("the manual-sweep blocker", () => {
 describe("isAwaitingSweep", () => {
   const base = {
     phase: "sweeping" as const,
-    amount: "10",
+    amountAtomic: "10000000000000000000",
     sweepTxHash: undefined,
     inboxIndex: undefined,
     netAmount: undefined,
@@ -331,7 +330,7 @@ describe("isAwaitingSweep", () => {
   })
 
   it("excludes unfunded, swept, settled and recoverable deposits", () => {
-    expect(isAwaitingSweep({ ...base, phase: "broadcast", amount: "0" })).toBe(false)
+    expect(isAwaitingSweep({ ...base, phase: "broadcast", amountAtomic: "0" })).toBe(false)
     expect(isAwaitingSweep({ ...base, sweepTxHash: "0x01" })).toBe(false)
     expect(isAwaitingSweep({ ...base, inboxIndex: "3" })).toBe(false)
     expect(isAwaitingSweep({ ...base, netAmount: "9" })).toBe(false)

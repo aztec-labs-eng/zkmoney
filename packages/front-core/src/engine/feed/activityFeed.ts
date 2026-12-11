@@ -371,11 +371,11 @@ export interface Feed {
 
 const lower = (value: string) => value.toLowerCase()
 
-/** A request's amount. Rows from before `amountAtomic` carry only the dollar figure. */
-export function requestMoney(request: PaymentRequest): Money {
-  if (request.amountAtomic !== undefined && request.tokenDecimals !== undefined)
-    return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
-  return { atomic: BigInt(Math.round(request.amount * 100)), decimals: 2 }
+/** A request's amount. */
+export function requestMoney(
+  request: Pick<PaymentRequest, "amountAtomic" | "tokenDecimals">,
+): Money {
+  return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
 }
 
 const isExpired = (request: PaymentRequest, now: number) =>

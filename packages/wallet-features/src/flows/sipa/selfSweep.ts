@@ -63,7 +63,7 @@ export interface SelfSweepOptions {
 export async function sweepChannel(params: {
   l1: L1Exits
   chainId: number
-  record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
+  record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amountAtomic" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
   opts: Omit<SelfSweepOptions, "session">

@@ -13,7 +13,8 @@ const NOW = 1_700_000_000_000
 const request = (overrides: Partial<PaymentRequest> = {}): PaymentRequest => ({
   id: "r1",
   contactTag: "",
-  amount: 10,
+  amountAtomic: "10000000000000000000",
+  tokenDecimals: 18,
   asset: "USDC",
   direction: "outgoing",
   status: "pending",
@@ -70,8 +71,10 @@ describe("linkExpiryLabel", () => {
 
 describe("requestShareText", () => {
   it("names a fixed amount, and names none for an any-amount link", () => {
-    expect(requestShareText(1234.5)).toContain(requestAmountLabel(1234.5))
-    expect(requestShareText(0)).not.toContain("$")
-    expect(requestShareText(0)).not.toBe(requestShareText(1234.5))
+    const fixed = { atomic: 12_345n * 10n ** 17n, decimals: 18 }
+    const any = { atomic: 0n, decimals: 18 }
+    expect(requestShareText(fixed)).toContain(requestAmountLabel(fixed))
+    expect(requestShareText(any)).not.toContain("$")
+    expect(requestShareText(any)).not.toBe(requestShareText(fixed))
   })
 })

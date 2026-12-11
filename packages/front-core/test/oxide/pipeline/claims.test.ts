@@ -43,7 +43,7 @@ describe("claims", () => {
       phase: "pendingClaim",
       inboxIndex: "7",
       netAmount: (ONE - FEE).toString(),
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
     })
   })
 

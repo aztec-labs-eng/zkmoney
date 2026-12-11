@@ -16,7 +16,8 @@ afterEach(closeTestSession)
 const pending: StoredRequest = {
   id: "r1",
   contactTag: "mina",
-  amount: 42,
+  amountAtomic: "42000000000000000000",
+  tokenDecimals: 18,
   asset: "DAI",
   direction: "incoming",
   status: "pending",

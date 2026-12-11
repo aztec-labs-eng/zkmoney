@@ -87,7 +87,7 @@ describe("the self window", () => {
     expect(await w.get(lost.address)).toMatchObject({
       messageSecret: lost.salt.toString(),
       recipientHash: lost.commitment,
-      amount: "25",
+      amountAtomic: "25000000000000000000",
       tokenAddress: DAI,
       slot: { day: shown, nonce: selfSipaNonce(4) },
       broadcast: { kind: "deposit", source: { type: "slot" }, state: "queued" },

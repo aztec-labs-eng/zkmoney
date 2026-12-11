@@ -57,7 +57,7 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
     onSent: (sent: {
       address: string
       txHash: string
-      amount: string
+      amountAtomic: bigint
       tokenSymbol: string
       tokenAddress: string
       tokenDecimals: number
@@ -81,7 +81,7 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
           props.onSent({
             address: props.deposit.address,
             txHash: `0x${"12".repeat(32)}`,
-            amount: "2.5",
+            amountAtomic: 2_500_000_000_000_000_000n,
             tokenSymbol: "TEST",
             tokenAddress: "0x00000000000000000000000000000000000000bb",
             tokenDecimals: 18,
@@ -262,7 +262,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       networkId: "0xnet",
       recipientL2Address: L2_ADDRESS,
       messageSecret: "0x01",
@@ -347,7 +347,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
     // The late transfer lands and discovery records it funded.
-    await patchSipaDeposit(FIRST, { phase: "funded", amount: "24" })
+    await patchSipaDeposit(FIRST, { phase: "funded", amountAtomic: "24000000000000000000" })
     await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     await reload()

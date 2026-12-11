@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A table of two rows: each sweep settles, prices and claims on its own row. */
 import { describe, expect, it, vi } from "vitest"
-import { formatUnits, type Address } from "viem"
+import type { Address } from "viem"
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { savingsValue } from "../../../src/core/services/savings/savingsMath"
@@ -161,7 +161,7 @@ describe("across two rows", () => {
       tokenAddress: DAI,
       tokenSymbol: "DAI",
       netAmount: (ONE - FEE).toString(),
-      amount: formatUnits(ONE - FEE, 18),
+      amountAtomic: (ONE - FEE).toString(),
       fee: FEE.toString(),
     })
     expect(sipaCredits(record).map((c) => [c.record.tokenAddress, c.record.inboxIndex])).toEqual([
@@ -224,7 +224,12 @@ describe("across two rows", () => {
     const w = await twoRows()
     w.l1.rows.delete(`${SUSDS.toLowerCase()}:1`)
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "sweeping", tokenSymbol: "DAI", fee: FEE.toString(), amount: "1" })
+    await w.saved(sipa, {
+      phase: "sweeping",
+      tokenSymbol: "DAI",
+      fee: FEE.toString(),
+      amountAtomic: "1000000000000000000",
+    })
     w.pay(sipa.address, 5n * ONE, SUSDS)
     w.sweep(sipa, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: 5n * ONE - SAVINGS_FEE })
 
@@ -316,7 +321,7 @@ describe("across two rows", () => {
       phase: "sweeping",
       tokenSymbol: "sUSDS",
       tokenDecimals: 18,
-      amount: "2",
+      amountAtomic: "2000000000000000000",
       fee: SAVINGS_FEE.toString(),
     })
     // Per row: one fee read, which reads only the row, and one cap read for the window.

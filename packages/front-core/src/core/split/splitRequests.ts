@@ -3,7 +3,6 @@
  * give back. Every device of the requester derives the same rows from the split and its key, so a
  * new device that reads the split back holds the same requests.
  */
-import { formatUnits } from "viem"
 import type { PaymentRequest, StoredRequest } from "../../engine/messaging/requests"
 import type { ShareState, Split } from "./splitCodec"
 import { splitShareRequestId } from "./splitKeys"
@@ -24,7 +23,6 @@ export function splitShareRows(
     const common: StoredRequest = {
       id: splitShareRequestId(seed, i),
       contactTag: "",
-      amount: Number(formatUnits(share.amountAtomic, token.decimals)),
       asset: token.symbol,
       direction: "outgoing",
       status: split.cancelled ? "cancelled" : "pending",

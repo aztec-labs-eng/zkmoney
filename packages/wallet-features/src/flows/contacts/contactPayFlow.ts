@@ -11,7 +11,7 @@ import {
   clockPasses,
   lapTimer,
   memoryStore,
-  requestAmountBucket,
+  typedAmountBucket,
   TxInFlightError,
   WalletError,
   type Contact,
@@ -197,7 +197,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         telemetry,
         requestSource,
         request.id,
-        requestAmountBucket(Number(request.amount)),
+        typedAmountBucket(Number(request.amount)),
         request.tag,
       )
     } else if (isSend) {
@@ -293,7 +293,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           if (route.request) {
             telemetry.event("request_paid", {
               source: requestSource,
-              amount_bucket: requestAmountBucket(parsed),
+              amount_bucket: typedAmountBucket(parsed),
             })
           }
         }
@@ -301,7 +301,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         if (isSend) return
         telemetry.event("request_created", {
           source: "contact",
-          amount_bucket: requestAmountBucket(parsed),
+          amount_bucket: typedAmountBucket(parsed),
         })
         dispatch({ type: "sent" })
         // The screen going drops the beat.

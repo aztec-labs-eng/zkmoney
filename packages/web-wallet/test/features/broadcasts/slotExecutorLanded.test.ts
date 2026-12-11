@@ -58,7 +58,7 @@ const recordFor = (recipient?: string) =>
     l1ChainId: 31337,
     networkId: "0xnet",
     tokenAddress: TUPLE.portal,
-    amount: "5",
+    amountAtomic: "5000000000000000000",
     tokenSymbol: "DAI",
     startTime: 1,
   } as Omit<SipaDepositFields, "sipaAddress" | "phase">)

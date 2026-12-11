@@ -298,7 +298,6 @@ export async function requestFromContact(
   await session.requests.add({
     id: requestId,
     contactTag: args.tag,
-    amount: Number(args.amountDisplay),
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",

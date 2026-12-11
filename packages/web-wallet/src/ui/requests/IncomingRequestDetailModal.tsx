@@ -1,5 +1,5 @@
 import { Modal } from "../parts/Modal"
-import type { PaymentRequest } from "@obsidion/front-core"
+import { requestMoney, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   Icon,
@@ -32,7 +32,7 @@ export function IncomingRequestDetailModal({
   onDecline: () => void
   onSend: () => void
 }) {
-  const amount = requestAmountLabel(request.amount)
+  const amount = requestAmountLabel(requestMoney(request))
   const handle = `${request.contactTag}.zk.money`
   return (
     <Modal variant="bare" label={copy.label} className="ww-txd ww-txd--request" onClose={onClose}>

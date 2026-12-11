@@ -4,6 +4,7 @@
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { ReceiveCode } from "@obsidion/front-core/headless"
+import { codeAmountInput } from "../../receive/receiveCode"
 import type { PaidCode } from "./watchRequestPayment"
 
 /** Why a contact request didn't go: its error's code, if it had one, and the values its words name. */
@@ -47,12 +48,12 @@ export type ReceiveScreenEvent =
   | { type: "requestRefused"; tag: string }
 
 /** An amount and note as one key: a form and a code holding the same key need no mint. */
-export const codeFormKey = (amount: number, note: string) => `${amount}|${note.trim()}`
+export const codeFormKey = (amount: string, note: string) => `${amount}|${note.trim()}`
 
 export const RECEIVE_SCREEN: ReceiveScreenState = {
   amount: "",
   note: "",
-  applied: codeFormKey(0, ""),
+  applied: codeFormKey("", ""),
   failed: false,
 }
 
@@ -66,12 +67,13 @@ export function receiveScreenTransition(
     case "note":
       return { ...s, note: e.value }
     case "code": {
-      const key = codeFormKey(e.code.amount, e.code.note ?? "")
+      const amount = codeAmountInput(e.code)
+      const key = codeFormKey(amount, e.code.note ?? "")
       if (key === s.applied) return s
       return {
         ...s,
         applied: key,
-        amount: e.code.amount > 0 ? String(e.code.amount) : "",
+        amount,
         note: e.code.note ?? "",
       }
     }

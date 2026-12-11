@@ -105,8 +105,16 @@ const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a paylink's claim", "paylink-claim", "$25 paylink"],
   ["a paylink's recovery", "paylink-reclaim", "$25 paylink"],
   ["a paylink's cash-out", "paylink-claim-l1", cashOutSummary()],
-  ["a request link", "request-link", requestLinkSummary(1500)],
-  ["a request link for any amount", "request-link", requestLinkSummary(0)],
+  [
+    "a request link",
+    "request-link",
+    requestLinkSummary({ atomic: 1500n * 10n ** 18n, decimals: 18 }),
+  ],
+  [
+    "a request link for any amount",
+    "request-link",
+    requestLinkSummary({ atomic: 0n, decimals: 18 }),
+  ],
   ["an upgrade", "migration", migrationSummary("1240")],
   [
     "an upgrade that moves only the account",

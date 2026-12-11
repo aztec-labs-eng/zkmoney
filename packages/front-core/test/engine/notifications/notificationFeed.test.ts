@@ -416,7 +416,8 @@ describe("split share entries", () => {
   const share = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
     id: "0xAB",
     contactTag: "honk",
-    amount: 31,
+    amountAtomic: (31n * E18).toString(),
+    tokenDecimals: 18,
     asset: "DAI",
     direction: "incoming",
     status: "pending",

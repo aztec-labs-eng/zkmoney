@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
+import { buildRequestShareUrl, requestMoney, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
@@ -47,6 +47,7 @@ export function SharePaylinkModal({
 }) {
   const session = useSession()
   const { network } = session
+  const money = requestMoney(request)
   const full =
     buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
     undefined
@@ -54,18 +55,18 @@ export function SharePaylinkModal({
   const unpublished = useMemo(
     () =>
       full && !request.shortLink
-        ? { requestId: request.id, url: full, amount: request.amount }
+        ? {
+            requestId: request.id,
+            url: full,
+            amountAtomic: request.amountAtomic,
+            tokenDecimals: request.tokenDecimals,
+          }
         : undefined,
-    [full, request.shortLink, request.id, request.amount],
+    [full, request.shortLink, request.id, request.amountAtomic, request.tokenDecimals],
   )
   const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(
-    session.page,
-    url,
-    paylinkCopy.shareTitle,
-    requestShareText(request.amount),
-  )
+  const sharing = useLinkSharing(session.page, url, paylinkCopy.shareTitle, requestShareText(money))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -79,10 +80,10 @@ export function SharePaylinkModal({
   const now = useStore(session.page.wallClock)
   const status = requestShareStatus(request, now)
   const expiry = linkExpiryLabel(request.expiresAt, now)
-  const amountLabel = requestAmountLabel(request.amount)
+  const amountLabel = requestAmountLabel(money)
   const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
-    request.amount > 0
+    money.atomic > 0n
       ? fmt(paylinkCopy.nextStepAmount, { amount: amountLabel })
       : paylinkCopy.nextStep
 
@@ -95,7 +96,7 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            {request.amount > 0 && (
+            {money.atomic > 0n && (
               <GradientText size={50} weight={700}>
                 {amountLabel}
               </GradientText>

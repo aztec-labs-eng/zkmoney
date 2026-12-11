@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import type { PaymentRequest } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -160,7 +161,7 @@ export function RequestDetailModal({
           <ConfirmationSheetDetailRow label={copy.rows.type} value={copy.rows.receive} />
           <ConfirmationSheetDetailRow
             label={copy.rows.amount}
-            value={usdBalance(String(row.amount))}
+            value={usdBalance(formatUnits(BigInt(row.amountAtomic), row.tokenDecimals))}
           />
           {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
           <ConfirmationSheetDetailRow

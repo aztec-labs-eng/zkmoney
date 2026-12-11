@@ -19,7 +19,7 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
-  requestAmountBucket,
+  typedAmountBucket,
   normalizeTag,
   type RequestInlinePacket,
   serviceStatus,
@@ -375,7 +375,7 @@ function AccountlessRequest({
         page.platform.telemetry,
         source,
         packet.requestId,
-        requestAmountBucket(amount),
+        typedAmountBucket(amount),
         packet.requesterTag,
       )
   })
@@ -647,7 +647,7 @@ function AccountlessRequest({
                   analytics.fireEvent("request_paid", {
                     source,
                     route: "ethereum",
-                    amount_bucket: requestAmountBucket(amount),
+                    amount_bucket: typedAmountBucket(amount),
                   })
           }
         />

@@ -105,12 +105,10 @@ export function buildRequestShareUrl(
         ...(request.requesterAddress !== undefined && {
           requesterAddress: request.requesterAddress,
         }),
-        amountAtomic: BigInt(request.amountAtomic ?? "0"),
+        amountAtomic: BigInt(request.amountAtomic),
         tokenAddress,
         tokenSymbol: request.asset,
-        // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains
-        // authoritative.
-        ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+        tokenDecimals: request.tokenDecimals,
         ...(request.note !== undefined && { note: request.note }),
         ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
         networkId,
@@ -126,15 +124,11 @@ export function buildRequestShareUrl(
 
 /** Throws `invariant` for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
-  let human = 0
   let amountAtomic = "0"
   if (args.amountInput.trim()) {
     try {
       const escrow = parseEscrowAmount(args.amountInput, args.tokenDecimals)
-      if (escrow.human > 0) {
-        human = escrow.human
-        amountAtomic = escrow.atomic.toString()
-      }
+      if (escrow.atomic > 0n) amountAtomic = escrow.atomic.toString()
     } catch {
       throw new WalletError("invariant", `invalid amount: ${args.amountInput}`)
     }
@@ -163,7 +157,6 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   const row: StoredRequest = {
     id: args.requestId,
     contactTag: "",
-    amount: human,
     asset: args.tokenSymbol,
     direction: "outgoing",
     status: "pending",
@@ -179,7 +172,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     requesterAddress: args.requesterAddress,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
-    ...(args.compact && human === 0 ? { unlisted: true } : {}),
+    ...(args.compact && amountAtomic === "0" ? { unlisted: true } : {}),
   }
 
   return {

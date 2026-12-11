@@ -191,7 +191,7 @@ describe("arrivingFunds", () => {
     const at = (burn: WithdrawalRecord, arrival?: Partial<SipaDeposit>) =>
       arrivingFunds({ ...none, burns: [burn], deposits: arrival ? [deposit(arrival)] : [] }).main
     expect(at(migration("l2_mined"))).toBe(net)
-    expect(at(migration("l2_mined"), { phase: "broadcast", amount: "0" })).toBe(net)
+    expect(at(migration("l2_mined"), { phase: "broadcast", amountAtomic: "0" })).toBe(net)
     expect(at(migration("done"), { phase: "pendingClaim", netAmount: net.toString() })).toBe(net)
     expect(at(migration("done"), { phase: "claimed", netAmount: net.toString() })).toBe(0n)
     expect(at(migration("failed"))).toBe(0n)
