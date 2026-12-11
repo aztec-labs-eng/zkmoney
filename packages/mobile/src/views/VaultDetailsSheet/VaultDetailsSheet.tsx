@@ -32,11 +32,11 @@ interface Props {
   hidden: boolean
   /**
    * Savings is still reading this session's figures, so the figure shimmers as its row does and
-   * both moves stay off, as on the Savings head.
+   * its moves stay off, as on the Savings head.
    */
   incomplete: boolean
-  /** Opens Add to Savings and Move to Wallet through this vault. Absent with no account open. */
-  moves?: SavingsMoves
+  /** Opens Add to Savings and Move to Wallet through this vault. */
+  moves: SavingsMoves
   onClose(): void
 }
 
@@ -95,14 +95,7 @@ export function VaultDetailsSheet({ line, moveEta, hidden, incomplete, moves, on
             </View>
           </View>
         )}
-        {moves && (
-          <MoveButtons
-            moves={moves}
-            add={line.open}
-            outDisabled={!line.held}
-            disabled={incomplete}
-          />
-        )}
+        <MoveButtons moves={moves} add={line.open} outDisabled={!line.held} disabled={incomplete} />
       </View>
     </Sheet>
   )

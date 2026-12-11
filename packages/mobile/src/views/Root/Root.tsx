@@ -822,12 +822,10 @@ export function Root({
         moveEta={account?.savings?.moveEta}
         hidden={hidden}
         incomplete={!account?.savings?.complete}
-        moves={
-          account && {
-            onAdd: () => openMove("in", undefined, vaultLine.id),
-            onMoveOut: () => openMove("out", undefined, vaultLine.id),
-          }
-        }
+        moves={{
+          onAdd: () => openMove("in", undefined, vaultLine.id),
+          onMoveOut: () => openMove("out", undefined, vaultLine.id),
+        }}
         onClose={() => closeSheet(vaultSheet)}
       />
     ) : opened ? (

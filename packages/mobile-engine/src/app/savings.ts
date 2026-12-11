@@ -172,9 +172,9 @@ export const unlistedHoldings = (
  * read. Shares an earlier session stored show Savings before it, so Savings keeps its place while
  * the app syncs on open, as the Wallet's stored balance does. It is complete once every line's
  * shares are read after `sessionStart`, which the first balance read does not do: Savings' shares
- * join the reads after it. `moveEta` is how long a move confirmed now takes, in the web's words.
- * With `unlisted` ({@link unlistedHoldings}), it is also complete at $0 once this session reads the
- * account's shares of each and it holds none, so the app shows Savings empty instead of loading.
+ * join the reads after it. With `unlisted` ({@link unlistedHoldings}), it is also complete at $0
+ * once this session reads the account's shares of each and it holds none, so the app shows Savings
+ * empty instead of loading. `moveEta` is how long a move confirmed now takes, in the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,

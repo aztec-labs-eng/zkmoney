@@ -199,7 +199,7 @@ export function SavingsScreen({
 
 /**
  * Add to Savings and Move to Wallet side by side, as Paper's S1 and P1 draw them. Without `add`,
- * Move to Wallet stands alone; `outDisabled` turns it off, and `disabled` turns both off.
+ * Move to Wallet stands alone; `outDisabled` turns it off, and `disabled` turns them all off.
  */
 export function MoveButtons({
   moves,
