@@ -7430,16 +7430,7 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 
-/* Paying a request or a pay page: the amount over the rows, the free fee and the new-contact line. */
-.ww-pay__lead {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.ww-pay__free {
-  color: var(--accent-green);
-}
+/* Paying a request, a pay page or a split share: the new-contact line. */
 .ww-pay__notice {
   display: flex;
   align-items: center;

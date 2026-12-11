@@ -6,6 +6,7 @@ import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal, ModalSteps } from "../../parts/Modal"
 import flowStyles from "../../parts/flow/flow.module.css"
 import { settleStep } from "../../parts/flow/useFlowSteps"
+import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
@@ -121,6 +122,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Paying a request or a pay page.
   const paying = isSend && !!request
   const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
+  const payTitle = paying ? fmt(copy.payRequest, { handle }) : title
 
   // Hosted, so a sheet it replaces on the page's overlay, as the request it pays, slides away.
   return (
@@ -155,9 +157,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         ) : (
           <>
             <PayModalChrome
-              title={title}
-              subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
-              name={handle}
+              title={payTitle}
+              subtitle={paying ? note.trim() || null : fmt(copy.tag, { handle })}
+              name={paying ? undefined : handle}
               onClose={back}
               // A request that names an amount opens on review: there is no amount to go back to.
               onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
@@ -202,19 +204,18 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
                 balanceUnconfirmed={!balance.readThisSession}
                 limitError={limitError}
                 isSend={isSend}
-                payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
+                payee={
+                  paying
+                    ? {
+                        tag: handle,
+                        savesContact: savesPayee,
+                        balance: main ? usdAtomicFloor(main.atomic, decimals) : undefined,
+                      }
+                    : undefined
+                }
                 onConfirm={flow.submit}
                 onAddMoney={isSend ? () => openDeposit() : undefined}
               />
-            )}
-            {!blocked && phase === "confirm" && request?.source === "link" && request.link && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-claim-modal__alt"
-                onClick={() => navigate(request.link!, { state: { external: true } })}
-              >
-                {copy.payExternal}
-              </button>
             )}
           </>
         )}

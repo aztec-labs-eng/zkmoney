@@ -65,8 +65,9 @@ test("short request link: published on Copy, paid by another wallet, the request
 
   // The seed resolves to the requester's code, which opens straight on paying them that amount.
   await payer.goto(`${minted.pathname}${minted.hash}`)
-  await expect(payer.getByText(`@${tag}`).first()).toBeVisible({ timeout: 120_000 })
-  const confirm = payer.getByRole("button", { name: `Pay $${REQUEST_AMOUNT}.00` })
+  await expect(payer.getByText(`Pay ${tag}`).first()).toBeVisible({ timeout: 120_000 })
+  await expect(payer.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
+  const confirm = payer.getByRole("dialog").getByRole("button", { name: "Pay", exact: true })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 

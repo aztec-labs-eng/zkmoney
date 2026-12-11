@@ -1,11 +1,7 @@
 export default {
-  pay: "Pay {amount}",
+  pay: "Pay",
   confirm: { send: "Send", request: "Send request" },
-  to: "To",
-  fee: "Fee",
-  free: "Free",
-  privacy: "Privacy",
-  private: "Private",
+  balance: "Balance: {amount}",
   savesContact: "@{tag} will be added to your contacts.",
   type: "Type",
   amount: "Amount",
