@@ -21,11 +21,12 @@ export const VARIANTS = {
       monochrome: "./assets/staging/adaptive-icon-monochrome.png",
     },
     bundleIdentifier: "money.zk.mobile.staging",
-    passkeyDomain: "staging.zk.money",
+    // The staging app runs on the dev tier, so it shares accounts with wallet.dev.zk.money.
+    passkeyDomain: "dev.zk.money",
     uploadCertificate:
       "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6",
-    linkHosts: { apex: "staging.zk.money", wallet: "wallet.staging.zk.money" },
-    zkmoneyApi: "https://api.staging.zk.money",
+    linkHosts: { apex: "dev.zk.money", wallet: "wallet.dev.zk.money" },
+    zkmoneyApi: "https://api.dev.zk.money",
     // Staging ships to TestFlight alone, and to Play's internal track.
     stores: {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
