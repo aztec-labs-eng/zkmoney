@@ -185,6 +185,8 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    // Syncs the PXE while the account opens, as the web does, so the first read finds it synced.
+    wallet.syncAhead()
     const { features: served, unread: featuresUnread } = await features
     const shared = mobilePage(
       engine,
