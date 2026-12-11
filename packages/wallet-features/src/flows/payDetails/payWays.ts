@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../payDetails/payWays.copy"
+import { bankEntry, bankFieldText } from "./bankEntry"
 
 /** The app a new app's form opens on. */
 export const DEFAULT_PAY_APP: PayApp = "paypal"
@@ -61,22 +62,19 @@ export function payWaysSummary(methods: readonly PayMethod[]): string {
   return names.length > SUMMARY_NAMES ? fmt(copy.andMore, { names: listed }) : listed
 }
 
-/** A sort code as banks print it: "60-16-13". */
-const sortCode = (value: string) => value.replace(/(\d{2})(?=\d)/g, "$1-")
+type BankMethod = Extract<PayMethod, { kind: "bank" }>
 
-/** An IBAN in groups of four, as banks print it. */
-const grouped = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ")
-
-const shown = (key: BankFieldKey, value: string) =>
-  key === "sortCode" ? sortCode(value) : key === "iban" ? grouped(value) : value
+/** A bank number as its banks print it: a sort code "60-16-13", an IBAN in groups of four. */
+const shown = (method: Pick<BankMethod, "format" | "country">, key: BankFieldKey, value: string) =>
+  bankFieldText(bankEntry(key, method.format, method.country), value)
 
 /** A bank account's numbers as its banks print them: a Czech or Slovak one as "1020905952/5500". */
-function bankNumbers(method: Extract<PayMethod, { kind: "bank" }>): string[] {
+function bankNumbers(method: BankMethod): string[] {
   const { fields } = method
   if (method.format === "czLocal") return [`${fields.account}/${fields.bankCode}`]
   return BANK_FORMATS[method.format].fields.flatMap((field) => {
     const value = fields[field.key]
-    return value ? [shown(field.key, value)] : []
+    return value ? [shown(method, field.key, value)] : []
   })
 }
 
@@ -99,10 +97,8 @@ export function payWayAccount(method: PayMethod): string {
   if (method.kind !== "bank") return payWayDetail(method)
   const { fields } = method
   if (method.format === "czLocal") return [method.name, ...bankNumbers(method)].join(" · ")
-  const account = fields.account ?? fields.iban ?? fields.clabe ?? fields.cbu ?? fields.details
-  return account
-    ? `${method.name} · ${shown(fields.account ? "account" : "iban", account)}`
-    : method.name
+  const key = (["account", "iban", "clabe", "cbu", "details"] as const).find((k) => fields[k])
+  return key ? `${method.name} · ${shown(method, key, fields[key]!)}` : method.name
 }
 
 /** The country a new bank account defaults to: the first of the device's locales that names one. */
@@ -137,14 +133,17 @@ export const bankDraft = (country: string): BankDraft => ({
 })
 
 /**
- * The form of a saved method; a method no form edits has none. A bank account's numbers read as its
- * row prints them, a sort code in pairs and an IBAN in groups of four, not as stored digits.
+ * The form of a saved method; a method no form edits has none. A bank account's numbers read as
+ * the field lays them out while they are typed, not as stored digits.
  */
 export function draftOf(method: PayMethod): PayWayDraft | undefined {
   if (method.kind === "bank") {
     const { country, format, name } = method
     const fields = Object.fromEntries(
-      Object.entries(method.fields).map(([key, value]) => [key, shown(key as BankFieldKey, value)]),
+      Object.entries(method.fields).map(([key, value]) => [
+        key,
+        shown(method, key as BankFieldKey, value),
+      ]),
     )
     return { kind: "bank", country, format, name, fields }
   }

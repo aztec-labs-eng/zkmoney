@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react"
+import { useMemo, useRef, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
   BANK_FORMATS,
@@ -9,11 +9,17 @@ import {
   type PayMethodProblems,
 } from "@obsidion/front-core"
 import {
+  bankEntry,
+  typeBankField,
+  type BankEntry,
+} from "@obsidion/wallet-features/flows/payDetails/bankEntry"
+import {
   draftInCountry,
   type PayWayDraft,
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
 import { AppField } from "../AppField/AppField"
+import { useDomLayoutEffect } from "../../parts/useDomEffect"
 import { countryOptions } from "./countryOptions"
 import styles from "./PayWayForm.module.css"
 
@@ -23,17 +29,21 @@ interface Typing {
   inputMode?: "numeric"
   autoComplete?: "name"
   autoCapitalize?: "words" | "characters"
+  /** A bank number's characters, groups and pattern. */
+  entry?: BankEntry
 }
 
 /** The account holder is the user, whose name the browser may fill. */
 const OWN_NAME: Typing = { autoComplete: "name", autoCapitalize: "words" }
 
 /** Codes in capitals; numbers on the number pad, but a Czech or Slovak account, which takes a dash. */
-function bankTyping(key: BankFieldKey, format: BankFormatId): Typing {
-  if (key === "iban" || key === "bic" || key === "ifsc") return { autoCapitalize: "characters" }
+function bankTyping(key: BankFieldKey, format: BankFormatId, country: string): Typing {
+  const entry = bankEntry(key, format, country)
+  if (key === "iban" || key === "bic" || key === "ifsc")
+    return { autoCapitalize: "characters", entry }
   if (key === "bankName") return { autoCapitalize: "words" }
   if (key === "account" && format === "czLocal") return {}
-  return { inputMode: "numeric" }
+  return { inputMode: "numeric", entry }
 }
 
 export function PayWayForm({
@@ -54,6 +64,14 @@ export function PayWayForm({
   saved?: boolean
 }) {
   const focus = (el: HTMLElement | null) => el?.focus()
+  // Where the caret goes once a bank number's new layout renders.
+  const caret = useRef<{ input: HTMLInputElement; at: number } | undefined>(undefined)
+  useDomLayoutEffect(() => {
+    const placed = caret.current
+    caret.current = undefined
+    if (placed && document.activeElement === placed.input)
+      placed.input.setSelectionRange(placed.at, placed.at)
+  })
   const box = (key: PayMethodField) => ({
     "data-shake": shake === key || undefined,
     "onAnimationEnd": onShaken,
@@ -83,8 +101,16 @@ export function PayWayForm({
           autoCorrect="off"
           autoCapitalize={typing.autoCapitalize ?? "none"}
           spellCheck={false}
+          placeholder={typing.entry?.placeholder}
           value={value}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            const { entry } = typing
+            if (!entry) return set(e.target.value)
+            const typed = e.target.value
+            const next = typeBankField(entry, value, typed, e.target.selectionStart ?? typed.length)
+            caret.current = { input: e.target, at: next.caret }
+            set(next.text)
+          }}
         />
       </label>
       {problem(key) && <span className="zkm-field__error">{problem(key)}</span>}
@@ -160,7 +186,7 @@ export function PayWayForm({
             copy.fields[key],
             draft.fields[key] ?? "",
             (value) => onChange({ ...draft, fields: { ...draft.fields, [key]: value } }),
-            bankTyping(key, draft.format),
+            bankTyping(key, draft.format, draft.country),
           ),
         )}
     </div>
