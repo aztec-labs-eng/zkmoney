@@ -24,7 +24,11 @@ test("a phone that kept no choice follows its own theme", () => {
 })
 
 test("the choice reads back as the app wrote it", () => {
-  for (const choice of [{ theme: "dark" }, { theme: "light" }, { theme: "system" }] as AppearanceChoice[]) {
+  for (const choice of [
+    { theme: "dark" },
+    { theme: "light" },
+    { theme: "system" },
+  ] as AppearanceChoice[]) {
     assert.deepEqual(appearanceFrom(JSON.stringify(choice)), choice)
   }
 })
