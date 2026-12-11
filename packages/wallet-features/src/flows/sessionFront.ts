@@ -643,8 +643,6 @@ export function sessionFront(
       balanceStore,
       resolveTag: (tag) => resolveTagForCommit(page, tag),
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () =>
-        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,

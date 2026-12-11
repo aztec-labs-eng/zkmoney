@@ -224,36 +224,28 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
   })
 
-  it("holds the cursor when the recipient-tag registry read fails, like a receive", async () => {
-    const h = harness({
-      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
-      resolve: async () => {
-        throw new Error("registry down")
-      },
-    })
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    expect(await h.cursor()).toBe(0)
-  })
-
-  it("sheds a hanging contact lookup on a send after repeated timeouts instead of stalling the cursor", async () => {
-    const h = harness({ events: [event({ from: ME, to: ALICE, recipientTag: "alice" })] })
-    const hung = h.scanner as unknown as {
-      opts: { contacts: { findByL2Address: () => Promise<{ tag: string } | null> } }
-    }
-    Object.defineProperty(hung, "sourceTimeoutMs", { value: 20 })
-    hung.opts.contacts.findByL2Address = () => new Promise(() => {})
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    await h.pass()
-    await h.pass()
-    await h.pass()
-    expect(h.adds).toHaveLength(1)
-    expect(h.adds[0]).toMatchObject({ action: "send", to: ALICE })
-    expect(h.registered).toEqual([])
-    await h.pass()
-    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
-  })
+  it.each([
+    ["fails", () => Promise.reject(new Error("registry down"))],
+    ["hangs", () => new Promise<never>(() => {})],
+  ])(
+    "holds a send's cursor on every pass while the recipient-tag registry read %s",
+    async (_, down) => {
+      let up = false
+      const h = harness({
+        events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
+        sourceTimeoutMs: 20,
+        resolve: (tag) =>
+          up ? Promise.resolve(tag === "alice" ? { l2Address: ALICE } : null) : down(),
+      })
+      for (let i = 0; i < 5; i++) expect(await h.pass()).toBe(false)
+      expect(h.adds).toHaveLength(0)
+      expect(await h.cursor()).toBe(0)
+      up = true
+      expect(await h.pass()).toBe(true)
+      expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
+      expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    },
+  )
 
   it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
     const resolve = vi.fn(async () => null)
@@ -333,27 +325,6 @@ describe("TransferEventScanner", () => {
     })
     await h.pass()
     expect(h.adds).toHaveLength(0)
-  })
-
-  it("degrades to raw-address attribution after repeated registry failures instead of skipping", async () => {
-    const h = harness({
-      events: [event()],
-      resolve: async () => {
-        throw new Error("registry down")
-      },
-    })
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    // Retried while it might still be transient, then the registry lookup is shed — never the event.
-    await h.pass()
-    await h.pass()
-    await h.pass()
-    expect(h.adds).toHaveLength(1)
-    expect(h.adds[0]!.from).toBe(ALICE)
-    expect(h.registered).toEqual([])
-    // The chunk completed, so the cursor moved on.
-    await h.pass()
-    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
   })
 
   it("defers an event whose block time cannot be read, and dates it by chain once it can", async () => {

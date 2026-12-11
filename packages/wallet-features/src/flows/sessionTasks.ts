@@ -38,8 +38,6 @@ export interface AccountReads
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contacts, by the L2 address a sender pays from. */
   contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
-  /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
-  transactions(): WalletSyncCoordinatorOptions["transactions"]
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -100,7 +98,7 @@ export function sessionTasks(page: SessionPage, front: SessionFront) {
 }
 
 function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
-  const { deps, db, transfers, withdrawals, operations, milestones, wake } = core
+  const { deps, db, transfers, operations, milestones, wake } = core
   const { wallet, contractService } = deps
   const { account, token } = reads
   const scan = transferScan({
@@ -134,8 +132,6 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
           scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
           tokenAddress: token.metadata.address,
         },
-        transactions: reads.transactions(),
-        withdrawals: withdrawals.list,
         milestones,
       }),
   })

@@ -76,7 +76,6 @@ describe("transferScan task", () => {
             events.push(full ? "full" : "pass")
             return !opts.incomplete
           },
-          attach: () => () => {},
           readBalanceCoalesced,
         }
       },
