@@ -67,3 +67,4 @@ export * from "./node/createNode.js"
 // the star-export ambiguity.
 export type { RegistrationIntent, K1PointArg } from "./services/sipa/sipaIntents.js"
 export * from "./card/cardCrypto.js"
+export * from "./card/vault.js"
