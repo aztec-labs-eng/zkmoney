@@ -249,8 +249,11 @@ export interface TrackerRails {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
-  /** The withdrawn token, DAI. A recovery of another token is not the withdrawal's. */
-  dai: Address
+  /**
+   * The withdrawn token, DAI, given with a swap escrow reader. A recovery of another token is not
+   * the withdrawal's.
+   */
+  dai?: Address
   /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
   bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
