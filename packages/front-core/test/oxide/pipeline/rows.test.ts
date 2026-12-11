@@ -97,6 +97,24 @@ describe("across two rows", () => {
     expect(await w.cursor(SAVINGS_PORTAL)).toBe(w.l1.head)
   })
 
+  it("claims one row's sweeps while another row's token is still setting up", async () => {
+    const w = await twoRows()
+    await bothSwept(w)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const tokenServiceFor = async (l2Token: string) => {
+      if (l2Token === SAVINGS_L2_TOKEN) await held
+      return w.l2.tokenService(l2Token)
+    }
+
+    const run = w.pass({ claim: { tokenServiceFor } })
+    await vi.waitFor(() => expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n]))
+    release()
+
+    expect((await run).claimed).toMatchObject({ claimed: 2, failed: 0 })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n, 8n])
+  })
+
   it("claims each sweep of one address through its own row's token, and ledgers both", async () => {
     const w = await twoRows()
     const { sipa } = await bothSwept(w)

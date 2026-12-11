@@ -161,7 +161,6 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         ] as const,
     ),
   )
-  await Promise.allSettled(tokenServices.values())
   /** One sweep: settled when spent, else claimed at the run's anchor. */
   const claimOne = async (i: number, item: Due) => {
     live()
@@ -211,11 +210,33 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       step()
     }
   }
-  const claimAll = async () => {
-    for (const [i, item] of due.entries()) await claimOne(i, item)
+  const claimEach = async (items: [number, Due][]) => {
+    for (const [i, item] of items) await claimOne(i, item)
   }
-  if (claimable.length > 0) await deps.wallet.atAnchor(claimAll, { fresh: true })
-  else await claimAll()
+  const entries = [...due.entries()]
+  await claimEach(entries.filter(([, item]) => !claimable.includes(item)))
+  // Each token's sweeps share one fresh lease, opened once its setup is done: a slow token never
+  // holds back another's.
+  const setups = new Map(
+    [...tokenServices].map(([l2Token, service]) => [
+      l2Token,
+      // A rejected setup surfaces in its claims, which await the same service.
+      Promise.allSettled([service]).then(([setup]) => ({
+        l2Token,
+        ready: setup!.status === "fulfilled",
+      })),
+    ]),
+  )
+  while (setups.size > 0) {
+    const { l2Token, ready } = await Promise.race(setups.values())
+    setups.delete(l2Token)
+    const items = entries.filter(
+      ([, item]) => claimable.includes(item) && item.row.l2Token === l2Token,
+    )
+    // A failed setup fails its claims without moving the anchor.
+    if (ready) await deps.wallet.atAnchor(() => claimEach(items), { fresh: true })
+    else await claimEach(items)
+  }
   live()
   let refreshed = true
   if (landed > 0 && deps.refreshBalance)
