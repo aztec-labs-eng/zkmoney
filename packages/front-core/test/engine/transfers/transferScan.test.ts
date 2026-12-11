@@ -27,7 +27,7 @@ import { TRANSFER_SCAN_SOURCE_TIMEOUT_MS } from "../../../src/engine/transfers/t
 import { later, onceSteps, periodicSteps, sessions, table } from "../taskTable"
 
 const TOKEN = { address: "0xmain", symbol: "USD", decimals: 18 }
-const reader = (read: () => Promise<bigint>) => ({ readBalanceAssumingSynced: read })
+const reader = (read: () => Promise<bigint>) => ({ getBalance: read })
 const flush = () => vi.advanceTimersByTimeAsync(0)
 const mainToken = () =>
   ({ metadata: TOKEN, ...reader(async () => 100n) } as unknown as TokenService)

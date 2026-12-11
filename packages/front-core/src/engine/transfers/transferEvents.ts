@@ -15,10 +15,11 @@
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, in
  * one transaction with that chunk's rows, so a failure retries only its own chunk, never the whole
- * history. Only a pass's first chunk syncs PXE; the rest read at its anchor, since each new anchor
- * wipes the token's note discovery. The cursor never persists past the source's `anchorBlock` (PXE's synced block): head is the node tip,
- * but `listIncoming` only sees what PXE has decrypted, and PXE lags whenever a send pins the sync —
- * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
+ * history. Only a pass's first chunk advances PXE; the rest read at its anchor, since each new
+ * anchor wipes the token's note discovery. The cursor never persists past the source's
+ * `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only sees what PXE
+ * has decrypted, and PXE lags head until a fresh read advances it. Advancing the cursor to head
+ * would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass keeps
  * rescanning instead of idling, which re-triggers the very sync that advances the anchor. An anchor
@@ -33,7 +34,7 @@
  * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
- * but `listIncoming` drags a full PXE sync behind it.
+ * but the pass's first read advances PXE.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
  * target, each chunk writes its snapshot's balances before event attribution and persistence, so
@@ -320,11 +321,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
       const snapshot = deps.source.readSnapshot
         ? await bounded(
-            deps.source.readSnapshot(
-              from,
-              chunkEnd + 1,
-              synced ? { assumeSynced: true } : undefined,
-            ),
+            deps.source.readSnapshot(from, chunkEnd + 1, { fresh: !synced }),
             "readSnapshot",
             signal,
             readTimeoutMs,

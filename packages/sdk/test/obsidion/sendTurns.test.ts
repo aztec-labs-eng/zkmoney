@@ -1,4 +1,4 @@
-/** A second send waits for the first to release the anchor pin, instead of failing at once. */
+/** A second send waits for the first one's turn to end, instead of failing at once. */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"

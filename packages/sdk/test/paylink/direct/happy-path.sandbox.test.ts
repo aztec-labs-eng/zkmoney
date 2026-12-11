@@ -216,10 +216,9 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(receiverPaylinkService, profile),
     })
 
-    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
-
-    expect(await receiverTokenService.readBalanceAssumingSynced(recipientAccount)).toBe(
-      balanceAfter,
+    const { value: balanceAfter } = await receiverWallet.atAnchor(
+      () => receiverTokenService.getBalance(recipientAccount),
+      { fresh: true },
     )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
@@ -293,9 +292,10 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    const balanceAfter = await tokenService.getBalance(senderAccount)
-
-    expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
+    const { value: balanceAfter } = await wallet.atAnchor(
+      () => tokenService.getBalance(senderAccount),
+      { fresh: true },
+    )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // The refund `Transfer` returns the creator's memo in its meta.
@@ -433,9 +433,10 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    const balanceAfter = await tokenService.getBalance(senderAccount)
-
-    expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
+    const { value: balanceAfter } = await wallet.atAnchor(
+      () => tokenService.getBalance(senderAccount),
+      { fresh: true },
+    )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // The refund `Transfer` returns the creator's memo in its meta.

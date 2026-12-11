@@ -26,7 +26,7 @@ describe("a balance read in flight across a claim", () => {
     vi.setSystemTime(1_000)
     let shares = 6n * E18
     const read = deferred()
-    // The snapshot's closing header read queues in PXE behind the claim's store_deposit job.
+    // Holds the balance read open until the claim is stored.
     const release = deferred()
     const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const transfers = seededActivity()

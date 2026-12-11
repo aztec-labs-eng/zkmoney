@@ -1067,14 +1067,19 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility, at the
+   * chain head: the note may have landed in the last block.
    */
   public async sync_note(
     params: PaylinkParams,
     account: Account = this.sender,
   ): Promise<PaylinkNoteView> {
     const { contract } = await this.reconstructPaylinkContract(params)
-    return this.readEscrowNote(contract, params, account)
+    const { value } = await this.wallet.atAnchor(
+      () => this.readEscrowNote(contract, params, account),
+      { fresh: true },
+    )
+    return value
   }
 
   /** The escrow's note, refused when it is not the one the link was made for. */

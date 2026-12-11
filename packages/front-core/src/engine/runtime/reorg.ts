@@ -11,7 +11,7 @@ import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
-  wallet: Service<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
+  wallet: Service<Pick<ObsidionWallet, "node" | "advance" | "networkId">>
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
@@ -61,8 +61,8 @@ export function reorg({
       await pass({ node: receipts(wallet.node), networkId: wallet.networkId })
       if (!woken || signal.aborted) return
       void wake(tracker)
-      // Before it, the balance read syncs note state itself, and a sync here would move its anchor.
-      if (reached("firstBalance")) await within(wallet.pxe.sync(), "PXE sync", { signal })
+      // Before it, the first balance read advances the PXE itself.
+      if (reached("firstBalance")) await within(wallet.advance(), "PXE sync", { signal })
     },
   })
 }

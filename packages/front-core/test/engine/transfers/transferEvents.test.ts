@@ -482,18 +482,18 @@ describe("transferEvents", () => {
     ])
   })
 
-  it("syncs a snapshot pass on its first chunk only", async () => {
+  it("advances PXE on a snapshot pass's first chunk only", async () => {
     const h = harness({ head: 25_000, events: [] })
     const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
     Object.assign(h.source, { readSnapshot })
     await h.pass()
     expect(readSnapshot.mock.calls).toEqual([
-      [1, 10_001, undefined],
-      [10_001, 20_001, { assumeSynced: true }],
-      [20_001, 25_001, { assumeSynced: true }],
+      [1, 10_001, { fresh: true }],
+      [10_001, 20_001, { fresh: false }],
+      [20_001, 25_001, { fresh: false }],
     ])
     await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    expect(readSnapshot.mock.calls[3][2]).toEqual({ fresh: true })
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {

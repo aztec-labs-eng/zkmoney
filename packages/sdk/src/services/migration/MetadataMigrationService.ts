@@ -610,17 +610,20 @@ export class MetadataMigrationService {
         block,
       )
     if (await subscribed()) {
-      // The note and the subscription are read at one anchor.
-      const { value } = await o.wallet.getSnapshot(async () => ({
-        held: await hasClaimFpcSubscription(
-          o.wallet,
-          o.registered.fpcAddress,
-          o.registered.fpcArtifact,
-          o.registered.user,
-          o.registered.railId,
-        ),
-        seen: await subscribed(await (await o.wallet.pxe.getSyncedBlockHeader()).hash()),
-      }))
+      // The note and the subscription are read at one anchor, at the chain head.
+      const { value } = await o.wallet.atAnchor(
+        async () => ({
+          held: await hasClaimFpcSubscription(
+            o.wallet,
+            o.registered.fpcAddress,
+            o.registered.fpcArtifact,
+            o.registered.user,
+            o.registered.railId,
+          ),
+          seen: await subscribed(await (await o.wallet.pxe.getSyncedBlockHeader()).hash()),
+        }),
+        { fresh: true },
+      )
       // An anchor that has not seen the subscription reads again on a later pass.
       if (value.held || !value.seen) return
       throw new Error(
