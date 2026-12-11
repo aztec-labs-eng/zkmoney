@@ -48,16 +48,19 @@ pub contract PasswordFPC {
     /// deterministic address and claimed earlier in the same payload funds the reserve that
     /// transaction spends from — an FPC on a chain with no pre-funded account.
     ///
-    /// Takes the password HASH: the caller derives the address from these arguments, and the
-    /// deploying entrypoint is not the admin, so `admin` is explicit rather than `msg_sender()`.
+    /// Takes the password, not its hash, so the address commits to a secret: a revert after
+    /// `end_setup` drops the init nullifier and leaves this callable on the funded instance, and the
+    /// hash is public on every live FPC. The deploying entrypoint is not the admin, so `admin` is
+    /// explicit rather than `msg_sender()`.
     #[external("private")]
     #[initializer]
     #[allow_phase_change]
-    fn constructor_and_pay(admin: AztecAddress, password_hash: Field, max_fee: u128) {
+    fn constructor_and_pay(admin: AztecAddress, password: str<31>, max_fee: u128) {
         assert_fee_within_max(self.context.gas_settings(), max_fee);
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
+        let password_hash = get_password_hash(password);
         // Enqueued after `end_setup`: the app phase admits any public call, unlike setup.
         self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
     }

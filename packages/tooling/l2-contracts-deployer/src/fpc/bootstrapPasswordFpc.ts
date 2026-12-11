@@ -125,11 +125,10 @@ export async function derivePasswordFpcInstance(
   params: BootstrapParams,
   admin: AztecAddress,
 ): Promise<ContractInstanceWithAddress> {
-  const passwordHash = await computeFpcPasswordHash(params.password)
   return await getContractInstanceFromInstantiationParams(params.artifact, {
     salt: params.salt,
     constructorArtifact: "constructor_and_pay",
-    constructorArgs: [admin, passwordHash, params.maxFee],
+    constructorArgs: [admin, params.password, params.maxFee],
   })
 }
 
@@ -382,7 +381,6 @@ export async function bootstrapBatchCalls(
   action: Extract<BootstrapAction, { kind: "build" }>,
 ): Promise<unknown[]> {
   const sender = deps.admin.getAddress()
-  const passwordHash = await computeFpcPasswordHash(params.password)
 
   const feeJuice = FeeJuiceContract.withWallet(deps.wallet)
   const calls: unknown[] = [
@@ -404,7 +402,7 @@ export async function bootstrapBatchCalls(
         instantiation: { salt: params.salt, universalDeploy: true },
       } as never,
       sender,
-      passwordHash,
+      params.password,
       params.maxFee,
     )
     calls.push(
