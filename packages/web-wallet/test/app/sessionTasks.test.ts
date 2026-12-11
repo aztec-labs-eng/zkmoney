@@ -136,6 +136,7 @@ describe("an account session's tasks", () => {
       "oldVersionsByRecord",
       "walletOpenedReport",
       "previousAccountFind",
+      "leftBehindCheck",
       "previousAccountHistory",
       "previousAccountScan",
       "provingMarks",
