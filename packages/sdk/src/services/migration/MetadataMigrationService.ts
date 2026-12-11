@@ -11,6 +11,7 @@ import {
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
 import { readNameOf } from "@obsidion/l1-contracts/name_registry.js"
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
 import {
   getBootstrapOwner,
   type R1PublicKeyArg,
@@ -66,10 +67,14 @@ export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" |
 export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "subscribe" }
 
 type SaveSetupHash = (hash: string) => Promise<void>
+/** Saves a bootstrap's hash with the EntryPoint nonce of the record update it carries. */
+type SaveBootstrapHash = (hash: string, recordNonce: bigint) => Promise<void>
 
 interface SubmittedSetup {
   bootstrapTx?: string
   subscriptionTx?: string
+  /** The nonce of the record update the bootstrap carries, in decimal. */
+  recordNonce?: string
 }
 
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
@@ -477,7 +482,7 @@ export class MetadataMigrationService {
     })
   }
 
-  async broadcast(raw: string, onTxHash: SaveSetupHash, operationId?: string): Promise<void> {
+  async broadcast(raw: string, onTxHash: SaveBootstrapHash, operationId?: string): Promise<void> {
     const o = this.options
     const plan = await this.restore(raw)
     if (plan.recoveryOnly) throw new Error("Asset recovery cannot broadcast a record update")
@@ -493,7 +498,7 @@ export class MetadataMigrationService {
       operationId,
       onTxHash: async (hash) => {
         await checkRecordUpdate(o.client, o.destination, signed)
-        await onTxHash(hash)
+        await onTxHash(hash, signed.update.userOp.nonce)
       },
     })
   }
@@ -612,14 +617,14 @@ export class MetadataMigrationService {
 
     // A setup transaction counts once its block is final: what is left then comes from the chain.
     // A dropped one is gone and a final revert stops the run, as in a live run.
-    const decided = async (hash: string | undefined, step: string) => {
+    const pending = async (hash: string | undefined, step: string) => {
       const tx = await this.setupState(hash)
-      if (!tx || tx.state === "dropped") return "none"
+      if (!tx || tx.state === "dropped") return false
       if (tx.final && tx.state === "reverted")
         throw new MigrationHaltedError("reverted", `The upgrade's ${step} transaction reverted`)
-      return tx.final && tx.state === "included" ? "landed" : "pending"
+      return !tx.final
     }
-    if (!recurring && (await decided(record.subscriptionTx, "sponsorship")) === "pending")
+    if (!recurring && (await pending(record.subscriptionTx, "sponsorship")))
       return { kind: "waiting" }
     if (current && !recurring) {
       const { message, nameHash } = await this.attestation()
@@ -627,9 +632,9 @@ export class MetadataMigrationService {
         return { kind: await this.registrationStep(o.registrationKeyProof(nameHash).keyWitness) }
       if (message) return { kind: "waiting" }
     }
-    const bootstrap = await decided(record.bootstrapTx, "bootstrap")
     // Refunds in flight settle before a new plan.
-    if (bootstrap === "pending" || funds === "waiting") return { kind: "waiting" }
+    if ((await pending(record.bootstrapTx, "bootstrap")) || funds === "waiting")
+      return { kind: "waiting" }
     // Only an account that sponsors itself can send a refund's repair.
     if (funds === "repair") return { kind: "unknown" }
     if (recurring) return { kind: "replan" }
@@ -640,9 +645,16 @@ export class MetadataMigrationService {
       o.bootstrap.railId,
     )
     if (!spent) return { kind: "replan" }
-    // Nothing can pay for another bootstrap: the landed one's record update, which the relayer
-    // runs on L1, is what lets the run go on.
-    return { kind: bootstrap === "landed" ? "waiting" : "unknown" }
+    // Nothing can pay for another bootstrap: the run goes on only through the record update a
+    // landed bootstrap carries, whichever of its sends landed. It can run while its nonce is unused.
+    return { kind: (await this.recordUpdateCanRun(record.recordNonce)) ? "waiting" : "unknown" }
+  }
+
+  /** Whether the account has not yet used the nonce of the run's record update. */
+  private async recordUpdateCanRun(nonce: string | undefined): Promise<boolean> {
+    if (nonce === undefined) return false
+    const { client, owner } = this.options
+    return (await getAccountNonce(client, CANONICAL_ENTRY_POINT_V08, owner)) <= BigInt(nonce)
   }
 
   /** Repair a known refund submission only while the destination account can sponsor it. */

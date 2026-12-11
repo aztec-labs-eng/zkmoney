@@ -28,8 +28,8 @@ function fixture() {
     prepare: vi.fn(async () => "signed-plan"),
     ready: vi.fn(async () => {}),
     observe: vi.fn(async () => ({ ...observed })),
-    // The service's answer: with the allowance spent and no sponsorship, only a landed bootstrap
-    // can still finish the setup.
+    // The service's answer: with the allowance spent and no sponsorship, only the record update a
+    // landed bootstrap carries can still finish the setup.
     observeSubmitted: vi.fn(async () => ({
       kind:
         observed.bootstrapSpent && !observed.recurringSponsorship
@@ -41,7 +41,7 @@ function fixture() {
     subscribeSubmitted: vi.fn(),
     repairSubmitted: vi.fn(),
     broadcast: vi.fn(async (_plan, onTxHash) => {
-      await onTxHash("bootstrap-hash")
+      await onTxHash("bootstrap-hash", 0n)
       expect(stored.bootstrapTx).toBe("bootstrap-hash")
     }),
     subscribe: vi.fn(async (_plan, onTxHash) => {
@@ -266,7 +266,7 @@ describe("shared metadata migration", () => {
     const submitted = vi.fn()
     steps.broadcast = vi.fn(async (_plan, onTxHash) => {
       cancel.abort()
-      await onTxHash("proven-hash")
+      await onTxHash("proven-hash", 0n)
       submitted()
     })
     await drive({ start: true, signal: cancel.signal })
@@ -712,7 +712,7 @@ describe("shared metadata migration", () => {
   it("does not retry a submission whose RPC response was lost", async () => {
     const { steps, drive, stored } = fixture()
     steps.broadcast = vi.fn(async (_plan, onTxHash) => {
-      await onTxHash("possibly-submitted")
+      await onTxHash("possibly-submitted", 0n)
       throw new Error("connection lost")
     })
     await drive()

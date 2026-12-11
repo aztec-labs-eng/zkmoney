@@ -418,7 +418,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
   it.each([
     [TxStatus.PENDING, undefined, false, false, "waiting"],
     [TxStatus.DROPPED, undefined, false, false, "replan"],
-    [TxStatus.DROPPED, undefined, true, false, "unknown"],
+    [TxStatus.DROPPED, undefined, true, false, "waiting"],
     [TxStatus.CHECKPOINTED, TxExecutionResult.SUCCESS, true, false, "waiting"],
     [TxStatus.PROPOSED, TxExecutionResult.REVERTED, false, false, "waiting"],
     [TxStatus.FINALIZED, TxExecutionResult.SUCCESS, true, false, "waiting"],
@@ -433,9 +433,34 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
       Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status, executionResult }) })
       const observed = f
         .make({ external: true })
-        .service.observeSubmitted({ bootstrapTx: field(80) })
+        .service.observeSubmitted({ bootstrapTx: field(80), recordNonce: "0" })
       if (kind === "reverted") await expect(observed).rejects.toMatchObject({ halt: kind })
       else await expect(observed).resolves.toEqual({ kind })
+    },
+  )
+
+  // With the allowance spent, only the record update a landed bootstrap carries can go on.
+  it.each([
+    ["0", 0n, "waiting"],
+    ["0", 1n, "unknown"],
+    [undefined, 0n, "unknown"],
+  ] as const)(
+    "recovers a landed bootstrap with saved nonce %s and account nonce %s as %s",
+    async (recordNonce, accountNonce, kind) => {
+      const f = fixture()
+      f.state.bootstrapSpent = true
+      f.state.nonce = accountNonce
+      Object.assign(f.wallet.node, {
+        getTxReceipt: async () => ({
+          status: TxStatus.FINALIZED,
+          executionResult: TxExecutionResult.SUCCESS,
+        }),
+      })
+      await expect(
+        f
+          .make({ external: true })
+          .service.observeSubmitted({ bootstrapTx: field(80), recordNonce }),
+      ).resolves.toEqual({ kind })
     },
   )
 

@@ -27,7 +27,7 @@ function fixture() {
       complete: false,
     }),
     broadcast: vi.fn(async (_plan, onTxHash) => {
-      await onTxHash("tx-hash")
+      await onTxHash("tx-hash", 0n)
     }),
     fund: vi.fn(),
     subscribe: vi.fn(),
@@ -71,7 +71,7 @@ describe("MetadataMigrationController durability", () => {
       const { make, steps } = fixture()
       const hash = "tx-hash"
       const broadcast = vi.fn<MetadataMigrationSteps["broadcast"]>(async (_plan, saveHash) => {
-        await saveHash(hash)
+        await saveHash(hash, 0n)
         throw new TxRejectedError(hash, new Error(`Invalid tx: ${reason}`), [reason])
       })
       steps.broadcast = broadcast
@@ -121,7 +121,7 @@ describe("MetadataMigrationController durability", () => {
     const { make, steps, storage } = fixture()
     const sent = vi.fn()
     steps.broadcast = async (_plan, onTxHash) => {
-      await onTxHash("tx-hash")
+      await onTxHash("tx-hash", 0n)
       sent()
     }
     const save = storage.setItem.getMockImplementation()!

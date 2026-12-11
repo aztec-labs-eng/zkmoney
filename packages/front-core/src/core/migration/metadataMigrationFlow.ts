@@ -49,6 +49,8 @@ export interface MetadataMigrationRecord {
   /** Coordinates held while this controller prepares the plan. */
   draft?: string
   bootstrapTx?: string
+  /** The EntryPoint nonce of the record update the bootstrap carries, in decimal. */
+  recordNonce?: string
   bootstrapStatus?: MigrationTxState
   subscriptionTx?: string
   subscriptionStatus?: MigrationTxState
@@ -134,7 +136,7 @@ export interface MetadataMigrationSteps
    */
   broadcast(
     plan: string,
-    onTxHash: (txHash: string) => Promise<void>,
+    onTxHash: (txHash: string, recordNonce: bigint) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   subscribe(
@@ -489,6 +491,7 @@ export async function advanceMetadataMigration(
           plan: replacement,
           draft: undefined,
           bootstrapTx: undefined,
+          recordNonce: undefined,
           bootstrapStatus: undefined,
           stale: undefined,
         })
@@ -500,10 +503,11 @@ export async function advanceMetadataMigration(
       await send((operationId, sent) =>
         steps.broadcast(
           record.plan!,
-          async (txHash) => {
+          async (txHash, recordNonce) => {
             signal?.throwIfAborted()
             await save({
               bootstrapTx: txHash,
+              recordNonce: recordNonce.toString(),
               bootstrapStatus: "unknown",
               allowance: observed.recurringSponsorship ? "registered" : "unknown",
             })

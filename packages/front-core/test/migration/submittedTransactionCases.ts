@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { TxStatus, type TxHash } from "@aztec-labs/stdlib/tx"
+import { TxExecutionResult, TxStatus, type TxHash } from "@aztec-labs/stdlib/tx"
 import { userRecordStateHash } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import type { Address, Hex } from "viem"
 import type { InterRollupFixture } from "./interRollupMetadata.test"
@@ -60,6 +60,29 @@ export function submittedTransactionCases(
       expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
     },
   )
+
+  it("follows a replaced bootstrap that landed after all until its record update ran", async () => {
+    const f = fixture()
+    const reopen = () =>
+      f.make({ external: true }).controller.advance(false, undefined, { observeOnly: true })
+    const live = f.make({ external: true }).controller
+    await live.advance(true)
+    dropOnly(f, f.field(80))
+    expect(await live.advance()).toMatchObject({ bootstrapTx: f.field(81) })
+    // The first send lands and spends the allowance, so its replacement drops.
+    f.state.bootstrapSpent = true
+    Object.assign(f.wallet.node, {
+      getTxReceipt: async (hash: TxHash) =>
+        hash.toString() === f.field(80)
+          ? { status: TxStatus.FINALIZED, executionResult: TxExecutionResult.SUCCESS }
+          : { status: TxStatus.DROPPED },
+    })
+    expect(await reopen()).toMatchObject({ phase: "waiting", halt: undefined })
+    // Its record update used the nonce, yet the record is not the upgrade's.
+    f.state.nonce += 1n
+    expect(await reopen()).toMatchObject({ phase: "needsAttention", halt: "submission" })
+    expect(f.sends).toHaveLength(2)
+  })
 
   it.each([0, 1])(
     "resumes a tab closed before the next refund hash, with %i already sent",
