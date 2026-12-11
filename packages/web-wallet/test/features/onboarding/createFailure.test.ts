@@ -157,25 +157,26 @@ describe("a create refused before any prompt, where the platform-authenticator c
     classifyCreateFailure(page, err, { attempted, portable: true, fastRefusals: 0 })
   const onPhone: CreateAttempt = { reach: "unknown" }
 
-  it("shows an iPhone the card that says how to get a passkey, where it was silent", async () => {
-    const page = await pageIn(IPHONE_SAFARI, false)
-    expect(fresh(page, refusedAtOnce(), onPhone).failure).toMatchObject({
-      kind: "refusal",
-      toCreate: true,
-      refusal: { name: "NoPlatformAuthenticator" },
-    })
+  it.each([
+    [
+      "shows an iPhone the card that says how to get a passkey, where it was silent",
+      false,
+      refusedAtOnce,
+      { kind: "refusal", toCreate: true, refusal: { name: "NoPlatformAuthenticator" } },
+    ],
+    ["leaves an iPhone whose prompt opened on its button", false, closed, { kind: "silent" }],
+    [
+      "leaves an iPhone whose check said yes on its button",
+      true,
+      refusedAtOnce,
+      { kind: "silent" },
+    ],
+  ] as const)("%s", async (_, answer, err, expected) => {
+    const page = await pageIn(IPHONE_SAFARI, answer)
+    expect(fresh(page, err(), onPhone).failure).toMatchObject(expected)
   })
 
-  it("leaves an iPhone on its button when its prompt opened, or when its check said yes", async () => {
-    expect(fresh(await pageIn(IPHONE_SAFARI, false), closed(), onPhone).failure).toEqual({
-      kind: "silent",
-    })
-    expect(fresh(await pageIn(IPHONE_SAFARI, true), refusedAtOnce(), onPhone).failure).toEqual({
-      kind: "silent",
-    })
-  })
-
-  it("re-opens a laptop's sheet on the blocked line, as before", async () => {
+  it("re-opens a fresh signup's laptop sheet on the blocked line, as before", async () => {
     const { failure } = fresh(await pageIn(MAC_SAFARI, false), refusedAtOnce(), onComputer)
     expect(failure).toMatchObject({ kind: "reopen", openOn: "computer", reopened: "blocked" })
   })

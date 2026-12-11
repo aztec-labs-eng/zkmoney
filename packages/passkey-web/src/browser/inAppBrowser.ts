@@ -192,12 +192,8 @@ export function inAppBrowserRefusal(
   if (name === "NotSupportedError") return { name }
   if (name === "NotAllowedError" && currentIsIosInAppBrowser())
     return { name: IN_APP_BROWSER_REFUSAL }
-  if (platformAuthenticator === "no" && currentIsIosPhone() && isBlockedPromptError(err))
+  const ios = currentUserAgentInfoSync().osFamily === "ios"
+  if (platformAuthenticator === "no" && ios && isBlockedPromptError(err))
     return { name: NO_AUTHENTICATOR_REFUSAL }
   return undefined
-}
-
-/** An iPhone, or an iPad, which signs up as a phone does. */
-function currentIsIosPhone(): boolean {
-  return currentDevicePosture() === "phone" && currentUserAgentInfoSync().osFamily === "ios"
 }

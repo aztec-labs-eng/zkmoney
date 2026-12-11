@@ -52,7 +52,7 @@ const IN_APP_ROW: RefusalRow = { retry: true, openInBrowser: true }
 
 /**
  * A browser that cannot run a passkey, most often an app's built-in one. Apart from
- * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * `REFUSAL_ROWS` because none is a policy error. The iOS in-app row offers no retry: that
  * browser has never answered a passkey request.
  */
 export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {

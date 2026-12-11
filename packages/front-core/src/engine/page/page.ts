@@ -170,7 +170,10 @@ export interface PasskeyPolicy<
    * the wrong key, unless the answer is known to be another device's.
    */
   macCopyMayBeWrong(answer: Pick<Observation, "attachment" | "recordAaguid"> | undefined): boolean
-  /** The refusal of a ceremony an in-app browser cannot run; undefined for any other error. */
+  /**
+   * The refusal of a ceremony a browser cannot run, most often an app's built-in one; undefined
+   * for any other error.
+   */
   inAppRefusal(error: unknown): PasskeyRefusalState | undefined
   /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
   blockedPrompt(error: unknown): boolean
