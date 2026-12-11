@@ -8,7 +8,6 @@ import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
   transferEvents,
-  bestEffort,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
@@ -19,6 +18,8 @@ import {
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
+  reorgReports,
+  REORGED,
   derived,
   ensContactNames,
   linkStatuses,
@@ -29,7 +30,6 @@ import {
   mergedRows,
   newLinkVouchers,
   notificationStamps,
-  recordReorgOutcome,
   oldVersionWithdrawalTask,
   incomingRequestTrim,
   payerApprovals,
@@ -583,6 +583,12 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      reorgReports(
+        transfers.where("reorged", REORGED),
+        withdrawals.list,
+        page.wallClock,
+        notifications,
+      ),
       backupAddEndingReports(sources, notifications),
     ]),
     ...tagged(
@@ -1079,8 +1085,6 @@ export function sessionFront(
         operations,
         tracker: session.withdrawalTracker,
         now: page.now,
-        onOutcome: (outcome) =>
-          void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
