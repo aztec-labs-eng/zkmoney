@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** What the rotation flow reads of a move send's failure, converted where the send is made. */
-import { toFailure, type ErrorCode } from "@obsidion/core/errors"
+import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { PreauthorizationMismatchError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { moveSendFailure } from "../../../src/flows/backupPasskey/moveSendFailure"
@@ -18,6 +18,14 @@ describe("moveSendFailure", () => {
     [
       "a covered intent already used",
       new Error("Existing nullifier"),
+      true,
+      "backupPasskey.coverSpent",
+    ],
+    [
+      "a covered refund its send already read as spent",
+      new WalletError("paylink.alreadySpent", undefined, {
+        cause: new Error("Existing nullifier"),
+      }),
       true,
       "backupPasskey.coverSpent",
     ],

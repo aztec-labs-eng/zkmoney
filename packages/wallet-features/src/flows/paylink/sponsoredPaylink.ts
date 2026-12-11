@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, diagnosticText, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -80,6 +80,8 @@ import {
   type Write,
   type PageChainCore,
   paylinkWindowRevert,
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -311,7 +313,7 @@ export async function redeemPendingDeposits(
         () => true,
         (e: unknown) => {
           // A deposit an earlier create already redeemed is done with.
-          if (/already|dedup/i.test(e instanceof Error ? e.message : String(e))) return true
+          if (/already|dedup/i.test(diagnosticText(e))) return true
           throw e
         },
       ),
@@ -543,6 +545,15 @@ export async function paylinkFailure(
   if (inFlight) return new TxInFlightError(inFlight, error)
   await dropCancelledLink(stores, operationId, error)
   return error
+}
+
+/**
+ * A claim send's failure, converted at the send: a refusal by the escrow's time gate is its window
+ * code, with the refusal as its cause. Any other failure stays as it is.
+ */
+function claimWindowFailure(error: unknown): unknown {
+  const code = claimWindowRevertCode(paylinkWindowRevert(error))
+  return code ? new WalletError(code, undefined, { cause: error }) : error
 }
 
 /**
@@ -1076,10 +1087,7 @@ async function claimSponsoredLinkFlow(
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
     const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
-    const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
-    throw windowCode
-      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
-      : failure
+    throw failure === e ? claimWindowFailure(e) : failure
   } finally {
     submission.stop()
   }
@@ -1204,11 +1212,9 @@ export async function registrationSlice(
   }
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
-    new WalletError(
-      "registration.fundingRefused",
-      `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
-    )
+    new WalletError("registration.fundingRefused", `the portal's ${what} could not be read`, {
+      cause: err,
+    })
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
@@ -1292,9 +1298,7 @@ async function registrationPublish(
   } catch (err) {
     throw new WalletError(
       "registration.fundingUnpublished",
-      `the registration's deposit address cannot be published yet: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      "the registration's deposit address cannot be published yet",
       { cause: err },
     )
   }
@@ -1470,7 +1474,8 @@ async function seedRegistrationBurn(
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
  * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
  * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed. Like a cash-out, it runs under the link's one burn operation.
+ * marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
+ * time gate refuses fails as its window code.
  */
 export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
@@ -1663,6 +1668,8 @@ async function claimLinkToL1Flow(
       amount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     }),
+  }).catch((e: unknown) => {
+    throw claimWindowFailure(e)
   })
   // A burn left to the chain reports once the tracker marks its record mined.
   void bestEffort(
@@ -1703,7 +1710,8 @@ async function claimLinkToL1Flow(
  * Sponsored recovery of an unclaimed link by its creator: cancel inside the refund window, or
  * reclaim after expiry. Both flavors share the sender-authorized refund; the escrow consumes the
  * creator's authwit, pays the note's bound sender, and decides the branch from chain time.
- * Recorded as a refund since the funds come back.
+ * Recorded as a refund since the funds come back. A refund the escrow refuses because the link was
+ * spent, or because its window shut, fails as `paylink.alreadySpent` or `paylink.windowClosed`.
  */
 export async function recoverSponsoredLink(
   input: SponsoredPaylinkDeps,
@@ -1891,7 +1899,13 @@ async function recoverSponsoredLinkFlow(
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))
   } catch (e) {
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const refused =
+      failure === e &&
+      (isPaylinkAlreadySpentRevert(e)
+        ? "paylink.alreadySpent"
+        : isPaylinkWindowRevert(e) && "paylink.windowClosed")
+    throw refused ? new WalletError(refused, undefined, { cause: e }) : failure
   } finally {
     submission.stop()
   }

@@ -1,6 +1,7 @@
 /**
  * A link's refund starts only as the account that made it: the escrow pays its creator alone, so
- * another account's refund is refused before anything is proven or recorded.
+ * another account's refund is refused before anything is proven or recorded. A refund the escrow
+ * refuses fails as its code, read at the send.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
@@ -125,6 +126,19 @@ describe("recoverSponsoredLink", () => {
       txHash: hash,
       background: true,
     })
+  })
+
+  it.each([
+    ["Assertion failed: nullifier already exists", "paylink.alreadySpent"],
+    ["Invalid expiration timestamp", "paylink.windowClosed"],
+  ] as const)("fails a refund the escrow refuses with %j as %s", async (text, code) => {
+    refund.mockRejectedValueOnce(new Error(text))
+    await expect(recoverSponsoredLink(deps(ONE_KEY), "frag")).rejects.toMatchObject({
+      code,
+      cause: { message: text },
+    })
+    const [record] = openTestSession().operations.view.get().records
+    expect(record).toMatchObject({ state: "failed", failure: { code } })
   })
 
   it("settles the creator's own refund once it returns", async () => {

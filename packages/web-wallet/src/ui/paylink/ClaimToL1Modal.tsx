@@ -4,12 +4,7 @@ import { useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  type SavedL1Wallet,
-  swapFloorAtomic,
-  withdrawalFeeDisplay,
-  paylinkWindowRevert,
-} from "@obsidion/front-core"
+import { type SavedL1Wallet, swapFloorAtomic, withdrawalFeeDisplay } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
@@ -41,7 +36,6 @@ import { tokenLabel } from "@obsidion/wallet-features/format"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
-import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import {
@@ -300,11 +294,7 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
-      page.platform.errors.report(
-        windowCode ? new WalletError(windowCode, undefined, { cause: e }) : e,
-        "paylink:claim-l1",
-      )
+      page.platform.errors.report(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
