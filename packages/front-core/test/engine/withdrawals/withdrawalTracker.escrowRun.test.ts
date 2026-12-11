@@ -285,6 +285,57 @@ describe("the escrow run a withdrawal follows", () => {
     expect(canRecoverSwap(upgraded)).toBe(true)
   })
 
+  it("a bridge-out an earlier build left bridging on a stranger's run, with no run after its release, waits on its escrow again", async () => {
+    const [, early] = EARLY_RUNS[0]
+    const reports = new Map<Hex, BridgeInStatus>([[early.txHash, { status: "pending" }]])
+    // The earlier build read an empty escrow and took the stranger's run, the only one in the window.
+    const chain: EscrowChain = { dai: 0n, deployed: true, runs: [early], recoveries: [] }
+    const { releaseIn: _, ...unplaced } = finalizationReader
+    const { store, wiring, get } = await released(
+      BRIDGE,
+      chain,
+      (runTx) => reports.get(runTx),
+      false,
+      unplaced,
+    )
+    expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
+
+    // The release's DAI waits in the escrow, and the stranger's deposit fills.
+    chain.dai = 20n * 10n ** 18n
+    reports.set(early.txHash, { status: "filled", fillTxHash: `0x${"f1".repeat(32)}` as Hex })
+    await withdrawalStepper(store, { ...wiring, finalizationReader }, () => Date.now())()
+    const upgraded = await get()
+    expect(upgraded.phase).toBe("swapping")
+    expect(upgraded.swapExecuteTxHash).toBeUndefined()
+    expect(upgraded.releasedIn).toEqual({ blockNumber: "200", logIndex: 4 })
+    expect(canSelfExecuteSwap(upgraded, Date.now() + SWAP_STUCK_THRESHOLD_MS + 1)).toBe(true)
+  })
+
+  it("a bridge-out an earlier build left bridging on its own run, beyond the reader's windows, keeps that run", async () => {
+    const reports = new Map<Hex, BridgeInStatus>([[RUN.txHash, { status: "pending" }]])
+    const { releaseIn: _, ...unplaced } = finalizationReader
+    const { store, wiring, get } = await released(
+      BRIDGE,
+      { dai: 0n, deployed: true, runs: [RUN], recoveries: [] },
+      (runTx) => reports.get(runTx),
+      false,
+      unplaced,
+    )
+    expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: RUN.txHash })
+
+    // Long after an old release, the run sits between the reader's two windows: only its tx shows it.
+    const swapEscrowReader = { ...wiring.swapEscrowReader!, executedLog: async () => undefined }
+    reports.set(RUN.txHash, { status: "filled", fillTxHash: `0x${"f2".repeat(32)}` as Hex })
+    await withdrawalStepper(store, { ...wiring, finalizationReader, swapEscrowReader }, () =>
+      Date.now(),
+    )()
+    expect(await get()).toMatchObject({
+      phase: "done",
+      swapExecuteTxHash: RUN.txHash,
+      releasedIn: { blockNumber: "200", logIndex: 4 },
+    })
+  })
+
   it.each(ON_BOTH_DEVICES)(
     "a swap on %s settles on the run after its release",
     async (_, rebuilt) => {
