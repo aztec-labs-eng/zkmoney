@@ -12,11 +12,14 @@ export function ClaimTagModal({
   onClaim,
   onCancel,
   onClose,
+  instead,
 }: {
   handle: string
   busy: boolean
   error?: string
   onClaim: () => void
+  /** The button's way on when no claim can pass, in place of the claim. */
+  instead?: { title: string; onClick: () => void }
   /** Stops watching the in-flight claim and returns to the idle modal. */
   onCancel: () => void
   onClose: () => void
@@ -45,7 +48,7 @@ export function ClaimTagModal({
           {error}
         </p>
       )}
-      <PrimaryGradientButton title="Claim @tag" onClick={onClaim} />
+      <PrimaryGradientButton {...(instead ?? { title: "Claim @tag", onClick: onClaim })} />
     </OnboardingCard>
   )
 }

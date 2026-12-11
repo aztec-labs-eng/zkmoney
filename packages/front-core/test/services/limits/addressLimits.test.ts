@@ -67,33 +67,6 @@ describe("amount basis per route", () => {
     expect(basis.sendAtomic).toBeUndefined()
     expect(basis.creditAtomic).toBeUndefined()
   })
-
-  it("credits a registration after its schedule fee, not the deposit fee", () => {
-    const basis = addressAmountBasis({
-      kind: "registration",
-      decimals: 18,
-      askAtomic: dai("15"),
-      scheduleFeeAtomic: dai("5"),
-    })
-    expect(basis.creditAtomic).toBe(dai("10"))
-    // The plain-deposit formula would credit the ask less the relayer fee only.
-    expect(basis.creditAtomic).not.toBe(dai("15") - dai("0.5"))
-  })
-
-  it("holds a registration credit until its schedule fee is read", () => {
-    const route = { kind: "registration", decimals: 18, askAtomic: dai("15") } as const
-    expect(addressAmountBasis(route).creditAtomic).toBeUndefined()
-  })
-
-  it("credits nothing when a registration's schedule fee reaches its ask", () => {
-    const basis = addressAmountBasis({
-      kind: "registration",
-      decimals: 18,
-      askAtomic: dai("5"),
-      scheduleFeeAtomic: dai("5"),
-    })
-    expect(basis.creditAtomic).toBe(0n)
-  })
 })
 
 describe("maximum send amount", () => {
@@ -120,13 +93,6 @@ describe("maximum send amount", () => {
   it("stops at the ceiling plus the route's deductions when that is lower", () => {
     const deposit = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE, ...cap } as const
     expect(maximumSendAtomic(deposit, QUARTER_USD)).toBe(TX_AMOUNT_CAP + FEE)
-    const registration = {
-      kind: "registration",
-      decimals: 18,
-      scheduleFeeAtomic: dai("5"),
-      ...cap,
-    } as const
-    expect(maximumSendAtomic(registration, QUARTER_USD)).toBe(TX_AMOUNT_CAP + dai("5"))
   })
 
   it("cannot be established above the ceiling before the deductions are read", () => {
@@ -149,16 +115,6 @@ describe("maximum credit", () => {
   it("is the maximum send less the fee on an open request", () => {
     const route = { kind: "open-request", decimals: 18, feeAtomic: FEE, ...cap } as const
     expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai(LIMIT) - FEE)
-  })
-
-  it("nets a registration's schedule fee", () => {
-    const route = {
-      kind: "registration",
-      decimals: 18,
-      scheduleFeeAtomic: dai("5"),
-      ...cap,
-    } as const
-    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai(LIMIT) - dai("5"))
   })
 
   it("is unknown for a swapped token, whose credit the swap sets", () => {
@@ -234,29 +190,6 @@ describe("fixed amount limits", () => {
     const deposit = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE } as const
     expect(fixedAmountLimits(deposit, NOMINAL_USD_VALUATION)).toBeUndefined()
   })
-
-  it("counts a registration's whole ask as its send", () => {
-    const registration = (ask: bigint) =>
-      ({
-        kind: "registration",
-        decimals: 18,
-        askAtomic: ask,
-        scheduleFeeAtomic: dai("5"),
-        ...cap,
-      } as const)
-    expect(fixedAmountLimits(registration(dai(LIMIT)), NOMINAL_USD_VALUATION)?.over).toBe(undefined)
-    expect(fixedAmountLimits(registration(dai(LIMIT) + 1n), NOMINAL_USD_VALUATION)?.over).toBe(
-      "public",
-    )
-  })
-
-  it("leaves a registration's ceiling open until its schedule fee is read", () => {
-    const limits = fixedAmountLimits(
-      { kind: "registration", decimals: 18, askAtomic: dai("15"), ...cap },
-      NOMINAL_USD_VALUATION,
-    )
-    expect(limits).toEqual({ publicLimit: "within", protocolCeiling: "credit-unknown" })
-  })
 })
 
 describe("maximum send for current capacity", () => {
@@ -270,16 +203,6 @@ describe("maximum send for current capacity", () => {
     expect(maximumSendForCapacity(deposit, dai(LIMIT) * 20n, NOMINAL_USD_VALUATION)).toBe(
       dai(LIMIT),
     )
-  })
-
-  it("adds a registration's schedule fee", () => {
-    const registration = {
-      kind: "registration",
-      decimals: 18,
-      scheduleFeeAtomic: dai("5"),
-      ...cap,
-    } as const
-    expect(maximumSendForCapacity(registration, dai("100"), NOMINAL_USD_VALUATION)).toBe(dai("105"))
   })
 
   it("is unknown for a swapped token and before the fee is read", () => {

@@ -222,10 +222,9 @@ describe("a frozen source on the migration route", () => {
     )
   })
 
-  it("moves only funds, at the subsidy's floor", async () => {
+  it("is movable only at the subsidy's floor", async () => {
     const f = fixture([note("medium")], 9n * TIP)
     const source = f.make()
-    expect(source.fundsOnly).toBe(true)
     expect(await source.movable()).toBe(false)
     expect(
       await fixture([note("medium")], 8n * TIP)
@@ -247,6 +246,52 @@ describe("a frozen source on the migration route", () => {
       sourceSelection: ["large"],
     })
     expect(f.saved.get("remaining-1")!.abandoned).toBeUndefined()
+  })
+
+  it("follows a batch sent for the old deployments under these, and never plans its funds again", async () => {
+    const f = fixture([note("large")])
+    const source = f.make()
+    await source.prepareRemaining()
+    const planned = f.saved.get("remaining-0")!
+    f.saved.set("remaining-0", {
+      ...planned,
+      binding: "planned-for-the-old-deployments",
+      broadcastTx: "0x01",
+      sentAt: 1,
+    })
+    await source.prepareRemaining()
+    expect(f.saved.get("remaining-0")).toMatchObject({
+      binding: planned.binding,
+      broadcastTx: "0x01",
+    })
+    expect(f.saved.get("remaining-0")!.abandoned).toBeUndefined()
+    expect(f.saved.has("remaining-1")).toBe(false)
+    expect(await source.remainingSent()).toBe(true)
+    // Its refund ran, so the source holds nothing: the run still has the batch to follow.
+    vi.mocked(f.runtime.candidates).mockResolvedValue({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1000n * TIP,
+      candidates: [],
+    })
+    expect(await source.state()).toBe("frozen")
+    expect(await fixture([]).make().state()).toBe("empty")
+  })
+
+  it("halts on a batch sent for the old deployments whose coordinates no longer derive its commitment", async () => {
+    const f = fixture([note("large")])
+    const source = f.make()
+    await source.prepareRemaining()
+    const planned = f.saved.get("remaining-0")!
+    const other = `0x${"ab".repeat(32)}` as `0x${string}`
+    f.saved.set("remaining-0", {
+      ...planned,
+      binding: "planned-for-the-old-deployments",
+      broadcastTx: "0x01",
+      recipient: other,
+      direct: { ...planned.direct!, recipientCommitment: other },
+    })
+    await expect(source.prepareRemaining()).rejects.toMatchObject({ halt: "recipient" })
+    expect(f.saved.get("remaining-0")!.binding).toBe("planned-for-the-old-deployments")
   })
 
   it("settles with a stranded residual below the subsidy's floor, after a fresh scan", async () => {

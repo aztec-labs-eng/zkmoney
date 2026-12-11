@@ -19,8 +19,8 @@ export interface ITagForwardResolver {
 
 /**
  * Contact-display lookup by L2 address. Implementations wrap the contact book. Returns
- * `null` when no contact is known for the sender; if `registerL2` is supplied, a verified
- * first-time sender is best-effort auto-added for display attribution.
+ * `null` when no contact whose tag the Registry vouched for holds the address; if `registerL2` is
+ * supplied, a verified first-time sender is best-effort auto-added for display attribution.
  */
 export type ContactsByL2 = {
   findByL2Address(addr: string): Promise<{ tag: string } | null>
@@ -28,7 +28,7 @@ export type ContactsByL2 = {
 }
 
 /** The activity reads and writes the ingest needs; its writes join the scan's transaction. */
-export type TransactionStoreWrites = Pick<Transfers, "hasTxHash" | "backfillMemo" | "record">
+export type TransactionStoreWrites = Pick<Transfers, "allByHash" | "backfillMemo" | "record">
 
 /** Payload for `payoutRow`. */
 export type NewPaylinkPayoutTx = {

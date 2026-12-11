@@ -128,8 +128,10 @@ describe("sipaSweepRoutes", () => {
         },
       ],
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     expect(() => sipaSweepRoutes(bare, 31337, "deposit")).toThrow("publishes no deposit subsidy")
     expect(() => sipaSweepRoutes(table([[TEST, ["registration"]]]), 31337, "deposit")).toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
       "routes no deposit sweep",
     )
   })

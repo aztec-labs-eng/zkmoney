@@ -28,8 +28,13 @@ export function connectReceiveTransition(
   e: ConnectReceiveEvent,
 ): ConnectReceiveState {
   switch (e.type) {
-    case "previewed":
-      return { ...s, sheet: e.result }
+    case "previewed": {
+      const { result } = e
+      return {
+        ...s,
+        sheet: result.kind === "error" ? { kind: "error", code: result.code } : result,
+      }
+    }
     case "adding":
       return { ...s, adding: true }
     case "added":

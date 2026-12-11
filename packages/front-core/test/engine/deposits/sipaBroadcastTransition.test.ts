@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import {
-  retryDelay,
   sipaDepositTransition,
   type SipaDepositEvent,
 } from "../../../src/engine/deposits/sipaDepositTransition"
@@ -145,7 +144,7 @@ describe("sipaDepositTransition: broadcasts", () => {
     )
     expect(failed?.broadcast).toMatchObject({
       failures: 2,
-      retryAt: NOW + retryDelay(2),
+      retryAt: NOW + 60_000,
       failure: { code: "deposit.broadcastDropped" },
     })
     const retried = sipaDepositTransition(failed!, { type: "broadcastRetry" }, NOW)

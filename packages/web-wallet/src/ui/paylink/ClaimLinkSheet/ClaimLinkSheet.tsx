@@ -10,7 +10,7 @@ import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flow
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
+import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"

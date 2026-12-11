@@ -26,7 +26,7 @@ import {
 
 const ALICE: Contact = { name: "Alice", tag: "alice", address: "0x11", addressKind: "aztec-l2" }
 const UNSAVED: Contact = { name: "alice", tag: "alice", address: "0x22", addressKind: "aztec-l2" }
-const REQUEST = { id: "req-1", tag: "alice", amount: 5 }
+const REQUEST = { id: "req-1", tag: "alice", amount: "5" }
 const PASSKEY_CLOSED = new Error("prompt closed")
 
 /** A send or request in flight, which the test moves through its stages and ends. */

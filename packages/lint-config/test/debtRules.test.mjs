@@ -89,6 +89,44 @@ test("a rejection handler that reads or rethrows its error passes", async () => 
 })
 
 const moduleState = async (code) => count(await lint(code), "no-restricted-syntax")
+const THROWN = /^Throw a WalletError/
+const thrown = (messages) => by(messages, "no-restricted-syntax").filter((m) => THROWN.test(m.message))
+test("a throw or rejection of a built-in error or any other Error class is banned", async () => {
+  for (const code of [
+    'export const f = () => {\n  throw new Error("x")\n}\n',
+    'export const f = () => {\n  throw TypeError("x")\n}\n',
+    "export const f = (o: string) => {\n  throw new RootKeyNotInstalledError(o)\n}\n",
+    "export const f = (sdk: any) => {\n  throw new sdk.ApprovalNeededError()\n}\n",
+    "export const f = (h: string) => Promise.reject(new TxInFlightError(h, 1))\n",
+    "export const f = (reject: any) => reject(new MigrationHaltedError())\n",
+  ])
+    assert.equal(thrown(await lint(code)).length, 1, code)
+})
+
+test("a WalletError, or an error a helper builds, may be thrown", async () => {
+  for (const code of [
+    'export const f = () => {\n  throw new WalletError("unknown")\n}\n',
+    'export const f = (errors: any) => {\n  throw new errors.WalletError("unknown")\n}\n',
+    "export const f = (e: unknown) => {\n  throw emptiedError(e)\n}\n",
+    "export const f = () => new RootKeyNotInstalledError()\n",
+  ])
+    assert.deepEqual(thrown(await lint(code)), [], code)
+})
+
+test("without the debt rules, a package may throw its own Error classes but no built-in one", async () => {
+  const lower = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({ tsconfigRootDir: import.meta.dirname, react: ["src/probe.ts"] }),
+  })
+  const at = async (code) => {
+    const [result] = await lower.lintText(code, { filePath: `${import.meta.dirname}/src/probe.ts` })
+    return thrown(result.messages).length
+  }
+  assert.equal(await at('export const f = () => {\n  throw new Error("x")\n}\n'), 1)
+  assert.equal(await at("export const f = (o: string) => {\n  throw new RootKeyNotInstalledError(o)\n}\n"), 0)
+})
+
 test("a top-level class instance or static instance is module state", async () => {
   for (const code of [
     "class Driver {}\nexport const driver = new Driver()\n",
@@ -370,6 +408,7 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
     ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = (p: any) => { withTimeout(p, 1); return null }\n"],
+    ["src/View.tsx", "export const View = () => { fetch('/', { signal: AbortSignal.timeout(1) }); return null }\n"],
     ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
     ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
     ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
@@ -421,6 +460,7 @@ test("a flow, a Task or engine code starts no timer or pace poll, but a timer ow
     "export const tick = (pace: any) => pace.every(1, () => {})\n",
     "export const bounded = (p: any) => withTimeout(p, 1)\n",
     "export const bounded = () => deadline(1, () => new Error())\n",
+    "export const read = (url: string) => fetch(url, { signal: AbortSignal.timeout(1) })\n",
   ]) {
     assert.equal(await at("src/flows/send/sendFlow.ts", code), 1, code)
     assert.equal(await at("src/flows/runtime/runtime.ts", code), 0, code)
@@ -430,6 +470,8 @@ test("a flow, a Task or engine code starts no timer or pace poll, but a timer ow
   for (const code of [
     "export const bounded = (p: any, signal: any) => within(p, 'send', { ms: 1, signal })\n",
     "export const step = (bound: any, p: any) => bound.within(p)\n",
+    "export const both = (a: AbortSignal, b: AbortSignal) => AbortSignal.any([a, b])\n",
+    "export const limit = (x: any) => x.timeout(1)\n",
   ])
     assert.equal(await at("src/flows/send/sendFlow.ts", code), 0, code)
 })

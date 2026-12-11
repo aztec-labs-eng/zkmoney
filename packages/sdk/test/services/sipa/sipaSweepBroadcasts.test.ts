@@ -14,7 +14,6 @@ import { decodeFunctionData, keccak256, type Address, type Hex, type PublicClien
 import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
-  splitIntentHash,
   SupersededImplementationError,
 } from "../../../src/services/sipa/sipaIntents.js"
 
@@ -116,13 +115,12 @@ describe("SIPA sweep broadcasts", () => {
         "broadcast_l1_operation_pair_2k",
         "broadcast_l1_operation_2k",
       ])
-      const { hi, lo } = splitIntentHash(params.intentHash)
       expect(notify).toHaveBeenCalledWith(
         params.recipient,
         params.sharedSecretSalt,
         params.resweepable,
-        hi,
-        lo,
+        BigInt(`0x${"11".repeat(16)}`),
+        BigInt(`0x${"99".repeat(16)}`),
       )
 
       expect(broadcasts).toHaveLength(3)

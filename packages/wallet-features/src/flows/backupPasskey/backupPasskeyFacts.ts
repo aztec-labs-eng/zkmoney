@@ -23,6 +23,7 @@ import {
   type MoveRecord,
   type WithdrawalRecord,
   type KeyedSession,
+  type Loaded,
   type PageChainConfig,
   type Query,
   type QueryFactory,
@@ -215,6 +216,22 @@ export function savingsMoving(
   burns: readonly WithdrawalRecord[],
 ): boolean {
   return moves.some((move) => !isMoveSettled(move)) || unadoptedBurns(moves, burns) > 0
+}
+
+/** Where the account's Savings moves stand for a switch to the two-key account. */
+export type SavingsState = "unread" | "moving" | "settled"
+
+/**
+ * Where the Savings moves stand: `unread` until the replay and the saved moves and withdrawals are
+ * read, then `moving` while one has yet to land, else `settled`.
+ */
+export function savingsState(
+  replayed: boolean,
+  moves: RecordSet<MoveRecord>,
+  burns: Loaded<WithdrawalRecord>,
+): SavingsState {
+  if (!replayed || !moves.loaded || moves.failed || !burns.hydrated) return "unread"
+  return savingsMoving(moves.records, burns.records) ? "moving" : "settled"
 }
 
 export type EntryFacts = ChainFacts & {

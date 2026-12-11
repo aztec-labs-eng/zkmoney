@@ -140,8 +140,10 @@ describe("registration deposit state", () => {
 
   it("leaves the balance unread until the rail has observed the address", async () => {
     await expect(reader({ phase: "broadcast" }).readBalance(SIPA, TOKEN)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "not observed",
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(reader(null).readBalance(SIPA, TOKEN)).rejects.toThrow("not observed")
   })
 

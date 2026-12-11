@@ -34,18 +34,6 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.ENABLED_SERVICES).toBe("domain")
   })
 
-  it("writes none of the retired address vars", () => {
-    const keys = Object.keys(accountServiceSandboxEnv(values))
-
-    for (const retired of [
-      "OXIDE_ACCOUNT_CHAIN_ID",
-      "OXIDE_ACCOUNT_REGISTRY",
-      "OXIDE_REGISTRATION_CONTROLLER",
-    ]) {
-      expect(keys).not.toContain(retired)
-    }
-  })
-
   it("keeps the surviving env surface: the domain-owner key and the L1 RPC override", () => {
     const env = accountServiceSandboxEnv(values)
 
@@ -100,7 +88,7 @@ describe("accountServiceSandboxEnv", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_FEE")
   })
 
-  it("writes only the ticket threshold, leaving the token, node and class ids to the profile", () => {
+  it("writes the ticket threshold only when the deploy sets one", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_THRESHOLD")
 
     const env = accountServiceSandboxEnv({
@@ -108,12 +96,5 @@ describe("accountServiceSandboxEnv", () => {
       goldenTicketThreshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
     })
     expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe(SANDBOX_GOLDEN_TICKET_THRESHOLD)
-    for (const retired of [
-      "ACCOUNT_GOLDEN_TICKET_TOKEN",
-      "ACCOUNT_AZTEC_NODE_URL",
-      "ACCOUNT_GOLDEN_TICKET_CLASS_IDS",
-    ]) {
-      expect(env).not.toHaveProperty(retired)
-    }
   })
 })

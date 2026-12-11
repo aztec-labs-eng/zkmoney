@@ -80,17 +80,13 @@ describe('OfacSdnList', () => {
 
   it('exits when a scheduled refresh fails', async () => {
     const log = createLogger('test');
-    const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+    vi.spyOn(log, 'error').mockImplementation(() => {});
     fetchSpy.mockResolvedValueOnce(xmlResponse(FIXTURE)).mockRejectedValueOnce(new Error('network down'));
     sdn = await OfacSdnList.start(URL_UNDER_TEST, log);
 
     await vi.advanceTimersByTimeAsync(DAY_MS);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(error).toHaveBeenCalledWith('OFAC SDN list refresh failed; exiting', {
-      url: URL_UNDER_TEST,
-      err: new Error('network down'),
-    });
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 

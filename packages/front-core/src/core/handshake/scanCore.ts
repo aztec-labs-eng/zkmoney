@@ -1,4 +1,4 @@
-import { bestEffort, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, toFailure, type ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "../../engine/contacts/contacts"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
@@ -49,7 +49,8 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
  *                       address was available from the packet or registry yet.
  *                       `connectBack` was still kicked off fire-and-forget.
  *   • `error`        — clean failure (malformed/tampered packet, unknown
- *                       version/kind, a failed add); NO partial contact, NO connect-back.
+ *                       version/kind, a tag the registry doesn't back or couldn't
+ *                       read, a failed add); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
@@ -88,16 +89,23 @@ export interface QRHandshakeScanDeps {
   /** Optional logger seam (defaults to console). */
   log?: (msg: string, ...args: unknown[]) => void
   /**
-   * Authoritative registry forward-resolve for the link's tag. Resolves to the
-   * tag's registered identity, `null` when the tag isn't registered (404 /
-   * retired → the user is non-discoverable, which is fine), and THROWS on a
-   * transient failure (5xx / network) so the caller can fail open. MUST hit the
-   * registry directly (not a local-contact cache) so a previously-added
-   * malicious contact can't "confirm" itself. Optional: when absent the scan
+   * Authoritative registry read of the link's tag, and THROWS on a transient failure (5xx /
+   * network), which refuses the scan. MUST hit the registry directly (not a local-contact cache) so
+   * a previously-added malicious contact can't "confirm" itself. Optional: when absent the scan
    * behaves as before (no cross-check).
    */
-  verifyTag?: (tag: string) => Promise<{ l2Address?: string; xmtpAddress?: string } | null>
+  verifyTag?: (tag: string) => Promise<ConnectTagRecord>
 }
+
+/**
+ * The registry's record of a connect's tag: `resolved` on the live rollup, `notFound` when nobody
+ * registered it (the sharer is non-discoverable, which is fine), `staleRollup` when the record is on
+ * another rollup.
+ */
+export type ConnectTagRecord =
+  | { status: "resolved"; l2Address?: string; xmtpAddress?: string }
+  | { status: "notFound" }
+  | { status: "staleRollup" }
 
 /* -------------------------------------------------------------------------- */
 /*  Version validation                                                        */
@@ -230,7 +238,8 @@ export type QRHandshakePreviewResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "preview"; preview: QRHandshakePreview }
-  | { kind: "error"; code: ErrorCode }
+  /** `detail`: what went wrong, for a report only. */
+  | { kind: "error"; code: ErrorCode; detail?: string }
 
 export interface QRHandshakePreviewDeps {
   decodeInline: QRHandshakeScanDeps["decodeInline"]
@@ -301,15 +310,28 @@ export async function previewQRHandshake(
 
   // Cross-check the packet's tag against the registry (source of truth). A
   // discoverable tag whose claimed address(es) DON'T match is a spoof → reject.
-  // A tag the registry doesn't know (`null`) is non-discoverable → proceed
-  // unverified. A transient registry failure FAILS OPEN (proceed unverified) —
-  // the gateway is off the handshake critical path by design. Only runs when
-  // the packet carries a tag AND a verifier is wired.
+  // So is a tag whose record is on another rollup: nothing on this one confirms
+  // the packet's addresses, so a forged code could name anyone who hasn't
+  // upgraded yet. A tag the registry doesn't know is non-discoverable → proceed
+  // unverified. A failed read refuses, since it can't tell a spoof from the
+  // tag's owner. Only runs when the packet carries a tag AND a verifier is wired.
   let verified = false
   let resolvedL2Address = resolved.l2Address
   if (resolved.tag && deps.verifyTag) {
-    const record = (await bestEffort("contact.unavailable", deps.verifyTag(resolved.tag))) ?? null
-    if (record) {
+    let record: ConnectTagRecord
+    try {
+      record = await deps.verifyTag(resolved.tag)
+    } catch (err) {
+      log("[useQRHandshakeScan] registry read failed, refusing scan", err)
+      return { kind: "error", code: "connect.unchecked", detail: toFailure(err).detail }
+    }
+    if (record.status === "staleRollup") {
+      log("[useQRHandshakeScan] tag's record is on another rollup, rejecting scan", {
+        tag: resolved.tag,
+      })
+      return { kind: "error", code: "connect.tagMismatch" }
+    }
+    if (record.status === "resolved") {
       const match = matchesRegistry(resolved, record)
       if (match === "mismatch") {
         log("[useQRHandshakeScan] registry mismatch — rejecting scan", {

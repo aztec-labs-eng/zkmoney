@@ -47,38 +47,12 @@ const lint = migrated({
   views: ["src/**/*.tsx"],
   // store.ts says beside `depth` and `queue` why the Store primitive keeps its batch at module level.
   moduleStateIgnores: ["src/engine/store/store.ts"],
-  tests: [
-    "test/engine/**/*.ts",
-    "test/core/failureReason.test.ts",
-    "test/types/networkStamp.test.ts",
-    "test/paymentRequest/requestLinkMint.test.ts",
-    "test/services/transactions/transferScanCommit.test.ts",
-    "test/services/transactions/TransferEventScanner.test.ts",
-    "test/services/transactions/WalletSyncCoordinator.test.ts",
-    "test/services/transactions/balanceReadBeforeClaim.test.ts",
-    "test/services/paylinkRescan.test.ts",
-    "test/services/holdings/*.ts",
-    "test/services/moves/**/*.ts",
-    "test/sponsorship/allowanceStore.test.ts",
-    "test/utils/transferFixture.ts",
-    "test/services/pendingPaylinkMigration.test.ts",
-    "test/services/crossChain/acrossFill.test.ts",
-    "test/oxide/pipeline/*.ts",
-    "test/oxide/registrationRecovery.test.ts",
-    "test/oxide/oxideRegistrationFakes.ts",
-    "test/oxide/oxideRegistrationResume.test.ts",
-    "test/oxide/chainFacts.test.ts",
-    "test/oxide/chainFactsDeps.ts",
-    "test/oxide/chainReads.test.ts",
-    "test/oxide/savingsPrices.test.ts",
-    "test/e2e/reorg.e2e.ts",
-    "test/services/deposits/sipa/sipaAddress.l1.test.ts",
-  ],
+  tests: ["test/**/*.ts", "test/**/*.mjs"],
 })
 
-// React stays in src/react/, images in src/assets/ and OPFS code in src/opfs/, so `./headless`
-// reaches none of them (scripts/check-headless.mjs checks the whole graph). src/react/ imports files,
-// not barrels.
+// React stays in src/react/, images in src/assets/, OPFS code in src/opfs/ and the Noir prover in
+// src/noir/, so `./headless` reaches none of them (scripts/check-headless.mjs checks the whole
+// graph). src/react/ imports files, not barrels.
 const folder = (name) => `^\\.\\.?/(?:\\.\\./)*${name}(?:/.*)?$`
 const REACT = [
   {
@@ -99,6 +73,13 @@ const OPFS = [
   { regex: "^@aztec-labs/kv-store/sqlite-opfs$", message: "OPFS code lives in src/opfs/." },
   { regex: folder("opfs"), message: "Only src/opfs/ imports src/opfs/." },
 ]
+const NOIR = [
+  {
+    regex: "^@aztec-foundation/(bb\\.js|noir-acvm_js|noir-noirc_abi)(/.*)?$",
+    message: "Noir prover code lives in src/noir/.",
+  },
+  { regex: folder("noir"), message: "Only src/noir/ imports src/noir/." },
+]
 const barrels = readdirSync(new URL("src", import.meta.url), { recursive: true })
   .filter((file) => /(^|\/)index\.ts$/.test(file))
   .map((file) => file.replace(/\/?index\.ts$/, ""))
@@ -116,10 +97,14 @@ export default [
   ...lint,
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/react/**", "src/assets/**", "src/opfs/**"],
-    rules: restrict([...REACT, ...IMAGES, ...OPFS]),
+    ignores: ["src/react/**", "src/assets/**", "src/opfs/**", "src/noir/**"],
+    rules: restrict([...REACT, ...IMAGES, ...OPFS, ...NOIR]),
   },
-  { files: ["src/react/**/*.{ts,tsx}"], rules: restrict([...IMAGES, ...OPFS, ...BARRELS]) },
-  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict([...REACT, ...OPFS]) },
-  { files: ["src/opfs/**/*.ts"], rules: restrict([...REACT, ...IMAGES]) },
+  {
+    files: ["src/react/**/*.{ts,tsx}"],
+    rules: restrict([...IMAGES, ...OPFS, ...NOIR, ...BARRELS]),
+  },
+  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict([...REACT, ...OPFS, ...NOIR]) },
+  { files: ["src/opfs/**/*.ts"], rules: restrict([...REACT, ...IMAGES, ...NOIR]) },
+  { files: ["src/noir/**/*.{ts,tsx}"], rules: restrict([...REACT, ...IMAGES, ...OPFS]) },
 ]

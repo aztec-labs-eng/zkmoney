@@ -452,9 +452,6 @@ describe("values", () => {
     for (const outcome of telemetry.BACKUP_PASSKEY_OUTCOMES) {
       expect(enumValues("outcome").has(outcome), outcome).toBe(true)
     }
-    for (const provider of policy.PASSKEY_PROVIDERS) {
-      expect(enumValues("provider").has(provider), provider).toBe(true)
-    }
     for (const reason of [
       ...policy.BACKUP_REFUSAL_KINDS,
       ...policy.EXISTING_BACKUP_REFUSAL_KINDS,

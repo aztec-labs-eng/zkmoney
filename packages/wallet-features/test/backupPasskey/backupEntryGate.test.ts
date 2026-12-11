@@ -12,6 +12,7 @@ const reads = (over: Partial<EntryReads<typeof LINKS>> = {}): EntryReads<typeof 
   withdrawalsHydrated: true,
   holdingsPending: false,
   synced: true,
+  replayed: true,
   ...over,
 })
 
@@ -22,7 +23,8 @@ describe("gatedLinks", () => {
 
   it.each<[string, Partial<EntryReads<typeof LINKS>>]>([
     ["a Sky burn has no move yet", { adopted: false }],
-    ["the device has not replayed its moves", { synced: false }],
+    ["the device's boot waits have yet to end", { synced: false }],
+    ["the device has yet to hold every Savings move", { replayed: false }],
     ["the links are unread", { links: undefined }],
     ["the saved moves are unread", { moves: { loaded: false, failed: false } }],
     ["the withdrawals are unread", { withdrawalsHydrated: false }],

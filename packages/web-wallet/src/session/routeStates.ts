@@ -4,3 +4,18 @@ import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 export interface WithdrawLocationState {
   withdraw: WithdrawFlowEntry
 }
+
+/** The route state a navigation to `/splits/new` carries: the bill Receive had typed. */
+export interface SplitFormLocationState {
+  split: { total?: string; note?: string }
+}
+
+/** The route state Receive leaves on its own entry when it opens Other ways to pay, to show again on Back. */
+export interface ReceiveLocationState {
+  form: { amount: string; note: string; who: "contact" | "anyone" }
+}
+
+/** The route state a new split's page opens with: the tagged shares whose request wasn't sent. */
+export interface SplitLocationState {
+  unsent: readonly number[]
+}
