@@ -31,7 +31,7 @@ export interface RegistryTagResolverConfig {
   registry: Address
   /** AccountMetadataRegistry — holds the account's l2Address, stealth key and rollup version. */
   accountMetadataRegistry: Address
-  /** Wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet, `zk.money` on mainnet. */
+  /** Wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet, `zk.money` on prod. */
   ensDomain: string
 }
 

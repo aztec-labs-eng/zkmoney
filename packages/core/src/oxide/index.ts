@@ -92,7 +92,7 @@ export interface ExtractOxideEnvTupleOptions {
    * Enforce the strict mainnet (`prod.v4.json`) schema: the a1/SIPA/fee address
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app hardcodes entryPoint/ensDomain, and the factory (oxide's on
+   * here — the app pins entryPoint and defaults ensDomain, and the factory (oxide's on
    * every network) is demanded non-zero by its consumers, not by the parser.
    * Off for testnet/staging/dev/sandbox, which tolerate the leaner tuple.
    */
@@ -692,11 +692,23 @@ export async function fetchOxideManifest(
   return response.json()
 }
 
+/**
+ * The mainnet overlay: the canonical entryPoint, and the entry's own ensDomain, or zk.money's when the
+ * entry leaves it empty. Staging runs on mainnet under its own domain, so the domain is not pinned.
+ */
+function overlayMainnet(tuple: OxideEnvTuple): OxideEnvTuple {
+  return Object.freeze({
+    ...tuple,
+    entryPoint: MAINNET_ENTRY_POINT,
+    ensDomain: tuple.ensDomain?.trim() || MAINNET_ENS_DOMAIN,
+  })
+}
+
 /** A manifest's pinned tuple, validated, with the mainnet overlay: the tuple every direct consumer shares. */
 export function manifestTuple(manifest: unknown, pin: OxideManifestPin): OxideEnvTuple {
   const { tuple } = extractPinnedOxideEnvTuple(manifest, pin, pinnedEntryPolicy(pin))
   if (pin.network !== Network.MAINNET) return tuple
-  return Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN })
+  return overlayMainnet(tuple)
 }
 
 /** A manifest's pinned deployment, validated, with the same overlay and gate as {@link manifestTuple}. */
@@ -706,9 +718,10 @@ export function manifestDeployment(
 ): PinnedOxideDeployment {
   const pinned = pinnedOxideDeployment(manifest, pin, pinnedEntryPolicy(pin))
   if (pin.network !== Network.MAINNET) return pinned
-  const tuples = pinned.deployment.bridges.map(({ tuple }) =>
-    Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN }),
-  ) as [OxideEnvTuple, ...OxideEnvTuple[]]
+  const tuples = pinned.deployment.bridges.map(({ tuple }) => overlayMainnet(tuple)) as [
+    OxideEnvTuple,
+    ...OxideEnvTuple[],
+  ]
   const deployment = deploymentOfTuples(tuples)
   const index = pinned.deployment.bridges.indexOf(pinned.pinned)
   return { ...pinned, deployment, pinned: deployment.bridges[index]! }
