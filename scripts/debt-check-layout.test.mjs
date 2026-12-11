@@ -1,31 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
+import { FEATURE_ORDER, addedTo } from "./debt-check-layout.mjs"
 
-const PREAMBLE = [
-  "## Layout",
-  "",
-  "Each slice moves the code it converts.",
-  "",
-  "```",
-  "app/        composition root: entry, routes, gates",
-  "platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, shims/",
-  "features/<x>/   one folder per domain",
-  "copy/  errors/  dev/",
-  "```",
-  "",
-].join("\n")
-
-test("the layout's folders are each line's first folder and the names on a line of folders alone", () => {
-  assert.deepEqual([...layoutFolders(PREAMBLE)].sort(), [
-    "app",
-    "copy",
-    "dev",
-    "errors",
-    "features",
-    "platform",
-  ])
-  assert.deepEqual([...layoutFolders("## Layout\n\nno block\n")], [])
+test("each feature holds one rank", () => {
+  assert.equal(new Set(FEATURE_ORDER).size, FEATURE_ORDER.length)
 })
 
 test("a closed folder takes no added file and no file moved in, but its files may move within it", () => {

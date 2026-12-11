@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the lines a refactor slice adds against the wallet rules that lint does not cover (the
-// checks table in internal-docs/proposals/web-wallet-refactor-preamble.md). Usage:
+// Checks the lines a refactor slice adds against the wallet rules that lint does not cover
+// (internal-docs/conventions/wallet-architecture.md). Usage:
 //   node scripts/debt-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
-import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
+import { FEATURE_ORDER, LAYOUT_FOLDERS, addedTo } from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -263,11 +263,11 @@ for (const [i, { file, line, text }] of added.entries()) {
   }
 }
 
-// Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
-// feature and nothing from app/, platform/ imports only platform/, no import joins two features
-// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
-// file sits in one of the Layout block's top-level folders, and under ui/ in a feature's folder,
-// ui/parts/ or ui/shell/. Stores, Selectors, Transitions and Tasks stay out of ui/ and component
+// Layout (debt-check-layout.mjs): a feature imports only features ranked below it, session/
+// imports no feature and nothing from app/, platform/ imports only platform/, no import joins two
+// features into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every
+// source file sits in one of LAYOUT_FOLDERS, and under ui/ in a feature's folder, ui/parts/ or
+// ui/shell/. Stores, Selectors, Transitions and Tasks stay out of ui/ and component
 // folders, in the engine or in their feature's wallet-features folder, and a component on a lint
 // list has its folder, copy file and CSS module. wallet-features holds each feature's code but its
 // views, one folder each (`src/<x>/` for `ui/<x>/`, and `src/flows/<x>/` for its flows, Tasks and
@@ -278,11 +278,7 @@ const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
 const WEB_WALLET = /^(@obsidion\/web-wallet(\/|$)|packages\/web-wallet\/)/
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
-const PREAMBLE = "internal-docs/proposals/web-wallet-refactor-preamble.md"
-const preamble = readFileSync(PREAMBLE, "utf8")
-const order = /The order: (.*?)\. A slice/s.exec(preamble)?.[1]
-if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
-const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
+const rank = new Map(FEATURE_ORDER.map((name, i) => [name, i]))
 
 const isSource = (f, dir) => f.startsWith(`${dir}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")
 const srcFiles = [...headFiles].filter((f) => isSource(f, SRC))
@@ -311,11 +307,10 @@ const where = (file) => (file.startsWith(`${SRC}/`) ? path.posix.relative(SRC, f
 const IMPORT =
   /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)|import\s+["']([^"']+)["']/g
 const layout = new Set()
-const folders = layoutFolders(preamble)
 for (const file of srcFiles) {
   const where = path.posix.relative(SRC, file)
   const [top, ...rest] = where.split("/")
-  if (!folders.has(top) || rest.length < (top === "ui" ? 2 : 1)) layout.add(`outside ${where}`)
+  if (!LAYOUT_FOLDERS.has(top) || rest.length < (top === "ui" ? 2 : 1)) layout.add(`outside ${where}`)
 }
 const featureEdges = new Map()
 const unranked = new Set()
@@ -452,7 +447,7 @@ const LAYOUT_WHY = {
   cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
   upward: why("Move the code wallet-features needs out of web-wallet, into wallet-features or below it", STRUCTURE),
   outside: why(
-    `Move the file into one of the preamble's Layout folders: ${[...folders]
+    `Move the file into one of the layout's folders: ${[...LAYOUT_FOLDERS]
       .map((name) => (name === "ui" ? "ui/<x>/, ui/parts/, ui/shell/" : `${name}/`))
       .join(", ")}`,
     STRUCTURE,
@@ -465,7 +460,7 @@ const LAYOUT_WHY = {
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
   "no-css": why("Move the component's own styles into a Foo.module.css beside it", "Component structure"),
 }
-const UNRANKED = why(`Add the feature to "The order:" in ${PREAMBLE}, or move its code into a ranked feature`)
+const UNRANKED = why("Add the feature to FEATURE_ORDER in scripts/debt-check-layout.mjs, or move its code into a ranked feature")
 for (const folder of unranked) hit(folder, "layout-unranked", UNRANKED)
 const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag)) {
