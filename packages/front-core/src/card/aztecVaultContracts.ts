@@ -6,6 +6,7 @@
 // loads it with `loadContractArtifact` at first use. A pinned copy under `contracts/pinned/` is the next step.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
+  BatchCall,
   Contract,
   type ContractFunctionInteraction,
   DeployMethod,
@@ -16,14 +17,15 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { AztecAddress as Address } from "@aztec-labs/stdlib/aztec-address"
-import type { VaultContracts, VaultMethod, VaultViewMethod } from "./aztecVaultChain"
+import type { VaultContracts, VaultMethod, VaultProgram, VaultViewMethod } from "./aztecVaultChain"
 import type { VaultKeys } from "./vaultChain"
 
 export interface AztecVaultEnv {
   wallet: Wallet
   /** The cardholder's account: the Vault's controller. */
   from: AztecAddress
-  artifact: ContractArtifact
+  /** The compiled Vault artifact of a program. */
+  artifactOf(program: VaultProgram): ContractArtifact
   /** Registers the Vault's keys (from its secret) and its instance in the PXE, before a deploy or a read. */
   registerVault(
     secret: Fr,
@@ -48,9 +50,9 @@ function abiArg(v: unknown): unknown {
 export function aztecVaultContracts(env: AztecVaultEnv): VaultContracts {
   const secretOf = (keys: VaultKeys) => new Fr(BigInt(keys.secret))
 
-  async function instanceOf(keys: VaultKeys, constructorArgs: unknown[]) {
+  async function instanceOf(keys: VaultKeys, program: VaultProgram, constructorArgs: unknown[]) {
     const { publicKeys } = await deriveKeys(secretOf(keys))
-    return getContractInstanceFromInstantiationParams(env.artifact, {
+    return getContractInstanceFromInstantiationParams(env.artifactOf(program), {
       constructorArgs: constructorArgs.map(abiArg),
       salt: Fr.ZERO,
       publicKeys,
@@ -58,38 +60,43 @@ export function aztecVaultContracts(env: AztecVaultEnv): VaultContracts {
     })
   }
 
-  const contractAt = (address: string) =>
-    Contract.at(Address.fromStringUnsafe(address), env.artifact, env.wallet)
+  const contractAt = (address: string, program: VaultProgram) =>
+    Contract.at(Address.fromStringUnsafe(address), env.artifactOf(program), env.wallet)
 
   return {
-    async addressOf(keys, args) {
-      return (await instanceOf(keys, args)).address.toString()
+    async addressOf(keys, program, args) {
+      return (await instanceOf(keys, program, args)).address.toString()
     },
-    async deploy(keys, args) {
-      const instance = await instanceOf(keys, args)
+    async deploy(keys, program, args, configureArgs) {
+      const artifact = env.artifactOf(program)
+      const instance = await instanceOf(keys, program, args)
       await env.registerVault(secretOf(keys), instance)
       const { publicKeys } = await deriveKeys(secretOf(keys))
       const deploy = DeployMethod.create(
         env.wallet,
         {
-          artifact: env.artifact,
-          postDeployCtor: (i, w) => Contract.at(i.address, env.artifact, w),
+          artifact,
+          postDeployCtor: (i, w) => Contract.at(i.address, artifact, w),
           args: args.map(abiArg),
         },
         { salt: Fr.ZERO, publicKeys, universalDeploy: true },
       )
-      await deploy.send({ from: env.from })
+      // The constructor and `configure` go in one transaction: the controller is the sender of both.
+      const configure = contractAt(instance.address.toString(), program).methods.configure(
+        ...configureArgs.map(abiArg),
+      )
+      await new BatchCall(env.wallet, [deploy, configure]).send({ from: env.from })
       return instance.address.toString()
     },
     isDeployed: (address) => env.isDeployed(Address.fromStringUnsafe(address)),
-    async send(address, method: VaultMethod, args, { movesTokens }) {
+    async send(address, program, method: VaultMethod, args, { movesTokens }) {
       const vault = Address.fromStringUnsafe(address)
-      const interaction = contractAt(address).methods[method](...args.map(abiArg))
+      const interaction = contractAt(address, program).methods[method](...args.map(abiArg))
       if (movesTokens) await env.sendTokenMoving(interaction, vault)
       else await interaction.send({ from: env.from, additionalScopes: [vault] })
     },
-    async view(address, _keys, method: VaultViewMethod, args) {
-      const { result } = await contractAt(address)
+    async view(address, program, _keys, method: VaultViewMethod, args) {
+      const { result } = await contractAt(address, program)
         .methods[method](...args.map(abiArg))
         .simulate({
           from: env.from,
@@ -98,7 +105,7 @@ export function aztecVaultContracts(env: AztecVaultEnv): VaultContracts {
       return result
     },
     tokenBalance: (address) => env.balanceOf(Address.fromStringUnsafe(address)),
-    transferToVault: (address, baseUnits) =>
+    transferToVault: (address, _program, baseUnits) =>
       env.transfer(Address.fromStringUnsafe(address), baseUnits),
   }
 }

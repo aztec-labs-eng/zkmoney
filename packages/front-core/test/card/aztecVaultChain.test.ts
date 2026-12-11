@@ -3,39 +3,51 @@ import { describe, expect, it } from "vitest"
 import { AztecVaultChain, UNITS_PER_CENT, type VaultContracts, type VaultMethod } from "../../src/card/aztecVaultChain"
 
 const keys = { secret: "0x01", recoveryKey: { x: 7n, y: 8n } }
-const config = {
-  cosigner: { x: 1n, y: 2n },
-  locker: { x: 3n, y: 4n },
-  token: "0xtoken",
-  batcher: "0xbatcher",
-  signerRegistry: "0xregistry",
-}
+const current = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xregistry", artifactId: "v2" }
+const older = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xold", artifactId: "v1" }
+const config = { cosigner: { x: 1n, y: 2n }, locker: { x: 3n, y: 4n }, programs: [current, older] }
 
 function setup(views: Record<string, unknown> = {}) {
   const sent: { method: VaultMethod; args: unknown[]; movesTokens: boolean }[] = []
-  const deployed: unknown[][] = []
+  const deployed: unknown[][][] = []
+  const where = { deployedOn: "" }
   const transfers: bigint[] = []
   const contracts: VaultContracts = {
-    addressOf: async () => "0xvault",
-    deploy: async (_k, args) => (deployed.push(args), "0xvault"),
-    isDeployed: async () => true,
-    send: async (_a, method, args, o) => void sent.push({ method, args, movesTokens: o.movesTokens }),
-    view: async (_a, _k, m, args) => {
+    addressOf: async (_k, p) => `0x${p.artifactId}`,
+    deploy: async (_k, _p, args, conf) => (deployed.push([args, conf]), "0xvault"),
+    isDeployed: async (a) => a === `0x${where.deployedOn}`,
+    send: async (_a, _p, method, args, o) => void sent.push({ method, args, movesTokens: o.movesTokens }),
+    view: async (_a, _p, _k, m, args) => {
       const v = views[m]
       return typeof v === "function" ? v(...args) : v
     },
     tokenBalance: async () => 5n * UNITS_PER_CENT + 3n,
-    transferToVault: async (_a, n) => void transfers.push(n),
+    transferToVault: async (_a, _p, n) => void transfers.push(n),
   }
-  const chain = new AztecVaultChain(contracts, config, () => "0xctl", { perTxnCap: 10n, perDayCap: 20n })
-  return { chain, sent, deployed, transfers }
+  const chain = new AztecVaultChain(contracts, config)
+  where.deployedOn = "v2"
+  return { chain, sent, deployed, transfers, where }
 }
 
 describe("AztecVaultChain argument mapping", () => {
-  it("deploys with the constructor arguments in ABI order", async () => {
+  it("deploys with the initializer arguments, and configure in the same batch", async () => {
     const { chain, deployed } = setup()
     await chain.deploy({ ...keys, controller: "0xctl", policy: { perTxnCap: 10n, perDayCap: 20n } })
-    expect(deployed[0]).toEqual(["0xctl", 1n, 2n, 3n, 4n, 7n, 8n, "0xtoken", "0xbatcher", 10n, 20n, "0xregistry"])
+    expect(deployed[0]).toEqual([
+      ["0xtoken", "0xbatcher", "0xregistry", 7n, 8n],
+      [10n, 20n, 1n, 2n, 3n, 4n],
+    ])
+  })
+
+  it("finds a Vault of an older program, and then uses that program's registry", async () => {
+    const { chain, sent, where } = setup({ get_policy_count: 1, get_policy: { effective_from: 0n, per_txn_cap: 1n, per_day_cap: 1n, locked: false }, get_control: { controller: 1n }, get_credit: 0n, get_shortfall: 0n, get_withdrawal_count: 0 })
+    where.deployedOn = "v1"
+    const v = await chain.read(keys)
+    expect(v?.address).toBe("0xv1")
+    await chain.setPolicy("0xv1", { perTxnCap: 1n, perDayCap: 1n, locked: true })
+    expect(sent[0].args[3]).toBe("0xold")
+    where.deployedOn = "none"
+    expect(await chain.read(keys)).toBeUndefined()
   })
 
   it("sends cents for a policy and base units for a deposit", async () => {

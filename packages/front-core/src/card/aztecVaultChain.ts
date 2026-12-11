@@ -18,6 +18,7 @@ import type {
 export const UNITS_PER_CENT = 10n ** 16n
 
 export type VaultMethod =
+  | "configure"
   | "set_policy"
   | "add_card"
   | "withdraw_fast"
@@ -41,12 +42,32 @@ export type VaultViewMethod =
   | "get_withdrawal_count"
   | "get_withdrawal"
 
+/**
+ * One Vault program: the values a Vault is initialized with, and the compiled contract class. A Vault's address
+ * depends on them, so a scan for Vaults tries each program. The current one comes from `GET /config`.
+ */
+export interface VaultProgram {
+  token: string
+  batcher: string
+  signerRegistry: string
+  /** Names the compiled Vault artifact of this program. */
+  artifactId: string
+}
+
 /** Runs Vault calls. `args` are in ABI order; an address is a hex string and a `[u8;32]` is 32 numbers. */
 export interface VaultContracts {
-  /** The address of the Vault that `deploy` makes from the same arguments. */
-  addressOf(keys: VaultKeys, constructorArgs: unknown[]): Promise<string>
-  /** Registers the Vault's keys from its secret, then deploys it with `universalDeploy`. */
-  deploy(keys: VaultKeys, constructorArgs: unknown[]): Promise<string>
+  /** The address that `deploy` gives: from the class, the salt, the keys of the secret and the initializer hash. */
+  addressOf(keys: VaultKeys, program: VaultProgram, constructorArgs: unknown[]): Promise<string>
+  /**
+   * Registers the Vault's keys from its secret, then deploys it with `universalDeploy`. One batch transaction
+   * holds the constructor and `configure(configureArgs)`.
+   */
+  deploy(
+    keys: VaultKeys,
+    program: VaultProgram,
+    constructorArgs: unknown[],
+    configureArgs: unknown[],
+  ): Promise<string>
   /** Whether the Vault contract exists on chain. */
   isDeployed(address: string): Promise<boolean>
   /**
@@ -56,26 +77,32 @@ export interface VaultContracts {
    */
   send(
     address: string,
+    program: VaultProgram,
     method: VaultMethod,
     args: unknown[],
     opts: { movesTokens: boolean },
   ): Promise<void>
   /** Runs a utility function with the Vault in scope. */
-  view(address: string, keys: VaultKeys, method: VaultViewMethod, args: unknown[]): Promise<unknown>
+  view(
+    address: string,
+    program: VaultProgram,
+    keys: VaultKeys,
+    method: VaultViewMethod,
+    args: unknown[],
+  ): Promise<unknown>
   /** The Vault's token balance in base units, from the account's notes in the Vault's scope. */
-  tokenBalance(address: string, keys: VaultKeys): Promise<bigint>
+  tokenBalance(address: string, program: VaultProgram, keys: VaultKeys): Promise<bigint>
   /** A plain private token transfer from the cardholder's account to the Vault, in base units. */
-  transferToVault(address: string, baseUnits: bigint): Promise<void>
+  transferToVault(address: string, program: VaultProgram, baseUnits: bigint): Promise<void>
 }
 
-/** The chain-wide values every Vault is deployed with. */
+/** The values the cardholder chooses for every Vault, and the programs. */
 export interface AztecVaultConfig {
   cosigner: { x: bigint; y: bigint }
   /** The key that may lock the Vault when the Card System asks. */
   locker: { x: bigint; y: bigint }
-  token: string
-  batcher: string
-  signerRegistry: string
+  /** The current program first, then older ones. */
+  programs: VaultProgram[]
 }
 
 const bytes32 = (hex: string): number[] => {
@@ -85,56 +112,73 @@ const bytes32 = (hex: string): number[] => {
 }
 
 export class AztecVaultChain implements VaultChain {
+  /** The program of each Vault found or deployed, by address. */
+  private readonly programOf = new Map<string, VaultProgram>()
+
   constructor(
     private readonly contracts: VaultContracts,
     private readonly config: AztecVaultConfig,
-    /** The cardholder's controller address at deploy: the Vault's address depends on it. */
-    private readonly controller: () => string,
-    /** The caps a Vault is deployed with: its address depends on them. */
-    private readonly caps: { perTxnCap: bigint; perDayCap: bigint },
   ) {}
 
-  /** `constructor(controller, cosigner_x, cosigner_y, locker_x, locker_y, recovery_x, recovery_y, token, batcher, per_txn_cap, per_day_cap, signer_registry)` */
-  private constructorArgs(
-    keys: VaultKeys,
-    controller: string,
-    caps: { perTxnCap: bigint; perDayCap: bigint },
-  ) {
+  private get current(): VaultProgram {
+    return this.config.programs[0]
+  }
+
+  private program(address: string): VaultProgram {
+    return this.programOf.get(address) ?? this.current
+  }
+
+  /** `constructor(token, batcher, signer_registry, recovery_x, recovery_y)`: the controller is the sender. */
+  private constructorArgs(keys: VaultKeys, p: VaultProgram) {
+    return [p.token, p.batcher, p.signerRegistry, keys.recoveryKey.x, keys.recoveryKey.y]
+  }
+
+  /** `configure(per_txn_cap, per_day_cap, cosigner_x, cosigner_y, locker_x, locker_y)`: controller only, once. */
+  private configureArgs(caps: { perTxnCap: bigint; perDayCap: bigint }) {
     const c = this.config
-    return [
-      controller,
-      c.cosigner.x,
-      c.cosigner.y,
-      c.locker.x,
-      c.locker.y,
-      keys.recoveryKey.x,
-      keys.recoveryKey.y,
-      c.token,
-      c.batcher,
-      caps.perTxnCap,
-      caps.perDayCap,
-      c.signerRegistry,
-    ]
+    return [caps.perTxnCap, caps.perDayCap, c.cosigner.x, c.cosigner.y, c.locker.x, c.locker.y]
   }
 
   addressOf(keys: VaultKeys) {
-    return this.contracts.addressOf(keys, this.constructorArgs(keys, this.controller(), this.caps))
+    return this.contracts.addressOf(keys, this.current, this.constructorArgs(keys, this.current))
   }
 
   async deploy(v: DeployVault) {
     const keys = { secret: v.secret, recoveryKey: v.recoveryKey }
     const address = await this.contracts.deploy(
       keys,
-      this.constructorArgs(keys, v.controller, v.policy),
+      this.current,
+      this.constructorArgs(keys, this.current),
+      this.configureArgs(v.policy),
     )
+    this.programOf.set(address, this.current)
     return { address }
   }
 
+  /** Tries each program, the current one first. */
+  private async find(
+    keys: VaultKeys,
+  ): Promise<{ address: string; program: VaultProgram } | undefined> {
+    for (const program of this.config.programs) {
+      const address = await this.contracts.addressOf(
+        keys,
+        program,
+        this.constructorArgs(keys, program),
+      )
+      if (await this.contracts.isDeployed(address)) {
+        this.programOf.set(address, program)
+        return { address, program }
+      }
+    }
+    return undefined
+  }
+
   async read(keys: VaultKeys, probeCards: bigint[] = []): Promise<VaultView | undefined> {
-    const address = await this.addressOf(keys)
-    if (!(await this.contracts.isDeployed(address))) return undefined
+    const found = await this.find(keys)
+    if (found === undefined) return undefined
+    const { address, program } = found
     const view = <T>(m: VaultViewMethod, ...args: unknown[]) =>
-      this.contracts.view(address, keys, m, args) as Promise<T>
+      this.contracts.view(address, program, keys, m, args) as Promise<T>
     type Policy = {
       effective_from: bigint
       per_txn_cap: bigint
@@ -147,7 +191,7 @@ export class AztecVaultChain implements VaultChain {
       view<bigint>("get_credit"),
       view<bigint>("get_shortfall"),
       view<bigint | number>("get_withdrawal_count"),
-      this.contracts.tokenBalance(address, keys),
+      this.contracts.tokenBalance(address, program, keys),
     ])
     const policy = await view<Policy>("get_policy", Number(count) - 1)
     const cards: bigint[] = []
@@ -190,15 +234,16 @@ export class AztecVaultChain implements VaultChain {
 
   /** A plain private transfer to the Vault address. */
   deposit(address: string, amount: bigint) {
-    return this.contracts.transferToVault(address, amount * UNITS_PER_CENT)
+    return this.contracts.transferToVault(address, this.program(address), amount * UNITS_PER_CENT)
   }
 
   /** `set_policy(per_txn_cap, per_day_cap, locked, signer_registry)`. The registry stays the one in force. */
   setPolicy(address: string, p: VaultPolicy) {
     return this.contracts.send(
       address,
+      this.program(address),
       "set_policy",
-      [p.perTxnCap, p.perDayCap, p.locked, this.config.signerRegistry],
+      [p.perTxnCap, p.perDayCap, p.locked, this.program(address).signerRegistry],
       {
         movesTokens: false,
       },
@@ -207,7 +252,9 @@ export class AztecVaultChain implements VaultChain {
 
   /** `add_card(card_hash, retire_hash)`: 0 retires nothing. */
   addCard(address: string, cardHash: bigint, retireHash: bigint) {
-    return this.contracts.send(address, "add_card", [cardHash, retireHash], { movesTokens: false })
+    return this.contracts.send(address, this.program(address), "add_card", [cardHash, retireHash], {
+      movesTokens: false,
+    })
   }
 
   /** `withdraw_fast(amount_cents, recipient, nonce, expires_at, sig_s, sig_e)` */
@@ -218,6 +265,7 @@ export class AztecVaultChain implements VaultChain {
     const { nonce, expiresAt, signature } = w.cosignature
     return this.contracts.send(
       address,
+      this.program(address),
       "withdraw_fast",
       [w.amount, w.recipient, nonce, expiresAt, bytes32(signature.s), bytes32(signature.e)],
       { movesTokens: true },
@@ -226,7 +274,9 @@ export class AztecVaultChain implements VaultChain {
 
   /** `request_withdrawal(amount_cents)` */
   requestWithdrawal(address: string, amount: bigint) {
-    return this.contracts.send(address, "request_withdrawal", [amount], { movesTokens: false })
+    return this.contracts.send(address, this.program(address), "request_withdrawal", [amount], {
+      movesTokens: false,
+    })
   }
 
   /**
@@ -234,30 +284,44 @@ export class AztecVaultChain implements VaultChain {
    * Vault's token balance in base units.
    */
   async completeWithdrawal(address: string, keys: VaultKeys, n: number, recipient: string) {
-    const hint = await this.contracts.tokenBalance(address, keys)
-    await this.contracts.send(address, "complete_withdrawal", [n, recipient, hint], {
-      movesTokens: true,
-    })
+    const hint = await this.contracts.tokenBalance(address, this.program(address), keys)
+    await this.contracts.send(
+      address,
+      this.program(address),
+      "complete_withdrawal",
+      [n, recipient, hint],
+      {
+        movesTokens: true,
+      },
+    )
   }
 
   /** `repay_shortfall(amount_cents)` */
   repayShortfall(address: string, amount: bigint) {
-    return this.contracts.send(address, "repay_shortfall", [amount], { movesTokens: true })
+    return this.contracts.send(address, this.program(address), "repay_shortfall", [amount], {
+      movesTokens: true,
+    })
   }
 
   /** `set_controller(new_controller)` */
   setController(address: string, newController: string) {
-    return this.contracts.send(address, "set_controller", [newController], { movesTokens: false })
+    return this.contracts.send(address, this.program(address), "set_controller", [newController], {
+      movesTokens: false,
+    })
   }
 
   /** `set_cosigner(x, y)` */
   setCosigner(address: string, key: { x: bigint; y: bigint }) {
-    return this.contracts.send(address, "set_cosigner", [key.x, key.y], { movesTokens: false })
+    return this.contracts.send(address, this.program(address), "set_cosigner", [key.x, key.y], {
+      movesTokens: false,
+    })
   }
 
   /** `set_locker(x, y)` */
   setLocker(address: string, key: { x: bigint; y: bigint }) {
-    return this.contracts.send(address, "set_locker", [key.x, key.y], { movesTokens: false })
+    return this.contracts.send(address, this.program(address), "set_locker", [key.x, key.y], {
+      movesTokens: false,
+    })
   }
 
   /** `recover_control(new_controller, nonce, sig_s, sig_e)`: anyone may send it. */
@@ -267,6 +331,7 @@ export class AztecVaultChain implements VaultChain {
   ) {
     return this.contracts.send(
       address,
+      this.program(address),
       "recover_control",
       [r.newController, r.nonce, [...r.signature.s], [...r.signature.e]],
       { movesTokens: false },

@@ -152,6 +152,10 @@ export class CardApi {
     return this.call("GET", "/config", undefined, false) as Promise<{
       provider: string
       cosigner?: { x: string; y: string }
+      /** The Vault program on Aztec: absent on the fake L2. */
+      token?: string
+      batcher?: string
+      signerRegistry?: string
     }>
   }
 
