@@ -63,9 +63,9 @@ internal fun appAway() = !ProcessLifecycleOwner.get().lifecycle.currentState.isA
 internal class EngineHost(activity: Activity) {
   companion object {
     /** The page's name for this handler, and for its own entry on `window`. */
-    private const val BRIDGE = "zkmEngine"
+    internal const val BRIDGE = "zkmEngine"
     /** The object the web view puts on the page's `window`, under which the page's handlers post. */
-    private const val CHANNEL = "zkmEngineAndroid"
+    internal const val CHANNEL = "zkmEngineAndroid"
     /** How long a sign-in's answer waits for the page to load. */
     private const val LOAD_LIMIT_MS = 120_000L
 
@@ -78,7 +78,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private fun handlers(prover: Boolean, streams: Boolean) = """
+    internal fun handlers(prover: Boolean, streams: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -108,7 +108,7 @@ internal class EngineHost(activity: Activity) {
     """.trimIndent()
 
     /** Calls the page's `request`, whose reply comes back on the channel under `id`. */
-    private fun call(id: String, method: String, params: String) = """
+    internal fun call(id: String, method: String, params: String) = """
       (() => {
         if (typeof $CHANNEL === "undefined") return false
         const answer = (reply) => $CHANNEL.postMessage(JSON.stringify({ reply: ${JSONObject.quote(id)}, ...reply }))
@@ -156,6 +156,8 @@ internal class EngineHost(activity: Activity) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
   private val replies = mutableMapOf<String, Pending>()
+  /** TEST ONLY: the same steps the background job logs (BackgroundSync.kt). */
+  private var timer = SyncTimer("foreground")
   private var web: WebView
 
   init {
@@ -176,7 +178,10 @@ internal class EngineHost(activity: Activity) {
     process.addObserver(LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> lifecycle.returned()
-        Lifecycle.Event.ON_STOP -> lifecycle.left()
+        Lifecycle.Event.ON_STOP -> {
+          lifecycle.left()
+          BackgroundSync.schedule(app)
+        }
         else -> {}
       }
     })
@@ -206,6 +211,8 @@ internal class EngineHost(activity: Activity) {
     val id = UUID.randomUUID().toString()
     val reply = CompletableDeferred<String>()
     replies[id] = Pending(reply, taken = entered)
+    if (method == "reopen" || method == "signIn") timer.opening()
+    if (method == "reopen") BackgroundRecord.save(activity.applicationContext, params)
     try {
       web.evaluateJavascript(call(id, method, params)) { sent ->
         if (sent != "true") reply.completeExceptionally(notLoaded())
@@ -217,6 +224,7 @@ internal class EngineHost(activity: Activity) {
   }
 
   private fun makeWebView(): WebView = WebView(context).apply {
+    timer = SyncTimer("foreground")
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.allowFileAccess = false
@@ -272,6 +280,7 @@ internal class EngineHost(activity: Activity) {
       kind == "state" && text != null -> {
         entered = true
         state = text
+        timer.state(text)
         onState(text)
         lifecycle.pagePosted()
         answer(null, null)
@@ -312,12 +321,18 @@ internal class EngineHost(activity: Activity) {
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
       kind == "keepAccount" && text != null -> scope.launch {
         runCatching { withContext(Dispatchers.IO) { kept.keep(text) } }
-          .onSuccess { answer(null, null) }
+          .onSuccess {
+            BackgroundRecord.save(activity.applicationContext, text)
+            answer(null, null)
+          }
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
       kind == "forgetAccount" -> scope.launch {
         runCatching { withContext(Dispatchers.IO) { kept.forget() } }
-          .onSuccess { answer(null, null) }
+          .onSuccess {
+            BackgroundRecord.delete(activity.applicationContext)
+            answer(null, null)
+          }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
       }
       else -> answer(null, "unknown message")
