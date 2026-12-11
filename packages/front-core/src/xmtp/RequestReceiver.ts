@@ -6,6 +6,7 @@
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
+import { formatUnits } from "viem"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
@@ -28,7 +29,7 @@ const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
 /** Verified receive satisfies a request: matching token (when both set) and sufficient amount. Requested `0`/unset = any amount. */
 export function fulfillmentSatisfiesRequest(
-  request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenDecimals" | "tokenAddress">,
+  request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenAddress">,
   tx: TokenTransaction,
 ): boolean {
   if (
@@ -38,20 +39,14 @@ export function fulfillmentSatisfiesRequest(
   ) {
     return false
   }
-  // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
-  // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
-  // a payer asserting decimals:0 would let dust satisfy the request. An amount that doesn't parse
-  // satisfies nothing.
+  // Base-unit compare when the request carries its raw amount. A request with only a display
+  // amount meets the payment scaled by the sender's wire-asserted decimals. An amount that doesn't
+  // parse satisfies nothing.
   const owed = request.amountAtomic
-  const paid = tx.amountAtomic
-  if (owed != null && paid != null)
-    return bestEffortSync("unknown", () => BigInt(paid) >= BigInt(owed), false)
-  const requested =
-    request.amountAtomic != null && request.tokenDecimals != null
-      ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
-      : request.amount ?? 0
+  if (owed != null) return bestEffortSync("unknown", () => tx.amountAtomic >= BigInt(owed), false)
+  const requested = request.amount ?? 0
   if (!(requested > 0)) return true
-  return tx.token.amount >= requested - requested * 1e-9
+  return Number(formatUnits(tx.amountAtomic, tx.token.decimals)) >= requested - requested * 1e-9
 }
 
 export class RequestReceiver {

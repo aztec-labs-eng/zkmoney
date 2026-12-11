@@ -42,7 +42,7 @@ export interface SharePayDeps {
     args: Extract<ContactPayArgs, { mode: "send" }>,
     onStage: (stage: PayStage) => void,
   ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
-  /** The wallet token's logo and price, which a send's row keeps. */
+  /** The wallet token's logo, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and errors go, and how it tells a closed passkey prompt. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">

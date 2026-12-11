@@ -164,7 +164,7 @@ describe("rebuildPaylinks", () => {
       refundableUntil: 200,
       memo: "lunch",
       networkId: "network-a",
-      token: { symbol: "DAI", amount: 2.5, price: 1 },
+      token: { symbol: "DAI" },
     })
     expect((await filed(store))[1]).toMatchObject({
       txHash: "0x2",

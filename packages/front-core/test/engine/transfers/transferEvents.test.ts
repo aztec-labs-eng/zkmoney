@@ -118,7 +118,7 @@ describe("transferEvents", () => {
       blockNumber: 10,
       timestamp: 10_000,
     })
-    expect(h.adds[0]!.token).toMatchObject({ address: TOKEN.address, symbol: "DAI", amount: 5 })
+    expect(h.adds[0]!.token).toMatchObject({ address: TOKEN.address, symbol: "DAI" })
     expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
   })
 

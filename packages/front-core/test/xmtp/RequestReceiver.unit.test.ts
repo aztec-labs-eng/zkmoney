@@ -71,10 +71,9 @@ function receiveTx(overrides: Partial<TokenTransaction["token"]> = {}): TokenTra
       symbol: "DAI",
       decimals: 6,
       logo: "",
-      amount: 1,
-      price: 1,
       ...overrides,
     },
+    amountAtomic: 1_000_000n,
   }
 }
 
@@ -359,22 +358,19 @@ describe("RequestReceiver", () => {
       expect(fulfillmentSatisfiesRequest({ amount: 1 }, tx)).toBe(true)
     })
 
-    it("tolerates float drift just below the exact-amount boundary", () => {
-      expect(
-        fulfillmentSatisfiesRequest(
-          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: TOKEN },
-          receiveTx({ amount: 0.9999999999999999 }),
-        ),
-      ).toBe(true)
+    it("tolerates float drift in a display amount, but not a short payment", () => {
+      expect(fulfillmentSatisfiesRequest({ amount: 1.0000000001 }, receiveTx())).toBe(true)
+      const short: TokenTransaction = { ...receiveTx(), amountAtomic: 999_999n }
+      expect(fulfillmentSatisfiesRequest({ amount: 1 }, short)).toBe(false)
     })
 
-    it("compares raw base units when both sides carry them — an inflated display cannot mask dust", () => {
-      // A payer asserting decimals:0 makes 1 base unit display as 1.0 whole token.
-      const dust: TokenTransaction = { ...receiveTx({ amount: 1, decimals: 0 }), amountAtomic: "1" }
+    it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {
+      // A payer asserting decimals:0 makes 1 base unit read as 1 whole token.
+      const dust: TokenTransaction = { ...receiveTx({ decimals: 0 }), amountAtomic: 1n }
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, dust)).toBe(
         false,
       )
-      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: "1000000" }
+      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }
       expect(
         fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
       ).toBe(true)
