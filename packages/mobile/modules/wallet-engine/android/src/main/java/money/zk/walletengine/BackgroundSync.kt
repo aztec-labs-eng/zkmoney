@@ -64,6 +64,8 @@ import org.json.JSONObject
  *
  * The account opens from a copy of the kept record that needs no fingerprint (`BackgroundRecord`),
  * which stands in for keys readable after the first unlock. Never ship it.
+ *
+ * The job has a second mode, with no page: TransferCheck.kt.
  */
 
 internal const val SYNC_TAG = "WalletEngineSync"
@@ -139,6 +141,12 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
       Log.i(SYNC_TAG, "[background] skipped: the app's page is still open (process up ${processAge} ms)")
       return@withContext Result.success()
     }
+    if (TransferCheck.selected()) {
+      val started = SystemClock.elapsedRealtime()
+      TransferCheck.run(app, processAge)
+      if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started)
+      return@withContext Result.success()
+    }
     val record = BackgroundRecord.read(app) ?: run {
       Log.i(SYNC_TAG, "[background] skipped: no record; open the account with a fingerprint first")
       return@withContext Result.success()
@@ -204,7 +212,7 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
 }
 
 /** Logs when a page reaches each step of opening and syncing, in ms since it started loading. */
-internal class SyncTimer(private val run: String) {
+internal class SyncTimer(private val run: String, private val tag: String = SYNC_TAG) {
   private val start = SystemClock.elapsedRealtime()
   private var opened = 0L
   private val seen = mutableSetOf<String>()
@@ -239,7 +247,7 @@ internal class SyncTimer(private val run: String) {
   fun log(step: String) {
     val now = SystemClock.elapsedRealtime()
     val since = if (opened > 0) " (+${now - opened} ms after account asked)" else ""
-    Log.i(SYNC_TAG, "[$run] $step at ${now - start} ms$since")
+    Log.i(tag, "[$run] $step at ${now - start} ms$since")
   }
 
   private fun once(step: String) {
@@ -355,8 +363,8 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
           if (items != null) onNotifications(items)
           Result.success(null)
         }
-        // Held work and the kept record are the foreground's; a sync needs neither.
-        "work", "keepAccount" -> Result.success(null)
+        // Held work, the kept record and the transfer-check bundle are the foreground's.
+        "work", "keepAccount", "transferCheckBundle" -> Result.success(null)
         else -> Result.failure(Exception("not in a background sync"))
       }
     }

@@ -63,6 +63,7 @@ import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
+import { exportTransferChecks } from "./transferCheck"
 import {
   arrivalCommit,
   quoteWithdrawal,
@@ -247,6 +248,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
+    })
+    // TEST ONLY: the background job's transfer-check bundle (transferCheck.ts).
+    exportTransferChecks({
+      account,
+      token: AztecAddress.fromStringUnsafe(mainToken),
+      node: wallet.node,
+      nodeUrl: ctx.nodeUrl,
+      ...(ctx.page.config.nodeApiKey && { nodeApiKey: ctx.page.config.nodeApiKey }),
+      symbol,
+      decimals,
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the

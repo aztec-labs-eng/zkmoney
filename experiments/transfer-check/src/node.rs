@@ -9,6 +9,8 @@ const MAX_TAGS_PER_CALL: usize = 100;
 
 pub struct Node<'a> {
     pub url: &'a str,
+    /// Sent as `x-api-key` (`AZTEC_API_KEY_HEADER`) when the node needs one.
+    pub api_key: Option<&'a str>,
 }
 
 /// A private log: its tx, block and fields, the first of which is its siloed tag.
@@ -63,15 +65,22 @@ impl Node<'_> {
     }
 
     fn rpc(&self, method: &str, params: Value) -> Value {
-        rpc(self.url, method, params)
+        send(self.url, self.api_key, method, params)
     }
 }
 
 /// One JSON-RPC call. Panics on a transport error or an error reply: the check is all or nothing.
 pub fn rpc(url: &str, method: &str, params: Value) -> Value {
+    send(url, None, method, params)
+}
+
+fn send(url: &str, api_key: Option<&str>, method: &str, params: Value) -> Value {
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-    let resp = ureq::post(url)
-        .set("content-type", "application/json")
+    let mut req = ureq::post(url).set("content-type", "application/json");
+    if let Some(key) = api_key {
+        req = req.set("x-api-key", key);
+    }
+    let resp = req
         .send_string(&body.to_string())
         .expect("rpc");
     let resp: Value = serde_json::from_str(&resp.into_string().unwrap()).expect("json");

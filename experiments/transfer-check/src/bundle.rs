@@ -10,6 +10,7 @@ const DEFAULT_WINDOW: u64 = 20;
 
 pub struct Bundle {
     pub node_url: String,
+    pub node_api_key: Option<String>,
     pub token: Fr,
     pub transfer_selector: Fr,
     pub sipa_selector: Fr,
@@ -47,6 +48,7 @@ impl Bundle {
         };
         Self {
             node_url: str_of("nodeUrl").to_string(),
+            node_api_key: b["nodeApiKey"].as_str().map(str::to_string),
             token: fr_hex(str_of("tokenAddress")),
             transfer_selector: fr_hex(str_of("transferEventSelector")),
             sipa_selector: fr_hex(str_of("sipaEventSelector")),

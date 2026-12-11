@@ -315,6 +315,11 @@ internal class EngineHost(activity: Activity) {
       kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
+      // TEST ONLY: the bundle the background job's transfer-check mode reads (TransferCheck.kt).
+      kind == "transferCheckBundle" && text != null ->
+        runCatching { TransferCheckBundle.save(activity.applicationContext, storeKey.read(), text) }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
       kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
         .onSuccess { answer(null, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
@@ -331,6 +336,7 @@ internal class EngineHost(activity: Activity) {
         runCatching { withContext(Dispatchers.IO) { kept.forget() } }
           .onSuccess {
             BackgroundRecord.delete(activity.applicationContext)
+            TransferCheckBundle.delete(activity.applicationContext)
             answer(null, null)
           }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }

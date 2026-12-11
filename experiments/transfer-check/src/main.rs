@@ -40,6 +40,7 @@ fn main() {
     let bundle = Bundle::read(path);
     let node = Node {
         url: &bundle.node_url,
+        api_key: bundle.node_api_key.as_deref(),
     };
     let from = args
         .iter()
