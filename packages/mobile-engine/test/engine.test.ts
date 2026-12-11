@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
+import { GPM_AAGUID } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   matchWireNameHash,
@@ -13,6 +14,7 @@ import {
 import {
   bytesToHex,
   encodeUserHandle,
+  providerNameFor,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
@@ -221,6 +223,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
   created: () => Promise.resolve(found()),
+  sealPhoneKey: () => Promise.reject(new Error("no phone key")),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -237,7 +240,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 42, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 43, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -259,7 +262,7 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
-  creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
+  creator: Pick<EngineDeps, "ceremony" | "createPasskey" | "phoneKey"> = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -1378,6 +1381,218 @@ describe("engine sign-up", () => {
     expect(await page.request("signUp")).toMatchObject({
       ok: false,
       failure: { code: "invariant" },
+    })
+  })
+
+  describe("with a second key", () => {
+    const SECOND = { secondKey: true }
+    const MADE = { credentialId: "phone", pubkey: "cd".repeat(64), secret: "ef".repeat(32) }
+    const SEALED = {
+      pubkeyHex: MADE.pubkey,
+      credentialId: "0x01" as const,
+      envelope: "0x02" as const,
+    }
+    /** The app's phone key, which makes `made`'s next answer for each prompt. */
+    const phoneKey = (made: (() => Promise<typeof MADE | undefined>)[] = []) => ({
+      forget: () => Promise.resolve(),
+      state: () => Promise.resolve({ state: "none" as const }),
+      make: () => made.shift()?.() ?? Promise.resolve(MADE),
+    })
+    /** A sign-up whose wallet opens each second key it is given, and seals each phone key. */
+    const signingUp = (made?: Parameters<typeof phoneKey>[0], sealed: unknown[] = []) => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+        sealPhoneKey: (_creation, key) => (sealed.push(key), Promise.resolve(SEALED)),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey(made) },
+      ))
+      return { page, seconds, sealed }
+    }
+    const atChoosing = (page: ReturnType<typeof running>) =>
+      vi.waitFor(() => expect(page.states.at(-1)?.signUp?.step).toBe("choosing"))
+
+    it("waits at choosing, then opens the account with the phone key it sealed", async () => {
+      const { page, seconds, sealed } = signingUp()
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true, value: { address: ADDRESS } })
+      expect(sealed).toEqual([MADE])
+      expect(seconds).toEqual([SEALED])
+      expect(stepsOf(page.states)).toEqual([
+        "drawing",
+        "creating",
+        "choosing",
+        "adding",
+        "opening",
+        "claiming",
+      ])
+    })
+
+    it("names the passkey's manager while it offers a second key", async () => {
+      const synced = {
+        created: { credentialId: "new", aaguid: GPM_AAGUID },
+        securityKey: false,
+        backupEligible: true,
+      } as PasskeyCreation
+      const wallet = booted({ created: () => Promise.resolve(found(account())) })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([], [() => Promise.resolve(synced)]), phoneKey: phoneKey() },
+      ))
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(page.states.at(-1)?.signUp?.passkey).toEqual({
+        manager: providerNameFor(GPM_AAGUID),
+        securityKey: false,
+        deviceBound: false,
+      })
+      await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+      expect(await signedUp).toMatchObject({ ok: true })
+    })
+
+    it("opens the account with its passkey alone when the person goes on without a second key", async () => {
+      const { page, seconds, sealed } = signingUp()
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(await page.request("signUpAction", JSON.stringify({ action: "skip" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect({ seconds, sealed }).toEqual({ seconds: [undefined], sealed: [] })
+    })
+
+    it("waits at choosing again after the person closed the prompt, and takes another answer", async () => {
+      const { page, seconds } = signingUp([() => Promise.resolve(undefined)])
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(
+        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
+      ).toMatchObject({ ok: false, failure: { code: "aborted" } })
+      expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+      expect(await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect(seconds).toEqual([SEALED])
+    })
+
+    it("keeps the second key when the claim failed, and asks for none on the next try", async () => {
+      const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+      const seconds: unknown[] = []
+      const held = account({ claimTag: () => claims.shift()?.() ?? Promise.resolve() })
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(held))),
+        sealPhoneKey: () => Promise.resolve(SEALED),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey() },
+      ))
+      await page.settled()
+      const failed = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+      expect(await failed).toMatchObject({
+        ok: false,
+        failure: { code: "registration.claimConflict" },
+      })
+      expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
+      expect(seconds).toEqual([SEALED])
+    })
+
+    it("deletes the phone key whose seal failed, and makes another on the next pick", async () => {
+      const seals = [() => Promise.reject(new Error("no network"))]
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+        sealPhoneKey: () => seals.shift()?.() ?? Promise.resolve(SEALED),
+      })
+      const key = { ...phoneKey(), make: vi.fn(() => Promise.resolve(MADE)), forget: vi.fn() }
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: key },
+      ))
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      const add = () => page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+      expect(await add()).toMatchObject({ ok: false })
+      expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+      expect(await add()).toEqual({ ok: true, value: null })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect(key.make).toHaveBeenCalledTimes(2)
+      expect(key.forget).toHaveBeenCalledOnce()
+      expect(seconds).toEqual([SEALED])
+    })
+
+    // Another account may list it.
+    it.each(["ready", "unavailable"] as const)(
+      "offers no second key while the phone holds a %s phone key",
+      async (state) => {
+        const seconds: unknown[] = []
+        const wallet = booted({
+          created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+        })
+        const held = { ...phoneKey(), state: () => Promise.resolve({ state, pubkey: MADE.pubkey }) }
+        const page = (open = running(
+          () => Promise.resolve(wallet),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { ...sheet([]), phoneKey: held },
+        ))
+        await page.settled()
+        expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
+        expect(seconds).toEqual([undefined])
+        expect(stepsOf(page.states)).not.toContain("choosing")
+      },
+    )
+
+    it("refuses an answer when no sign-up waits for a second key", async () => {
+      const { page } = signingUp()
+      await page.settled()
+      expect(await page.request("signUpAction", JSON.stringify({ action: "skip" }))).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+    })
+
+    it("asks for no second key when the app offers none", async () => {
+      const { page, seconds } = signingUp()
+      await page.settled()
+      expect(await page.request("signUp")).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
     })
   })
 

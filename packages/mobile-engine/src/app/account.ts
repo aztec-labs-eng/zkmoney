@@ -35,8 +35,9 @@ import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/regis
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
-import type { NativeSign } from "../platform/host"
-import type { KeptAccount, PasskeyAssertion } from "../protocol"
+import type { NativeSign, PhoneKeyHost } from "../platform/host"
+import type { SecondKey } from "../platform/secondKey"
+import type { KeptAccount, MadePhoneKey, PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -61,6 +62,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { phoneKeyOf, sealPhoneKey } from "./phoneKey"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
 import {
@@ -102,6 +104,8 @@ export interface PageDeps {
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
+  /** The phone key, which a sign-up can add beside the passkey. */
+  phoneKey?: PhoneKeyHost
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear" | "holdsTasks">
   /** Where the page's events and the reports a flow sends go. */
@@ -189,13 +193,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds no token immutables, and reads a
-   * balance of zero without them. `credentialId` names the passkey that signs its payments.
+   * balance of zero without them. `credentialId` names the passkey that signs its payments. `second` is a
+   * sign-up's second key, which the registration installs.
    */
   const open = async (
     tuple: OxideEnvTuple,
     found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup">,
     tag: string,
     credentialId: string,
+    second?: SecondKey,
   ): Promise<OpenedAccount> => {
     const { backup } = found
     const key = Buffer.from(found.pubkeyHex, "hex")
@@ -247,6 +253,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
+      ...(second && { second }),
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
@@ -444,7 +451,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
-      const found = await signIn(await signInChain(tuple, held), assertion)
+      const found = await signIn(
+        { ...(await signInChain(tuple, held)), phoneKey: await phoneKeyOf(page.phoneKey) },
+        assertion,
+      )
       return {
         stale: await holdsOtherAccount(held, found, deriveAddress),
         ...(found.tag && { tag: found.tag }),
@@ -454,12 +464,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
-    /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
-    async created(creation: PasskeyCreation): Promise<FoundAccount> {
+    /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
+    sealPhoneKey: (creation: PasskeyCreation, made: MadePhoneKey, signal: AbortSignal) =>
+      sealPhoneKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), made, signal),
+    /**
+     * The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that
+     * passkey, then `second` when the sign-up added one.
+     */
+    async created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
       const msk = deriveMskFromPrfOutput(creation.prfOutput)
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
-      const passkeys = [pubkeyHex]
+      const passkeys = second ? [pubkeyHex, second.pubkeyHex] : [pubkeyHex]
       const address = await deriveAddress(msk, passkeys)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
@@ -470,7 +486,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         name: () => undefined,
         open: (tag) =>
-          open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId),
+          open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId, second),
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */

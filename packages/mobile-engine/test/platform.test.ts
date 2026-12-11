@@ -12,10 +12,12 @@ import {
   nativeHost,
   nativeKeeper,
   nativeRelease,
+  nativePhoneKey,
   nativeSign,
   nativeStoreKey,
 } from "../src/platform/host"
 import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
+import { secondKeyMap } from "../src/platform/secondKey"
 import { pageUsage } from "../src/platform/usage"
 import { markWalletOpened } from "../src/platform/walletStore"
 import type { EngineState, KeptAccount } from "../src/protocol"
@@ -33,10 +35,21 @@ describe("engine config", () => {
 })
 
 describe("the page's platform", () => {
-  it("has no backup passkey for any account, so a sign-up's registration goes on without one", () => {
+  it("gives a sign-up's registration the second key its map names, for that account alone", () => {
     const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
     const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
-    expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
+    const other = "0x1f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
+    const second = {
+      pubkeyHex: "cd".repeat(64),
+      credentialId: "0x01" as const,
+      envelope: "0x02" as const,
+      pointer: "0x03" as const,
+    }
+    const map = secondKeyMap(second, address)
+    const { accountBackupFor } = platform.identityMap
+    expect(accountBackupFor(map, "zk.money", address.toUpperCase())).toEqual(second)
+    expect(accountBackupFor(map, "zk.money", other)).toBeUndefined()
+    expect(accountBackupFor(null, "zk.money", address)).toBeUndefined()
   })
 
   it("keeps no record of the passkey, so a sign-up's recovery entries go out without its facts", () => {
@@ -80,7 +93,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 42,
+      protocol: 43,
       build: "b",
       network: "sandbox",
       wallet: "loading",
@@ -116,6 +129,47 @@ describe("native signer", () => {
     const { posted, sign } = asked(reply)
     expect(await sign(new Uint8Array([0, 255, 16]))).toEqual(answer)
     expect(posted).toEqual([{ kind: "sign", body: "00ff10" }])
+  })
+})
+
+describe("native phone key", () => {
+  const asked = (reply: string) => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
+    }
+    return { posted, phoneKey: nativePhoneKey({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativePhoneKey({})).toBeUndefined()
+  })
+
+  it("asks the app to delete the key it made", async () => {
+    const { posted, phoneKey } = asked("null")
+    await phoneKey.forget()
+    expect(posted).toEqual([{ kind: "forgetPhoneKey" }])
+  })
+
+  it("reads the key's state, and refuses a reply that holds none", async () => {
+    const ready = { state: "ready", credentialId: "id", pubkey: "cd".repeat(64) }
+    const { posted, phoneKey } = asked(JSON.stringify(ready))
+    expect(await phoneKey.state()).toEqual(ready)
+    expect(posted).toEqual([{ kind: "phoneKey" }])
+    await expect(asked("null").phoneKey.state()).rejects.toMatchObject({ code: "invariant" })
+  })
+
+  it.each([
+    {
+      name: "the made key",
+      reply: JSON.stringify({ credentialId: "id" }),
+      answer: { credentialId: "id" },
+    },
+    { name: "nothing when the prompt was closed", reply: "null", answer: undefined },
+  ])("asks the app to make a key and gives back $name", async ({ reply, answer }) => {
+    const { posted, phoneKey } = asked(reply)
+    expect(await phoneKey.make()).toEqual(answer)
+    expect(posted).toEqual([{ kind: "makePhoneKey" }])
   })
 })
 

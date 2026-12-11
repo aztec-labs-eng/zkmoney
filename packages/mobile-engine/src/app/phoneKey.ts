@@ -1,4 +1,12 @@
-import { bytesToBase64Url } from "@obsidion/passkey-web"
+import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { bestEffort } from "@obsidion/core/errors"
+import type { BackupKeyCreation } from "@obsidion/core/types"
+import { base64UrlToBytes, bytesToBase64Url, bytesToHex, hexToBytes } from "@obsidion/passkey-web"
+import { makeSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
+import type { PhoneKeyHost } from "../platform/host"
+import type { SecondKey } from "../platform/secondKey"
+import type { MadePhoneKey } from "../protocol"
+import type { MobilePage } from "./session"
 
 /** The bytes a phone key signs over, as the app builds them in place of a passkey's. */
 export interface PhoneKeyAnswer {
@@ -24,4 +32,56 @@ export async function phoneKeyAnswer(challenge: Uint8Array, rpId: string): Promi
     )}","origin":"https://${rpId}"}`,
   )
   return { authenticatorData, clientDataJSON }
+}
+
+/**
+ * A made phone key as a backup passkey's creation: its secret stands in for the PRF output, under
+ * the first slot, with an empty user handle. It is bound to this phone, so it backs up nowhere.
+ */
+export function phoneKeyCreation(made: MadePhoneKey): BackupKeyCreation {
+  return {
+    created: {
+      credentialId: made.credentialId,
+      pubkey: hexToBytes(made.pubkey),
+      transports: undefined,
+      userHandle: new Uint8Array(),
+      backupEligible: false,
+    },
+    slot: "first",
+    prfOutput: hexToBytes(made.secret),
+    securityKey: false,
+  }
+}
+
+/**
+ * Seals `secretKey` to a made phone key through the web's sign-up backup, as a backup passkey's
+ * envelope, for the account's L1 owner.
+ */
+export async function sealPhoneKey(
+  page: MobilePage,
+  secretKey: Fr,
+  made: MadePhoneKey,
+  signal: AbortSignal,
+): Promise<SecondKey> {
+  const { backup } = await makeSignupBackup({
+    session: { page },
+    secretKey,
+    signal,
+    create: (seal) => seal(phoneKeyCreation(made)),
+    credentialIdBytes: base64UrlToBytes,
+  })
+  return {
+    pubkeyHex: backup.pubkeyHex,
+    credentialId: `0x${bytesToHex(base64UrlToBytes(backup.credentialId))}`,
+    envelope: `0x${backup.envelopeHex}`,
+    ...(backup.pointer && { pointer: backup.pointer }),
+  }
+}
+
+/**
+ * The key of the phone key this phone holds, whether or not it can sign: a new account this phone
+ * made may list it beside its passkey.
+ */
+export async function phoneKeyOf(host: PhoneKeyHost | undefined): Promise<string | undefined> {
+  return host && (await bestEffort("unknown", host.state()))?.pubkey
 }
