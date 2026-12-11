@@ -21,8 +21,8 @@
   font-size: 13px;
 }
 .owed {
-  font-size: 14px;
-  color: var(--text-secondary);
+  font-size: 16px;
+  color: var(--text-primary);
 }
 .links {
   display: flex;

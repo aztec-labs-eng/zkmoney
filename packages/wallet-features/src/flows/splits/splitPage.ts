@@ -45,8 +45,8 @@ export interface SplitPageView {
    * its payer says they paid, so the requester can confirm it.
    */
   owing: readonly SplitShareRow[]
-  /** Open places nobody has paid or said they paid yet. */
-  openPlaces: number
+  /** What each open place asks that nobody has paid or said they paid yet, in the split's order. */
+  openAmounts: readonly bigint[]
   everyonePaid: boolean
 }
 
@@ -141,6 +141,7 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
   const paidRows = rows.filter(isPaid).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
   const unpaid = rows.filter((row) => !isPaid(row))
   const owing = unpaid.filter((row) => row.status === "claimed" || !("open" in row.who))
+  const open = unpaid.filter((row) => !owing.includes(row))
   const amounts = record.shares.map((s) => s.amountAtomic)
   return {
     count: rows.length,
@@ -153,7 +154,7 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
       ...owing.filter((row) => row.status === "claimed"),
       ...owing.filter((row) => row.status !== "claimed"),
     ],
-    openPlaces: unpaid.length - owing.length,
+    openAmounts: open.map((row) => row.amount),
     everyonePaid: unpaid.length === 0,
   }
 }

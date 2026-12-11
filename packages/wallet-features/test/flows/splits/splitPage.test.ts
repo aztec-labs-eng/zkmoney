@@ -66,7 +66,7 @@ it("counts the paid shares and what they add up to", () => {
     owed: 166n * USD,
     paid: 100n * USD,
     even: false,
-    openPlaces: 1,
+    openAmounts: [11n * USD],
     everyonePaid: false,
   })
 })
@@ -106,7 +106,7 @@ it("lists an open place its payer says is paid among those owing, out of the ope
     [5, "claimed", { open: true }],
     [1, "owed", { tag: "bo" }],
   ])
-  expect(view.openPlaces).toBe(0)
+  expect(view.openAmounts).toEqual([])
 })
 
 it("reads a share with no request yet as the split records it", () => {

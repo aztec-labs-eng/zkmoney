@@ -208,21 +208,31 @@ export function SplitScreen() {
               <span style={{ width: `${percent}%` }} />
             </div>
             {view.paidRows.map(paidRow)}
-            {view.paidRows.length > 0 && (view.owing.length > 0 || view.openPlaces > 0) && (
+            {view.paidRows.length > 0 && (view.owing.length > 0 || view.openAmounts.length > 0) && (
               <hr className={styles.rule} />
             )}
             {view.owing.map(owingRow)}
-            {view.openPlaces > 0 && (
-              <SettingsRow
-                icon="link"
-                label={
-                  view.openPlaces === 1
-                    ? copy.openPlace
-                    : fmt(copy.openPlaces, { count: view.openPlaces })
-                }
-                labelSize={14}
-              />
-            )}
+            {view.even
+              ? view.openAmounts.length > 0 && (
+                  <SettingsRow
+                    icon="link"
+                    label={
+                      view.openAmounts.length === 1
+                        ? copy.openPlace
+                        : fmt(copy.openPlaces, { count: view.openAmounts.length })
+                    }
+                    labelSize={14}
+                  />
+                )
+              : view.openAmounts.map((amount, i) => (
+                  <SettingsRow
+                    key={i}
+                    icon="link"
+                    label={copy.anyoneCanPay}
+                    labelSize={14}
+                    trailing={<span className={styles.owed}>{usd(amount)}</span>}
+                  />
+                ))}
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
           {record.cancelled ? (
@@ -296,7 +306,6 @@ export function SplitScreen() {
           name={named(confirming.who)}
           amount={usd(confirming.amount)}
           method={confirming.method}
-          note={record.note}
           busy={s.busy}
           failure={failedLine("confirm", copy.confirmFailed)}
           onConfirm={() => void flow.confirm()}

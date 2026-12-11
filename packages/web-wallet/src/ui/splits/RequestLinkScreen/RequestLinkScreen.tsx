@@ -268,7 +268,6 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
           name={named(row.who)}
           amount={usd(row.amount)}
           method={row.method}
-          note={request.note ?? ""}
           busy={s.busy}
           failure={failure || undefined}
           onConfirm={() => void flow.confirm()}

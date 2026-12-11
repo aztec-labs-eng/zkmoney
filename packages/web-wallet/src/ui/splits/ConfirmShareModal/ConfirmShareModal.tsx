@@ -1,12 +1,8 @@
-import {
-  ConfirmationSheetDetailRow,
-  PrimaryGradientButton,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { DetailRows, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import type { PayMethod } from "@obsidion/front-core"
 import { payWayAccount, payWayInline } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
-import { fmt, fmtNodes } from "../../../lib/fmt"
+import { fmtNodes } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import styles from "./ConfirmShareModal.module.css"
 
@@ -15,7 +11,6 @@ export function ConfirmShareModal({
   name,
   amount,
   method,
-  note,
   busy,
   failure,
   onConfirm,
@@ -25,14 +20,13 @@ export function ConfirmShareModal({
   amount: string
   /** The way the payer said they paid with, while it is still saved. */
   method?: PayMethod
-  note: string
   busy: boolean
   /** Why the last confirm failed, in words. */
   failure?: string
   onConfirm: () => void
   onClose: () => void
 }) {
-  const title = fmt(copy.confirmTitle, { name })
+  const title = copy.confirmTitle
   const sent = <b>{amount}</b>
   return (
     <Modal variant="bare" label={title} onClose={onClose}>
@@ -48,14 +42,13 @@ export function ConfirmShareModal({
             ? fmtNodes(copy.confirmBody, { name, amount: sent, method: payWayInline(method) })
             : fmtNodes(copy.confirmBodyApp, { name, amount: sent, method: payWayInline(method) })}
         </p>
-        <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label={copy.from} value={name} />
-          <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
-          {note && <ConfirmationSheetDetailRow label={copy.reference} value={note} />}
-          {method && (
-            <ConfirmationSheetDetailRow label={copy.paidInto} value={payWayAccount(method)} />
-          )}
-        </div>
+        <DetailRows
+          rows={[
+            { label: copy.from, value: name },
+            { label: copy.amount, value: amount },
+            ...(method ? [{ label: copy.paidInto, value: payWayAccount(method) }] : []),
+          ]}
+        />
         {failure && <span className="ww-receive__error">{failure}</span>}
         <div className={styles.actions}>
           <PrimaryGradientButton
