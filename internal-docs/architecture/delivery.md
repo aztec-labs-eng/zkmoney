@@ -161,12 +161,12 @@ sequenceDiagram
 
 | Label | Backend | Host |
 | --- | --- | --- |
-| `preview-wallet` | staging | `wallet-pr-<n>.staging.zk.money` |
-| `preview-full` | staging | Same as `preview-wallet` |
+| `preview-staging` | staging | `wallet-pr-<n>.staging.zk.money`, behind the staging wallet password |
+| `preview-dev` | dev | `wallet-pr-<n>.dev.zk.money`, hosted in the dev account, public |
 | `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money`, hosted in the staging account |
 | `preview-keep` | | Stops the nightly cleanup from deleting the preview |
 
-The PR's deployment is `Preview - web-wallet`, or `Preview Prod - web-wallet` for `preview-prod`, and links to the host.
+A PR carries at most one of `preview-staging`, `preview-dev` and `preview-prod`. Its deployment is `Preview - web-wallet`, `Preview Dev - web-wallet` or `Preview Prod - web-wallet`, and links to the host.
 
 `cleanup-previews.yml` runs nightly and deletes previews with no upload for three days. Buckets also expire previews after 14 days. Detail: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#pr-previews).
 
@@ -182,6 +182,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
+| `github-actions-preview-dev` | dev | Publish and clean up dev wallet previews (`previews/*`), read four wallet facts | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN_DEV` in `preview-deployments` |
 | `github-actions-static-sites-prod` | prod | Publish the apex, download and docs, and auth sites, read their facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
 | `github-actions-static-sites-staging` | staging | Publish the apex and download and docs sites, read their facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
 | `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
@@ -196,7 +197,7 @@ Rules that keep this safe:
 - The admin, plan, preview, feature-config, static-sites and maintenance roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Wallet maintenance uses `maintenance-staging` or `maintenance-production` and its environment variable `AWS_MAINTENANCE_ROLE_ARN`. The workflow requires `main` before obtaining credentials. Existing environment protections are preserved; this migration adds none. Its roles are provisioned through the [maintenance role cutover](../../iac/docs/operations.md#maintenance-role-cutover).
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
-- Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Build configuration stays in `Preview` and `preview-prod`.
+- Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Dev wallet previews use the dev preview role from the same environment. Build configuration stays in `Preview`, `preview-dev` and `preview-prod`.
 
 Preview-role provisioning and legacy-role retirement follow the [shared preview role cutover](../../iac/docs/web-wallet-hosting.md#shared-preview-role-cutover).
 
