@@ -931,7 +931,7 @@ export interface MobileAuthDeps
  * The signed-in passkey's part of a Session. Its record lists every key the account has, so
  * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
  * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
- * in signs, a backup passkey included.
+ * in signs, a backup passkey included, or the phone key the account lists in its place.
  */
 export function mobileAuth({
   database,

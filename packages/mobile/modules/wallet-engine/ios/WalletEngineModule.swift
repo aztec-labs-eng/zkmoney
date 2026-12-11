@@ -92,6 +92,26 @@ public final class WalletEngineModule: Module {
       return reply
     }
 
+    /// A choice the user has just confirmed: the page may have the phone make one phone key while
+    /// the request runs. The key's secret goes from the Keychain to the page, never to JavaScript.
+    AsyncFunction("requestPhoneKey") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.phoneKeyMaking.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) makes no phone key.")
+      }
+      return try await host.phoneKeys.approving {
+        try await host.request(method: method, params: params)
+      }
+    }
+
+    /// Whether this phone can make a phone key: it has a Secure Enclave, and Face ID or Touch ID
+    /// set up that the app may use.
+    Function("phoneKeyAvailable") { () -> Bool in
+      PhoneKey.available()
+    }
+
     /// The bundled page's passkey domain, nil when it names none.
     Function("passkeyDomain") { () -> String? in
       PasskeyRequest.bundled?.rpId
@@ -256,6 +276,8 @@ public final class WalletEngineModule: Module {
   private static let workPaceKey = "zkm.workPace.proving"
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
   private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The page's requests that make a phone key (`PhoneKeyMethod` in its protocol).
+  private static let phoneKeyMaking: Set<String> = ["signUpAction"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?
   /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a

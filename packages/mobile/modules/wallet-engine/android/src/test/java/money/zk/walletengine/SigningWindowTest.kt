@@ -37,7 +37,7 @@ class SigningWindowTest {
     }
 
     /** The page asks for the signature: the reply, or the refusal's words. */
-    fun sign(): Deferred<String> {
+    fun sign(answer: String = "signature", during: suspend () -> Unit = {}): Deferred<String> {
       val reply = test.backgroundScope.async {
         try {
           window.sign(
@@ -45,9 +45,11 @@ class SigningWindowTest {
             awaitFront = { deadline ->
               withTimeoutOrNull(deadline - test.testScheduler.currentTime) { front.first { it } } != null
             },
+            made = { it == "signature" },
           ) {
             sheets += test.testScheduler.currentTime
-            "signature"
+            during()
+            answer
           }
         } catch (e: EngineException) {
           e.message.orEmpty()
@@ -155,6 +157,36 @@ class SigningWindowTest {
     phone.comesBack()
     assertEquals(listOf(8_000L), phone.sheets)
     assertEquals("signature", first.await())
+  }
+
+  @Test
+  fun `an answer with no signature leaves the payment its one signature`() = runTest {
+    val phone = Phone(this)
+    phone.confirm()
+    phone.at(3_000)
+    assertEquals("unavailable", phone.sign("unavailable").await())
+    phone.at(4_000)
+    assertEquals("signature", phone.sign().await())
+    phone.at(5_000)
+    assertEquals(REFUSED, phone.sign().getCompleted())
+    assertEquals(listOf(3_000L, 4_000L), phone.sheets)
+  }
+
+  @Test
+  fun `an answer with no signature after its request ended gives the next payment nothing back`() = runTest {
+    val phone = Phone(this)
+    val first = phone.confirm()
+    val sheetCloses = CompletableDeferred<Unit>()
+    val unavailable = phone.sign("unavailable") { sheetCloses.await() }
+    first.complete(Unit)
+    runCurrent()
+    phone.confirm()
+    val second = phone.sign()
+    sheetCloses.complete(Unit)
+    runCurrent()
+    assertEquals("unavailable", unavailable.await())
+    assertEquals("signature", second.await())
+    assertEquals(REFUSED, phone.sign().await())
   }
 
   @Test
