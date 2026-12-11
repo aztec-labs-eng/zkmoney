@@ -81,6 +81,7 @@
     },
     "allowAccountsAdoption": true,
     "allowUnprofitableRelayer": false,
+    "relayerFunding": { "minimumWei": "10000000000000000", "targetWei": "30000000000000000" },
     "sharedSeeds": true,
     "nightly": {
       "features": ["sky", "multistep", "swap", "across", "cctp"]
