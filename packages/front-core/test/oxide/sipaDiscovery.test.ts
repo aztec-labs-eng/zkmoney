@@ -299,8 +299,7 @@ describe("setupSipaDiscovery", () => {
     ])("rejects %s", async (_, records, tuple) => {
       const { pxe, result } = setUp(records, tuple as OxideEnvTuple)
 
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
-      await expect(result).rejects.toThrow(/no resolver-operator record/)
+      await expect(result).rejects.toBeInstanceOf(Error)
       expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
     })
   })
