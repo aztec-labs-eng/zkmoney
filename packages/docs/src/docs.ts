@@ -55,6 +55,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     page("download", "Download the desktop app", "Run zk.money locally"),
     page("desktop", "How to run the desktop app", "Run zk.money locally"),
     page("how-it-works", "How the desktop app works", "Run zk.money locally"),
+    page("run-an-enclave", "How to run an enclave", "Run zk.money locally"),
     page("cli", "zkmoney CLI", "Run zk.money locally"),
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

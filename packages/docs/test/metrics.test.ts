@@ -28,6 +28,7 @@ const FORWARDED_DOCS = [
   "download",
   "desktop",
   "how-it-works",
+  "run-an-enclave",
   "cli",
   "privacy-policy",
   "terms",
