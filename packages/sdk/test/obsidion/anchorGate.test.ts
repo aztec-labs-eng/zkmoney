@@ -124,14 +124,17 @@ describe("AnchorGate", () => {
   it("an advance asked for while one runs runs again after it", async () => {
     const gate = new AnchorGate()
     const running = deferred()
-    const sync = vi.fn(() => running.promise)
-    const first = gate.advance(sync)
+    const order: string[] = []
+    const first = gate.advance(async () => {
+      await running.promise
+      order.push("first")
+    })
     await Promise.resolve()
     await Promise.resolve()
-    const second = gate.advance(async () => {})
-    expect(second).not.toBe(first)
+    const second = gate.advance(async () => void order.push("second"))
     running.resolve()
     await Promise.all([first, second])
+    expect(order).toEqual(["first", "second"])
   })
 
   it("a failed job frees the gate for the next lease", async () => {

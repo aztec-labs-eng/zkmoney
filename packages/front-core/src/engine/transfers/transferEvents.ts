@@ -22,7 +22,8 @@
  * would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass keeps
- * rescanning instead of idling, which re-triggers the very sync that advances the anchor. An anchor
+ * rescanning instead of idling. A snapshot source's next pass advances the anchor, and a source
+ * without `readSnapshot` relies on its caller to advance PXE before each pass. An anchor
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
  * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. An
  * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's

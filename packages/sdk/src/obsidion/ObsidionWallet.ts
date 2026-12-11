@@ -158,10 +158,7 @@ export interface ObsidionWalletOptions {
    * taken.
    */
   chainInfo?: WalletChainInfo
-  /**
-   * The page's: every receipt wait reads on it, and the early sync's anchor ages on it. Plain timers
-   * when absent.
-   */
+  /** The page's: every receipt wait reads on it. Plain timers when absent. */
   pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
@@ -176,24 +173,24 @@ export interface ObsidionWalletOptions {
 
 /** `sendTx`'s options beside upstream's. */
 export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
-  operationId?: string
-  /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-  kind?: OriginalFlowKind
-  /**
-   * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-   * finalizer's payload is what gets proven and persisted. Gas limits become
-   * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-   * `buildTeeOperation`.
-   */
-  finalize?: PayloadFinalizer
-  /**
-   * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-   * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-   * blocks on it. Reject with an AbortError to abort before signing.
-   */
-  confirmGate?: Promise<unknown>
-  onTxHash?: TxHashCallback
-}
+    operationId?: string
+    /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+    kind?: OriginalFlowKind
+    /**
+     * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+     * finalizer's payload is what gets proven and persisted. Gas limits become
+     * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+     * `buildTeeOperation`.
+     */
+    finalize?: PayloadFinalizer
+    /**
+     * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+     * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+     * blocks on it. Reject with an AbortError to abort before signing.
+     */
+    confirmGate?: Promise<unknown>
+    onTxHash?: TxHashCallback
+  }
 
 /** A wallet's contract service, over the wallet's node and PXE. */
 export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
@@ -287,9 +284,9 @@ export class ObsidionWallet extends BaseWallet {
   private readonly contractServiceFactory: ContractServiceFactory | undefined
   private builtContractService: ContractService | undefined
 
-  /** What every receipt wait reads on, and what the early sync's anchor ages on. */
+  /** What every receipt wait reads on. */
   public readonly pace: Pick<Pace, "wait" | "mark">
-  /** Grants the anchor pin to one send at a time. */
+  /** Runs one send at a time. */
   private readonly prover: SendTurns
   /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
   public readonly tokenImmutables: OxideTokenImmutablesSource | undefined
@@ -1139,7 +1136,7 @@ export class ObsidionWallet extends BaseWallet {
         if (timingBench) {
           // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
           // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
-          // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
+          // and the lease held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
           // matching spent-note nullifiers across runs mean same-note re-selection.
           let chainTip = "?"
           try {

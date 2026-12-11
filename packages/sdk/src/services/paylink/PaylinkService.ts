@@ -1124,7 +1124,11 @@ export class PaylinkService extends ServiceBase {
     account: Account = this.sender,
   ): Promise<ResolvedPaylink> {
     const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(params)
-    const note = await this.readEscrowNote(contract, params, account)
+    // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
+    const { value: note } = await this.wallet.atAnchor(
+      () => this.readEscrowNote(contract, params, account),
+      { fresh: true },
+    )
     const deposit = await this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress).catch(
       () => undefined,
     )

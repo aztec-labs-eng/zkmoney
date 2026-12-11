@@ -54,12 +54,17 @@ export async function readPaylinkEscrowNote(
   params: PaylinkParams,
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
+  // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
   const note = await sharedNoteRead(deps.wallet, instance.address, async () => {
     const escrow = Contract.at(instance.address, artifact, deps.wallet)
-    const sim = await escrow.methods.sync_note!().simulate({
-      from: NO_FROM,
-      additionalScopes: [instance.address],
-    })
+    const { value: sim } = await deps.wallet.atAnchor(
+      () =>
+        escrow.methods.sync_note!().simulate({
+          from: NO_FROM,
+          additionalScopes: [instance.address],
+        }),
+      { fresh: true },
+    )
     return buildPaylinkNoteView(sim.result)
   })
   await assertPaylinkTerms(params, note)
