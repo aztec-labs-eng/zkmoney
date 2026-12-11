@@ -8,6 +8,7 @@ import {
   loadRecords,
   type OperationRecord,
   peekClaimStash,
+  type Query,
   type Service,
   type Session,
   task,
@@ -16,8 +17,9 @@ import {
   userFlowActive,
   within,
 } from "@obsidion/front-core/headless"
-import { decodePaylinkInline } from "@obsidion/sdk"
+import { type AccountRecordState, decodePaylinkInline } from "@obsidion/sdk"
 import { retryableFailure } from "../../operations/operations"
+import { claimVerdictNow } from "../claimVerdict"
 import { CLAIM_IO, claimFailureReason, retryable, showClaimFailure } from "./claimFlow"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import { seededLink, type StashPage } from "./linkStatus"
@@ -131,9 +133,16 @@ export const TICKET_CLAIM_IO = {
 /** The task's calls, with the front's verdict on whether no upgrade or balance move holds a claim. */
 export type TicketClaimIo = typeof TICKET_CLAIM_IO & {
   open(
-    own: Pick<Session, "page" | "backupRotations" | "rotationMarks">,
+    own: Pick<TicketClaimSession, "page" | "backupRotations" | "rotationMarks">,
     address: string,
   ): Promise<boolean>
+}
+
+/** The session the claim runs in: a sponsored link's, with the page's claims and its rotations. */
+export type TicketClaimSession = PaylinkSession & {
+  claims: Claims
+  backupRotations: BackupRotations | null
+  rotationMarks: Session["rotationMarks"]
 }
 
 export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLink | null {
@@ -153,11 +162,7 @@ export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLin
  */
 export function ticketClaim(
   needs: TicketClaimNeeds,
-  own: PaylinkSession & {
-    claims: Claims
-    backupRotations: BackupRotations | null
-    rotationMarks: Session["rotationMarks"]
-  },
+  own: TicketClaimSession,
   io: TicketClaimIo,
 ): Task {
   const { claims } = own
@@ -232,6 +237,36 @@ export function ticketClaim(
         })
         .finally(() => claims.end(fragment))
       await within(claiming, "ticket claim", { signal })
+    },
+  })
+}
+
+/**
+ * The session's claim of its ticket signup's link: `ticketClaim` with the claim's verdict, which
+ * an upgrade or a balance move holds. The verdict reads `record`, the account's L1 metadata record,
+ * once it is loaded; `demo` is the demo switch, which skips the upgrade lock. `io` is the claim's
+ * other calls, which a test replaces.
+ */
+export function sessionTicketClaim(
+  needs: TicketClaimNeeds,
+  own: TicketClaimSession,
+  verdict: { record?: Query<[], AccountRecordState> | null; demo?: { active(): boolean } },
+  io: typeof TICKET_CLAIM_IO = TICKET_CLAIM_IO,
+): Task {
+  return ticketClaim(needs, own, {
+    ...io,
+    open: async (own, address) => {
+      const record = verdict.record?.().get()
+      const named = record?.status === "ready" ? record.value : undefined
+      return (
+        (await claimVerdictNow(
+          { page: own.page, rotationMarks: own.rotationMarks },
+          address,
+          own.backupRotations,
+          verdict.demo?.active() ?? false,
+          named,
+        )) === "open"
+      )
     },
   })
 }

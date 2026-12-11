@@ -152,8 +152,7 @@ import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
-import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
-import { claimVerdictNow } from "./claimVerdict"
+import { sessionTicketClaim } from "./paylink/ticketClaim"
 import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
@@ -617,25 +616,10 @@ export function sessionFront(
       registrationPayloads,
       holdBroadcast,
     }
-    const claim = ticketClaim(
+    const claim = sessionTicketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
       { ...owner, registrationFront: registrationRebuildFront(page, owner) },
-      {
-        ...TICKET_CLAIM_IO,
-        open: async (own, address) => {
-          const record = metadataRecordState?.().get()
-          const named = record?.status === "ready" ? record.value : undefined
-          return (
-            (await claimVerdictNow(
-              { page, rotationMarks: own.rotationMarks },
-              address,
-              own.backupRotations,
-              front.demo?.active() ?? false,
-              named,
-            )) === "open"
-          )
-        },
-      },
+      { record: metadataRecordState, demo: front.demo },
     )
     const { scan, paylinks } = accountScan({
       account,

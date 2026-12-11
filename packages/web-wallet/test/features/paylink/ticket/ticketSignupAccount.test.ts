@@ -21,6 +21,7 @@ import {
   ticketKnownSpent,
 } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { installNodeWebStorage } from "../../../support/nodeWebStorage"
+import { ticketDevice } from "../../../../../wallet-features/test/fixtures/ticketDevice"
 
 installNodeWebStorage()
 
@@ -98,6 +99,22 @@ describe("boundToTicketSignup", () => {
     expect(boundToTicketSignup(own, "rp", account.credentialId)).toBe(true)
     expect(boundToTicketSignup(own, "rp", "another-passkey")).toBe(false)
     expect(boundToTicketSignup(own, "other-rp", account.credentialId)).toBe(false)
+  })
+})
+
+describe("wallet-features' ticketDevice", () => {
+  it("follows the ticket signups each commit saves, as the page's device keys do", async () => {
+    const { own } = await page()
+    const fake = ticketDevice(own.database)
+    const same = () =>
+      expect(fake.device.get().ticketSignups).toEqual(own.device.get().ticketSignups)
+    const first = await beginTicketSignupAccount(own, "rp", "link", "alice")
+    same()
+    await restartTicketSignupAccount(own, "rp", "link", first.attemptId)
+    same()
+    const second = await beginTicketSignupAccount(own, "rp", "other", "bob")
+    await completeTicketSignupAccount(own, "rp", "other", second.attemptId, account)
+    same()
   })
 })
 
