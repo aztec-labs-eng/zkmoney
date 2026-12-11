@@ -40,6 +40,7 @@ import {
   RESOLVER_READS_PER_PASS,
   RESOLVER_SEARCH_PASS,
   RESOLVER_SLOTS,
+  resolverSearchSpan,
   searchResolverNonces,
   type ResolverCandidate,
   type ResolverDeployment,
@@ -429,5 +430,43 @@ describe("searchResolverNonces", () => {
     }
     await expect(searchResolverNonces(failing(0), 0)).resolves.toEqual({ record: "record" })
     await expect(searchResolverNonces(failing(undefined), 0)).rejects.toBe(failure)
+  })
+})
+
+describe("resolverSearchSpan", () => {
+  it("finds the address the resolver handed out at daily nonce 999,990, in the band that holds it", async () => {
+    const dai = deployment("DAI")
+    const paid = await resolverHandsOut(dai, TODAY - 1, 999_990)
+    const span = resolverSearchSpan(KEYS, dai, paid.address as Address, TODAY - 2, TODAY)
+
+    expect(span.slots).toBe(3)
+    expect(await span.search({ from: 999_985, to: 999_990 })).toBeNull()
+    const found = await span.search({ from: 999_990, to: 999_993 })
+    expect(found).toMatchObject({
+      day: TODAY - 1,
+      nonce: 999_990,
+      messageSecret: paid.salt.toString(),
+      recipientHash: paid.recipientCommitment,
+      origin: { sipaFactory: DAI_FACTORY, intentHash: paid.intentHash, resweepable: true },
+    })
+    expect(found!.sipaAddress.toLowerCase()).toBe(paid.address)
+  })
+
+  it("finds a quiet day's nonce 15 in a search's first pass", async () => {
+    const dai = deployment("DAI")
+    const paid = await resolverHandsOut(dai, TODAY, 15)
+    const spans = [resolverSearchSpan(KEYS, dai, paid.address as Address, TODAY - 40, TODAY)]
+
+    const pass = await searchResolverNonces(spans, 0)
+
+    expect(pass).toMatchObject({ record: { day: TODAY, nonce: 15 } })
+  })
+
+  it("reads nothing past the last nonce", async () => {
+    const dai = deployment("DAI")
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    const spans = [resolverSearchSpan(KEYS, dai, foreign, TODAY - 1, TODAY)]
+
+    expect(await searchResolverNonces(spans, MAX_NONCE - 3)).toBeNull()
   })
 })

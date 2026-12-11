@@ -14,12 +14,15 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  RESOLVER_SLOTS,
   SELF_SLOTS,
   selfDeployment,
   type IdentityView,
+  type ResolverDeployment,
   windowKeys,
   type SipaKeys,
 } from "@obsidion/front-core"
+import { secp256k1 } from "@noble/curves/secp256k1"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
@@ -85,6 +88,41 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The account's addresses on a fake L2 whose head is `timestamp`, with `deployments` the resolver's. */
+function sipaAddresses(
+  timestamp: bigint,
+  deployments: () => Promise<ResolverDeployment[]> = async () => [],
+) {
+  const store = createSipaDeposits({
+    db: openDatabase(memoryBackend()),
+    account: true,
+    now: () => Date.now(),
+  })
+  const addresses = createSipaAddresses({
+    page: {
+      config: defaultConfig,
+      chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
+      now: () => Date.now(),
+    },
+    store,
+    wallet: fixed("wallet", {
+      node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
+      networkId: "0xnet",
+      getPrivateEvents: async () => [],
+    } as never),
+    keys: fixed("keys", KEYS),
+    discovery: () => fixed("discovery", {} as never),
+    deployments: () => ({ read: deployments } as never),
+    identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
+    railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
+    wakeBroadcasts: () => {},
+    wake: async () => {},
+  })
+  return { store, addresses }
+}
+
+const HEAD = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
+
 describe("recordShown", () => {
   it("finds an address shown on today's chain day while the device clock is still on yesterday", async () => {
     const deployment = selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [])!
@@ -94,35 +132,78 @@ describe("recordShown", () => {
     fakeL1(shown.sipaAddress)
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
-    const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
-    const store = createSipaDeposits({
-      db: openDatabase(memoryBackend()),
-      account: true,
-      now: () => Date.now(),
-    })
-    const addresses = createSipaAddresses({
-      page: {
-        config: defaultConfig,
-        chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
-        now: () => Date.now(),
-      },
-      store,
-      wallet: fixed("wallet", {
-        node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
-        networkId: "0xnet",
-        getPrivateEvents: async () => [],
-      } as never),
-      keys: fixed("keys", KEYS),
-      discovery: () => fixed("discovery", {} as never),
-      identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
-      wakeBroadcasts: () => {},
-      wake: async () => {},
-    })
+    const { store, addresses } = sipaAddresses(HEAD)
 
     expect(await addresses.recordShown(shown.sipaAddress)).toBe(true)
     expect((await loadRecords(store.view)).map((r) => r.slot)).toEqual([
       { day: CHAIN_DAY, nonce: selfSipaNonce(0) },
     ])
+  })
+})
+
+describe("searchResolverShown", () => {
+  const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
+  const current: ResolverDeployment = {
+    ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
+      { address: TOKEN, symbol: "DAI", decimals: 18 },
+    ])!,
+    resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
+  }
+  /** The address the resolver hands out on `current` at chain day `day` and daily nonce `nonce`. */
+  const handedOut = async (day: number, nonce: number) => {
+    const slots = { ...RESOLVER_SLOTS, nonce: (slot: number) => nonce + slot, lookahead: 1 }
+    const window = await createResolverWindow(slots)(
+      windowKeys(KEYS),
+      [current],
+      [],
+      CHAIN_DAY * DAY_MS,
+    )
+    return window.find((c) => c.day === day)!
+  }
+
+  it("records a name payment past 15 unpaid lookups of a quiet day, in the first band", async () => {
+    const paid = await handedOut(CHAIN_DAY, 15)
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(paid.sipaAddress, 0)).toBeUndefined()
+    expect(await loadRecords(store.view)).toEqual([
+      expect.objectContaining({
+        sipaAddress: paid.sipaAddress,
+        messageSecret: paid.messageSecret,
+        recipientHash: paid.recipientHash,
+        broadcast: expect.objectContaining({ kind: "deposit", state: "queued" }),
+      }),
+    ])
+  })
+
+  it("records a name payment at daily nonce 999,990 from the band that reaches it", async () => {
+    const paid = await handedOut(CHAIN_DAY - 1, 999_990)
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(paid.sipaAddress, 999_985)).toBeUndefined()
+    expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
+  })
+
+  it("records nothing, and has no band left, past the last nonce", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(foreign, 999_995)).toBeUndefined()
+    expect(await loadRecords(store.view)).toEqual([])
+  })
+
+  it("fails, recording nothing, when the resolver's sets cannot be read", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const rpcDown = new Error("rpc down")
+    const { store, addresses } = sipaAddresses(HEAD, async () => {
+      throw rpcDown
+    })
+
+    await expect(addresses.searchResolverShown(foreign, 0)).rejects.toBe(rpcDown)
+    expect(await loadRecords(store.view)).toEqual([])
   })
 })

@@ -444,6 +444,38 @@ export async function findOwnSlot(
   return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
 }
 
+/** What a record of the account's addresses is stamped with. */
+export interface ResolverRecordContext {
+  recipient: AztecAddress
+  l1ChainId: number
+  networkId: string
+  now: number
+}
+
+/** The record `candidate` opens before its funds are read: in its deployment's credited token. */
+export function resolverCandidateFields(
+  candidate: ResolverCandidate,
+  context: ResolverRecordContext,
+): SipaDepositFields {
+  const token = candidate.deployment.tokens[0] ?? NATIVE_ETH
+  return {
+    sipaAddress: candidate.sipaAddress,
+    phase: "resolved",
+    recipientL2Address: context.recipient.toString(),
+    messageSecret: candidate.messageSecret,
+    recipientHash: candidate.recipientHash,
+    recoveryAddress: "",
+    origin: candidate.origin,
+    l1ChainId: context.l1ChainId,
+    networkId: context.networkId,
+    amount: "0",
+    tokenAddress: token.address,
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    startTime: context.now,
+  }
+}
+
 /**
  * Candidates one pass of a resolver address search derives, over every deployment, day and resolver
  * key: about a minute of derivation on a laptop. A deployment's days run to the chain head, so a
@@ -484,6 +516,40 @@ export async function searchResolverNonces<R>(
   }
   if (failure) throw failure.error
   return to < MAX_NONCE ? { next: to } : null
+}
+
+/**
+ * `deployment`'s share of a search for the resolver address `sipa`, over chain days `fromDay` to
+ * `toDay`. Its one resolver key hands out one address a day at each nonce.
+ */
+export function resolverSearchSpan(
+  keys: ResolverPaymentKeys,
+  deployment: ResolverDeployment,
+  sipa: Address,
+  fromDay: number,
+  toDay: number,
+): ResolverSearchSpan<ResolverCandidate> {
+  const target = sipa.toLowerCase()
+  return {
+    slots: Math.max(0, toDay - fromDay + 1),
+    async search({ from, to }) {
+      for (let nonce = from; nonce < to; nonce++) {
+        for (let day = toDay; day >= fromDay; day--) {
+          const salt = RESOLVER_SLOTS.salt(deployment, keys, day, nonce)
+          const candidate = await deriveCandidate(
+            deployment,
+            keys,
+            day,
+            nonce,
+            salt,
+            RESOLVER_SLOTS.resweepable,
+          )
+          if (candidate.sipaAddress.toLowerCase() === target) return candidate
+        }
+      }
+      return null
+    },
+  }
 }
 
 /**
