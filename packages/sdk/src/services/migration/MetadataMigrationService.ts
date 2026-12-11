@@ -650,11 +650,17 @@ export class MetadataMigrationService {
     return { kind: (await this.recordUpdateCanRun(record.recordNonce)) ? "waiting" : "unknown" }
   }
 
-  /** Whether the account has not yet used the nonce of the run's record update. */
+  /** Whether the run's record update can still run, or ran after the record was read. */
   private async recordUpdateCanRun(nonce: string | undefined): Promise<boolean> {
     if (nonce === undefined) return false
-    const { client, owner } = this.options
-    return (await getAccountNonce(client, CANONICAL_ENTRY_POINT_V08, owner)) <= BigInt(nonce)
+    const o = this.options
+    if ((await getAccountNonce(o.client, CANONICAL_ENTRY_POINT_V08, o.owner)) <= BigInt(nonce))
+      return true
+    // An update that lands between the record read and the nonce read shows in a record read after it.
+    return (
+      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
+      userRecordStateHash(o.record)
+    )
   }
 
   /** Repair a known refund submission only while the destination account can sponsor it. */

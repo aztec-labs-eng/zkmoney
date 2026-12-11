@@ -464,6 +464,28 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     },
   )
 
+  it("waits for a record update that ran while the reopen read its nonce", async () => {
+    const f = fixture()
+    f.state.bootstrapSpent = true
+    Object.assign(f.wallet.node, {
+      getTxReceipt: async () => ({
+        status: TxStatus.FINALIZED,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
+    })
+    const read = f.readContract.getMockImplementation()!
+    f.readContract.mockImplementation(async (args) => {
+      if (args.functionName !== "getNonce") return read(args)
+      f.state.hash = userRecordStateHash(f.options.record)
+      return 1n
+    })
+    await expect(
+      f
+        .make({ external: true })
+        .service.observeSubmitted({ bootstrapTx: field(80), recordNonce: "0" }),
+    ).resolves.toEqual({ kind: "waiting" })
+  })
+
   it("does not declare an unjournaled refund settled", async () => {
     const f = fixture()
     f.state.hash = userRecordStateHash(f.options.record)
