@@ -1510,4 +1510,17 @@ describe("the previous account's paylinks", () => {
     const send = h.tokenService.sendTokenSponsored!
     expect(send.mock.calls.map(([, amount]) => amount)).toEqual([(5n * ONE).toString()])
   })
+
+  it("pays a link's refund from Activity as the account, only on the sign-up passkey's session", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    expect(await watcher.linkPayer(pxe.wallet)).toEqual({
+      account: pxe.previousAccount,
+      tokenService: h.tokenService,
+      teeSigner: { signer: true },
+    })
+
+    signIn(BACKUP)
+    await expect(watcher.linkPayer(pxe.wallet)).rejects.toMatchObject({ code: "invariant" })
+  })
 })

@@ -438,6 +438,17 @@ export class PreviousAccountWatcher {
   }
 
   /**
+   * The previous account as the payer of a refund of a paylink it made. Only a session opened with
+   * the sign-up passkey signs for it.
+   */
+  async linkPayer(wallet: ObsidionWallet): Promise<LinkPayer> {
+    const previous = await (await this.current(wallet)).found
+    if (!previous) throw new WalletError("invariant", "no previous account made the link")
+    if (!previous.signs) throw new WalletError("invariant", "a backup session cannot sign for it")
+    return payerOf(previous, await this.registered(previous))
+  }
+
+  /**
    * The check's claims and settle passes, then its read. A wallet with no previous account has
    * nothing to read.
    */

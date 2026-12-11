@@ -7,6 +7,9 @@ import { Modal } from "../parts/Modal"
  *
  * A claim that lands first spends the escrow's nullifier and makes the submit revert, which the send
  * fails as `paylink.alreadySpent`, a code with words of its own. Everything else stays reportable.
+ *
+ * A link the previous account made is refunded as that account, signed with the sign-up passkey,
+ * so its funds go back to the earlier address, which Settings → Account history moves from.
  */
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
@@ -49,6 +52,7 @@ export function LinkRecoverModal({
   createdMs,
   untilClaimableSec,
   refundableUntilSec,
+  previous = false,
   onClose,
 }: {
   action: CreatorLinkAction
@@ -60,14 +64,17 @@ export function LinkRecoverModal({
   createdMs: number
   untilClaimableSec?: number
   refundableUntilSec?: number
+  /** The previous account made the link, so the refund signs as it. */
+  previous?: boolean
   onClose: () => void
 }) {
   const analytics = useAnalytics()
+  const session = useSession()
   const words = copy.actions[action]
-  const busy = useUserFlowActive(useSession())
+  const busy = useUserFlowActive(session)
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
-  const { errors } = useSession().page.platform
-  const today = useStore(useSession().page.wallClock, localDay)
+  const { errors } = session.page.platform
+  const today = useStore(session.page.wallClock, localDay)
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -83,7 +90,10 @@ export function LinkRecoverModal({
     }
     setPhase("working")
     try {
-      await recoverSponsoredLink(deps, fragment)
+      const watcher = session.previousAccount
+      const payer =
+        previous && watcher ? await watcher.linkPayer(await session.wallet.ready()) : undefined
+      await recoverSponsoredLink({ ...deps, ...payer }, fragment)
     } catch (e) {
       if (isPasskeyCancelled(e)) {
         setPhase("form")
@@ -120,7 +130,7 @@ export function LinkRecoverModal({
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {words.explainer}
+              {previous ? words.previous : words.explainer}
             </p>
             <div>
               <ConfirmationSheetDetailRow label={copy.amount} value={amount} />

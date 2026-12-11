@@ -10,6 +10,7 @@ import {
   isOpenCreatorLink,
   isOtherRollupLink,
   paylinkStatusIsUnspent,
+  signUpLinkAction,
 } from "@obsidion/front-core"
 
 const CREATOR = `0x${"22".repeat(32)}`
@@ -104,6 +105,25 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ refundableUntil: NOW + 31 }))).toBe("cancel")
     expect(gate(payRow({ refundableUntil: NOW + 30 }))).toBeNull()
     expect(gate(payRow({ refundableUntil: NOW + 1 }))).toBeNull()
+  })
+})
+
+describe("signUpLinkAction", () => {
+  // CREATOR is the previous account; the session acts as OTHER.
+  it.each([
+    ["the previous account's link on a backup passkey's session", false, CREATOR, "cancel"],
+    ["a session that signs as the previous account, which offers the action", true, CREATOR, null],
+    ["a link the session's own account made", false, OTHER, null],
+  ] as const)("names the action it can't sign for: %s", (_, signs, creator, action) => {
+    const row = payRow({ refundableUntil: NOW + 60, obsidionAccountAddress: creator })
+    expect(
+      signUpLinkAction(row, row.status, {
+        nowSec: NOW,
+        liveStatus: "awaitingClaim",
+        account: OTHER,
+        previous: { address: CREATOR, signs },
+      }),
+    ).toBe(action)
   })
 })
 
