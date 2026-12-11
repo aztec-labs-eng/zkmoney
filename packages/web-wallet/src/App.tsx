@@ -92,6 +92,10 @@ const DevMock = import.meta.env.DEV
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
+// The card route is a chunk of its own, behind a literal env comparison like the profiler above, so a build without
+// VITE_CARD never emits it and no other screen downloads it.
+const CardRoute =
+  import.meta.env.VITE_CARD === "true" ? lazy(() => import("./ui/card/CardRoute")) : null
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
@@ -502,6 +506,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="home" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {CardRoute && (
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardRoute />
                                             </Suspense>
                                           }
                                         />
