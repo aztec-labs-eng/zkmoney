@@ -187,6 +187,35 @@ describe("L1SwapEscrowReader.executedLog", () => {
     await expect(reader.executedLog(FACTORY, ESCROW)).resolves.toMatchObject({ txHash: "0x05" })
   })
 
+  it("finds the first run after a release older than the window, ahead of a later one", async () => {
+    const run = (transactionHash: string, blockNumber: bigint) => ({
+      address: FACTORY,
+      eventName: "EscrowExecuted",
+      escrow: ESCROW,
+      transactionHash,
+      blockNumber,
+    })
+    // The head is 100 and the window 20 blocks: the release at 10 and its run at 12 are older.
+    const c = client(async () => ({}), chain([run("0x0c", 12n), run("0x5f", 95n)]))
+    const reader = new L1SwapEscrowReader(c, {
+      dai: DAI,
+      maxLookbackBlocks: 20n,
+      logRangeBlocks: 5n,
+    })
+    await expect(
+      reader.executedLog(FACTORY, ESCROW, { blockNumber: 10n, logIndex: 4 }),
+    ).resolves.toMatchObject({ txHash: "0x0c" })
+    // Nothing within a window after the release: the window before the head still counts.
+    const late = client(async () => ({}), chain([run("0x5f", 95n)]))
+    await expect(
+      new L1SwapEscrowReader(late, {
+        dai: DAI,
+        maxLookbackBlocks: 20n,
+        logRangeBlocks: 5n,
+      }).executedLog(FACTORY, ESCROW, { blockNumber: 10n, logIndex: 4 }),
+    ).resolves.toMatchObject({ txHash: "0x5f" })
+  })
+
   it("is undefined when no execution log is in the window", async () => {
     const reader = new L1SwapEscrowReader(
       client(async () => ({})),
