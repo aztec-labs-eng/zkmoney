@@ -43,6 +43,8 @@ import {
   fasterIsWorthIt,
   type FasterWithdrawal,
   type BackupRotationState,
+  type CancelledApproval,
+  holdsCancelledKey,
   type PasskeyPolicy,
 } from "@obsidion/front-core/headless"
 import type { Hex } from "viem"
@@ -148,6 +150,8 @@ export interface BackupScreenInput {
   emptyUnder?: string
   /** The user dropped an attempt since the sheet opened. */
   cancelled: boolean
+  /** The backup keys of adds this device cancelled after approving them. */
+  cancelledApprovals?: readonly CancelledApproval[]
   /** Wall time, epoch ms. */
   now: number
 }
@@ -555,7 +559,8 @@ export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
   if (keys === "unreadable") return { id: "unreadable", read: "keys", ...cancelled }
   const screen = startScreen(input, keys)
   if (input.failure?.step !== "add") return screen
-  return raise(screen, backupFailure(input.failure.error, "add", input.passkey), rowsOf(keys), {
+  const failure = overtaken(backupFailure(input.failure.error, "add", input.passkey), input)
+  return raise(screen, failure, rowsOf(keys), {
     canCancel: false,
     busy: input.busy,
     checking: false,
@@ -694,7 +699,7 @@ const SAVED_JUST_NOW_MS = 2 * 60_000
 /** What a saved record's screen reads besides the record and the driver; without `now`, no time. */
 type RecordInput = Pick<
   BackupScreenInput,
-  "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
+  "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy" | "cancelledApprovals"
 > &
   Partial<Pick<BackupScreenInput, "passkey">> & { now?: number; ops: OperationIndex }
 
@@ -824,7 +829,7 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   }
   const screen = recordScreen(record, { ...input, ops }, answer, context)
   const spent = charged(record, ops)
-  const failure: BackupFailure | undefined =
+  const read: BackupFailure | undefined =
     input.failure?.attemptId === record.attemptId
       ? backupFailure(input.failure.error, input.failure.step, input.passkey, spent)
       : answer.declined
@@ -832,7 +837,8 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
       : resume?.error !== undefined
       ? backupFailure(resume.error, "resume", input.passkey, spent)
       : undefined
-  if (!failure) return screen
+  if (!read) return screen
+  const failure = overtaken(read, input)
   if (screen.id === "failed") return { ...screen, inline: failure }
   // A recovery or a finished attempt has no step to raise a sheet over.
   if (screen.id === "recovery" || screen.id === "done" || failureScreen(failure) === "inline")
@@ -905,7 +911,7 @@ function recordScreen(
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
-    failure: stateFailure(kind, charged(record, ops)),
+    failure: overtaken(stateFailure(kind, charged(record, ops)), input),
     ...context,
   })
   switch (record.phase) {
@@ -1044,6 +1050,20 @@ function addEtas({ release, now }: Pick<RecordInput, "release" | "now">): Backup
 }
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
+
+/**
+ * A change of the account that is an add this device cancelled running after all: the keys read
+ * list its key. The sheet then says the backup was added, not that another device changed it.
+ */
+function overtaken(
+  failure: BackupFailure,
+  input: Pick<BackupScreenInput, "keys" | "cancelledApprovals">,
+): BackupFailure {
+  const listed = rowsOf(input.keys).map((key) => key.pubkeyHex)
+  return failure.kind === "changed" && holdsCancelledKey(input.cancelledApprovals ?? [], listed)
+    ? { ...failure, kind: "added-after-all" }
+    : failure
+}
 
 function payFacts(plan: BackupRotationPlan, input: RecordInput): BackupPayFacts {
   const eta = addEtas(input)

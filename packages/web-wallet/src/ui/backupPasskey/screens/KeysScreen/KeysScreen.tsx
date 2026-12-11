@@ -25,7 +25,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   return (
     <div className={styles.screen}>
       <KeysHead passkeys={Math.max(1, count)} />
-      {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
+      {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.cancelledPasskey}</InfoBox>}
       {keys.length === 0 ? (
         // An account not registered yet: its keys aren't on the chain to list.
         <p className={`ww-sheet__note ${styles.note}`}>{copy.unregistered}</p>

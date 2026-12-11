@@ -38,7 +38,7 @@ export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreada
         },
       })}
     >
-      {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
+      {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.cancelledPasskey}</InfoBox>}
     </SheetShell>
   )
 }

@@ -162,6 +162,12 @@ export const panelCopy = {
   /** The passkey already saved on the device stays there; the account never lists it. */
   leftoverPasskey:
     "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
+  /**
+   * After a cancel. The passkey stays on the device, and an approval already given can still add it
+   * until the account next changes. Proposed copy, pending review.
+   */
+  cancelledPasskey:
+    "The backup passkey stays on your device. If you approved it, it may still be added until your account next changes.",
   /** From `signed` on, the approval already given stays usable until the account next changes. */
   approvalStays: "The approval you gave stays usable until your account next changes.",
   unverifiable: "Could not check, try again",

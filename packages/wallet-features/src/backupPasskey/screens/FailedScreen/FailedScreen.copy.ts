@@ -20,6 +20,11 @@ export default {
     title: "Your passkeys changed on another device",
     lead: "Nothing was charged. Check your passkeys, then start again.",
   },
+  // Proposed copy, pending review.
+  addedAfterAll: {
+    title: "Your backup passkey was added after all",
+    lead: "The add you cancelled went through with the approval you gave. Nothing was charged for this attempt. Check your passkeys to see it.",
+  },
   failed: {
     title: "We couldn't add your backup",
     lead: "Something went wrong on our side. Nothing was charged. Try again in a moment.",

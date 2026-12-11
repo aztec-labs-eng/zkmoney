@@ -275,6 +275,7 @@ export function BackupPasskeyScreens({
   const [asking, setAsking] = useState<Exclude<CancelFrom, "check_passkeys">>()
   const funding = useFundingRow(session, record)
   const operations = useStore(session.operations.view)
+  const cancelledApprovals = useStore(session.cancelledApprovals.view).records
   const ops = operationIndex(operations.records)
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record, fundingInFlight(record, ops)))) setAsking(undefined)
@@ -459,6 +460,7 @@ export function BackupPasskeyScreens({
     busy,
     ...(emptyUnder && { emptyUnder }),
     cancelled,
+    cancelledApprovals,
     now,
   }
   return (

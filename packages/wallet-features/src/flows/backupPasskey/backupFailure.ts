@@ -32,6 +32,8 @@ export type BackupFailureKind =
   | "credential-too-long"
   /** Another device changed the account's keys or record. */
   | "changed"
+  /** An add this device cancelled after approving it ran after all: the account lists its key. */
+  | "added-after-all"
   /** Only the account's first passkey can sign the step. */
   | "first-passkey"
   /** The network has no route that adds a backup. */
@@ -93,6 +95,7 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
   "refused": () => "failed",
   "credential-too-long": () => "failed",
   "changed": (step) => (step === "resume" ? "inline" : "failed"),
+  "added-after-all": (step) => (step === "resume" ? "inline" : "failed"),
   "first-passkey": () => "firstPasskey",
   "route-not-live": (step) => (step === "resume" ? "inline" : "unavailable"),
   "route": () => "failed",

@@ -67,6 +67,7 @@ import {
   type RotationEvent,
   type RotationStep,
 } from "../../engine/backup/rotationTransition"
+import type { CancelledApprovals } from "../../engine/backup/cancelledApprovals"
 import { planMove, spentShape, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -244,6 +245,8 @@ export interface MoveDeps {
 
 export interface RotationFlowDeps {
   store: BackupRotations
+  /** The backup keys of adds cancelled here after their approval was signed. */
+  cancelledApprovals: Pick<CancelledApprovals, "cancelled">
   now(): number
   mintAttemptId(): string
   /** When this tab became the active one; a row seeded before it belongs to no live burn. */
@@ -1895,7 +1898,10 @@ export async function dismissRotation(
  * not trusted, stays over any trace of a funding.
  */
 export async function cancelRotation(
-  deps: Pick<RotationFlowDeps, "store" | "now" | "tracker" | "l1" | "operations">,
+  deps: Pick<
+    RotationFlowDeps,
+    "store" | "now" | "tracker" | "l1" | "operations" | "cancelledApprovals"
+  >,
   record: BackupRotationRecord,
 ): Promise<void> {
   const current = await deps.store.get(record.owner)
@@ -1916,6 +1922,10 @@ export async function cancelRotation(
       "money may have reached the deposit address",
     )
   }
+  // A signed approval outlives the attempt: its key is kept first, so a later switch to an account
+  // that lists it reads as this add landing after all.
+  if (current.rotation)
+    await deps.cancelledApprovals.cancelled(current.owner, current.backup.pubkeyHex)
   const { held, applied } = await deps.store.apply(
     record.owner,
     rotationEvent(deps, current, { type: "cancelled", basis: current, landing }),
