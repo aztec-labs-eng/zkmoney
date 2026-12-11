@@ -12,11 +12,13 @@ import {
   type KeyedSession,
   type PageIdentityConfig,
   type PlatformL1Wallet,
+  type PlatformTelemetry,
   type TabStash,
 } from "@obsidion/front-core/headless"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import {
+  pastUserOutcome,
   pastUserReducer,
   type PastUser,
   type PastUserEvent,
@@ -37,7 +39,7 @@ const VERIFIED_KEY = "zkm.pastUserVerified.v2"
 /** Versioned, so a pass a build without the paylink kept is not recalled. */
 const checkKey = (owner: string) => `zkm.pastUserCheck.v2.${owner}`
 /** The query a link to the past-user check carries, as the site's Verify wallet sends it. */
-const PAST_USER_PARAM = "welcome-back"
+export const PAST_USER_PARAM = "welcome-back"
 
 /** The front's past-user prover: a wallet off the list comes back `listed: false`. */
 export interface PastUserProver {
@@ -62,6 +64,7 @@ export function createPastUser(
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
   claims: Pick<Claims, "request">,
   screener: AddressScreener,
+  telemetry: Pick<PlatformTelemetry, "onboardingEvent">,
 ): PastUser {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
@@ -139,6 +142,8 @@ export function createPastUser(
       patch({ running: true })
       /** Off when a check that earns only a paylink has none the tab can take: nothing to show. */
       let shown = true
+      /** The check earned a paylink that can still be claimed. */
+      let link = false
       dispatch(owner, { type: "connected", account })
       try {
         // Screened again before the old wallet signs, as a withdrawal's recipient is before its burn:
@@ -162,6 +167,7 @@ export function createPastUser(
             : await claimPastUser(signature, deps)
           const handed = claimed.listed ? claimed.fragment : undefined
           const fragment = await unclaimed(handed)
+          link = fragment !== undefined
           // Home's claim review opens on the link, unless another link waits there already.
           const offered = fragment !== undefined && offerClaimLink(stash, fragment, true)
           if (offered) claims.request(fragment)
@@ -197,6 +203,7 @@ export function createPastUser(
             const { proof, publicInputs } = proven
             const { spent, linkUnread } = linked
             const fragment = await open
+            link = fragment !== undefined
             if (linkUnread) dispatch(owner, { type: "failed", error: "pastUser.unchecked" })
             // A proof spent before earns no free tag: only the paylink, when the address holds one.
             else if (spent && !fragment) dispatch(owner, { type: "ended", step: "claimed" })
@@ -225,6 +232,10 @@ export function createPastUser(
             error: l1Wallet.isRejection(err) ? "pastUser.unsigned" : "pastUser.unchecked",
           })
       } finally {
+        telemetry.onboardingEvent("past_user_check", {
+          outcome: pastUserOutcome(current(owner)),
+          link,
+        })
         patch({ running: false, open: shown })
       }
     },

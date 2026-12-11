@@ -206,7 +206,8 @@ export function openVisitorFlow(
       })
     } else clearTicketSignup(tabStash)
     if (ticket && paid) reportTicketStart()
-    if (ticket) analytics.markTicket()
+    // A past user's link keeps the channel its visit arrived on: the check's link, not a ticket's.
+    if (ticket && !pastUser) analytics.markTicket()
     dispatch({ type: "signup", ticket })
     return true
   }
@@ -224,7 +225,7 @@ export function openVisitorFlow(
     const { sentHere, analytics } = latest()
     if (r.resumable && peekTicketSignup(tabStash)?.fragment === fragment) {
       resumed = true
-      analytics.markTicket()
+      if (!pastUserClaimLink(tabStash, fragment)) analytics.markTicket()
       dispatch({ type: "resume" })
     } else if (r.resumable || (sentHere && r.eligibility === "eligible")) {
       resumed = true

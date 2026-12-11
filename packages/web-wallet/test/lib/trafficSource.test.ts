@@ -23,6 +23,12 @@ it("every attributed event's channel and source survive the API's projection", (
   }
 })
 
+it("reads a link to the past-user check as the welcome_back channel, even from the website", () => {
+  expect(
+    attribution("https://wallet.zk.money/?welcome-back&utm_source=email&via=site", ""),
+  ).toEqual({ channel: "welcome_back", source: "email" })
+})
+
 const X_IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80"
 

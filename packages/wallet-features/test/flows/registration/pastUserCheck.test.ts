@@ -51,12 +51,15 @@ function pastUserOf(
     proveForGrant = async () => ({ listed: false }),
     claims = createClaims(),
     screener = passThroughScreener,
+    reports = [],
   }: {
     sign?: (account: Hex) => Promise<Hex>
     prove?: PastUserProver["prove"]
     proveForGrant?: PastUserProver["proveForGrant"]
     claims?: ReturnType<typeof createClaims>
     screener?: AddressScreener
+    /** Each onboarding event the check sends. */
+    reports?: [string, unknown][]
   } = {},
 ) {
   return createPastUser(
@@ -69,6 +72,7 @@ function pastUserOf(
     { isRejection: () => false },
     claims,
     screener,
+    { onboardingEvent: (name, props) => void reports.push([name, props]) },
   )
 }
 
@@ -149,9 +153,11 @@ describe("past-user check", () => {
 
   it("ends as not found when the wallet is off the list", async () => {
     const saved = new Map<string, string>()
-    const pastUser = pastUserOf(saved, { sign: async () => "0x5151" })
+    const reports: [string, unknown][] = []
+    const pastUser = pastUserOf(saved, { sign: async () => "0x5151", reports })
     await pastUser.check(OLD, undefined, OPEN)
     expect(pastUser.current(undefined)).toEqual({ step: "not_found", account: OLD })
+    expect(reports).toEqual([["past_user_check", { outcome: "not_found", link: false }]])
     expect(pastUser.state.get()).toMatchObject({ verified: undefined, open: true })
     expect(saved.size).toBe(0)
   })
@@ -292,9 +298,11 @@ describe("past-user check", () => {
     )
     const saved = new Map<string, string>()
     const claims = createClaims()
-    const pastUser = pastUserOf(saved, { sign: async () => "0x5151", claims })
+    const reports: [string, unknown][] = []
+    const pastUser = pastUserOf(saved, { sign: async () => "0x5151", claims, reports })
     await pastUser.check(OLD, ACCOUNT, OPEN, true)
     expect(pastUser.current(OWNER)).toMatchObject({ step: "linked", account: OLD })
+    expect(reports).toEqual([["past_user_check", { outcome: "linked", link: true }]])
     expect(pastUser.state.get().open).toBe(true)
     expect(saved.get(CLAIM_STASH_KEY)).toBe(LINK)
     expect(pastUserClaimLink(stashOf(saved), LINK)).toBe(true)

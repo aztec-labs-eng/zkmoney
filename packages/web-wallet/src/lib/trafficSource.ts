@@ -1,10 +1,12 @@
 import { bestEffortSync } from "@obsidion/core/errors"
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
+import { PAST_USER_PARAM } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /**
  * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
- * a link on zk.money's own website (marketing-web).
+ * a link on zk.money's own website (marketing-web); `welcome_back` is a link that opens the
+ * past-user check.
  */
 export const CHANNELS = [
   "paylink",
@@ -14,6 +16,7 @@ export const CHANNELS = [
   "pay_page",
   "invite",
   "site",
+  "welcome_back",
   "none",
 ] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -70,6 +73,7 @@ function channelOf(url: URL): Channel {
   if (path === "/split") return "split_link"
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
+  if (url.searchParams.has(PAST_USER_PARAM)) return "welcome_back"
   if (url.searchParams.get("via") === "site") return "site"
   return "none"
 }

@@ -423,6 +423,7 @@ export function openPage(
       platform.l1Wallet,
       claims,
       screenerOf(screening),
+      host.telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),

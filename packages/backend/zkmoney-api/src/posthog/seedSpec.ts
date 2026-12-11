@@ -57,6 +57,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "login_succeeded",
   "login_failed",
   "onboarding_handle_checked",
+  "past_user_check",
   "onboarding_account_created",
   "onboarding_tag_claimed",
   "onboarding_tag_custody",
@@ -239,6 +240,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "more_keys",
   "named",
   "outcome",
+  "offer",
+  "link",
   "page",
   "phase",
   "pooled",
@@ -366,6 +369,16 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "other",
   "direct",
   "unknown",
+  "welcome_back",
+  // Past-user check outcomes and the route a past user's name takes.
+  "passed",
+  "linked",
+  "claimed",
+  "not_found",
+  "blocked",
+  "unsigned",
+  "failed",
+  "past_user",
 ])
 
 /**
@@ -388,6 +401,9 @@ export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   "ceremony",
   "zkmoney",
   "invites",
+  // The welcome-back page's offer and its Verify button.
+  "left",
+  "welcome_back_verify",
 ])
 
 const PING_ENVELOPE = ["platform", "app_version", "metrics_environment"]
@@ -3423,6 +3439,38 @@ group by day order by day`,
         query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
           breakdown: ["section"],
         }),
+      },
+      {
+        name: "Welcome-back funnel per day",
+        description:
+          "The past-user offer, by date: /welcome-back page views and Verify clicks by whether paylinks were left (left) or not (claimed), then the wallet's checks by whether they earned a paylink, and the free names they led to. The page counts loads after the first count read; the wallet counts reach PostHog by the hour. Unjoined streams: counts by day, never a per-person conversion.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'marketing_landing_view' and offer = 'left') as views_links_left,
+  countIf(event = 'marketing_landing_view' and offer = 'claimed') as views_none_left,
+  countIf(event = 'marketing_cta_clicked' and offer = 'left') as verify_links_left,
+  countIf(event = 'marketing_cta_clicked' and offer = 'claimed') as verify_none_left,
+  countIf(event = 'past_user_check' and outcome in ('passed', 'linked') and link) as passes_with_link,
+  countIf(event = 'past_user_check' and outcome in ('passed', 'linked') and not link) as passes_without_link,
+  countIf(event = 'past_user_check' and outcome not in ('passed', 'linked')) as checks_not_passed,
+  countIf(event = 'onboarding_account_created' and route = 'past_user') as past_user_accounts,
+  countIf(event = 'name_route_chosen' and route = 'past_user') as signed_in_claims
+from (
+  select distinct uuid, event, timestamp, properties.offer as offer,
+    properties.outcome as outcome, properties.link = true as link, properties.route as route
+  from events
+  where (
+      (event = 'marketing_landing_view' and properties.page = 'welcome_back')
+      or (event = 'marketing_cta_clicked' and properties.cta = 'welcome_back_verify')
+      or event in ('past_user_check', 'onboarding_account_created', 'name_route_chosen')
+    )
+    and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
     ],
   },

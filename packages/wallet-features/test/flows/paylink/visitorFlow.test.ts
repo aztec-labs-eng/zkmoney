@@ -242,6 +242,8 @@ it.each([
   expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
   expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, ...marker })
   expect(peekTicketSignup(tabStash)?.feeWaived).toBe("feeWaived" in marker || undefined)
+  // A past user's link keeps the channel the visit arrived on.
+  expect(w.analytics.markTicket).toHaveBeenCalledTimes(verified ? 0 : 1)
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", false)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
 })
