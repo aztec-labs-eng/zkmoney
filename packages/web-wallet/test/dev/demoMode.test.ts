@@ -415,7 +415,7 @@ describe("recovery scenario", () => {
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
-    const funded = (await depositRecords()).filter((r) => Number(r.amount) > 0)
+    const funded = (await depositRecords()).filter((r) => BigInt(r.amountAtomic) > 0n)
     expect(funded.length).toBeGreaterThan(0)
     expect(funded.every((r) => r.fee === DEMO_DEPOSIT_FEE.toString())).toBe(true)
     expect(funded.every((r) => depositAmounts(r).feeAtomic === DEMO_DEPOSIT_FEE)).toBe(true)
@@ -515,7 +515,7 @@ describe("activity scenario", () => {
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
       expect(request.tokenDecimals).toBe(18)
-      expect(BigInt(request.amountAtomic!)).toBe(BigInt(request.amount) * 10n ** 18n)
+      expect(request.amountAtomic).toMatch(/^\d+$/)
     }
   })
 
@@ -944,7 +944,10 @@ describe("fake L1", () => {
       "../../src/dev/fakeL1Rpc"
     )
     const stuck = (await depositRecords()).find(
-      (r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18",
+      (r) =>
+        r.phase === "sweeping" &&
+        !r.sweepTxHash &&
+        r.amountAtomic === (18n * 10n ** 18n).toString(),
     )!
 
     const call = async (data: string) => {

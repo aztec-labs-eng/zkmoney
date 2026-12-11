@@ -1,12 +1,14 @@
-import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   isUnfundedSipaDeposit,
+  requestMoney,
   loadRecords,
   payerAddedToContacts,
   receivesForRequest,
   payerForPaidLink,
   type ContactRow,
+  type Money,
   type ReceiveCode,
   type Requests,
   type Session,
@@ -14,7 +16,7 @@ import {
 } from "@obsidion/front-core/headless"
 
 export interface CodePayment {
-  amount: number
+  amount: Money
   via: "private" | "ethereum"
   /** Who paid; an Ethereum payment names nobody. */
   payer?: string
@@ -37,13 +39,19 @@ export function shownPayment(
   return { ...shown, added: payerAddedToContacts(contacts.find((c) => c.id === payerId)) }
 }
 
+/** What a deposit record holds, at its token's decimals. */
+const depositMoney = (record: SipaDeposit): Money => ({
+  atomic: BigInt(record.amountAtomic),
+  decimals: record.tokenDecimals ?? DEFAULT_DECIMALS,
+})
+
 /** A funded rail record for the code's address pays the code on Ethereum. */
 export function ethereumPayment(
   code: ReceiveCode | undefined,
   record: SipaDeposit | undefined,
 ): Omit<PaidCode, "hadAddress"> | undefined {
   if (!code?.address || !record || isUnfundedSipaDeposit(record)) return undefined
-  return { via: "ethereum", amount: Number(record.amount) }
+  return { via: "ethereum", amount: depositMoney(record) }
 }
 
 /**
@@ -60,10 +68,11 @@ export function watchRequestPayment(
 ): () => void {
   const { requests, transfers, sipaDeposits } = deps.session
   /** What a claimed deposit to the code's address credited; the request's own amount without one. */
-  const sweptAmount = async (requested: number) => {
+  const sweptAmount = async (requested: Money) => {
     if (!code.address) return requested
-    const credited = Number((await sipaDeposits.get(code.address))?.amount)
-    return credited > 0 ? credited : requested
+    const record = await sipaDeposits.get(code.address)
+    const credited = record && depositMoney(record)
+    return credited && credited.atomic > 0n ? credited : requested
   }
   let done = false
   // One read at a time; a failed one lets the next update try again.
@@ -78,7 +87,7 @@ export function watchRequestPayment(
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {
-        const amount = await sweptAmount(row.amount)
+        const amount = await sweptAmount(requestMoney(row))
         if (done) return
         done = true
         return deps.onPaid({ via: "ethereum", amount })
@@ -88,7 +97,7 @@ export function watchRequestPayment(
       const payer = payerForPaidLink(row, receives, deps.contacts())
       deps.onPaid({
         via: "private",
-        amount: Number(formatUnits(tx.amountAtomic, tx.token.decimals)),
+        amount: { atomic: tx.amountAtomic, decimals: tx.token.decimals },
         payer: payer?.displayName,
         payerId: payer?.contact?.id,
       })

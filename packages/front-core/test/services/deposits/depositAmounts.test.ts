@@ -4,10 +4,11 @@ import { depositAmounts } from "../../../src/core/services/deposits/depositAmoun
 
 /** The whole deduction, raw units: 0.25 @ 18dp. */
 const FEE = "250000000000000000"
+const units = (amount: string) => parseUnits(amount, 18).toString()
 
 describe("depositAmounts", () => {
-  it("derives gross/net/fee for a pending record (gross from typed amount)", () => {
-    const a = depositAmounts({ amount: "100", fee: FEE })
+  it("derives gross/net/fee for a pending record (gross from the funded amount)", () => {
+    const a = depositAmounts({ amountAtomic: units("100"), fee: FEE })
     expect(a.grossAtomic).toBe(100000000000000000000n)
     expect(a.netAtomic).toBe(99750000000000000000n)
     expect(a.feeAtomic).toBe(250000000000000000n)
@@ -17,8 +18,12 @@ describe("depositAmounts", () => {
   })
 
   it("uses authoritative netAmount and reconstructs gross for a claimed record", () => {
-    // `amount` is already net once claimed — the helper must ignore it for gross.
-    const a = depositAmounts({ amount: "99.75", netAmount: "99750000000000000000", fee: FEE })
+    // `amountAtomic` is already net once claimed: the helper must ignore it for gross.
+    const a = depositAmounts({
+      amountAtomic: units("99.75"),
+      netAmount: "99750000000000000000",
+      fee: FEE,
+    })
     expect(a.netAtomic).toBe(99750000000000000000n)
     expect(a.grossAtomic).toBe(100000000000000000000n)
     expect(a.grossDisplay).toBe("100")
@@ -26,7 +31,11 @@ describe("depositAmounts", () => {
   })
 
   it("treats netAmount and fee as raw units, never parseUnits (encoding guard)", () => {
-    const a = depositAmounts({ amount: "0", netAmount: "99750000000000000000", fee: FEE })
+    const a = depositAmounts({
+      amountAtomic: units("0"),
+      netAmount: "99750000000000000000",
+      fee: FEE,
+    })
     expect(a.feeAtomic).toBe(250000000000000000n)
     expect(a.netAtomic).toBe(99750000000000000000n)
     // A regression that re-parsed the raw strings would multiply by 10^18.
@@ -35,59 +44,44 @@ describe("depositAmounts", () => {
   })
 
   it("reads a 6-decimal row's raw amounts in that row's units", () => {
-    const swept = depositAmounts({ amount: "99.9", netAmount: "99900000", fee: "100000" }, 6)
+    const swept = depositAmounts(
+      { amountAtomic: "99900000", netAmount: "99900000", fee: "100000" },
+      6,
+    )
     expect(swept.netDisplay).toBe("99.9")
     expect(swept.feeDisplay).toBe("0.1")
     expect(swept.grossDisplay).toBe("100")
-    const pending = depositAmounts({ amount: "100", fee: "100000" }, 6)
+    const pending = depositAmounts({ amountAtomic: "100000000", fee: "100000" }, 6)
     expect(pending.grossAtomic).toBe(100_000_000n)
     expect(pending.netDisplay).toBe("99.9")
   })
 
   it("clamps net to zero for a sub-fee pending amount", () => {
-    const a = depositAmounts({ amount: "0.07", fee: FEE })
+    const a = depositAmounts({ amountAtomic: units("0.07"), fee: FEE })
     expect(a.netAtomic).toBe(0n)
   })
 
   it("yields zero net when the amount exactly equals the fee", () => {
-    const a = depositAmounts({ amount: "0.25", fee: FEE })
+    const a = depositAmounts({ amountAtomic: units("0.25"), fee: FEE })
     expect(a.netAtomic).toBe(0n)
   })
 
   it("falls back to net = gross when the fee is unknown (pending)", () => {
-    const a = depositAmounts({ amount: "100" })
+    const a = depositAmounts({ amountAtomic: units("100") })
     expect(a.feeKnown).toBe(false)
     expect(a.netAtomic).toBe(100000000000000000000n)
     expect(a.grossAtomic).toBe(100000000000000000000n)
   })
 
   it("falls back to net = netAmount when the fee is unknown (claimed)", () => {
-    const a = depositAmounts({ amount: "99.75", netAmount: "99750000000000000000" })
+    const a = depositAmounts({ amountAtomic: units("99.75"), netAmount: "99750000000000000000" })
     expect(a.feeKnown).toBe(false)
     expect(a.netAtomic).toBe(99750000000000000000n)
     expect(a.grossAtomic).toBe(99750000000000000000n)
   })
 
-  it("is exact at 18dp (no float drift)", () => {
-    const a = depositAmounts({ amount: "10.07", fee: FEE })
-    expect(a.netAtomic).toBe(9820000000000000000n)
-  })
-
-  it("never throws on a malformed amount, falling back to netAmount or zero", () => {
-    const withNet = depositAmounts({
-      amount: "not-a-number",
-      netAmount: "99750000000000000000",
-      fee: FEE,
-    })
-    expect(withNet.netAtomic).toBe(99750000000000000000n)
-
-    const bare = depositAmounts({ amount: "not-a-number" })
-    expect(bare.grossAtomic).toBe(0n)
-    expect(bare.netAtomic).toBe(0n)
-  })
-
   it("reconciles the displayed 2dp strings (gross - fee = net)", () => {
-    const a = depositAmounts({ amount: "100", fee: FEE })
+    const a = depositAmounts({ amountAtomic: units("100"), fee: FEE })
     expect((Number(a.grossDisplay) - Number(a.feeDisplay)).toFixed(2)).toBe(
       Number(a.netDisplay).toFixed(2),
     )

@@ -43,7 +43,7 @@ const deposit = (phase: SIPADepositPhase, sweepTxHash?: Hex): SipaDeposit =>
     recipientHash: "0x02",
     recoveryAddress: `0x${"bb".repeat(20)}`,
     l1ChainId: 11155111,
-    amount: "18",
+    amountAtomic: "18000000000000000000",
     tokenSymbol: "DAI",
     phase,
     startTime: 1,
@@ -80,7 +80,7 @@ describe("depositStatus", () => {
 
   it("reads Waiting for deposit, Receiving, Updating balance, then Completed", () => {
     expect(depositStatus(deposit("resolved")).label).toBe(DEPOSIT_PHASE_COPY.resolved.status)
-    expect(depositStatus({ ...deposit("broadcast"), amount: "0" }).label).toBe(
+    expect(depositStatus({ ...deposit("broadcast"), amountAtomic: "0" }).label).toBe(
       DEPOSIT_PHASE_COPY.resolved.status,
     )
     for (const phase of ["funding", "funded", "broadcast", "sweeping"] as const) {
@@ -284,7 +284,7 @@ describe("a deposit's detail headline and gross", () => {
     expect(depositGrossFigure(deposit("funded"))).toBe("$18")
     const eth: SipaDeposit = {
       ...deposit("funded"),
-      amount: "0.123456789",
+      amountAtomic: "123456789000000000",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
     expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy

@@ -10,7 +10,7 @@ import {
   memoryStore,
   normalizeAmountInput,
   parseRequestAmount,
-  requestAmountBucket,
+  typedAmountBucket,
   type ContactRow,
   type IdentityView,
   type ReadonlyStore,
@@ -133,7 +133,7 @@ export function openReceiveFlow(
   /** The typed form's key, while the visit shows a code and the amount reads. */
   const typed = derived([screen.readonly, visits.visit], (s, v) => {
     const amount = formAmount(s.amount)
-    return v.code && amount !== null ? codeFormKey(amount, s.note) : undefined
+    return v.code && amount !== null ? codeFormKey(amount ? String(amount) : "", s.note) : undefined
   })
   const submit = (key: string | undefined, signal: AbortSignal) => {
     if (key === undefined || key === screen.get().applied) return
@@ -231,7 +231,7 @@ export function openReceiveFlow(
       }
       session.page.platform.telemetry.event("request_created", {
         source: "contact",
-        amount_bucket: requestAmountBucket(parsed),
+        amount_bucket: typedAmountBucket(parsed),
       })
       await bestEffort("unknown", clearAmount())
       if (!signal.aborted) latest().openRequests()

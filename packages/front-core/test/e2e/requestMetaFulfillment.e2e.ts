@@ -83,7 +83,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     return {
       id: Fr.random().toString(),
       contactTag: "alice",
-      amount: Number(AMOUNT_HUMAN),
       asset: "DAI",
       direction: "outgoing",
       status: "pending",

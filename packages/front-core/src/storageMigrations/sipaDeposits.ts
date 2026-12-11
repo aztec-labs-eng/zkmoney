@@ -1,11 +1,12 @@
 /**
- * Storage migration: older builds' SIPA deposits, broadcasts, slots and pool entries, and the hash
- * each saved broadcast held. Remove when no supported build older than the one that writes
- * `acct/sipaDeposits` v5 remains and the rollup migration (ZKM-1625) reads no deposit blob. Each
- * version's step may go sooner, once no supported build older than the one that writes that version
- * remains.
+ * Storage migration: older builds' SIPA deposits, broadcasts, slots and pool entries, the hash each
+ * saved broadcast held, and each deposit's decimal amount. Remove when no supported build older
+ * than the one that writes `acct/sipaDeposits` v6 remains and the rollup migration (ZKM-1625) reads
+ * no deposit blob. Each version's step may go sooner, once no supported build older than the one
+ * that writes that version remains.
  */
 import type { Database, Write } from "../engine/store/database"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
@@ -19,6 +20,7 @@ import type {
   SipaSlot,
 } from "../engine/deposits/sipaDeposits"
 import { logger } from "../utils/logger"
+import { decimalToAtomic } from "./displayAmounts"
 
 /** The blob older builds kept every SIPA deposit in, one JSON object keyed by lowercase address. */
 export const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
@@ -29,14 +31,27 @@ const DEAD_FIELDS = ["lastScannedBlock", "unresolvedSweepBlocks", "historyScanne
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
+/**
+ * The record with its amount in base units only. Builds before version 6 kept a decimal `amount` at
+ * the record's decimals, else the wallet token's. The same object when it holds none.
+ */
+export function sipaInBaseUnits(record: SipaDeposit): SipaDeposit {
+  if (typeof record.amountAtomic === "string" && !("amount" in record)) return record
+  const { amount, ...kept } = record as SipaDeposit & { amount: unknown }
+  const atomic = decimalToAtomic(amount, record.tokenDecimals ?? DEFAULT_DECIMALS)
+  return { ...kept, amountAtomic: atomic.toString() }
+}
+
 /** A legacy record as this version keeps it, or undefined when it is not one. */
 function upgraded(value: unknown): SipaDeposit | undefined {
   if (!isObject(value) || typeof value.sipaAddress !== "string" || typeof value.phase !== "string")
     return undefined
   const { error, ...rest } = value
-  const record = Object.fromEntries(
-    Object.entries(rest).filter(([field]) => !DEAD_FIELDS.includes(field)),
-  ) as unknown as SipaDeposit
+  const record = sipaInBaseUnits(
+    Object.fromEntries(
+      Object.entries(rest).filter(([field]) => !DEAD_FIELDS.includes(field)),
+    ) as unknown as SipaDeposit,
+  )
   return typeof error === "string" && !record.failure
     ? { ...record, failure: { code: "unknown", detail: error } }
     : record
@@ -193,7 +208,8 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
  * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
  * Version 3 moves each held address's legacy slot or pool entry onto its record. Version 4 clears
  * each bridge fill's funding, so it is read again for its bridge-in, and renames a plain one's.
- * Version 5 moves each broadcast's hash onto its Operation.
+ * Version 5 moves each broadcast's hash onto its Operation. Version 6 keeps each amount in base
+ * units.
  */
 export async function migrateSipaDeposits(
   from: number | undefined,
@@ -201,7 +217,7 @@ export async function migrateSipaDeposits(
   deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"]; now: () => number },
 ): Promise<void> {
   const { db, prefix } = deps
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4 && from !== 5)
     throw new WalletError("invariant", `sipaDeposits: unknown version ${from}`)
   const held = new Set((await db.range(`${prefix}/`)).map(([key]) => key.slice(prefix.length + 1)))
   const read = async (id: string) => {
@@ -238,6 +254,11 @@ export async function migrateSipaDeposits(
     } else if (txHash !== undefined) {
       save({ ...record, broadcast: kept })
     }
+  }
+  for (const id of held) {
+    const record = await read(id)
+    const next = record && sipaInBaseUnits(record)
+    if (next && next !== record) save(next)
   }
 }
 

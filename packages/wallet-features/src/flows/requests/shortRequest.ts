@@ -33,10 +33,20 @@ import {
   type RunSession,
 } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type { Operations, Page, ReceiveCode, Session, Write } from "@obsidion/front-core/headless"
+import type {
+  Money,
+  Operations,
+  Page,
+  ReceiveCode,
+  Session,
+  Write,
+} from "@obsidion/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
-export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
+export type ShareableRequest = Pick<
+  ReceiveCode,
+  "requestId" | "url" | "amountAtomic" | "tokenDecimals"
+>
 
 /** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
 export function codePayload(code: ShareableRequest): Uint8Array | undefined {
@@ -156,8 +166,8 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 }
 
 /** A request link as an operation's one line, after its verb ("Publishing"). */
-export const requestLinkSummary = (amount: number) =>
-  amount > 0 ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
+export const requestLinkSummary = (amount: Money) =>
+  amount.atomic > 0n ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 export async function publishCode(
@@ -166,7 +176,7 @@ export async function publishCode(
   requestId: string,
   key: LinkKey,
   bytes: Uint8Array,
-  amount: number,
+  amount: Money,
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
   const summary = requestLinkSummary(amount)

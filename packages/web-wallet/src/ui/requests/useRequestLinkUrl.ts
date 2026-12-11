@@ -22,9 +22,14 @@ export function useRequestLinkUrl(
   const unpublished = useMemo(
     () =>
       full && !request.shortLink
-        ? { requestId: request.id, url: full, amount: request.amount }
+        ? {
+            requestId: request.id,
+            url: full,
+            amountAtomic: request.amountAtomic,
+            tokenDecimals: request.tokenDecimals,
+          }
         : undefined,
-    [full, request.shortLink, request.id, request.amount],
+    [full, request.shortLink, request.id, request.amountAtomic, request.tokenDecimals],
   )
   const short = useShortRequestLink(session, unpublished)
   return { url: request.shortLink ?? short.url, publish: short.publish }

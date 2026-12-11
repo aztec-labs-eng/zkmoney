@@ -1,4 +1,4 @@
-import type { PaymentRequest } from "@obsidion/front-core"
+import { requestMoney, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
@@ -44,14 +44,10 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const session = useSession()
+  const money = requestMoney(request)
   const short = useRequestLinkUrl(request, requesterTag)
   const { url } = short
-  const sharing = useLinkSharing(
-    session.page,
-    url,
-    paylinkCopy.shareTitle,
-    requestShareText(request.amount),
-  )
+  const sharing = useLinkSharing(session.page, url, paylinkCopy.shareTitle, requestShareText(money))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -65,10 +61,10 @@ export function SharePaylinkModal({
   const now = useStore(session.page.wallClock)
   const status = requestShareStatus(request, now)
   const expiry = linkExpiryLabel(request.expiresAt, now)
-  const amountLabel = requestAmountLabel(request.amount)
+  const amountLabel = requestAmountLabel(money)
   const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
-    request.amount > 0
+    money.atomic > 0n
       ? fmt(paylinkCopy.nextStepAmount, { amount: amountLabel })
       : paylinkCopy.nextStep
 
@@ -81,7 +77,7 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            {request.amount > 0 && (
+            {money.atomic > 0n && (
               <GradientText size={50} weight={700}>
                 {amountLabel}
               </GradientText>

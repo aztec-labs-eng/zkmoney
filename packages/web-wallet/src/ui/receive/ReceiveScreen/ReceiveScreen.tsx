@@ -17,6 +17,7 @@ import {
   bestEffort,
   requestAmountBucket,
   parseRequestAmount,
+  requestMoney,
   type ReceiveCodes,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -123,7 +124,7 @@ export function ReceiveScreen() {
     session.page,
     shortLink.url,
     copy.shareTitle,
-    requestShareText(code?.amount ?? 0),
+    requestShareText(code ? requestMoney(code) : { atomic: 0n, decimals: 0 }),
   )
   const [full, setFull] = useState(false)
   useWakeLock(!!code && !payment)
@@ -137,7 +138,7 @@ export function ReceiveScreen() {
     flow.handOut(code.requestId)
     analytics.fireEvent("request_created", {
       source: "link",
-      amount_bucket: requestAmountBucket(code.amount),
+      amount_bucket: requestAmountBucket(BigInt(code.amountAtomic), code.tokenDecimals),
     })
   }, [code, flow, analytics])
 

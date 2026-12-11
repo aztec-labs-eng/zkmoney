@@ -75,7 +75,6 @@ describe("mintRequestLink", () => {
       kind: "link",
       direction: "outgoing",
       status: "pending",
-      amount: 12.5,
       asset: "DAI",
       amountAtomic: "12500000000000000000",
       tokenAddress: TOKEN_ADDRESS,
@@ -91,7 +90,6 @@ describe("mintRequestLink", () => {
   it("mints an any-amount link from a blank or non-positive amount", () => {
     for (const amountInput of ["  ", "0", "-1"]) {
       const minted = mintRequestLink(args({ amountInput }))
-      expect(minted.row.amount).toBe(0)
       expect(minted.row.amountAtomic).toBe("0")
       expect(decodeRequestInline(minted.url.split("#")[1]).amountAtomic).toBe(0n)
     }

@@ -147,7 +147,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     return {
       id: Fr.random().toString(),
       contactTag: "",
-      amount: Number(AMOUNT_HUMAN),
       asset: "BOLD",
       direction: "outgoing",
       status: "pending",

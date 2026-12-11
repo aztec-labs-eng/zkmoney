@@ -18,7 +18,6 @@ export const requestFromContact: typeof actual.requestFromContact = async (
     direction: "outgoing",
     status: "pending",
     kind: "contact",
-    amount: Number(args.amountDisplay),
     amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
     asset: "DAI",
     createdAt: Date.now(),

@@ -181,7 +181,11 @@ describe("a second payment to a claimed address", () => {
     const { w, sipa } = await payAgain(true)
 
     const record = (await w.get(sipa.address))!
-    expect(record).toMatchObject({ phase: "sweeping", amount: "0.5", claimedInboxIndexes: ["7"] })
+    expect(record).toMatchObject({
+      phase: "sweeping",
+      amountAtomic: "500000000000000000",
+      claimedInboxIndexes: ["7"],
+    })
     expect(record.sweepTxHash).toBeUndefined()
     expect(record.netAmount).toBeUndefined()
     expect(record.startTime).toBeGreaterThanOrEqual(before)

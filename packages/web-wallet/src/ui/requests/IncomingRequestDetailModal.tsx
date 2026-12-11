@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { Modal, ModalSteps } from "../parts/Modal"
 import flowStyles from "../parts/flow/flow.module.css"
 import { settleStep } from "../parts/flow/useFlowSteps"
-import type { PaymentRequest } from "@obsidion/front-core"
+import { requestMoney, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   FocusAmount,
@@ -41,7 +41,7 @@ export function IncomingRequestDetailModal({
   onDecline: () => void
   onSend: () => void
 }) {
-  const amount = requestAmountLabel(request.amount)
+  const amount = requestAmountLabel(requestMoney(request))
   const handle = `${request.contactTag}.zk.money`
   const shown = savedName ?? handle
   const navigate = useNavigate()

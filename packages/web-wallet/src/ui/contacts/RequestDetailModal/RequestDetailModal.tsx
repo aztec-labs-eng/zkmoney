@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import type { PaymentRequest } from "@obsidion/front-core"
+import { formatUnits } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -202,7 +203,7 @@ export function RequestDetailModal({
       <div className="ww-review-card">
         <ConfirmationSheetDetailRow
           label={copy.rows.amount}
-          value={usdBalance(String(row.amount))}
+          value={usdBalance(formatUnits(BigInt(row.amountAtomic), row.tokenDecimals))}
         />
         {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
         <ConfirmationSheetDetailRow
