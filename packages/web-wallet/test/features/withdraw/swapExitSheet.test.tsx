@@ -103,6 +103,8 @@ declare global {
 
 const L1_TX = `0x${"ab".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+/** The account the mocked L1 wallet is connected as. */
+const CONNECTED = "0x00000000000000000000000000000000000000aa"
 
 const record = {
   localId: "wdraw_1",
@@ -392,6 +394,13 @@ describe("SwapExitModal", () => {
       await act(async () => stage?.("confirming"))
       expect(slotOpen()).toBe("false")
     })
+  })
+
+  it("starts a bridge-out's recovery destination at the connected wallet, not the recipient", async () => {
+    const bridgeOut = { provider: "across", chainId: 8453, chainName: "Base", minReceived: "1" }
+    await render("unswappable", { ...record, phase: "recoverable", bridgeOut } as WithdrawalRecord)
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    expect(input.value).toBe(CONNECTED)
   })
 
   describe("an unswappable swap", () => {
