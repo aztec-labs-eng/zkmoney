@@ -55,7 +55,7 @@ interface Props {
   onOpen(item: SavingsMove): void
   /** Opens a vault's details. */
   onVault(id: string): void
-  /** Opens Activity. */
+  /** Opens Activity on its Savings filter. */
   onViewAll(): void
   /** Opens Add to Savings and Move to Wallet, which stay off until a move can be priced. */
   moves: SavingsMoves

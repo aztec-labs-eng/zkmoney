@@ -254,7 +254,7 @@ export function Root({
     const timer = setTimeout(() => setLastAsk(undefined), ASKED_SHOWN_MS)
     return () => clearTimeout(timer)
   }, [lastAsk])
-  /** The filter Activity opens on: the open paylinks from the search's Paylinks, else all. */
+  /** The filter Activity opens on. */
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   /** The person answered the analytics ask, which waits no more for the page to post the answer. */
   const [consentAnswered, setConsentAnswered] = useState(false)
@@ -546,13 +546,13 @@ export function Root({
   const closeMove = useCallback(() => {
     if (moving) changeSheet({ close: moving })
   }, [moving])
-  /** Opens a tab's own page, or a page over the open tab's. */
-  const open = (next: Tab) => {
+  /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
+  const open = (next: Tab, filter: ActivityFilter = "All") => {
     if (isBarTab(next)) setBar(next)
     setTab(next)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
-    setActivityFilter("All")
+    setActivityFilter(filter)
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
@@ -964,10 +964,8 @@ export function Root({
           else if (action === "yourCode") openYourCode()
           else if (action === "addToSavings") openMove("in")
           else if (action === "moveToWallet") openMove("out")
-          else if (action === "paylinks") {
-            open("activity")
-            setActivityFilter("Pending")
-          } else open(action)
+          else if (action === "paylinks") open("activity", "Pending")
+          else open(action)
         }}
         onScan={() => setScanning(true)}
         onNotifications={() => open("notifications")}
@@ -1104,7 +1102,7 @@ export function Root({
                   pager={pager}
                   onOpen={openDetail}
                   onVault={(id) => openSheet({ kind: "vault", id })}
-                  onViewAll={() => open("activity")}
+                  onViewAll={() => open("activity", "Savings")}
                   moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
                 />
               )}
