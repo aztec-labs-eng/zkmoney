@@ -84,10 +84,10 @@ const byteLength = (text: string) => new TextEncoder().encode(text).length
 
 /**
  * `fetch` that sends a JSON-RPC batch over `L1_REQUEST_BODY_LIMIT` as several POSTs at once. The
- * transport batches every call of a tick, so a sync pass over hundreds of deposit addresses makes
- * a body of several MB. Calls stay in order, and a call larger than the limit goes alone. The
- * answers return as one batch. When a POST fails, its response stands for the whole batch, so the
- * transport retries the batch's calls as it would after one refused POST.
+ * transport batches every call of a tick, so a sync pass's body passes 1 MB from about 850 deposit
+ * addresses. Calls stay in order, and a call larger than the limit goes alone. The answers return
+ * as one batch. A POST that fails, or answers with anything but a batch, stands for the whole
+ * batch, so the transport fails or retries every call as it would after one such POST.
  */
 async function boundedBatchFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const body = init?.body

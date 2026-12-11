@@ -9,7 +9,8 @@
  *   pnpm --filter @obsidion/front-core bench:sipa
  *
  * The L1 refuses a request body over SIPA_BENCH_BODY_CAP bytes with a 503, as publicnode, the
- * production L1 RPC, refuses one over 1,000,000. The page's own L1 transport reads it.
+ * production L1 RPC, refuses one over 1,000,000. The passes read this L1 through the page's own
+ * L1 client, `l1PublicClient`.
  *
  * Env: SIPA_BENCH_LATENCY_MS (200), SIPA_BENCH_DEPOSITS (25), SIPA_BENCH_PRIOR_SETS (earlier SIPA
  * sets in the manifest, 0), SIPA_BENCH_BODY_CAP (1000000), SIPA_BENCH_LABEL, SIPA_BENCH_OUT (JSON
