@@ -119,6 +119,8 @@ export const errorCatalog = {
   "account.sessionChanged": { ...failure, report: null },
   "accountService.refused": failure,
   "accountService.malformed": failure,
+  "card.refused": failure,
+  "card.malformed": failure,
   "identity.ambiguous": failure,
   "identity.unavailable": failure,
   "identity.unverified": failure,

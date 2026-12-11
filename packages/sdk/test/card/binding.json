@@ -1,0 +1,12 @@
+{
+	"_source": "computed with Python hashlib and cryptography (independent of the TypeScript code)",
+	"msk": "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd",
+	"seedV1": "6b804e959c0a2eba26cf96fcc513f30d0cace077c75c24792b4ed1a9966226a0",
+	"cardAuthPubV1": "077920a64bb543002fb4d4b87b7b4f5134a91f5c528882e834ef9d2e78db6dad",
+	"oxideAccount": "0x00112233445566778899aabbccddeeff00112233",
+	"bindingDigest": "7707a1268d6d50853834b8967dd23d29c0053aafd9d5b4957fdfadbb395a3d2b",
+	"bindingChallengeBase64url": "dwehJo1tUIU4NLiWfdI9KcAFOq_Z1bSVf9-tuzlaPSs",
+	"salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+	"seedV2": "e61408b9e62cf8fe7ff2ec25a15b99c67910cbfcd37784c7ad40d34359990c61",
+	"cardAuthPubV2": "848b079d2bb25e5106d49076e9f9dd58f7c49ce2cd784215caed8a5366a825d5"
+}

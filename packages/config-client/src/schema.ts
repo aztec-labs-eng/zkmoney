@@ -141,6 +141,8 @@ const versionSchema = z.strictObject({
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
+  /** The Card System's User Gateway. Absent: the wallet shows no card. */
+  cardGatewayUrl: httpUrl.optional(),
   /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
@@ -445,6 +447,7 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
       if (version.zkmoneyApiUrl) urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
+      if (version.cardGatewayUrl) urls.push([`versions.${id}.cardGatewayUrl`, version.cardGatewayUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
     }

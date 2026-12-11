@@ -57,6 +57,10 @@ export type ErrorCode =
   | "account.sessionChanged"
   /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
   | "accountService.refused"
+  /** The Card System's User Gateway refused a card request: `data` has `status` and `error`. */
+  | "card.refused"
+  /** The User Gateway answered with a body the wallet cannot read; `detail` names the route. */
+  | "card.malformed"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
   | "accountService.malformed"
   /** The key owns more than one registered account; `detail` names them. */

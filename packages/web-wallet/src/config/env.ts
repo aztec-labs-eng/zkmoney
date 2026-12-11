@@ -114,6 +114,8 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
+  /** The Card System's User Gateway. Absent: no card in this deployment. */
+  cardGatewayUrl?: string
   /**
    * Skip the account-service bootstrap-key signature gate. Only valid against an
    * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
@@ -452,6 +454,7 @@ function mergeProfileConfig(
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
+    cardGatewayUrl: boot.version.cardGatewayUrl,
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     sourceRollupNodes,

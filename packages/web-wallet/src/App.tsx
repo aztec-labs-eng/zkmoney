@@ -89,6 +89,10 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
+// The card screen and the card code it pulls in load only when a user opens it (NFR "Wallet load").
+const CardScreen = lazy(() =>
+  import("./ui/card/CardScreen/CardScreen").then((m) => ({ default: m.CardScreen })),
+)
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
@@ -506,6 +510,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           }
                                         />
                                       )}
+                                      <Route
+                                        path="card"
+                                        element={
+                                          <Suspense fallback={null}>
+                                            <CardScreen />
+                                          </Suspense>
+                                        }
+                                      />
                                       <Route path="settings" element={<SettingsScreen />} />
                                       <Route path="activity" element={<ActivityScreen />} />
                                       <Route element={<ActionGate action="receive" />}>
