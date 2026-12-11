@@ -371,7 +371,7 @@ export interface Feed {
 
 const lower = (value: string) => value.toLowerCase()
 
-/** A request's amount. */
+/** A stored request's or Receive code's amount, as the `Money` a view formats. */
 export function requestMoney(
   request: Pick<PaymentRequest, "amountAtomic" | "tokenDecimals">,
 ): Money {

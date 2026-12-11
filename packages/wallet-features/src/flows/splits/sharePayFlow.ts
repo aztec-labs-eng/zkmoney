@@ -5,7 +5,6 @@
  * latest render: the share, the link it came from, the proving report and the sheet's close.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   accountKitOf,
   amountBucket,
@@ -88,12 +87,8 @@ export interface SharePayInputs {
   close(): void
 }
 
-/** The share's request bucket. */
 function shareBucket(share: PayableShare): string {
-  return requestAmountBucket(
-    BigInt(share.amountAtomic ?? 0),
-    share.tokenDecimals ?? DEFAULT_DECIMALS,
-  )
+  return requestAmountBucket(BigInt(share.amountAtomic), share.tokenDecimals)
 }
 
 export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInputs) {
@@ -135,8 +130,8 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       cancelled = false
       const cancellation = new WalletError("aborted", "Cancelled")
       const elapsed = lapTimer(deps.clock.now)
-      const decimals = share.tokenDecimals ?? DEFAULT_DECIMALS
-      const atomic = BigInt(share.amountAtomic ?? 0)
+      const decimals = share.tokenDecimals
+      const atomic = BigInt(share.amountAtomic)
       try {
         const senderTag = deps.self()
         if (!senderTag) throw new WalletError("contact.unavailable")

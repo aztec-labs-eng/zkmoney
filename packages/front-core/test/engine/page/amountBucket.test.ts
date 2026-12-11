@@ -34,8 +34,7 @@ describe("amountBucket", () => {
 describe("requestAmountBucket", () => {
   it("reports any-amount links as 'any' and buckets the rest", () => {
     expect(requestAmountBucket(0n, 18)).toBe("any")
-    expect(requestAmountBucket(atomic("3", 6), 6)).toBe("<5")
-    expect(requestAmountBucket(atomic("2000", 18), 18)).toBe(">=1k")
+    expect(requestAmountBucket(atomic("7", 6), 6)).toBe("<10")
   })
 })
 

@@ -56,6 +56,12 @@ describe("depositAmounts", () => {
     expect(pending.netDisplay).toBe("99.9")
   })
 
+  it("reads a pending deposit funded in a 6-decimal token at the row's 18", () => {
+    const a = depositAmounts({ amountAtomic: "100000000", tokenDecimals: 6, fee: FEE })
+    expect(a.grossAtomic).toBe(BigInt(units("100")))
+    expect(a.netAtomic).toBe(BigInt(units("99.75")))
+  })
+
   it("clamps net to zero for a sub-fee pending amount", () => {
     const a = depositAmounts({ amountAtomic: units("0.07"), fee: FEE })
     expect(a.netAtomic).toBe(0n)
