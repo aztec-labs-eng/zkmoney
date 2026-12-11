@@ -54,7 +54,7 @@ describe("transferEvents", () => {
         from: ALICE,
         senderL2Address: ALICE,
         to: "me",
-        token: { ...TOKEN, name: "DAI", logo: "", amount: 5, price: 1 },
+        token: { ...TOKEN, name: "DAI", logo: "" },
         amountAtomic: 5_000_000n,
         timestamp: 10_000,
         networkId: "net",
@@ -175,7 +175,7 @@ describe("transferEvents", () => {
       ],
     })
     // That build read only the second transfer, and filed it under the bare hash.
-    const token = { ...TOKEN, name: "DAI", logo: "", amount: 0.0002, price: 1 }
+    const token = { ...TOKEN, name: "DAI", logo: "" }
     await h.transfers.record(
       scannedRow({
         txHash: event().txHash,

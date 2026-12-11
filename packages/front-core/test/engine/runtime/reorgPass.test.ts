@@ -33,7 +33,6 @@ const sampleToken = (): TokenInTxService => ({
   name: "ETH",
   decimals: 18,
   logo: "https://example.com/eth.png",
-  price: 1000,
   symbol: "ETH",
   address: "0xtoken",
   amount: 1,

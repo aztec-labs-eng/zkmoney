@@ -29,8 +29,6 @@ const token = {
   symbol: "USD",
   decimals: 6,
   logo: "",
-  amount: 1,
-  price: 1,
 }
 /** A chain row, keyed by its hash. */
 const chainRow = (txHash: string) => ({

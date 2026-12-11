@@ -456,7 +456,7 @@ describe("paylink rescan ownership", () => {
           from: ME,
           senderL2Address: ME,
           to: "0xescrow",
-          token: { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 },
+          token: { ...TOKEN, name: "DAI", logo: "" },
           amountAtomic: 2_500_000_000_000_000_000n,
           timestamp: 1_000,
           networkId: "network-A",
@@ -493,7 +493,7 @@ describe("paylink rescan ownership", () => {
     })
     const { deps } = makeDeps([event({}), payout], { paylinkClaimBlock: vi.fn(async () => 12) })
     const storage = seededActivity()
-    const token = { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 }
+    const token = { ...TOKEN, name: "DAI", logo: "" }
     const row = {
       token,
       amountAtomic: 2_500_000_000_000_000_000n,

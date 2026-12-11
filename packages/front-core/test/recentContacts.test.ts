@@ -24,7 +24,7 @@ const tx = (
   timestamp,
   status: "success",
   txHash: `tx-${timestamp}`,
-  token: { address: "0xtoken", amount: 1, symbol: "DAI" } as TokenTransaction["token"],
+  token: { address: "0xtoken", symbol: "DAI" } as TokenTransaction["token"],
   ...overrides,
 })
 const request = (
@@ -127,8 +127,6 @@ describe("recentContacts", () => {
           symbol: "DAI",
           decimals: 18,
           logo: "",
-          amount: 1,
-          price: 1,
         },
       }
       const settled: PaylinkTransaction = {
