@@ -33,7 +33,7 @@ export function waitingNote(record: WithdrawalRecord, wait: WithdrawalWait): str
     case "finalizing_l1":
       if (record.finalizeTxHash) return withSwapLeg(copy.awaitingOwnFinalization, wait)
       return withSwapLeg(
-        wait.selfFinalize
+        wait.selfFinalize || wait.executorExit
           ? `${copy.awaitingRelayer} ${copy.sendItYourself}`
           : wait.recoverStablecoin
           ? `${copy.awaitingRelayer} ${copy.takeItAsDai}`

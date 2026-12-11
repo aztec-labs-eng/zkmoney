@@ -2,6 +2,7 @@
 
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import type { Hex } from "viem"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 
@@ -105,11 +106,13 @@ export function canBuildRelease(
  * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
  * permissionless whatever the prover tip, so the user can release a proven burn — but only once the
  * L2 side is done (`finalizing_l1`) and only once the wait has been delayed for a while, since a
- * relayer that lands first will make the call revert. A swapped payout is recovered instead.
+ * relayer that lands first will make the call revert. A swapped payout is recovered instead, and a
+ * route on the `MultiStepExecutor` takes the exits `canExitExecutorWithdrawal` offers.
  */
 export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number): boolean {
   return (
     !record.stablecoinPayout &&
+    !executorRecoveryNonce(record) &&
     canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
@@ -155,6 +158,35 @@ export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number
     canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     !!record.l2TxHash &&
+    !record.recoveryTxHash &&
+    isWithdrawalDelayed(record, now)
+  )
+}
+
+/**
+ * The nonce the recovery salt of a bridge-out or a withdrawal as ETH on the `MultiStepExecutor`
+ * derives from. Undefined for any other withdrawal.
+ */
+export function executorRecoveryNonce(
+  record: Pick<WithdrawalRecord, "bridgeOut" | "executorSwap">,
+): Hex | undefined {
+  const leg = record.bridgeOut?.executor ? record.bridgeOut : record.executorSwap
+  return leg?.executor ? leg.nonce : undefined
+}
+
+/**
+ * Whether a withdrawal on the `MultiStepExecutor` offers its exits: proven, unreleased past the
+ * delay. The user may send the release themselves, which runs the route, or recover the DAI, which
+ * a route that cannot run leaves as the only way out. A relayer that lands first reverts either.
+ */
+export function canExitExecutorWithdrawal(record: WithdrawalRecord, now: number): boolean {
+  return (
+    executorRecoveryNonce(record) !== undefined &&
+    canBuildRelease(record) &&
+    record.phase === "finalizing_l1" &&
+    !!record.l2TxHash &&
+    // `finalizeTxHash` exists means the user's own release is in flight.
+    !record.finalizeTxHash &&
     !record.recoveryTxHash &&
     isWithdrawalDelayed(record, now)
   )

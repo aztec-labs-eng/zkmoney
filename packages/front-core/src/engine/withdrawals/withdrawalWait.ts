@@ -2,6 +2,7 @@ import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
 import {
+  canExitExecutorWithdrawal,
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
@@ -17,6 +18,8 @@ export interface WithdrawalWait {
   selfFinalize: boolean
   /** The user may take the swapped payout no relayer has released as DAI. */
   recoverStablecoin: boolean
+  /** The user may send the `MultiStepExecutor` release no relayer has sent, or take it as DAI. */
+  executorExit: boolean
   /** The user may run the swap no relayer has run. */
   selfSwap: boolean
   /** It is taking longer than usual. */
@@ -36,6 +39,7 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
   return {
     selfFinalize: canSelfFinalizeWithdrawal(record, now),
     recoverStablecoin: canRecoverStablecoinPayout(record, now),
+    executorExit: canExitExecutorWithdrawal(record, now),
     selfSwap: canSelfExecuteSwap(record, now),
     delayed: isWithdrawalDelayed(record, now),
     ended: WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
