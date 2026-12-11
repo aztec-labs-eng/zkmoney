@@ -1,5 +1,5 @@
 //! transfer-check: finds and decrypts a recipient's incoming oxide-token `Transfer` events with no
-//! PXE. Input is a "check bundle" exported from the recipient's PXE (see ../export.sandbox.ts).
+//! PXE. Input is a "check bundle" exported from the recipient's PXE (see ../demo.sandbox.ts).
 //!
 //! Derivations mirror aztec-nr v6 `messages/encryption/aes128.nr` and stdlib `logs/`.
 
@@ -20,6 +20,15 @@ type Fe = GenericFieldElement<Fr>;
 const DOM_SEP_APP_SILOED_ECDH_SHARED_SECRET: u64 = 1707851664;
 const DOM_SEP_ECDH_SUBKEY: u64 = 4277646631;
 const DOM_SEP_ECDH_FIELD_MASK: u64 = 190532684;
+const DOM_SEP_UNCONSTRAINED_MSG_LOG_TAG: u64 = 1485357192;
+const DOM_SEP_NON_INTERACTIVE_HANDSHAKE_LOG_TAG: u64 = 4046403018;
+const DOM_SEP_HANDSHAKE_FORGERY_PROTECTION: u64 = 2291983127;
+const DOM_SEP_PRIVATE_LOG_FIRST_FIELD: u64 = 2769976252;
+/// aztec-nr `STANDARD_HANDSHAKE_REGISTRY_ADDRESS`.
+const HANDSHAKE_REGISTRY: &str =
+    "0x20dfae8b5be70f13680b37dd346752517db43ebfc02bd5686fc11b3c5cba32b9";
+/// Tags scanned per handshake found by its announcement, from index 0.
+const DEFAULT_WINDOW: u64 = 20;
 const PRIVATE_EVENT_MSG_TYPE_ID: u64 = 2;
 /// Private log = [siloed tag, eph_pk.x, 14 masked fields] (PRIVATE_LOG_SIZE_IN_FIELDS = 16).
 const HEADER_CIPHERTEXT_BYTES: usize = 16;
@@ -145,6 +154,39 @@ fn decrypt_message(ciphertext: &[Fr], address_secret: GScalar, app: Fr) -> Optio
         .collect()
 }
 
+/// stdlib `SiloedTag`: `h(PRIVATE_LOG_FIRST_FIELD, app, h(sep, raw))`.
+fn siloed_tag(app: Fr, raw: Fr, sep: u64) -> Fr {
+    hash_with_sep(
+        &[app, hash_with_sep(&[raw], sep)],
+        DOM_SEP_PRIVATE_LOG_FIRST_FIELD,
+    )
+}
+
+/// The tag of message `index` under an unconstrained tagging secret.
+fn message_tag(app: Fr, secret: Fr, index: u64) -> Fr {
+    siloed_tag(
+        app,
+        poseidon2_hash(&[secret, Fr::from(index)]),
+        DOM_SEP_UNCONSTRAINED_MSG_LOG_TAG,
+    )
+}
+
+/// The token's tagging secret for a handshake announced to `recipient` with `eph_pk`: aztec-nr
+/// `forgery_protected_eph_pk`, then the app-siloed ECDH secret, which the tag uses as is.
+fn handshake_tag_secret(
+    address_secret: GScalar,
+    eph_pk: ark_grumpkin::Affine,
+    recipient: Fr,
+    app: Fr,
+) -> Option<Fr> {
+    let r = point_from_x_positive(recipient)?;
+    let (ex, ey) = eph_pk.xy()?;
+    let (rx, ry) = r.xy()?;
+    let k = hash_with_sep(&[ex, ey, rx, ry], DOM_SEP_HANDSHAKE_FORGERY_PROTECTION);
+    let protected = (eph_pk * GScalar::from_be_bytes_mod_order(&fr_be(&k))).into_affine();
+    Some(app_siloed_secret(address_secret, protected, app))
+}
+
 fn rpc(node: &str, method: &str, params: Value) -> Value {
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let resp = ureq::post(node)
@@ -180,23 +222,72 @@ fn main() {
         .unwrap();
         GScalar::from_be_bytes_mod_order(&b)
     };
-    let tags: Vec<String> = bundle["tags"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["tag"].as_str().unwrap().to_string())
-        .collect();
+    let recipient = fr_hex(bundle["recipient"].as_str().unwrap());
+    let window = bundle["window"].as_u64().unwrap_or(DEFAULT_WINDOW);
+    let fetch = |tags: &[String], from_block: Option<u64>| -> Vec<Value> {
+        // One inner array per tag, in order. The node takes at most 100 tags a call (MAX_RPC_LEN).
+        tags.chunks(100)
+            .flat_map(|c| {
+                let mut q = json!({ "tags": c });
+                if let Some(b) = from_block {
+                    q["fromBlock"] = json!(b);
+                }
+                rpc(node, "node_getPrivateLogsByTags", json!([q]))
+                    .as_array()
+                    .unwrap()
+                    .clone()
+            })
+            .collect()
+    };
 
-    // One inner array per tag, in order. The node takes at most 100 tags a call (MAX_RPC_LEN).
-    let results: Vec<Value> = tags
-        .chunks(100)
-        .flat_map(|c| {
-            rpc(node, "node_getPrivateLogsByTags", json!([{ "tags": c }]))
-                .as_array()
-                .unwrap()
-                .clone()
-        })
-        .collect();
+    // Tags the PXE expects from the senders it knows.
+    let mut tags: Vec<String> = Vec::new();
+    let mut tag_info: Vec<Value> = Vec::new();
+    for t in bundle["tags"].as_array().unwrap() {
+        tags.push(t["tag"].as_str().unwrap().to_lowercase());
+        tag_info.push(json!({ "index": t["index"], "source": "bundle" }));
+    }
+
+    // New senders: handshakes announced to the recipient since the export. Each announcement is a
+    // registry log under one recipient-keyed tag, carrying the sender's ephemeral key.
+    let registry = fr_hex(HANDSHAKE_REGISTRY);
+    let announce_tag = siloed_tag(
+        registry,
+        recipient,
+        DOM_SEP_NON_INTERACTIVE_HANDSHAKE_LOG_TAG,
+    );
+    let from_block = bundle["handshakesFromBlock"].as_u64();
+    let announcements = fetch(&[fr_to_hex(&announce_tag)], from_block);
+    let mut handshakes = 0;
+    for log in announcements[0].as_array().unwrap() {
+        let fields: Vec<Fr> = log["logData"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| fr_hex(f.as_str().unwrap()))
+            .collect();
+        let Some(eph_x) = decrypt_message(&fields[1..], address_secret, registry)
+            .and_then(|m| m.first().copied())
+        else {
+            eprintln!("announcement in {}: could not decrypt", log["txHash"]);
+            continue;
+        };
+        let Some(secret) = point_from_x_positive(eph_x)
+            .and_then(|pk| handshake_tag_secret(address_secret, pk, recipient, app))
+        else {
+            continue;
+        };
+        handshakes += 1;
+        for index in 0..window {
+            let tag = fr_to_hex(&message_tag(app, secret, index));
+            if !tags.contains(&tag) {
+                tags.push(tag);
+                tag_info.push(json!({ "index": index, "source": "handshake" }));
+            }
+        }
+    }
+
+    let results = fetch(&tags, None);
     let mut events = Vec::new();
     let (mut logs_seen, mut notes_dropped) = (0, 0);
     for (i, logs) in results.iter().enumerate() {
@@ -210,7 +301,7 @@ fn main() {
                 .collect();
             assert_eq!(
                 fr_to_hex(&fields[0]),
-                tags[i].to_lowercase(),
+                tags[i],
                 "first log field is the siloed tag"
             );
             let Some(msg) = decrypt_message(&fields[1..], address_secret, app) else {
@@ -235,7 +326,8 @@ fn main() {
                 "to": fr_to_hex(&ev[1]),
                 "amount": ev[2].into_bigint().to_string(),
                 "meta": ev[3..10].iter().map(fr_to_hex).collect::<Vec<_>>(),
-                "tagIndex": bundle["tags"][i]["index"],
+                "tagIndex": tag_info[i]["index"],
+                "tagSource": tag_info[i]["source"],
             });
             if confirm {
                 let effect = rpc(node, "node_getTxEffect", json!([tx_hash]));
@@ -247,7 +339,8 @@ fn main() {
     let elapsed = started.elapsed();
     println!("{}", serde_json::to_string_pretty(&events).unwrap());
     eprintln!(
-        "transfer-check: {} tags, {} logs, {} non-Transfer messages dropped, {} Transfer events, {:?}",
+        "transfer-check: {} new handshakes, {} tags, {} logs, {} non-Transfer messages dropped, {} Transfer events, {:?}",
+        handshakes,
         tags.len(),
         logs_seen,
         notes_dropped,

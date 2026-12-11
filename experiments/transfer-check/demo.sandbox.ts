@@ -1,8 +1,9 @@
 /**
  * Demo driver for transfer-check (see README.md). Needs the local sandbox and a release build of the
- * Rust crate. Alice pays Bob; Bob's PXE syncs; the export writes a check bundle from what Bob's PXE
- * derived; Alice pays again with Bob's PXE idle; the Rust CLI finds the payment from the bundle
- * alone; Bob's PXE then syncs and its `Transfer` events must equal the CLI's output.
+ * Rust crate. Each round exports a check bundle, Alice pays Bob with Bob's PXE idle, the Rust CLI
+ * finds the payment from the bundle alone, and Bob's PXE then syncs: its new `Transfer` events must
+ * equal the CLI's output. In round 1 Alice is a stranger, so the CLI finds her through her handshake
+ * announcement. In round 2 the bundle already holds her tags.
  */
 
 import { execFileSync } from "node:child_process"
@@ -13,6 +14,7 @@ import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { AppTaggingSecret, SiloedTag, computeSharedTaggingSecret } from "@aztec-labs/stdlib/logs"
 import type { PreTag } from "@aztec-labs/stdlib/logs"
+import type { PXE } from "@aztec-labs/pxe/server"
 import { computeAddressSecret, deriveKeys } from "@aztec-labs/stdlib/keys"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import { TokenService } from "../../packages/sdk/src/index.js"
@@ -90,75 +92,104 @@ it("finds Bob's payment without a PXE", async () => {
     }))
   }
 
-  // 1. First payment; Bob's PXE syncs and learns Alice's tagging secret.
-  const tx1 = await send(bob, "25", "first")
-  probes = []
-  const seen = await bobEvents()
-  const bobProbes = probes.filter((p) => p.preTag.extendedSecret.app.equals(token))
-  probes = undefined
-  expect(seen.map((e) => e.txHash)).toEqual([tx1])
-
-  // 2. Export: per secret Bob's PXE scanned, the next N tags past its highest used index.
-  const used = []
-  for (let i = 0; i < bobProbes.length; i += 100) {
-    const tags = bobProbes.slice(i, i + 100).map((p) => p.tag) // MAX_RPC_LEN
-    used.push(...(await node.getPrivateLogsByTags({ tags })))
-  }
-  const bySecret = new Map<string, { secret: AppTaggingSecret; highest: number }>()
-  bobProbes.forEach((p, i) => {
-    const key = p.preTag.extendedSecret.toString()
-    const entry = bySecret.get(key) ?? { secret: p.preTag.extendedSecret, highest: -1 }
-    if (used[i]!.length > 0) entry.highest = Math.max(entry.highest, p.preTag.index)
-    bySecret.set(key, entry)
-  })
   const ivsk = (await deriveKeys(bobSecret)).masterIncomingViewingSecretKey
+  const addressSecret = hex(await computeAddressSecret(await bobComplete.getPreaddress(), ivsk))
   const addressDerived = await AppTaggingSecret.computeDirectional(
     (await computeSharedTaggingSecret(bobComplete, ivsk, alice.getAddress()))!,
     token,
     bob.getAddress(),
   )
-  const known = [...bySecret.values()].filter((s) => s.highest >= 0)
-  const tags = []
-  for (const { secret, highest } of known) {
-    const source = secret.secret.equals(addressDerived.secret) ? "address-derived" : "handshake"
-    console.log(`secret ${secret.kind} ${source}: highest used index ${highest}`)
-    for (let index = highest + 1; index <= highest + N; index++) {
-      const tag = await SiloedTag.compute({ extendedSecret: secret, index })
-      tags.push({ tag: tag.toString(), index, kind: secret.kind, source })
+
+  const bobSyncedBlock = async () =>
+    (await (bobWallet as unknown as { pxe: PXE }).pxe.getSyncedBlockHeader()).globalVariables
+      .blockNumber
+
+  // Export: per secret Bob's PXE scanned, the next N tags past its highest used index, plus the
+  // block from which the CLI reads handshake announcements itself.
+  const exportBundle = async (name: string, bobProbes: Probe[]) => {
+    const used = []
+    for (let i = 0; i < bobProbes.length; i += 100) {
+      const tags = bobProbes.slice(i, i + 100).map((p) => p.tag) // MAX_RPC_LEN
+      used.push(...(await node.getPrivateLogsByTags({ tags })))
     }
+    const bySecret = new Map<string, { secret: AppTaggingSecret; highest: number }>()
+    bobProbes.forEach((p, i) => {
+      const key = p.preTag.extendedSecret.toString()
+      const entry = bySecret.get(key) ?? { secret: p.preTag.extendedSecret, highest: -1 }
+      if (used[i]!.length > 0) entry.highest = Math.max(entry.highest, p.preTag.index)
+      bySecret.set(key, entry)
+    })
+    const known = [...bySecret.values()].filter((s) => s.highest >= 0)
+    const tags = []
+    for (const { secret, highest } of known) {
+      const source = secret.secret.equals(addressDerived.secret) ? "address-derived" : "handshake"
+      console.log(`secret ${secret.kind} ${source}: highest used index ${highest}`)
+      for (let index = highest + 1; index <= highest + N; index++) {
+        const tag = await SiloedTag.compute({ extendedSecret: secret, index })
+        tags.push({ tag: tag.toString(), index, kind: secret.kind, source })
+      }
+    }
+    const bundle = {
+      nodeUrl: NODE_URL,
+      tokenAddress: token.toString(),
+      recipient: bob.getAddress().toString(),
+      addressSecret,
+      transferEventSelector: OxideTokenContract.events.Transfer.eventSelector.toString(),
+      // Announcements up to the PXE's synced block are already in `tags`.
+      handshakesFromBlock: Number(await bobSyncedBlock()) + 1,
+      window: N,
+      tags,
+    }
+    const path = `${outDir}/${name}.json`
+    writeFileSync(path, JSON.stringify(bundle, null, 2))
+    console.log(`${name}: ${known.length} secret(s), ${tags.length} tags`)
+    return path
   }
-  const bundle = {
-    nodeUrl: NODE_URL,
-    tokenAddress: token.toString(),
-    recipient: bob.getAddress().toString(),
-    addressSecret: hex(await computeAddressSecret(await bobComplete.getPreaddress(), ivsk)),
-    transferEventSelector: OxideTokenContract.events.Transfer.eventSelector.toString(),
-    tags,
+
+  // The Rust CLI, from the bundle alone.
+  const check = (bundlePath: string, round: string) => {
+    const started = performance.now()
+    const stdout = execFileSync(bin, [bundlePath, "--confirm"], { encoding: "utf8" })
+    console.log(`${round}: transfer-check wall time ${(performance.now() - started).toFixed(1)} ms`)
+    writeFileSync(`${outDir}/${round}-rust.json`, stdout)
+    return (JSON.parse(stdout) as Record<string, unknown>[]).map(
+      ({ tagIndex: _, tagSource: __, confirmedBlock, ...e }) => {
+        expect(confirmedBlock).toBe(e.blockNumber)
+        return e
+      },
+    )
   }
+
+  // Bob's PXE reads a few blocks behind the tip, so poll until it sees the payment.
+  const bobEventsWith = async (txHash: string) => {
+    for (let tries = 0; tries < 45; tries++) {
+      const events = await bobEvents()
+      if (events.some((e) => e.txHash === txHash)) return events
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    throw new Error(`Bob's PXE never saw ${txHash}`)
+  }
+
   mkdirSync(outDir, { recursive: true })
-  writeFileSync(`${outDir}/bundle.json`, JSON.stringify(bundle, null, 2))
-  console.log(`bundle: ${known.length} secret(s), ${tags.length} tags -> out/bundle.json`)
 
-  // 3. Second payment; Bob's PXE stays idle from here until step 5.
+  // Round 1: Alice is a stranger. Bob's bundle has no tags for her.
+  const bundle1 = await exportBundle("bundle-round1", [])
+  const tx1 = await send(bob, "25", "first")
+  const found1 = check(bundle1, "round1")
+  probes = []
+  const seen1 = await bobEventsWith(tx1.toString())
+  const bobProbes = probes.filter((p) => p.preTag.extendedSecret.app.equals(token))
+  probes = undefined
+  expect(seen1.map((e) => e.txHash)).toEqual([tx1])
+  expect(found1).toEqual(seen1)
+  console.log("MATCH round 1: a stranger's first payment, found through its handshake")
+
+  // Round 2: Bob's PXE knows Alice now, so the bundle holds her next tags.
+  const bundle2 = await exportBundle("bundle-round2", bobProbes)
   const tx2 = await send(bob, "7", "second payment")
-
-  // 4. The Rust CLI, from the bundle alone.
-  const started = performance.now()
-  const stdout = execFileSync(bin, [`${outDir}/bundle.json`, "--confirm"], { encoding: "utf8" })
-  console.log(`transfer-check wall time ${(performance.now() - started).toFixed(1)} ms\n${stdout}`)
-  const found = (JSON.parse(stdout) as Record<string, unknown>[]).map(
-    ({ tagIndex: _, confirmedBlock, ...e }) => {
-      expect(confirmedBlock).toBe(e.blockNumber)
-      return e
-    },
-  )
-  writeFileSync(`${outDir}/rust.json`, JSON.stringify(found, null, 2))
-
-  // 5. Ground truth: Bob's PXE syncs; its new Transfer events must equal the CLI's.
-  const pxeNew = (await bobEvents()).filter((e) => e.txHash !== tx1)
-  writeFileSync(`${outDir}/pxe.json`, JSON.stringify(pxeNew, null, 2))
-  console.log(`PXE getPrivateEvents (new since export):\n${JSON.stringify(pxeNew, null, 2)}`)
-  expect(pxeNew.map((e) => e.txHash)).toEqual([tx2])
-  expect(found).toEqual(pxeNew)
-  console.log("MATCH: Rust output equals PXE getPrivateEvents")
+  const found2 = check(bundle2, "round2")
+  const seen2 = (await bobEventsWith(tx2.toString())).filter((e) => e.txHash !== tx1.toString())
+  expect(seen2.map((e) => e.txHash)).toEqual([tx2])
+  expect(found2).toEqual(seen2)
+  console.log("MATCH round 2: a known sender's payment, found through the bundle's tags")
 })
