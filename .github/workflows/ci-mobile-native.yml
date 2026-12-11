@@ -1,0 +1,133 @@
+name: CI — Mobile native tests
+
+# The mobile app's native unit tests, which need no phone, simulator or Mac: the Android module's JVM
+# tests through Gradle, and the iOS module's Swift tests in Docker's Swift image.
+#
+# Unlike CI3, this runs on draft PRs without the ci-draft label. The suites are small and run on a
+# GitHub-hosted runner. A suite whose files are not on the PR's branch yet is skipped with a notice.
+#
+# It checks out PR code and runs `pnpm install`, whose lifecycle scripts a PR controls, so it holds
+# no secrets and asks for no write permission.
+on:
+  pull_request:
+    paths:
+      - "packages/mobile/**"
+      - ".github/workflows/ci-mobile-native.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-mobile-native-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  swift:
+    name: iOS Swift tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Find the Swift tests
+        id: find
+        run: |
+          if [ -f scripts/test-swift.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Swift tests skipped::packages/mobile/scripts/test-swift.mjs is not on this branch yet."
+          fi
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.find.outputs.present == 'true'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.find.outputs.present == 'true'
+        with:
+          node-version-file: .nvmrc
+
+      - name: pnpm test:swift
+        if: steps.find.outputs.present == 'true'
+        # The script runs a Swift it finds on PATH, and the runner image has one. A stub that fails
+        # hides it, so the script runs the Docker image it pins, as on any Linux machine.
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-swift"
+          printf '#!/bin/sh\nexit 127\n' > "$RUNNER_TEMP/no-swift/swift"
+          chmod +x "$RUNNER_TEMP/no-swift/swift"
+          PATH="$RUNNER_TEMP/no-swift:$PATH" pnpm test:swift
+
+  android:
+    name: Android JVM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: packages/mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Find the Android tests
+        id: find
+        run: |
+          if [ -d modules/wallet-engine/android/src/test ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Android tests skipped::packages/mobile/modules/wallet-engine/android/src/test is not on this branch yet."
+          fi
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.find.outputs.present == 'true'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.find.outputs.present == 'true'
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.find.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.find.outputs.present == 'true'
+
+      - name: Install the app's packages
+        if: steps.find.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # android/ is generated from app.json and is not committed.
+      - name: Generate android/
+        if: steps.find.outputs.present == 'true'
+        run: pnpm exec expo prebuild --platform android --no-install
+
+      - name: Gradle :wallet-engine:testDebugUnitTest
+        if: steps.find.outputs.present == 'true'
+        working-directory: packages/mobile/android
+        run: ./gradlew :wallet-engine:testDebugUnitTest --no-daemon
+
+      # Gradle prints test counts only when a test fails, so a run that found no tests would pass unnoticed.
+      - name: Count the JUnit results
+        if: always() && steps.find.outputs.present == 'true'
+        run: |
+          dir=modules/wallet-engine/android/build/test-results/testDebugUnitTest
+          if ! ls "$dir"/*.xml > /dev/null 2>&1; then
+            echo "::error::Gradle wrote no JUnit results to $dir."
+            exit 1
+          fi
+          grep -h -o '<testsuite [^>]*>' "$dir"/*.xml \
+            | sed -E 's/.*name="([^"]*)" tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/- \1: \2 tests, \3 skipped, \4 failed, \5 errors/' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
