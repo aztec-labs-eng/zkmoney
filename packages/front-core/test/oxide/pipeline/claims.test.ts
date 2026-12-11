@@ -30,6 +30,22 @@ describe("claims", () => {
     expect(w.l1.calls.length).toBe(calls)
   })
 
+  it("claims a run's sweeps at one chain-head anchor, with one sync", async () => {
+    const { w } = await twoSweeps()
+    w.l2.block = 42
+
+    await w.claim()
+    expect(w.l2.claimAnchors).toEqual([42, 42])
+    expect(w.l2.syncs).toBe(1)
+  })
+
+  it("syncs nothing when no sweep is ready to claim", async () => {
+    const { w } = await twoSweeps(false)
+
+    expect(await w.claim()).toMatchObject({ claimed: 0, pendingSettlement: 2 })
+    expect(w.l2.syncs).toBe(0)
+  })
+
   it("leaves an unsettled sweep pendingClaim and claims nothing yet", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)

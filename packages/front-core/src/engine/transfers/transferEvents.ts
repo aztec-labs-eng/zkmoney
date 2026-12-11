@@ -36,6 +36,8 @@
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
  * but the pass's first read advances PXE.
+ * A pass given `holdAnchor` reads every chunk at the current anchor: the boot holds one anchor until
+ * it settles.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
  * target, each chunk writes its snapshot's balances before event attribution and persistence, so
@@ -174,6 +176,8 @@ export interface TransferScanPass {
   signal?: AbortSignal
   /** The head the last full pass reached: while head is still there, the pass reads no events. */
   idleAt?: number
+  /** Reads at the current anchor and never advances PXE: the boot holds one anchor until settled. */
+  holdAnchor?: boolean
 }
 
 export interface TransferScanResult {
@@ -280,7 +284,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
    */
   async function scan(
     ctx: TransferScanContext,
-    { signal, idleAt }: TransferScanPass,
+    { signal, idleAt, holdAnchor }: TransferScanPass,
     filed: Transaction[],
     catchUp: () => void,
   ): Promise<number | "deferred" | false | undefined> {
@@ -322,7 +326,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
       const snapshot = deps.source.readSnapshot
         ? await bounded(
-            deps.source.readSnapshot(from, chunkEnd + 1, { fresh: !synced }),
+            deps.source.readSnapshot(from, chunkEnd + 1, { fresh: !synced && !holdAnchor }),
             "readSnapshot",
             signal,
             readTimeoutMs,

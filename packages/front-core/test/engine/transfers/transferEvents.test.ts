@@ -504,6 +504,25 @@ describe("transferEvents", () => {
     expect(pxe.syncs).toBe(2)
   })
 
+  it("reads at the held anchor without a sync, and reaches head once the hold ends", async () => {
+    const h = harness({ head: 25_000, events: [] })
+    const pxe = { anchor: 12_000, syncs: 0 }
+    const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
+      if (opts?.fresh) {
+        pxe.anchor = 25_000
+        pxe.syncs++
+      }
+      return { events: [], anchorBlock: pxe.anchor }
+    }
+    Object.assign(h.source, { readSnapshot })
+    await h.pass({ holdAnchor: true })
+    expect(await h.cursor()).toBe(12_000)
+    expect(pxe.syncs).toBe(0)
+    await h.pass()
+    expect(await h.cursor()).toBe(25_000)
+    expect(pxe.syncs).toBe(1)
+  })
+
   it("keeps completed-chunk progress when a later chunk fails", async () => {
     const h = harness({
       head: 15_000,

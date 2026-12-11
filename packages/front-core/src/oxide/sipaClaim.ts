@@ -3,13 +3,14 @@
  * on a recipient's records, then saves them `claimed` in one write. It reads no L1: every claim
  * input, time and fee is on the record, and the scan half marks the deposits already spent, so
  * they cost no claim. `store_deposit` asserts the settled root, so a sweep whose L1→L2 message is
- * not ready waits for a later run.
+ * not ready waits for a later run. The run's claims share one PXE anchor at the chain head: one
+ * sync for all of them, since each sync makes the PXE run note discovery again.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAlreadyClaimedDepositError, type TokenService } from "@obsidion/sdk"
+import { isAlreadyClaimedDepositError, type ObsidionWallet, type TokenService } from "@obsidion/sdk"
 import { bestEffort, WalletError } from "../engine/errors"
 import type {
   SipaDeposit,
@@ -30,6 +31,8 @@ export interface SipaClaimDeps {
   /** The page's wall time, ms epoch. */
   now: () => number
   store: Pick<SipaDeposits, "byRecipient" | "applyAll">
+  /** Holds the anchor the run's claims share. */
+  wallet: Pick<ObsidionWallet, "atAnchor">
   node: SipaClaimsNode
   /** The recipient whose sweeps this run claims. */
   recipient: AztecAddress
@@ -39,7 +42,7 @@ export interface SipaClaimDeps {
    * The token service of a row's L2 token: a sweep is claimed on the token of the row it settled
    * on. Without it the run claims nothing and settles only the sweeps already spent.
    */
-  tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>
+  tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "storeSweptDeposit">>
   /**
    * Reads the balance once the claims landed. The claims are saved once this settles, so the
    * balance holds a deposit before its record reads `claimed`. A failed read is logged and the
@@ -139,18 +142,28 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         isL1ToL2MessageReady(deps.node as never, Fr.fromHexString(sweep.messageKey) as never),
     ),
   )
-  for (const [i, item] of due.entries()) {
+  const claimable = due.filter(({ sweep }, i) => {
+    const ready = readiness[i]!
+    return !sweep.spent && !!tokenServiceFor && ready.status === "fulfilled" && ready.value
+  })
+  // Resolved before the lease: a token service that reads the PXE never waits on it.
+  const tokenServices = new Map(
+    claimable.map(({ row }) => [row.l2Token, tokenServiceFor!(row.l2Token)] as const),
+  )
+  await Promise.allSettled(tokenServices.values())
+  /** One sweep: settled when spent, else claimed at the run's anchor. */
+  const claimOne = async (i: number, item: Due) => {
     live()
     const { record, sweep, row } = item
     try {
       if (sweep.spent) {
         settle(item)
         result.reconciled += 1
-        continue
+        return
       }
       if (!tokenServiceFor) {
         result.pendingSettlement += 1
-        continue
+        return
       }
       const outcome = await bestEffort(
         "deposit.claimUnfinished",
@@ -158,8 +171,8 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
           const ready = readiness[i]!
           if (ready.status === "rejected") throw ready.reason
           if (!ready.value) return "pending" as const
-          const tokenService = await tokenServiceFor(row.l2Token)
-          await tokenService.claimSweptDeposit({
+          const tokenService = await tokenServices.get(row.l2Token)!
+          await tokenService.storeSweptDeposit({
             inboxIndex: BigInt(sweep.inboxIndex),
             amount: BigInt(sweep.amount),
             recipient: deps.recipient,
@@ -174,12 +187,12 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       )
       if (outcome === "pending") {
         result.pendingSettlement += 1
-        continue
+        return
       }
       live()
       if (!outcome) {
         result.failed += 1
-        continue
+        return
       }
       await land(item)
       result[outcome] += 1
@@ -187,6 +200,11 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       step()
     }
   }
+  const claimAll = async () => {
+    for (const [i, item] of due.entries()) await claimOne(i, item)
+  }
+  if (claimable.length > 0) await deps.wallet.atAnchor(claimAll, { fresh: true })
+  else await claimAll()
   live()
   let refreshed = true
   if (landed > 0 && deps.refreshBalance)

@@ -41,7 +41,8 @@ export interface BalanceReader {
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
  * backing off to a minute while passes fail. A pass held only by events it cannot read yet keeps
  * the 5 s cadence. A pass reads no events while head stands where the last full pass left it, until
- * that pass is a minute old. A wake runs a full pass.
+ * that pass is a minute old. A wake runs a full pass. Until `settled` a pass reads at the boot's
+ * anchor: a payment that lands meanwhile shows on the first pass after it.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
@@ -59,7 +60,14 @@ export function transferScanTask<const N extends Needs>(
       const fresh = !ctx.woken && held !== undefined && at - held.at < TRANSFER_SCAN_FULL_PASS_MS
       // A pass that throws or reads short leaves no full pass behind: the next one reads again.
       last = undefined
-      const result = await pass({ signal: ctx.signal, idleAt: fresh ? held.head : undefined }, ctx)
+      const result = await pass(
+        {
+          signal: ctx.signal,
+          idleAt: fresh ? held.head : undefined,
+          holdAnchor: !ctx.reached("settled"),
+        },
+        ctx,
+      )
       if (result.error !== undefined) throw result.error
       // A new sender's tag in a registry outage holds its row, not the balance: no backoff.
       if (result.deferred) return

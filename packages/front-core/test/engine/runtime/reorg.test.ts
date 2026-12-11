@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * The reorg task passes every 30 s while shown, once the wallet is ready. A woken pass then wakes
- * the withdrawal tracker and, once the first balance is in, advances the PXE: before it, the first
- * balance read advances the PXE itself.
+ * the withdrawal tracker and, once the boot settled, advances the PXE: before it, the boot holds its
+ * anchor.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -97,18 +97,24 @@ it("reads a late wallet's node, skipping records on another network", async () =
   expect(h.reads).toEqual([BURN])
 })
 
-it("a woken pass wakes the tracker, then syncs once the first balance is in", async () => {
+it("a woken pass wakes the tracker, then syncs once the boot settled", async () => {
   const h = harness()
   end = h.end
   h.ready()
   h.start()
   await vi.advanceTimersByTimeAsync(0)
-  // The tracker's own run and the wake's; no sync before the first balance.
+  // The tracker's own run and the wake's; no sync before the boot settled.
   expect([h.count("pass"), h.count("tracker"), h.count("sync")]).toEqual([1, 2, 0])
 
   h.reached.add("firstBalance")
+  h.hide()
+  h.show()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.count("sync")).toBe(0)
+
+  h.reached.add("settled")
   await vi.advanceTimersByTimeAsync(30_000)
-  expect([h.count("pass"), h.count("tracker"), h.count("sync")]).toEqual([2, 2, 0])
+  expect(h.count("sync")).toBe(0)
 
   h.hide()
   h.show()
@@ -119,7 +125,7 @@ it("a woken pass wakes the tracker, then syncs once the first balance is in", as
 it("a woken pass syncs while the tracker's run is still pending", async () => {
   const h = harness([], { hanging: true })
   end = h.end
-  h.reached.add("firstBalance")
+  h.reached.add("settled")
   h.ready()
   h.start()
   await vi.advanceTimersByTimeAsync(0)
