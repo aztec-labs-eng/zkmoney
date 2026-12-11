@@ -60,7 +60,8 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
-   * The look the app's Settings picked, `{ theme, background }` as the JSON the app wrote, or null.
+   * The look the app's Settings picked, `{ theme }` as the JSON the app wrote, or null. An earlier
+   * build's JSON may also hold a `background`, which the app ignores.
    * Read at once, so the app draws it on its first frame.
    */
   appearance(): string | null

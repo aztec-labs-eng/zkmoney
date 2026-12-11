@@ -7,9 +7,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import org.json.JSONObject
 
 /**
- * The look the app's Settings picked, its theme and its page's background, kept on the phone beside
- * the remembered account (internal-docs/mobile/README.md, "Settings"). The app writes it as JSON and reads it at
- * once, on its first frame. A launch takes its theme before the activity draws ([LaunchScreen]), so an
+ * The theme the app's Settings picked, kept on the phone beside the remembered account
+ * (internal-docs/mobile/README.md, "Settings"). The app writes it as JSON and reads it at once, on its
+ * first frame. A launch takes its theme before the activity draws ([LaunchScreen]), so an
  * app forced light or dark opens in it.
  */
 internal object AppearanceChoice {

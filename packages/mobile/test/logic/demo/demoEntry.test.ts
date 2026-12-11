@@ -25,7 +25,7 @@ import { isDemoLink } from "../../../src/logic/demo/demoState.ts"
 import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 
 const VIEWS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/views")
-const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
+const LOOK: AppearanceChoice = { theme: "light" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
@@ -229,9 +229,9 @@ test("the demo's look starts as the phone's, and changes in memory alone", () =>
   )
   const shown: AppearanceChoice[] = []
   const { appearance } = startDemo(phone.get(), (choice) => void shown.push(choice))
-  appearance.set({ theme: "dark", background: "flat" })
-  assert.deepEqual(appearance.get(), { theme: "dark", background: "flat" })
-  assert.deepEqual(shown, [LOOK, { theme: "dark", background: "flat" }])
+  appearance.set({ theme: "dark" })
+  assert.deepEqual(appearance.get(), { theme: "dark" })
+  assert.deepEqual(shown, [LOOK, { theme: "dark" }])
   assert.deepEqual(phone.get(), LOOK)
   assert.deepEqual(writes, [])
 })

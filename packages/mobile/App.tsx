@@ -4,7 +4,6 @@ import { useState, useSyncExternalStore } from "react"
 import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
-import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
 import WalletLinks from "./modules/wallet-engine/links"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
@@ -114,13 +113,10 @@ const sends = followSends(engine, {
   },
 })
 
-// The look Settings picked, shown before the first frame: the theme through React Native, which the
-// native module already gave the window at launch, and the background through the design system.
-// Storybook keeps the flat page that its story backgrounds are drawn for.
-function show({ theme, background }: AppearanceChoice) {
-  if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
+// The theme Settings picked, shown before the first frame through React Native, which the native
+// module already gave the window at launch.
+function show({ theme }: AppearanceChoice) {
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
-  setBackground(background)
 }
 const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
