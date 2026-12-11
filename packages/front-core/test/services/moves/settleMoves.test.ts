@@ -1,14 +1,24 @@
 // @vitest-environment node
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { describe, expect, it, vi } from "vitest"
 import { settlePass } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves/moves"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { selectActivity, selectHome } from "../../../src/engine/feed/activityFeed"
 import { feedOf } from "../../engine/feedFixtures"
-import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import {
+  DAI_PORTAL,
+  fakeAccount,
+  fakeL1,
+  SKY_HOLDING,
+  VAULT_HOLDING,
+  VAULT_PORTAL,
+} from "./fixtures"
 import {
   heldMove,
+  L1_START,
   moveWorld,
   releaseMove,
   runRoute,
@@ -202,13 +212,15 @@ describe("settlePass", () => {
     for (const key of Object.keys(calls)) delete calls[key]
 
     await world.settle()
-    // Waiting: whether it is released. Run: that, its release, and its run with its deposit.
+    // Waiting: whether it is released. Run: that, its release, and its run with its deposit. Each
+    // claim also computes the commitment its deposit opens to, which reads nothing.
     expect(calls).toEqual({
       head: 1,
       read: 1,
       withdrawalSpent: 3,
       release: 2,
       outcome: 2,
+      commitment: 2,
     })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
@@ -395,6 +407,64 @@ describe("a deposit's claim", () => {
     faulty = undefined
     await world.settle()
     expect(await world.read(broken.id)).toMatchObject({ phase: "claimed" })
+  })
+})
+
+/** The two-key account a backup passkey add moves the wallet to from the fake's one-key account. */
+const TWO_KEY = AztecAddress.fromBigIntUnsafe(0xb2n)
+
+/**
+ * A device whose one-key session burned a move into Savings, then switched to the two-key account
+ * before the move's deposit landed. `movedFrom.registered` says whether its PXE holds the one-key
+ * account yet.
+ */
+async function switchedMove(registered: boolean) {
+  const backend = memoryBackend()
+  const oneKey = await moveWorld({ backend })
+  const move = await oneKey.service.add(SKY, 100n, "op-1")
+  const movedFrom = { account: oneKey.account, registered }
+  const now = () => oneKey.clock.now
+  const balances = { [DAI_PORTAL]: 1_000n }
+  const twoKey = fakeAccount(oneKey.l1, balances, now, { address: TWO_KEY, movedFrom })
+  const world = await moveWorld({ backend, l1: oneKey.l1, account: twoKey })
+  await runRoute(world, move, { assets: 97n, deposit: 90n })
+  return { oneKey: oneKey.account, world, move, movedFrom }
+}
+
+describe("a move burned before a backup passkey add switched the account", () => {
+  it("is claimed for the one-key account its deposit opens to", async () => {
+    const { oneKey, world, move } = await switchedMove(true)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: { amount: 90n } })
+    expect(await oneKey.balance(SKY_HOLDING.held)).toBe(90n)
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
+  })
+
+  it("claims the two-key account's own move for it while its PXE does not hold the one-key account", async () => {
+    const l1 = fakeL1(L1_START)
+    const movedFrom = { account: fakeAccount(l1), registered: false }
+    const now = () => L1_START.timeMs
+    const balances = { [DAI_PORTAL]: 1_000n }
+    const twoKey = fakeAccount(l1, balances, now, { address: TWO_KEY, movedFrom })
+    const world = await moveWorld({ l1, account: twoKey })
+    const own = await world.service.add(SKY, 100n, "op-1")
+    await runRoute(world, own, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect(await world.read(own.id)).toMatchObject({ phase: "claimed" })
+    expect(await twoKey.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  it("waits until the device's PXE holds the one-key account, then is claimed for it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    // A device with no record of the add learns the one-key account from the account's record.
+    const { oneKey, world, move, movedFrom } = await switchedMove(false)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen" })
+
+    movedFrom.registered = true
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
+    expect(await oneKey.balance(SKY_HOLDING.held)).toBe(90n)
   })
 })
 

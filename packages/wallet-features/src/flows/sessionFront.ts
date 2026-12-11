@@ -493,6 +493,9 @@ export function sessionFront(
           return pipeline
         },
         savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
+        settleMoves: async () => {
+          if (work) await wake(work.settle)
+        },
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -665,6 +668,7 @@ export function sessionFront(
       token,
       balances: balanceStore.view,
       sighted: sighted.readonly,
+      previousAccount: async (ready) => previousAccount?.registeredAddress(ready),
     })
     const movesDeps = {
       db,
@@ -695,8 +699,8 @@ export function sessionFront(
       now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
+    // Move burns stay out: the moves engine settles a move on the device that holds its record.
+    // `deployed` is read before each scan.
     let deployed: readonly Holding[] = []
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,

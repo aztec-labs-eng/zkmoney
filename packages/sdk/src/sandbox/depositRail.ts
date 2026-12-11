@@ -33,6 +33,8 @@ export type DepositThroughPortalOptions = {
   depositorKey: Hex
   recipient: AztecAddress
   amount: bigint
+  /** The secret the deposit's commitment opens to with `recipient`; random when absent. */
+  secret?: Fr
   /** Produces at least one L2 block; called between readiness polls. */
   advance: () => Promise<unknown>
   timeoutMs?: number
@@ -64,7 +66,7 @@ export async function depositThroughPortal(
   options.log?.({ operation: "approve", transaction: approval, status: receipt.status })
   if (receipt.status !== "success") throw new Error(`approve reverted: ${approval}`)
 
-  const secret = Fr.random()
+  const secret = options.secret ?? Fr.random()
   const commitment = await computeRecipientCommitment(secret, recipient as never)
   const portalContract = new OxidePortalContract(
     createExtendedL1Client([l1RpcUrl], depositorKey, foundry),

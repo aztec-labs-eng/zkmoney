@@ -80,6 +80,11 @@ export interface PreviousAccountParts {
    * where the deployment has no such holding.
    */
   savingsValue(token: string, shares: bigint): Promise<bigint | undefined>
+  /**
+   * Runs the session's Savings settle pass, which claims a move burned before the switch for this
+   * account once its deposit lands; resolves once the pass ends.
+   */
+  settleMoves(): Promise<void>
 }
 
 const sameToken = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -307,8 +312,8 @@ export class PreviousAccountWatcher {
   }
 
   /**
-   * The claims pass for the account's deposit addresses, then what it holds, published with how the
-   * check went. A check already running is joined.
+   * The claims pass for the account's deposit addresses and the settle pass for its Savings moves,
+   * then what it holds, published with how the check went. A check already running is joined.
    */
   check(wallet: ObsidionWallet): Promise<void> {
     if (this.checkRun) return this.checkRun
@@ -382,7 +387,10 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  /** The check's claims pass, then its read. A wallet with no previous account has nothing to read. */
+  /**
+   * The check's claims and settle passes, then its read. A wallet with no previous account has
+   * nothing to read.
+   */
   private async claimAndRead(wallet: ObsidionWallet): Promise<true> {
     const life = await this.current(wallet)
     const previous = await life.found
@@ -391,6 +399,7 @@ export class PreviousAccountWatcher {
     const claims = await this.parts.pipeline?.passFor(previous.address, (l2Token) =>
       l2TokenService(this.parts.session.page, account, l2Token),
     )
+    await this.parts.settleMoves()
     await this.read(life, previous, account)
     if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
     return true
