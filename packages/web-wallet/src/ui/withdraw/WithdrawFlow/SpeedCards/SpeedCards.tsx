@@ -116,7 +116,7 @@ function SpeedCard({
         {card.lines.length < 2 && <small aria-hidden>{"\u00a0"}</small>}
         {card.note && <small>{card.note}</small>}
       </span>
-      <span className={styles.radio} aria-hidden />
+      <span className={[styles.radio, "zkm-radio"].join(" ")} aria-hidden />
     </button>
   )
 }

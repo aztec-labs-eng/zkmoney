@@ -32,7 +32,6 @@ import {
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-  avatarColors,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../../parts/PayModalChrome"
@@ -252,8 +251,8 @@ export function TxDetailModal({
           ) : (
             <GradientInitialAvatar
               name={avatarName}
-              colors={avatarColors(row.contact?.id ?? avatarName)}
               size={52}
+              tone={row.contact && row.contact.addressKind !== "ethereum-l1" ? "friend" : "other"}
             />
           )
         }

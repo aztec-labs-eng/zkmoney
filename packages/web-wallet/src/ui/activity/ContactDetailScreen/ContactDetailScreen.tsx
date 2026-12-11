@@ -31,7 +31,6 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ActionPill,
-  avatarColors,
   BackButton,
   DateDivider,
   DropdownMenu,
@@ -600,6 +599,7 @@ function ContactDetail() {
                 contact={{ addressKind: chat.addressKind, provider: entry.l1Wallet?.provider }}
                 name={isL1 ? header.title : handle}
                 size={36}
+                saved={saved}
               />
             }
             name={name}
@@ -761,7 +761,7 @@ function ContactDetail() {
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+                person={{ name: handle, handle: `@${handle}` }}
                 amount={
                   <input
                     autoComplete="off"
@@ -931,6 +931,7 @@ function ContactDetail() {
           requestId={requestDetail.id}
           initialStep={requestDetail.step}
           tag={handle}
+          saved={saved}
           onClose={() => setRequestDetail(undefined)}
         />
       )}

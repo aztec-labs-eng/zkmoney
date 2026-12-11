@@ -6,7 +6,6 @@ import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/u
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
-  avatarColors,
   AvatarStack,
   CountBadge,
   EmptyState,
@@ -64,11 +63,7 @@ export function NonContactRequestsEntry({
         .join(" ")}
       onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
     >
-      <span className={styles.avatars} aria-hidden>
-        {tags.slice(0, 3).map((tag) => (
-          <GradientInitialAvatar key={tag} name={tag} colors={avatarColors(tag)} size={40} />
-        ))}
-      </span>
+      <AvatarStack names={tags} tone="other" />
       <span className={styles.text}>
         <span className={styles.title}>{title}</span>
         <span className={styles.summary}>{requestersSummary(requests)}</span>
@@ -90,7 +85,7 @@ export function NonContactRequestsCard() {
   return (
     <MenuList ariaLabel={copy.cardTitle}>
       <MenuListRow
-        leading={<AvatarStack names={requests.map((r) => r.contactTag)} />}
+        leading={<AvatarStack names={requests.map((r) => r.contactTag)} tone="other" />}
         title={copy.cardTitle}
         subtitle={requestersSummary(requests)}
         value={
@@ -206,13 +201,7 @@ export function NonContactRequestsScreen() {
           {requests.map((request) => (
             <MenuListRow
               key={request.id}
-              leading={
-                <GradientInitialAvatar
-                  name={request.contactTag}
-                  colors={avatarColors(request.contactTag)}
-                  size={40}
-                />
-              }
+              leading={<GradientInitialAvatar name={request.contactTag} size={40} tone="other" />}
               title={requesterHandle(request.contactTag)}
               titleBadge={compact ? undefined : copy.notContact}
               subtitle={requestMeta(request, relativeTimeLabel(request.createdAt, now))}

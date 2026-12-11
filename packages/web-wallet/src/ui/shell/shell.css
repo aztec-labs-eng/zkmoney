@@ -14,24 +14,33 @@
   --ww-shadow-consent: 0 24px 80px rgba(0, 0, 0, 0.55); /* the analytics consent card */
 
   /* The wallet's own surfaces. */
-  --ww-surface-menu: #131313; /* the phone menu and the account menu */
+  --ww-surface-menu: var(
+    --surface-sheet
+  ); /* the phone menu and the account menu: the modal's fill */
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
-  --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.3), rgba(6, 147, 255, 0.3));
+  --ww-surface-slide-fresh: linear-gradient(
+    90deg,
+    rgba(102, 86, 235, 0.3),
+    rgba(74, 107, 232, 0.3)
+  );
   --ww-surface-positive: #29312d; /* privacy and invite notices */
-  --ww-surface-chip: #373737;
+  --ww-surface-chip: #3c3c3c;
   --ww-warning-rgb: 255, 224, 113; /* warning notes, and the dot of waiting ones */
   --ww-hint: rgba(var(--ink-rgb), 0.45); /* picker search hints and the search's clear button */
   --ww-hint-strong: rgba(var(--ink-rgb), 0.75); /* the clear button on hover */
   --ww-text-faint: color-mix(in srgb, var(--text-primary) 50%, transparent); /* card small print */
-  --ww-transfer-label: #cfa7ff; /* the From and To labels of a transfer */
+  --ww-transfer-label: var(--palette-indigo-200); /* the From and To labels of a transfer */
 }
 :root[data-theme="light"] {
   /* The dialog clips past its 16px padding, and over the pale scrim that clip shows a hard edge. */
-  --ww-shadow-consent: 0 4px 12px rgba(60, 40, 120, 0.12);
-  --ww-surface-menu: var(--surface-sheet);
+  --ww-shadow-consent: 0 4px 12px rgba(var(--ink-rgb), 0.12);
   --ww-surface-slide: var(--surface-faint);
   /* Paler, over the slide surface, so the slide's gray body text reads. */
-  --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.15), rgba(6, 147, 255, 0.15)),
+  --ww-surface-slide-fresh: linear-gradient(
+      90deg,
+      rgba(102, 86, 235, 0.15),
+      rgba(74, 107, 232, 0.15)
+    ),
     var(--ww-surface-slide);
   --ww-surface-positive: #e4f3ea;
   --ww-surface-chip: var(--surface-track);
@@ -116,6 +125,7 @@
    width, so the two glows keep their relative positions on any desktop. Below 1280px it stays at
    1280px and is cropped, centred, which is the Mobile frame. One rule for every screen. */
 .ww-shell__glow {
+  visibility: hidden;
   position: fixed;
   top: 0;
   left: 50%;
@@ -600,7 +610,7 @@
   padding: 16px;
   box-sizing: border-box;
   border-radius: 12px;
-  border: 2px solid #9c04ff;
+  border: 2px solid var(--accent-indigo);
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-send-to__copy {
@@ -934,8 +944,8 @@
   border-radius: inherit;
   background: radial-gradient(
       90% 120% at 0% 0%,
-      rgba(160, 0, 255, 0.7) 0%,
-      rgba(160, 0, 255, 0) 70%
+      color-mix(in srgb, var(--purple-500) 70%, transparent) 0%,
+      transparent 70%
     ),
     linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
@@ -980,7 +990,7 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: var(--radius-full);
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  background: var(--gradient-brand);
   color: #fff;
   font-size: 13px;
   font-weight: 700;
@@ -1560,7 +1570,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(var(--canvas-rgb), 0.65);
+  background: var(--scrim);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   /* The card settles on a spring (stiffness 380, damping 34); every fade decelerates on one curve. */
@@ -1605,7 +1615,7 @@
   margin: auto;
 }
 .ww-consent-dialog::backdrop {
-  background: rgba(var(--canvas-rgb), 0.65);
+  background: var(--scrim);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -1617,7 +1627,7 @@
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
   padding: var(--space-24);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: var(--shadow-modal), inset 0 0 0 1px var(--border-modal);
   animation: ww-modal-in 0.5s var(--ease-spring);
 }
 /* Keep the sheet's scrollbar clear of its rounded corners. */
@@ -1879,7 +1889,7 @@ dialog.ww-modal-overlay[data-closing] {
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
   padding: var(--space-24) var(--space-24) var(--space-16);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: var(--shadow-modal), inset 0 0 0 1px var(--border-modal);
 }
 
 @media (max-width: 960px) {
@@ -1909,7 +1919,7 @@ dialog.ww-modal-overlay[data-closing] {
   font-family: var(--font-body);
 }
 
-/* The designed canvas: one blurred vector field over #070707, sized and offset to reproduce the
+/* The designed canvas: one blurred vector field over --surface-canvas, sized and offset to reproduce the
    frame. The asset is authored upside-down relative to it, hence the flip. */
 .ww-invite__gradient {
   position: absolute;
@@ -2030,7 +2040,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 12px 20px;
   border: none;
   border-radius: 999px;
-  background: linear-gradient(90deg, #a000ff, #6a5cff);
+  background: var(--gradient-brand);
   color: #fff;
   font-family: var(--font-display);
   font-size: 14px;
@@ -2406,7 +2416,7 @@ dialog.ww-modal-overlay[data-closing] {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .ww-invite-modal-title--lg {
@@ -3459,7 +3469,7 @@ dialog.ww-modal-overlay[data-closing] {
   flex-direction: column;
   overflow: hidden;
   border-radius: 10px;
-  background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
+  background: var(--gradient-brand);
 }
 .ww-qr-card__code {
   box-sizing: border-box;
@@ -3651,8 +3661,8 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
   padding: 14px 16px;
   border-radius: var(--radius-12);
-  background: rgba(160, 0, 255, 0.08);
-  box-shadow: inset 0 0 0 1px var(--purple-500);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 2px var(--option-selected-border);
   font-size: 15px;
   font-weight: 600;
   text-align: left;
@@ -3668,8 +3678,6 @@ dialog.ww-modal-overlay[data-closing] {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 5px var(--purple-500);
-  transition: box-shadow 0.15s;
 }
 .ww-deposit__info {
   display: flex;
@@ -5150,7 +5158,7 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .ww-logout__body {
@@ -5399,8 +5407,8 @@ details[open] .ww-withdraw__warning-chevron {
 /* Beats `.zkm-btn-reset { border; background; padding }`. */
 .zkm-btn-reset.ww-choice__trigger {
   padding: 11px 14px;
-  border: 1.5px solid rgba(173, 51, 255, 0.75);
-  background: rgba(160, 0, 255, 0.1);
+  border: 1.5px solid var(--option-selected-border);
+  background: var(--surface-card);
   text-align: left;
 }
 .zkm-btn-reset.ww-choice__trigger:focus-visible,
@@ -5475,7 +5483,7 @@ details[open] .ww-withdraw__warning-chevron {
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-choice__option[aria-selected="true"] {
-  background: rgba(160, 0, 255, 0.12);
+  background: color-mix(in srgb, var(--accent-indigo) 16%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-choice__chevron {
@@ -5588,7 +5596,7 @@ details[open] .ww-withdraw__warning-chevron {
   width: 48px;
   height: 48px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .ww-send-option__text {
@@ -6293,7 +6301,7 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
 }
 .ww-shell .ww-feedback__rate-btn[data-active] {
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  background: var(--gradient-brand);
 }
 .ww-feedback__file {
   display: flex;

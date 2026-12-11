@@ -28,7 +28,6 @@ export function SplitRow({ entry }: { entry: SplitEntry }) {
       }
       amount={requestAmountText(entry.amount, "+", false).replace(/^\+/, "")}
       icon="receipt"
-      tone="wait"
       onClick={() => navigate(`/splits/${entry.index}`)}
       ariaLabel={rowCopy.aria.split}
     />

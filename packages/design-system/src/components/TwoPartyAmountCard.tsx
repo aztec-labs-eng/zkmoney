@@ -14,7 +14,6 @@ const ROLE_CHIP: Record<TwoPartyRole, { label: string; icon: string }> = {
 export interface TwoPartyPerson {
   name: string
   handle: string
-  colors?: readonly [string, string]
   ringed?: boolean
 }
 
@@ -70,12 +69,7 @@ export function TwoPartyAmountCard({
         )}
       </div>
       <div className="zkm-two-party-card__person">
-        <GradientInitialAvatar
-          name={person.name}
-          colors={person.colors}
-          size={32}
-          ringed={person.ringed}
-        />
+        <GradientInitialAvatar name={person.name} size={32} ringed={person.ringed} />
         <span className="zkm-two-party-card__id">
           <span className="zkm-two-party-card__name">{person.name}</span>
           <span className="zkm-two-party-card__handle">{person.handle}</span>

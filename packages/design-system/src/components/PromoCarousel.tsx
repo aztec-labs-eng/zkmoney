@@ -123,8 +123,6 @@ function nearestCardLeft(track: HTMLElement) {
 export interface PromoCardProps {
   title: string
   body?: string
-  /** gold: the golden ticket; violet: funding an app; green: withdrawing to a fresh address. */
-  tone: "gold" | "violet" | "green"
   /** Under the title, such as a stack of network icons. */
   art?: ReactNode
   onClick?: () => void
@@ -132,10 +130,10 @@ export interface PromoCardProps {
 }
 
 /**
- * A 300x87 promotion on a glowing tinted fill that keeps its look in every theme. With `onClick` it
- * is a button with a chevron and, on hover and keyboard focus, a glow in its tone's color.
+ * A 300x87 promotion on the theme's muted card fill. With `onClick` it is a button with a chevron
+ * that takes the shared hover fill.
  */
-export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoCardProps) {
+export function PromoCard({ title, body, art, onClick, ariaLabel }: PromoCardProps) {
   const content = (
     <>
       <span className="zkm-promo-card__title">{title}</span>
@@ -143,12 +141,11 @@ export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoC
       {art !== undefined && <span className="zkm-promo-card__art">{art}</span>}
     </>
   )
-  const className = `zkm-promo-card zkm-promo-card--${tone}`
-  if (!onClick) return <div className={className}>{content}</div>
+  if (!onClick) return <div className="zkm-promo-card">{content}</div>
   return (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable zkm-glow zkm-glow--hover ${className} zkm-promo-card--button`}
+      className="zkm-btn-reset zkm-pressable zkm-hover zkm-promo-card zkm-promo-card--button"
       aria-label={ariaLabel}
       onClick={onClick}
     >

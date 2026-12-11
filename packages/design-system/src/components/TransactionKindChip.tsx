@@ -9,7 +9,7 @@ export type TransactionKind =
   | "outgoingRequest"
   | "outgoingLink"
 
-const GOLD = "#EED04E"
+const GOLD = "var(--accent-gold)"
 
 const KIND_CONFIG: Record<
   TransactionKind,

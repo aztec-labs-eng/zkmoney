@@ -96,8 +96,8 @@
   gap: 16px;
   padding: 24px;
   border-radius: var(--radius-12);
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.82), rgba(0, 153, 255, 0.82));
-  box-shadow: inset 0 0 0 1px #a000ff;
+  background: var(--gradient-brand);
+  box-shadow: inset 0 0 0 1px var(--accent-indigo);
 }
 .zkm-privacy-banner > svg {
   flex: none;
@@ -290,9 +290,22 @@
 }
 
 .zkm-bg--aurora {
-  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
-    radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
+  background: radial-gradient(
+      480px at 55% 5%,
+      color-mix(in srgb, var(--purple-500) 50%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      480px at 50% 30%,
+      color-mix(in srgb, var(--accent-indigo) 40%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      480px at 45% 55%,
+      color-mix(in srgb, var(--blue-500) 25%, transparent),
+      transparent 70%
+    ),
+    var(--surface-dark);
 }
 
 .zkm-bg--modal {
@@ -324,9 +337,9 @@
   transform: translate(-50%, -50%);
   background: radial-gradient(
     closest-side,
-    #a000ff 0%,
-    #a000ff 40%,
-    #0099ff 65%,
+    var(--purple-500) 0%,
+    var(--purple-500) 40%,
+    var(--blue-500) 65%,
     rgba(var(--canvas-rgb), 0.5) 85%,
     var(--surface-dark) 100%
   );
@@ -350,11 +363,10 @@
   border-radius: 9999px;
   background: radial-gradient(
     closest-side at 50% 50%,
-    #9908ff 27%,
-    #8717ff 40%,
-    #7529ff 53%,
-    #2e6eff 78%,
-    #171717 100%
+    var(--purple-500) 27%,
+    var(--accent-indigo) 53%,
+    var(--blue-500) 78%,
+    var(--palette-neutral-950) 100%
   );
   filter: blur(65px);
   transform: rotate(-75deg);
@@ -371,17 +383,17 @@
 .zkm-bg-profile__blob--cyan {
   left: 5%;
   top: 58%;
-  background: rgba(3, 150, 255, 0.25);
+  background: color-mix(in srgb, var(--blue-500) 25%, transparent);
 }
 .zkm-bg-profile__blob--indigo {
   left: 0%;
   top: 28%;
-  background: rgba(83, 73, 255, 0.4);
+  background: color-mix(in srgb, var(--accent-indigo) 40%, transparent);
 }
 .zkm-bg-profile__blob--purple {
   left: -5%;
   top: 5%;
-  background: rgba(153, 7, 255, 0.5);
+  background: color-mix(in srgb, var(--purple-500) 50%, transparent);
 }
 
 /* ============================================================
@@ -1076,22 +1088,7 @@
 }
 .zkm-choice-card--checked {
   padding: 15.5px;
-  border: 1.5px solid transparent;
-  background: color-mix(in srgb, var(--purple-500) 8%, transparent);
-}
-/* The brand-gradient border: the mask keeps the ring between the border box and the padding box. */
-.zkm-choice-card--checked::before {
-  content: "";
-  position: absolute;
-  inset: -1.5px;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: var(--gradient-brand);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
+  border: 1.5px solid var(--option-selected-border);
 }
 .zkm-choice-card--disabled {
   opacity: 0.5;
@@ -1109,13 +1106,6 @@
   box-sizing: border-box;
   width: 20px;
   height: 20px;
-  border: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
-  border-radius: var(--radius-full);
-}
-.zkm-choice-card--checked .zkm-choice-card__radio {
-  border: none;
-  background: radial-gradient(circle, var(--text-primary) 4px, transparent 4.5px),
-    var(--gradient-brand);
 }
 .zkm-choice-card__text {
   display: flex;
@@ -1455,14 +1445,15 @@
   line-height: 1.4;
 }
 .zkm-side-nav-item:hover,
-.zkm-side-nav-expandable__header:hover,
-.zkm-side-nav-footer:hover {
+.zkm-side-nav-expandable__header:hover {
   background: rgba(var(--ink-rgb), 0.03);
 }
-/* Ink 5% equals --surface-card on the dark theme and stays visible on the light one. */
+.zkm-side-nav-footer:hover {
+  background: linear-gradient(var(--surface-hover), var(--surface-hover)), var(--surface-strong);
+}
 .zkm-side-nav-item--selected,
 .zkm-side-nav-item--selected:hover {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-strong);
   color: var(--text-primary);
 }
 
@@ -1497,7 +1488,7 @@
    selected entry. */
 .zkm-side-nav-expandable__header--selected,
 .zkm-side-nav-expandable__header--selected:hover {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-strong);
   color: var(--text-primary);
 }
 .zkm-side-nav-expandable__select {
@@ -1550,7 +1541,7 @@
   width: 100%;
   padding: var(--space-12);
   border-radius: var(--radius-12);
-  background: var(--surface-card);
+  background: var(--surface-strong);
   box-shadow: inset 0 0 0 1px var(--border-panel);
   color: var(--text-primary);
 }
@@ -1967,26 +1958,9 @@
   --size-qr-card-code: 160px; /* QrShareCard's code tile */
   --size-qr-card-code-phone: 132px; /* the same tile on a phone */
   --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
-  --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
-  /* Promo card palettes: the same in every theme. */
-  --promo-gold-1: #ffeba6;
-  --promo-gold-2: #e3c258;
-  --promo-gold-3: #fffae7;
-  --promo-gold-4: #b9922c;
-  --promo-gold-glow-rgb: 202, 157, 38;
-  --promo-gold-shade: #3a2a00;
-  --promo-gold-core: #1a1400;
-  --promo-core: #121619; /* the dark corner of the violet and green glows */
-  --promo-violet-base: #90cfff;
-  --promo-violet-glow: #5d2fdd;
-  --promo-violet-shade: #261851;
-  --promo-green-base: #b1fed7;
-  --promo-green-glow: #218260;
-  --promo-green-shade: #103221;
 }
 :root[data-theme="light"] {
-  --shadow-tile: 0 0 22px rgba(60, 40, 120, 0.06);
-  --shadow-promo: 0 12px 32px -8px rgba(60, 40, 120, 0.35);
+  --shadow-tile: 0 0 22px rgba(var(--ink-rgb), 0.06);
 }
 
 /* ---- PageHeader ---- */
@@ -2509,7 +2483,7 @@
   background: var(--surface-faint);
 }
 .zkm-menu-list__item + .zkm-menu-list__item {
-  border-top: 1px solid var(--border-card);
+  border-top: 1px solid var(--border-hairline);
 }
 .zkm-menu-row {
   display: flex;
@@ -2783,7 +2757,7 @@
 }
 .zkm-avatar-stack > * {
   flex: none;
-  box-shadow: 0 0 0 2px var(--border-panel);
+  box-shadow: 0 0 0 2px var(--border-avatar-stack);
 }
 .zkm-avatar-stack > * + * {
   margin-left: calc(-1 * var(--space-12));
@@ -2925,7 +2899,7 @@
   outline-offset: 2px;
 }
 /* ---- TileBadge ---- */
-/* Figma 2601:52619: an 18px disc in a 2px ring outside it, 2px past the 40px tile's corner. */
+/* Paper p-L-0/17XV-1: an 18px disc in a 2px ring outside it, 4px past the tile's corner. */
 .zkm-tile-badge {
   box-sizing: content-box;
   position: absolute;
@@ -2942,9 +2916,11 @@
 }
 .zkm-tile-badge--progress {
   background: var(--badge-progress);
+  color: var(--badge-progress-ink);
 }
 .zkm-tile-badge--failed {
   background: var(--badge-failed);
+  color: var(--badge-failed-ink);
 }
 .zkm-tile-badge--waiting {
   background: var(--badge-waiting);
@@ -3124,10 +3100,6 @@
 }
 
 .zkm-promo-card {
-  --ink-rgb: var(--on-brand-ink-rgb);
-  --ink: rgb(var(--ink-rgb));
-  --text-primary: var(--on-brand-text-primary);
-  --text-secondary: var(--on-brand-text-secondary);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -3136,7 +3108,8 @@
   height: 87px;
   padding: var(--space-12) var(--space-16);
   overflow: hidden;
-  border-radius: var(--radius-12);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
   color: var(--text-primary);
   text-align: left;
 }
@@ -3174,52 +3147,6 @@
   margin-top: var(--space-4);
   font-size: var(--font-size-12);
   color: var(--text-secondary);
-}
-.zkm-promo-card--gold {
-  --glow-base: var(--shadow-promo);
-  --glow-color: rgb(var(--promo-gold-glow-rgb));
-  border-radius: var(--radius-16);
-  /* The Figma's blurred ellipses, fitted to its render as one glow from the top-left corner. */
-  background: radial-gradient(
-      340px 150px at 0 -20px,
-      var(--promo-gold-core) 22%,
-      var(--promo-gold-shade) 50%,
-      rgba(var(--promo-gold-glow-rgb), 0.7) 80%,
-      transparent 110%
-    ),
-    linear-gradient(
-      281deg,
-      var(--promo-gold-1) 0%,
-      var(--promo-gold-2) 17%,
-      var(--promo-gold-3) 33%,
-      var(--promo-gold-4) 48%
-    );
-}
-/* Zero specificity, so a button's zkm-glow adds its glow on top. */
-:where(.zkm-promo-card--gold) {
-  box-shadow: var(--glow-base);
-}
-.zkm-promo-card--violet {
-  --glow-color: var(--promo-violet-glow);
-  background: radial-gradient(
-      360px 150px at 0 -20px,
-      var(--promo-core) 30%,
-      var(--promo-violet-shade) 55%,
-      var(--promo-violet-glow) 85%,
-      transparent 120%
-    ),
-    var(--promo-violet-base);
-}
-.zkm-promo-card--green {
-  --glow-color: var(--promo-green-glow);
-  background: radial-gradient(
-      360px 150px at 0 -20px,
-      var(--promo-core) 30%,
-      var(--promo-green-shade) 55%,
-      var(--promo-green-glow) 85%,
-      transparent 120%
-    ),
-    var(--promo-green-base);
 }
 
 /* ---- ComingSoonCard ---- */
@@ -3531,9 +3458,9 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-12);
-  border: 1px solid var(--border-card);
+  border: 1px solid var(--border-activity-row);
   border-radius: var(--radius-12);
-  background: var(--surface-faint);
+  background: var(--surface-activity-row);
 }
 .zkm-feed-skeleton__list {
   display: flex;
@@ -3592,22 +3519,8 @@
   width: 100%;
   height: 100%;
   border-radius: var(--radius-full);
-}
-.zkm-feed-row__tile--out {
-  background: var(--tile-out-bg);
-  color: var(--tile-out);
-}
-.zkm-feed-row__tile--in {
-  background: var(--tile-in-bg);
-  color: var(--tile-in);
-}
-.zkm-feed-row__tile--move {
-  background: var(--tile-move-bg);
-  color: var(--tile-move);
-}
-.zkm-feed-row__tile--wait {
-  background: var(--tile-wait-bg);
-  color: var(--tile-wait);
+  background: var(--activity-tile);
+  color: var(--text-primary);
 }
 .zkm-feed-row__text {
   display: flex;

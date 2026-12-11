@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { fmtNodes } from "../../lib/fmt"
-import { GradientInitialAvatar, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
+import { GradientInitialAvatar, TopNavIconButton } from "@obsidion/web-ds"
 
 /** Back + close + avatar header shared by the pay modal and the activity tx detail sheet. */
 export function PayModalChrome({
@@ -12,6 +12,7 @@ export function PayModalChrome({
   name,
   onAvatar,
   avatarLabel,
+  saved = true,
 }: {
   title: ReactNode
   subtitle: ReactNode
@@ -22,6 +23,8 @@ export function PayModalChrome({
   /** Makes the avatar a button, named `avatarLabel`. */
   onAvatar?: () => void
   avatarLabel?: string
+  /** Whether the named person is a saved contact: indigo when saved, grey when not. Default true. */
+  saved?: boolean
 }) {
   return (
     <>
@@ -37,7 +40,7 @@ export function PayModalChrome({
         avatar={
           avatar ??
           (name ? (
-            <GradientInitialAvatar name={name} colors={avatarColors(name)} size={52} />
+            <GradientInitialAvatar name={name} size={52} tone={saved ? "friend" : "other"} />
           ) : null)
         }
         title={title}

@@ -5,12 +5,6 @@ import { TileBadge } from "./TileBadge"
 import type { TransactionRowAction } from "./ActivityListRow"
 
 /**
- * The tint of a glyph tile: funds leaving, arriving, or moving between the user's accounts, or
- * waiting on the user.
- */
-export type ActivityTileTone = "out" | "in" | "move" | "wait"
-
-/**
  * A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through,
  * "words" smaller and secondary for a figure that is words, as "Any amount".
  */
@@ -23,9 +17,8 @@ export interface ActivityFeedRowProps {
   /** Signed, such as "-$45.00". */
   amount: string
   amountTone?: ActivityAmountTone
-  /** Glyph on a tinted 40px tile. */
+  /** Glyph on a neutral 40px tile. */
   icon?: string
-  tone?: ActivityTileTone
   /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
   leading?: ReactNode
   /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
@@ -74,7 +67,6 @@ export function ActivityFeedRow({
   amount,
   amountTone = "out",
   icon,
-  tone = "out",
   leading,
   badge,
   badgeLabel,
@@ -89,7 +81,7 @@ export function ActivityFeedRow({
     <>
       <span className="zkm-feed-row__tile-wrap">
         {leading ?? (
-          <span className={`zkm-feed-row__tile zkm-feed-row__tile--${tone}`}>
+          <span className="zkm-feed-row__tile">
             {icon && <Icon name={icon} size={20} />}
           </span>
         )}
@@ -181,7 +173,7 @@ export function ActivityFeedSkeleton({
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="zkm-feed-row">
             <div className="zkm-feed-row__main">
-              <SkeletonBlock width={44} height={44} radius={22} />
+              <SkeletonBlock width={40} height={40} radius={20} />
               <span className="zkm-feed-row__text">
                 <SkeletonBlock width={140} height={14} />
                 <SkeletonBlock width={80} height={11} />

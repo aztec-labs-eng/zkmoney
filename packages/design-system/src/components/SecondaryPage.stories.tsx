@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ContactRow, PrimaryGradientButton, SecondaryPage, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, PrimaryGradientButton, SecondaryPage } from "@obsidion/web-ds"
 
 const meta = {
   title: "Navigation/SecondaryPage",
@@ -25,8 +25,8 @@ export const Form: Story = {
     width: "form",
     children: (
       <>
-        <ContactRow tag="ada" name="Ada" colors={avatarColors("ada")} onClick={() => {}} />
-        <ContactRow tag="bo" name="Bo" colors={avatarColors("bo")} onClick={() => {}} />
+        <ContactRow tag="ada" name="Ada" onClick={() => {}} />
+        <ContactRow tag="bo" name="Bo" onClick={() => {}} />
         <PrimaryGradientButton title="Continue" onClick={() => {}} />
       </>
     ),
@@ -40,8 +40,8 @@ export const Wide: Story = {
     width: "wide",
     children: (
       <>
-        <ContactRow tag="ada" name="Ada" colors={avatarColors("ada")} onClick={() => {}} />
-        <ContactRow tag="bo" name="Bo" colors={avatarColors("bo")} onClick={() => {}} />
+        <ContactRow tag="ada" name="Ada" onClick={() => {}} />
+        <ContactRow tag="bo" name="Bo" onClick={() => {}} />
       </>
     ),
   },

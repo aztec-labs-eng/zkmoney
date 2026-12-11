@@ -145,6 +145,7 @@ export function SendScreen({
                     notUpgraded={notUpgraded}
                     rated={rated}
                     onOpen={pick}
+                    isSaved={(c) => contacts.some((saved) => saved.id === c.id)}
                   />
                 </div>
               )}

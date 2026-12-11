@@ -8,3 +8,8 @@ export function taggedPayerName(tag: string, contacts: readonly ContactRow[]): s
   const contact = contacts.find((c) => c.addressKind === "aztec-l2" && c.tag.toLowerCase() === tag)
   return contact ? contactDisplayName(contact) : `@${tag}`
 }
+
+/** Whether a split payer's tag is a saved zk.money contact. */
+export function isSavedPayerTag(tag: string, contacts: readonly ContactRow[]): boolean {
+  return contacts.some((c) => c.addressKind === "aztec-l2" && c.tag.toLowerCase() === tag)
+}

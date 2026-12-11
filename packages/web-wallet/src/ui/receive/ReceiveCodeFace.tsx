@@ -3,7 +3,6 @@ import {
   GradientInitialAvatar,
   Icon,
   PrimaryGradientButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../parts/format"
@@ -89,7 +88,7 @@ export function ReceivePaid({
             </span>
             {payment.added && payer && (
               <span className="ww-receive__chip">
-                <GradientInitialAvatar name={payer} colors={avatarColors(payer)} size={28} />
+                <GradientInitialAvatar name={payer} size={28} />
                 {copy.addedToContacts}
               </span>
             )}

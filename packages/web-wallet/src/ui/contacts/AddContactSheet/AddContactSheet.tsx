@@ -148,7 +148,9 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
     <MenuListRow leading={<GradientSpinner size={28} />} title={copy.friend.lookingUp} />
   ) : panel.kind === "add-offer" ? (
     <MenuListRow
-      leading={<ContactKindAvatar contact={{ addressKind: "aztec-l2" }} name={panel.tag} />}
+      leading={
+        <ContactKindAvatar contact={{ addressKind: "aztec-l2" }} name={panel.tag} saved={false} />
+      }
       title={`@${panel.tag}`}
       subtitle={copy.friend.network}
       value={inline.isSaving ? <Spinner size={16} /> : undefined}

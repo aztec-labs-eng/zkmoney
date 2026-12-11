@@ -152,20 +152,17 @@ function Portfolio() {
             <SectionHeader title={copy.explore} />
             <PromoCarousel ariaLabel={copy.promos.label}>
               <PromoCard
-                tone="gold"
                 title={copy.promos.paylink.title}
                 body={copy.promos.paylink.body}
                 onClick={() => guard("link", () => navigate(NEW_LINK_PATH, newLinkOpenedFrom("/")))}
               />
               <PromoCard
-                tone="violet"
                 title={copy.promos.apps.title}
                 art={<AppMarks />}
                 onClick={() => guard("withdraw", () => navigate("/withdraw"))}
               />
               {fresh && (
                 <PromoCard
-                  tone="green"
                   title={copy.promos.fresh.title}
                   art={<ChainStack chains={withdrawChains} size={26} />}
                   onClick={() =>

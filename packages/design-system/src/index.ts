@@ -9,7 +9,6 @@ export {
   type IconCircleProps,
 } from "./components/GlassCircle"
 export { LiquidGlassPill, type LiquidGlassPillProps } from "./components/LiquidGlassPill"
-export { avatarColors, AVATAR_PAIRS } from "./avatarPalette"
 export {
   GradientInitialAvatar,
   StoryRingAvatar,
@@ -272,7 +271,6 @@ export {
   ActivityFeedSkeleton,
   type ActivityFeedRowProps,
   type ActivityAmountTone,
-  type ActivityTileTone,
 } from "./components/ActivityFeedRow"
 export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
 

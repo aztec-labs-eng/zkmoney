@@ -6,43 +6,89 @@
    ============================================================ */
 
 :root {
+  /* ---- Palette: Paper "Web Wallet · NEW". Every color token below names one of these, so a
+     palette change here reaches every theme. Only the -rgb channel triples repeat their values. ---- */
+  --palette-white: #ffffff;
+  --palette-neutral-25: #fdfdfd;
+  --palette-neutral-50: #f4f4f6;
+  --palette-neutral-100: #e8e8eb;
+  --palette-neutral-150: #e4e4e8;
+  --palette-neutral-300: #c9cacf;
+  --palette-neutral-400: #949494;
+  --palette-neutral-500: #6a6b71;
+  --palette-neutral-600: #5a5a5a;
+  --palette-neutral-700: #3c3c3c;
+  --palette-neutral-800: #292929;
+  --palette-neutral-850: #1e1e1e;
+  --palette-neutral-900: #1d1e21;
+  --palette-neutral-950: #181818;
+  --palette-indigo-100: #e3e5fc;
+  --palette-indigo-200: #b7bdff;
+  --palette-indigo-400: #6656eb;
+  --palette-indigo-500: #5762ea;
+  --palette-indigo-600: #3f4ac9;
+  --palette-indigo-900: #2e3160;
+  --palette-blue-500: #4a6be8;
+  --palette-red-100: #fadcdc;
+  --palette-red-300: #f08c8c;
+  --palette-red-600: #a93232;
+  --palette-red-900: #45282a;
+
   /* ---- Brand ---- */
-  --purple-500: #a000ff; /* cardGradientStart / purpleAccent */
-  --purple-400: #ad33ff; /* Figma brand-primary-40 */
-  --blue-500: #0099ff; /* cardGradientEnd / cyanAccent */
-  --blue-400: #47b3ff; /* Figma brand-secondary-40 */
+  --purple-500: var(--palette-indigo-400); /* the brand gradient's start: glows and accents */
+  --purple-400: var(--palette-indigo-200); /* links, bullets and accents over the page */
+  --blue-500: var(--palette-blue-500); /* the brand gradient's end */
+  --blue-400: var(--palette-indigo-200); /* focus rings */
 
   /* ---- Ink: the foreground channel. Translucent text, lines and fills mix it with an alpha. ---- */
   --ink-rgb: 255, 255, 255;
   --ink: rgb(var(--ink-rgb));
   /* The page's own color, for scrims and frosted bars over it. */
-  --canvas-rgb: 7, 7, 7;
+  --canvas-rgb: 24, 24, 24;
 
   /* ---- Surfaces ---- */
   --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
   --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
   --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Medium */
-  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
-  --surface-canvas: #181818; /* AppTheme.background */
-  --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
-  --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
-  --surface-sheet: #141418; /* Figma 3294:25165, sheets and modals */
-  --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
-  --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
-  --surface-strong: rgba(255, 255, 255, 0.2); /* tabBarActive / addFunds button bg */
+  --privacy-unknown: var(--palette-neutral-500); /* a privacy ring segment with no answer */
+  --surface-canvas: var(--palette-neutral-950); /* the page */
+  --surface-dark: var(--palette-neutral-950); /* the page behind the shell, and card/modal base */
+  --surface-tabbar: var(--palette-neutral-800); /* the docked tab bar */
+  --surface-sheet: var(--palette-neutral-950); /* bottom sheets and dialogs */
+  --surface-card: var(--palette-neutral-800); /* cards, row groups and the side navigation */
+  --surface-faint: var(--palette-neutral-800); /* controls on the page: search, top-bar buttons */
+  --surface-strong: var(
+    --palette-neutral-700
+  ); /* controls on a card: secondary buttons, the active tab */
   --surface-pink: rgba(230, 101, 126, 0.1); /* AppTheme.pinkSurface — destructive fills */
   --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
-  --surface-raised: #2c2c2c; /* menus, tooltips and chips over a sheet */
-  --surface-popover: #2b2b2b; /* dropdown lists */
+  --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
+  --surface-popover: var(--palette-neutral-800); /* dropdown lists */
   --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
   --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
   /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
-  --glass-header: rgba(29, 10, 58, 0.6);
-  --glass-header-desktop: rgba(29, 10, 58, 0.15);
-  --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
+  --glass-header: rgba(var(--canvas-rgb), 0.6);
+  --glass-header-desktop: rgba(var(--canvas-rgb), 0.15);
+  --brand-disabled-base: var(
+    --palette-neutral-800
+  ); /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
-  --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
-  --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
+  --surface-chip: var(--palette-neutral-700); /* the neutral coming-soon pill */
+  --surface-icon: var(--palette-neutral-700); /* the disc behind a list row's glyph */
+  /* An initial avatar: indigo for a person on zk.money, grey for anyone else. */
+  --avatar-friend: var(--palette-indigo-900);
+  --avatar-friend-ink: var(--palette-indigo-200);
+  --avatar-other: var(--palette-neutral-700);
+  --avatar-other-ink: var(--palette-neutral-400);
+  /* A selected option card's edge, and the radio beside an option: on, the brand gradient with a dot;
+     off, the page color in a ring. */
+  --option-selected-border: var(--accent-indigo);
+  --radio-on-fill: var(--gradient-brand);
+  --radio-on-dot: var(--palette-neutral-850);
+  --radio-off-fill: var(--surface-canvas);
+  --radio-off-border: var(--palette-neutral-600);
+  /* An avatar's outline in an overlapping stack, so the edge between two stays visible. */
+  --border-avatar-stack: rgba(var(--ink-rgb), 0.1);
   --surface-segment: rgba(
     var(--ink-rgb),
     0.05
@@ -55,35 +101,35 @@
   --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
-  --surface-menu: #060606; /* a dropdown menu over the page */
-  --surface-search: rgba(var(--ink-rgb), 0.08); /* a page's large search field */
-  --surface-sheet-card: rgba(
-    var(--ink-rgb),
-    0.05
-  ); /* a card or field on a sheet, Figma 3294:25165 */
-  --surface-sheet-pill: rgba(var(--ink-rgb), 0.08); /* a pill or chip on such a card */
-  --surface-sheet-float: #27272b; /* --surface-sheet-pill over --surface-sheet, opaque: tips, popovers and toasts */
-  --surface-step: rgba(var(--ink-rgb), 0.08); /* a stepper's round minus and plus */
+  --surface-menu: var(
+    --surface-sheet
+  ); /* a dropdown menu or popover over the page: the modal's fill */
+  --surface-search: var(--surface-card); /* a page's large search field */
+  --surface-sheet-card: var(--surface-card); /* a card or field on a sheet, Paper p-L-0 */
+  --surface-sheet-pill: var(--surface-strong); /* a pill or chip on such a card */
+  --surface-sheet-float: var(--palette-neutral-700); /* tips, popovers and toasts over a sheet */
+  --surface-step: var(--surface-strong); /* a stepper's round minus and plus */
   --surface-step-hover: rgba(
     var(--ink-rgb),
     0.16
   ); /* a stepper's minus or plus under the pointer */
-  /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
-  --tile-out: #a8ccf4;
-  --tile-out-bg: rgba(168, 204, 244, 0.14);
-  --tile-in: #a8e5c1;
-  --tile-in-bg: rgba(168, 229, 193, 0.14);
-  --tile-move: #ccb5f2;
-  --tile-move-bg: rgba(204, 181, 242, 0.14);
-  --tile-wait: #dec971;
-  --tile-wait-bg: rgba(249, 210, 127, 0.16);
-  /* The mark on a tile's corner: in progress, failed, waiting, and the ring that cuts it from the tile. */
-  --badge-progress: #44444f;
-  --badge-failed: #db3838;
-  --badge-ring: #111114;
+  /* An activity row (Paper p-L-0/17XV-1): its fill and outline, and the neutral disc behind its glyph. */
+  --surface-activity-row: var(--palette-neutral-850);
+  --border-activity-row: var(--palette-neutral-800);
+  --activity-tile: var(--palette-neutral-800);
+  /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
+     ring in the row's own fill that cuts it from the tile. */
+  --badge-progress: var(--palette-indigo-900);
+  --badge-progress-ink: var(--palette-indigo-200);
+  --badge-failed: var(--palette-red-900);
+  --badge-failed-ink: var(--palette-red-300);
   --badge-waiting: #212121;
+  --tile-wait: #dec971;
+  --badge-ring: var(--surface-activity-row);
 
   /* ---- Shadows ---- */
+  --scrim: rgba(0, 0, 0, 0.6); /* behind a dialog, in both themes */
+  --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.4); /* a dialog over the scrim */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
   /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
   --shadow-glow-rest: 0 18px 40px -24px;
@@ -99,23 +145,23 @@
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
-  --on-brand-text-primary: #fdfdfd;
-  --on-brand-text-secondary: #bfc2d7;
-  --on-brand-blue-400: #47b3ff; /* focus rings inside such a fill */
+  --on-brand-text-primary: var(--palette-neutral-25);
+  --on-brand-text-secondary: var(--palette-indigo-100);
+  --on-brand-blue-400: var(--palette-white); /* focus rings inside such a fill */
 
   /* ---- Text ---- */
-  --text-primary: #fdfdfd; /* AppTheme.primaryText */
-  --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
-  --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
-  --text-muted: #8b8fa8; /* finished and upcoming steps */
-  --text-label: #8b9dbc; /* group labels in the side navigation */
+  --text-primary: var(--palette-neutral-25); /* AppTheme.primaryText */
+  --text-secondary: var(--palette-neutral-400); /* AppTheme.secondaryText */
+  --text-tab-inactive: var(--palette-neutral-400); /* AppTheme.inactiveTabText */
+  --text-muted: var(--palette-neutral-400); /* finished and upcoming steps */
+  --text-label: var(--palette-neutral-400); /* group labels in the side navigation */
 
   /* ---- Semantic accents; the -rgb channels tint fills with an alpha ---- */
   --accent-gold-rgb: 238, 208, 78;
   /* warning / awaiting: status text and gold surfaces */
   --accent-gold: rgb(var(--accent-gold-rgb));
   --accent-warning: #dec971; /* Figma "warning": alert glyphs and gold text actions */
-  --accent-violet: #b99cff; /* the step in progress */
+  --accent-violet: var(--palette-indigo-200); /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
   --chart-brand: linear-gradient(
@@ -123,35 +169,44 @@
     #7380f2 0%,
     #5762ea 100%
   ); /* a StackedBarChart's "brand" segment */
-  --chart-brand-swatch: #5762ea; /* its legend swatch */
+  --chart-brand-swatch: var(--palette-indigo-500); /* its legend swatch */
   --accent-pink-rgb: 254, 112, 139;
   --accent-pink: rgb(var(--accent-pink-rgb)); /* destructive / error */
   --accent-amber: #f5a524; /* tx-race: mined despite cancel */
   --accent-bluegrey: #7aa8c7; /* tx-race: informational */
   --accent-yellow: #f5d547; /* payment warnings */
   --accent-orange: #ee9b4e; /* in progress: pending badges */
-  --accent-indigo: #5762ea; /* count badges in the side navigation; white text holds on both themes */
-  --accent-indigo-soft: #2e3160; /* an accent chip's fill, as Fill in */
-  --accent-indigo-text: #b7bdff; /* an accent chip's label */
+  --accent-indigo: var(
+    --palette-indigo-500
+  ); /* count badges in the side navigation; white text holds on both themes */
+  --accent-indigo-soft: var(--palette-indigo-900); /* an accent chip's fill, as Fill in */
+  --accent-indigo-text: var(--palette-indigo-200); /* an accent chip's label */
 
   /* ---- Borders ---- */
-  --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
-  --border-solid: #303030;
-  --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
-  --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
-  --border-sheet-card: rgba(var(--ink-rgb), 0.1); /* the hairline round a card on a sheet */
-  --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
+  --border-hairline: var(--palette-neutral-700); /* dividers */
+  --border-solid: var(--palette-neutral-700);
+  --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
+  --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
+  --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
+  --border-sheet-card: var(--border-solid); /* the hairline round a card or field on a sheet */
+  --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
-  --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
+  --border-field: var(--palette-neutral-700); /* the side navigation's search field */
   /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
   --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
-  --border-search: rgba(var(--ink-rgb), 0.12); /* a page's large search field */
-  --border-accent: #254a88; /* the side navigation's rule under the search field */
+  --border-search: var(--border-solid); /* a page's large search field */
+  --border-accent: var(
+    --palette-neutral-700
+  ); /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
-  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
+  --gradient-brand: linear-gradient(
+    90deg,
+    var(--palette-indigo-400) 0%,
+    var(--palette-blue-500) 100%
+  ); /* primary buttons and account tiles */
   --gradient-check: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%); /* Checkbox, Paper E2.S2 */
   --link-from: #8986fe; /* a gradient link's lighter end, which its glyph takes */
   --link-to: #6a8dff;
@@ -282,77 +337,83 @@
   color-scheme: light;
 
   /* The 400 steps color links, bullets and focus rings, so light takes darker ones. */
-  --purple-400: #8a1fd9;
-  --blue-400: #0a6cc2;
+  --purple-400: var(--palette-indigo-600);
+  --blue-400: var(--palette-indigo-600);
 
-  --ink-rgb: 27, 25, 48;
-  --canvas-rgb: 244, 243, 249;
+  --ink-rgb: 29, 30, 33;
+  --canvas-rgb: 253, 253, 253;
 
-  --surface-canvas: #f7f6fb;
-  --surface-dark: #f4f3f9;
-  --surface-tabbar: #fdfdfe;
-  --surface-sheet: #fbfbfe;
-  --surface-card: rgba(255, 255, 255, 0.8);
-  --surface-faint: rgba(255, 255, 255, 0.72);
-  --surface-strong: rgba(255, 255, 255, 0.95);
+  --surface-canvas: var(--palette-neutral-25);
+  --surface-dark: var(--palette-neutral-25);
+  --surface-tabbar: var(--palette-neutral-50);
+  --surface-sheet: var(--palette-neutral-25);
+  --surface-card: var(--palette-neutral-50);
+  --surface-faint: var(--palette-neutral-50);
+  --surface-strong: var(--palette-neutral-100);
   --surface-pink: rgba(214, 52, 90, 0.08);
   --surface-track: #e4e2ee;
-  --surface-raised: #ffffff;
-  --surface-sheet-float: #ffffff;
-  --surface-popover: #ffffff;
-  --surface-menu: #ffffff;
-  --tile-out: #2f6aa8;
-  --tile-out-bg: rgba(47, 106, 168, 0.12);
-  --tile-in: #23804c;
-  --tile-in-bg: rgba(35, 128, 76, 0.12);
-  --tile-move: #6b46b8;
-  --tile-move-bg: rgba(107, 70, 184, 0.12);
-  --tile-wait: #805900;
-  --tile-wait-bg: rgba(128, 89, 0, 0.12);
-  --badge-progress: #5d5d6b;
-  --badge-failed: #d02f2f;
-  --badge-ring: #ffffff;
+  --surface-raised: var(--palette-neutral-50);
+  --surface-sheet-float: var(--palette-white);
+  --surface-popover: var(--palette-neutral-25);
+  --surface-menu: var(--surface-sheet);
+  --surface-chip: var(--palette-neutral-100);
+  --surface-icon: var(--palette-neutral-100);
+  --avatar-friend: var(--palette-indigo-100);
+  --avatar-friend-ink: var(--palette-indigo-600);
+  --avatar-other: var(--palette-neutral-100);
+  --avatar-other-ink: var(--palette-neutral-500);
+  --radio-on-dot: var(--palette-white);
+  --radio-off-border: var(--palette-neutral-300);
+  --surface-activity-row: var(--palette-white);
+  --border-activity-row: var(--palette-neutral-50);
+  --activity-tile: var(--palette-neutral-50);
+  --badge-progress: var(--palette-indigo-100);
+  --badge-progress-ink: var(--palette-indigo-600);
+  --badge-failed: var(--palette-red-100);
+  --badge-failed-ink: var(--palette-red-600);
   --badge-waiting: #f4ecd8;
+  --tile-wait: #805900;
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
   --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
-  --brand-disabled-base: #ffffff;
+  --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
-  --shadow-raised: 0 8px 24px -8px rgba(60, 40, 120, 0.12);
-  --shadow-disc: 0 0 9.5px 2.6px rgba(60, 40, 120, 0.06);
-  --shadow-menu: 0 8px 24px -4px rgba(60, 40, 120, 0.18);
+  --shadow-disc: 0 0 9.5px 2.6px rgba(var(--ink-rgb), 0.06);
+  --shadow-menu: 0 8px 24px rgba(var(--ink-rgb), 0.1);
 
-  --text-primary: #1b1930;
-  --text-secondary: #5d5b74;
-  --text-tab-inactive: #5d5b74;
-  --text-muted: #625f7a;
+  --text-primary: var(--palette-neutral-900);
+  --text-secondary: var(--palette-neutral-500);
+  --text-tab-inactive: var(--palette-neutral-500);
+  --text-muted: var(--palette-neutral-500);
 
   --accent-gold-rgb: 143, 100, 0;
   --privacy-weak-rgb: var(--accent-gold-rgb);
-  --surface-bubble-out: rgba(46, 109, 254, 0.08);
+  --surface-bubble-out: color-mix(in srgb, var(--palette-blue-500) 8%, transparent);
   --surface-bubble-in: rgba(6, 112, 66, 0.08);
-  --accent-green-rgb: 6, 112, 66;
+  --accent-green-rgb: 28, 122, 71;
   --accent-pink-rgb: 184, 36, 74;
   --accent-warning: #805900;
-  --accent-violet: #6b46d6;
+  --accent-violet: var(--palette-indigo-600);
   --accent-amber: #a85f00;
   --accent-bluegrey: #3c6a8a;
   --accent-yellow: #8a6a00;
   --accent-orange: #a3560f;
-  --accent-indigo-soft: #e1e3fc;
-  --accent-indigo-text: #3a44c4;
+  --accent-indigo-soft: var(--palette-indigo-100);
+  --accent-indigo-text: var(--palette-indigo-600);
 
-  --border-solid: #e1dfea;
-  --border-field: rgba(76, 94, 160, 0.35);
-  --border-accent: #c9c3e6;
+  --border-hairline: var(--palette-neutral-100);
+  --border-solid: var(--palette-neutral-100);
+  --border-modal: var(--palette-neutral-100);
+  --border-field: var(--palette-neutral-100);
+  --border-accent: var(--palette-neutral-100);
 
-  --text-label: #5f6b85;
+  --text-label: var(--palette-neutral-500);
 
   --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
-  --link-from: #6656eb;
-  --link-to: #3d5fe0;
+  --link-from: var(--palette-indigo-500);
+  --link-to: var(--palette-indigo-500);
   --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
   --gradient-bg: linear-gradient(
     to top,
@@ -382,7 +443,6 @@
     .zkm-gradient-button,
     .zkm-amount-chip--selected,
     .zkm-coming-soon,
-    .zkm-activity-row__glyph,
     .zkm-search-row__dot,
     .zkm-fact-hint__tip,
     .zkm-toast
@@ -390,7 +450,7 @@
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
   --surface-hover: rgba(var(--ink-rgb), 0.04);
-  --surface-sheet-float: #27272b;
+  --surface-sheet-float: var(--palette-neutral-700);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
   color: var(--text-primary);
@@ -553,9 +613,12 @@
       var(--zkm-hover-base, none);
   }
   /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
-     whole card, a quick action's tile rather than tile and caption together. */
+     whole card, a quick action's tile rather than tile and caption together. A feed row's glyph
+     tile takes it too, so the tile keeps its step from the lit card instead of matching it. */
   .zkm-feed-row:has(> button.zkm-feed-row__main:hover),
   .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
+  .zkm-feed-row:has(> button.zkm-feed-row__main:hover) .zkm-feed-row__tile,
+  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover) .zkm-feed-row__tile,
   .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
@@ -669,6 +732,33 @@ button.zkm-glass-circle:disabled {
   font-weight: 600;
   user-select: none;
 }
+.zkm-avatar--friend {
+  background-color: var(--avatar-friend);
+  color: var(--avatar-friend-ink);
+}
+.zkm-avatar--other {
+  background-color: var(--avatar-other);
+  color: var(--avatar-other-ink);
+}
+
+/* The radio beside an option, in any size its component sets: off, a ring around the page color;
+   on (`zkm-radio--on`, or inside an `aria-checked="true"` option), the brand gradient with a dot. */
+.zkm-radio {
+  box-sizing: border-box;
+  border: 2px solid var(--radio-off-border);
+  border-radius: var(--radius-full);
+  background: var(--radio-off-fill);
+}
+.zkm-radio.zkm-radio--on,
+[aria-checked="true"] .zkm-radio {
+  border: none;
+  background: radial-gradient(
+      circle closest-side,
+      var(--radio-on-dot) 40%,
+      transparent calc(40% + 0.5px)
+    ),
+    var(--radio-on-fill);
+}
 .zkm-story-avatar {
   position: relative;
   flex: none;
@@ -720,7 +810,7 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-gradient-button.zkm-gradient-button.zkm-primary-btn--disabled {
   /* opaque dimmed gradient: brand gradient at 30% composited over the theme's base */
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
+  background: linear-gradient(90deg, rgba(102, 86, 235, 0.3) 0%, rgba(74, 107, 232, 0.3) 100%),
     var(--brand-disabled-base);
   color: var(--brand-disabled-text);
 }
@@ -905,7 +995,7 @@ button.zkm-glass-circle:disabled {
   width: 100%;
   height: 70.5px;
   border-radius: 15.69px;
-  background: var(--surface-faint);
+  background: var(--surface-strong);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06), 0 0 22px rgba(0, 0, 0, 0.05),
     var(--shadow-raised);
 }
@@ -1176,8 +1266,8 @@ button.zkm-glass-circle:disabled {
   gap: 12px;
   padding: 12px;
   border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-activity-row);
+  box-shadow: inset 0 0 0 1px var(--border-activity-row);
 }
 .zkm-activity-row__top {
   display: flex;
@@ -1187,7 +1277,8 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-row__glyph {
   width: 40px;
   height: 40px;
-  background: var(--gradient-brand);
+  background: var(--activity-tile);
+  color: var(--text-primary);
   flex: none;
 }
 .zkm-activity-row__who {
@@ -1390,7 +1481,7 @@ button.zkm-glass-circle:disabled {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: rgba(160, 0, 255, 0.6);
+  background: color-mix(in srgb, var(--accent-indigo) 60%, transparent);
 }
 .zkm-search-row__text {
   display: flex;
@@ -1745,7 +1836,7 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-12);
-  background: linear-gradient(100deg, #7529ff 0%, #2e6dfe 100%);
+  background: var(--gradient-brand);
   overflow: hidden;
 }
 .zkm-promo__body {
