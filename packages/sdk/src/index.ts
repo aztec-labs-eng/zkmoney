@@ -66,3 +66,5 @@ export * from "./node/createNode.js"
 // identity record plus the routing; oxide's is canonical, so re-export it explicitly to resolve
 // the star-export ambiguity.
 export type { RegistrationIntent, K1PointArg } from "./services/sipa/sipaIntents.js"
+export * from "./card/cardCrypto.js"
+export * from "./card/vault.js"
