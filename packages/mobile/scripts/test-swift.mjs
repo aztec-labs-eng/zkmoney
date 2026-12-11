@@ -15,6 +15,7 @@ const sources = [
   "KeychainVault.swift",
   "LaunchHold.swift",
   "LinkInbox.swift",
+  "PhoneKeyAnswer.swift",
   "RememberedAccount.swift",
   "SignatureWindow.swift",
 ]
