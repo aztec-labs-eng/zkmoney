@@ -11,12 +11,16 @@ import { pathToFileURL } from "node:url"
 import { linear } from "./ci-linear.mjs"
 
 const MAX_BODY_WORDS = 400
+const MAX_TITLE_CHARS = 70
 const MAX_CHANGED_LINES = 800
 const MAX_CLAUDE_MD_WORDS = 1200
 const LARGE_PR_LABEL = "large-pr"
 
 const TITLE = /^[a-z]+(\([^()]+\))?!?: \S/
 const TITLE_ISSUE = /\((ZKM-\d+)\)$/
+const SECTIONS = ["Motivation", "Approach", "Changes"]
+/** A `Closes` or `Part of` target as Linear reads it: a bare issue ID or a Linear issue URL. */
+const ISSUE_TARGET = /^(?:https:\/\/linear\.app\/[^/\s]+\/issue\/)?(ZKM-\d+)(?:\/\S*)?$/i
 /** Branches that live beside main. A PR into one is not a PR into main, nor a stack. */
 const LONG_LIVED = [/^next$/, /^v6$/, /^claude\/mobile-app-revival-/]
 export const isLongLived = (branch) => LONG_LIVED.some((pattern) => pattern.test(branch))
@@ -62,17 +66,45 @@ export function titleRule(title) {
   if (!TITLE.test(title)) problems.push("is not `type(scope): subject`")
   const issue = title.trim().match(TITLE_ISSUE)?.[1]
   if (!issue) problems.push("does not end with `(ZKM-n)`")
+  const length = title.trim().length
+  if (length > MAX_TITLE_CHARS) problems.push(`has ${length} characters (max ${MAX_TITLE_CHARS})`)
   return { issue, problems }
 }
 
-/** Reasons the body breaks the rule. */
-export function bodyRule(body) {
+/** Markdown outside fenced code and HTML comments: what a reader sees as text. */
+const shown = (markdown) => outsideFences(markdown ?? "").replace(/<!--[\s\S]*?-->/g, "")
+
+/** The issues a body's `Closes` and `Part of` lines name, and the lines that name no bare issue. */
+export function closingLines(body) {
+  const found = { closes: [], partOf: [], malformed: [] }
+  for (const [line, word, target] of shown(body).matchAll(
+    /^(closes|part of)[ \t]+(.*?)[ \t]*$/gim,
+  )) {
+    const issue = target.match(ISSUE_TARGET)?.[1]?.toUpperCase()
+    if (!issue) found.malformed.push(line.trim())
+    else found[/^closes$/i.test(word) ? "closes" : "partOf"].push(issue)
+  }
+  return found
+}
+
+/** Reasons the body breaks the rule. issue is the one the title names, when it names one. */
+export function bodyRule(body, issue) {
   const text = body ?? ""
   const problems = []
-  const missing = ["Motivation", "Approach", "Changes"].filter(
-    (h) => !new RegExp(`^##[ \\t]+${h}[ \\t]*$`, "im").test(text),
-  )
+  const missing = SECTIONS.filter((h) => !new RegExp(`^##[ \\t]+${h}[ \\t]*$`, "im").test(text))
   if (missing.length) problems.push(`lacks ${missing.map((h) => `## ${h}`).join(", ")}`)
+  const extra = [...shown(text).matchAll(/^##[ \t]+(.*?)[ \t]*$/gm)]
+    .map((m) => m[1])
+    .filter((h) => !SECTIONS.includes(h) && !/^(Required before merging|Test plan)\b/i.test(h))
+  if (extra.length) problems.push(`has other sections: ${extra.map((h) => `## ${h}`).join(", ")}`)
+  if (/^[ \t]*[-*+][ \t]+\[[ xX]\]/m.test(shown(text))) problems.push("has a checklist")
+  if (/^#+[ \t]*Test plan\b/im.test(shown(text))) problems.push("has a test plan")
+  const { closes, partOf, malformed } = closingLines(text)
+  for (const line of malformed) problems.push(`has \`${line}\`: name a bare issue ID or URL`)
+  if (!closes.length) problems.push("has no `Closes <sub-issue>` line")
+  else if (issue && !closes.includes(issue))
+    problems.push(`closes ${closes.join(", ")}, not the title's ${issue}`)
+  if (!partOf.length) problems.push("has no `Part of <umbrella>` line")
   if (!hasImage(text)) problems.push("has no image")
   const words = proseWords(text)
   if (words > MAX_BODY_WORDS) problems.push(`has ${words} words of prose (max ${MAX_BODY_WORDS})`)
@@ -154,6 +186,7 @@ export function evaluate(facts) {
     claudeMd,
     parent,
     diagram,
+    parentDiagram,
     duplicates,
     siblings,
     reachesMain,
@@ -180,14 +213,18 @@ export function evaluate(facts) {
     else rows.push(verdict("linear parent", true, `${issue} is under ${parent}`))
     if (diagram === undefined)
       rows.push(verdict("linear diagram", null, "Linear secrets absent or Linear unreachable"))
-    else
+    else {
+      const bare = [!diagram && issue, parent && parentDiagram === false && parent].filter(Boolean)
       rows.push(
         verdict(
           "linear diagram",
-          diagram,
-          diagram ? `${issue} shows a diagram` : `${issue} has no diagram in its body`,
+          !bare.length,
+          bare.length
+            ? `${bare.join(" and ")} show${bare.length > 1 ? "" : "s"} no diagram in the body`
+            : `${[issue, parent].filter(Boolean).join(" and ")} show a diagram`,
         ),
       )
+    }
     if (duplicates === undefined) rows.push(verdict("unique issue", null, "search failed"))
     else
       rows.push(
@@ -201,7 +238,10 @@ export function evaluate(facts) {
       )
   }
 
-  const bodyProblems = bodyRule(pr.body)
+  const bodyProblems = bodyRule(pr.body, issue)
+  const { partOf } = closingLines(pr.body)
+  if (parent && partOf.length && !partOf.includes(parent))
+    bodyProblems.push(`is part of ${partOf.join(", ")}, not the Linear parent ${parent}`)
   rows.push(
     verdict(
       "body",
@@ -316,9 +356,9 @@ function fileAt(repo, sha, path) {
 }
 
 /**
- * An issue's Linear parent, that parent's children, and whether the issue's body shows a diagram.
- * The parent is null when the issue has none or does not exist, and undefined when Linear cannot be
- * read.
+ * An issue's Linear parent, that parent's children, and whether the issue's body and the parent's
+ * body show a diagram. The parent is null when the issue has none or does not exist, and undefined
+ * when Linear cannot be read.
  */
 async function linearParent(env, issue) {
   if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) return {}
@@ -327,7 +367,7 @@ async function linearParent(env, issue) {
       `query($id: String!) {
         issue(id: $id) {
           description
-          parent { identifier children(first: 250) { nodes { identifier } } }
+          parent { identifier description children(first: 250) { nodes { identifier } } }
         }
       }`,
       { id: issue },
@@ -337,6 +377,7 @@ async function linearParent(env, issue) {
       parent: parent?.identifier ?? null,
       children: parent?.children.nodes.map((n) => n.identifier) ?? [],
       diagram: hasImage(data.issue?.description),
+      parentDiagram: parent ? hasImage(parent.description) : undefined,
     }
   } catch (error) {
     if (/not found/i.test(error.message)) return { parent: null, children: [], diagram: false }
@@ -436,7 +477,7 @@ export async function gather(repo, number, env) {
       .map((f) => [f.filename, fileAt(repo, sha, f.filename) ?? ""]),
   )
   const issue = titleRule(pr.title).issue
-  const { parent, children, diagram } = issue ? await linearParent(env, issue) : {}
+  const { parent, children, diagram, parentDiagram } = issue ? await linearParent(env, issue) : {}
   let siblings
   if (parent)
     try {
@@ -453,6 +494,7 @@ export async function gather(repo, number, env) {
     claudeMd: fileAt(repo, sha, "CLAUDE.md") ?? "",
     parent,
     diagram,
+    parentDiagram,
     siblings,
     duplicates: issue ? duplicatePrs(repo, pr.number, issue) : undefined,
   }

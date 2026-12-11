@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the wallet rules that lint does not cover (the
-// checks table in internal-docs/proposals/web-wallet-refactor-preamble.md). Usage:
+// checks table in internal-docs/proposals/web-wallet-refactor-preamble.md), and the test files a
+// change adds or grows in any package against the length cap (testSize.mjs). Usage:
 //   node scripts/debt-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
@@ -14,6 +15,7 @@ import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
 import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
+import { countLines, MAX_TEST_LINES, oversizedTests } from "./testSize.mjs"
 
 const NAME = "debt-check"
 // Paths are the repository's, wherever the caller runs.
@@ -480,6 +482,17 @@ const CLOSED = ["packages/front-core/src/core/services/"]
 const CLOSED_WHY = why("Build this on the engine in src/engine/, since this folder takes no new file", "The engine")
 const nameStatus = git("diff", "--name-status", "-M", `${mergeBase}..HEAD`, "--", "packages/front-core/src")
 for (const file of addedTo(CLOSED, nameStatus.split("\n"))) hit(file, "closed-folder", CLOSED_WHY)
+
+// Test files, in every package, stay under the length cap; one already over it may only shrink.
+const testRows = git("diff", "--name-status", "-M", `${mergeBase}..HEAD`, "--", "packages")
+  .split("\n")
+  .filter(Boolean)
+const linesAt = (rev) => (file) => countLines(git("show", `${rev}:${file}`))
+for (const { file, now, was } of oversizedTests(testRows, linesAt(mergeBase), linesAt("HEAD"))) {
+  const grew = was > MAX_TEST_LINES ? `, up from ${was},` : ""
+  const fix = `Split this test file or cut tests: it has ${now} lines${grew} and the cap is ${MAX_TEST_LINES}`
+  hit(file, "test-size", why(fix))
+}
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.

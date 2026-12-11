@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { prCreateCheck, problems, segments } from "./pr-create-check.mjs"
 
-const BODY = `## Motivation\n\nWhy.\n\n## Approach\n\nHow.\n\n![The change](https://example.com/d.png)\n\n## Changes\n\n- A check.\n`
+const BODY = `## Motivation\n\nWhy.\n\n## Approach\n\nHow.\n\n![The change](https://example.com/d.png)\n\n## Changes\n\n- A check.\n\nCloses ZKM-1\nPart of ZKM-2\n`
 const dir = mkdtempSync(join(tmpdir(), "pr-create-check-"))
 writeFileSync(join(dir, "body.md"), BODY)
 writeFileSync(
@@ -65,9 +65,15 @@ test("the title and body rules apply to create and edit", () => {
     "the title is not `type(scope): subject`",
     "the title does not end with `(ZKM-n)`",
     "the body lacks ## Motivation, ## Approach, ## Changes",
+    "the body has no `Closes <sub-issue>` line",
+    "the body has no `Part of <umbrella>` line",
     "the body has no image",
     "the body has a tool footer",
   ])
+  assert.deepEqual(
+    run(`gh pr edit 5 --title "fix(web-wallet): keep it (ZKM-3)" --body-file body.md`),
+    ["the body closes ZKM-1, not the title's ZKM-3"],
+  )
   assert.deepEqual(run(`gh pr edit 5 --add-label ci-draft`), [])
 })
 

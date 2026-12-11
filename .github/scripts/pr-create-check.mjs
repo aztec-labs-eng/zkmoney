@@ -143,7 +143,8 @@ export function problems(command, cwd) {
         continue
       }
     }
-    if (body !== undefined) found.push(...bodyRule(body).map((p) => `the body ${p}`))
+    const issue = o.title === undefined ? undefined : titleRule(o.title).issue
+    if (body !== undefined) found.push(...bodyRule(body, issue).map((p) => `the body ${p}`))
   }
   return found
 }

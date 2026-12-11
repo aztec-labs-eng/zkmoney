@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { evaluate, proseWords, reachesMain } from "./pr-policy.mjs"
+import { closingLines, evaluate, proseWords, reachesMain } from "./pr-policy.mjs"
 
 const DIAGRAM =
   '<img src="https://api.capy.ai/pr-assets/abc.png" width="720" alt="Before and after">'
 const CAPY_BADGE =
   '<a href="https://capy.ai/thread/jam_1"><picture><source srcset="https://capy.ai/badge/accent-dark.svg"><img alt="Open in Capy" src="https://capy.ai/badge/accent-light.svg"></picture></a>'
-const BODY = `## Motivation\n\nThe gate reads the score.\n\n## Approach\n\n${DIAGRAM}\n\n## Changes\n\n- A check.\n\nPart of ZKM-2411`
+const BODY = `## Motivation\n\nThe gate reads the score.\n\n## Approach\n\n${DIAGRAM}\n\n## Changes\n\n- A check.\n\nCloses ZKM-2413\nPart of ZKM-2411`
 
 /** A PR that passes every rule, with overrides. */
 const facts = ({ pr, ...over } = {}) => ({
@@ -34,6 +34,7 @@ const facts = ({ pr, ...over } = {}) => ({
   claudeMd: "word ".repeat(1200),
   parent: "ZKM-2411",
   diagram: true,
+  parentDiagram: true,
   duplicates: [],
   siblings: [{ number: 8, stackId: 1 }],
   reachesMain: true,
@@ -55,12 +56,34 @@ test("each broken rule fails only its own line", () => {
     ["not conventional", { pr: { title: "Check PR shape (ZKM-2413)" } }, ["title"]],
     ["issue without parent", { parent: null }, ["linear parent"]],
     ["issue without a diagram", { diagram: false }, ["linear diagram"]],
+    ["umbrella without a diagram", { parentDiagram: false }, ["linear diagram"]],
+    [
+      "title over 70 characters",
+      {
+        pr: {
+          title: "ci: check the shape of every pull request against the team's rules (ZKM-2413)",
+        },
+      },
+      ["title"],
+    ],
     ["issue in another PR", { duplicates: [5] }, ["unique issue"]],
     ["missing heading", { pr: { body: BODY.replace("## Approach", "## How") } }, ["body"]],
     ["only a badge image", { pr: { body: BODY.replace(DIAGRAM, CAPY_BADGE) } }, ["body"]],
     ["too many words", { pr: { body: `${BODY}\n\n${"word ".repeat(400)}` } }, ["body"]],
     ["merge checklist", { pr: { body: `${BODY}\n\n## Required before merging\n` } }, ["body"]],
     ["tool footer", { pr: { body: `${BODY}\n\nGenerated with [Tool](https://x)` } }, ["body"]],
+    ["other section", { pr: { body: `${BODY}\n\n## Verification\n\nRan it.` } }, ["body"]],
+    ["checklist", { pr: { body: `${BODY}\n\n- [ ] Deploy the relayer` } }, ["body"]],
+    ["test plan", { pr: { body: `${BODY}\n\n### Test plan\n\nRan it.` } }, ["body"]],
+    ["no Closes line", { pr: { body: BODY.replace("Closes ZKM-2413\n", "") } }, ["body"]],
+    ["closes another issue", { pr: { body: BODY.replace("ZKM-2413", "ZKM-9") } }, ["body"]],
+    [
+      "Closes as a Markdown link",
+      { pr: { body: BODY.replace("Closes ZKM-2413", "Closes [ZKM-2413](https://linear.app/x)") } },
+      ["body"],
+    ],
+    ["no Part of line", { pr: { body: BODY.replace("\nPart of ZKM-2411", "") } }, ["body"]],
+    ["part of another issue", { pr: { body: BODY.replace("ZKM-2411", "ZKM-9") } }, ["body"]],
     ["801 changed lines", { files: [big] }, ["size"]],
     [
       "801 lines, with deletions inside a file",
@@ -144,6 +167,21 @@ test("each allowed shape passes", () => {
       },
     ],
     ["link in code", { markdown: { "internal-docs/a.md": "`[c](c.md)`\n\n```\n[d](d.md)\n```" } }],
+    [
+      "closing lines as Linear URLs",
+      {
+        pr: {
+          body: BODY.replace(
+            "ZKM-2413",
+            "https://linear.app/aztec-labs/issue/ZKM-2413/check",
+          ).replace("ZKM-2411", "https://linear.app/aztec-labs/issue/ZKM-2411"),
+        },
+      },
+    ],
+    [
+      "checklist and heading in code",
+      { pr: { body: `${BODY}\n\n\`\`\`md\n## Notes\n- [ ] x\n\`\`\`` } },
+    ],
   ]
   for (const [name, over] of cases) assert.deepEqual(failing(evaluate(facts(over))), [], name)
 })
@@ -203,6 +241,21 @@ test("outages skip the rules they block instead of failing them", () => {
     rows.filter((r) => r.ok === null).map((r) => r.rule),
     ["linear parent", "linear diagram", "unique issue", "siblings", "docs"],
   )
+})
+
+test("closing lines name bare issues, and anything else is malformed", () => {
+  const body = [
+    "closes https://linear.app/aztec-labs/issue/zkm-12/slug",
+    "Part of ZKM-3",
+    "Closes [ZKM-4](https://linear.app/x/issue/ZKM-4)",
+    "Part of the boot path reads.",
+    "```\nCloses ZKM-5\n```",
+  ].join("\n")
+  assert.deepEqual(closingLines(body), {
+    closes: ["ZKM-12"],
+    partOf: ["ZKM-3"],
+    malformed: ["Closes [ZKM-4](https://linear.app/x/issue/ZKM-4)", "Part of the boot path reads."],
+  })
 })
 
 test("without GitHub's file list the size rule counts every line", () => {
