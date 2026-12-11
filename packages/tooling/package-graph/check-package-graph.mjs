@@ -5,6 +5,14 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, extname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
+import {
+  aztecPinErrors,
+  aztecRelease,
+  layeringErrors,
+  listedTestFiles,
+  membershipErrors,
+  strictnessErrors,
+} from "./rules.mjs"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageRoot = resolve(repoRoot, "packages")
@@ -23,6 +31,22 @@ const ignoredGeneratedRoots = new Set([
   // Compiled inside the pinned v5 checkout, against that checkout's packages, not this workspace's.
   resolve(packageRoot, "generation-v5/adapter"),
   resolve(packageRoot, "generation-v5/.source"),
+])
+
+// Package directories under packages/ that hold a package.json but stay out of the workspace.
+const nonMembers = new Map([
+  ["packages/web-wallet-desktop", "the Electron launcher, with its own npm lockfile"],
+  ["packages/contracts/nix/aztec-toolchain", "the Nix build's npm toolchain lock"],
+  ["packages/tooling/sandbox-env/oxide-relayer", "the sandbox relayer's config and state, not code"],
+])
+// Packages whose compiler options do not yet include tsconfig.strict.json's checks.
+const strictnessExempt = new Map([
+  ["@obsidion/contracts", "generated artifacts"],
+  ["@obsidion/deployctl", "type-stripped scripts"],
+  ["@obsidion/docs", "static site"],
+  ["@obsidion/marketing-web", "static site"],
+  ["@obsidion/web-ds", "design system"],
+  ["local-pr-review", "CommonJS VS Code extension"],
 ])
 
 const normalizePath = (path) => path.split(sep).join("/")
@@ -252,6 +276,42 @@ for (const { name, root, manifest } of packages) {
     errors.push(`${name} imports @oxide/* but its dependency closure lacks @obsidion/oxide-build`)
   }
 }
+
+errors.push(...layeringErrors(dependenciesByName))
+
+const tracked = execFileSync("git", ["ls-files", "--", "packages"], { cwd: repoRoot, encoding: "utf8" })
+  .split("\n")
+  .filter((file) => /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?)$/.test(file))
+errors.push(
+  ...membershipErrors(
+    tracked,
+    packages.map(({ root }) => normalizePath(relative(repoRoot, root))),
+    nonMembers,
+  ),
+)
+
+const release = aztecRelease(JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8")))
+if (!release) errors.push("the root update-versions script names no --newVersion")
+else
+  for (const file of tracked.filter((file) => file.endsWith("/package.json")))
+    errors.push(...aztecPinErrors(file, JSON.parse(readFileSync(resolve(repoRoot, file), "utf8")), release))
+
+for (const { name, manifest } of packages)
+  for (const file of listedTestFiles(manifest.scripts?.test))
+    errors.push(`${name} test names ${file}: collect tests by a directory or filename pattern`)
+
+function compilerOptions(root) {
+  const path = resolve(root, "tsconfig.json")
+  if (!existsSync(path)) return undefined
+  const { config } = ts.readConfigFile(path, ts.sys.readFile)
+  return ts.parseJsonConfigFileContent(config, ts.sys, root, undefined, path).options
+}
+errors.push(
+  ...strictnessErrors(
+    new Map(packages.map(({ name, root }) => [name, compilerOptions(root)])),
+    strictnessExempt,
+  ),
+)
 
 if (!existsSync(resolve(repoRoot, "test/fixtures/mskPrfParity.json"))) {
   errors.push("shared MSK parity fixture is missing from test/fixtures")
