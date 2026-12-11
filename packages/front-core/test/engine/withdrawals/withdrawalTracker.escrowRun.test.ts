@@ -190,6 +190,7 @@ async function released(
     deployment: { portal: `0x${"aa".repeat(20)}` as Hex, l2Token: `0x${"0b".repeat(32)}` },
     finalizationReader: finalization,
     swapEscrowReader: escrowReader(chain),
+    dai: DAI,
     bridgeOut: () => bridge,
     withdrawalIds: (async () => [
       { withdrawalId: { toString: () => WID } },
@@ -343,6 +344,20 @@ describe("DAI that reaches an escrow after its run", () => {
       recoveries: [recovery],
     })
     expect(await get()).toMatchObject({ phase: "recovered", recoveryTxHash: recovery.txHash })
+  })
+
+  it("a recovery of another token leaves the release's DAI waiting", async () => {
+    // The recovery deployed the clone to take back USDC sent there by mistake.
+    const usdc = { ...recovered(REFUND_TOKEN, 3_000_000n), blockNumber: 201n }
+    const { get } = await released(SWAP, {
+      dai: 20n * 10n ** 18n,
+      deployed: true,
+      runs: [],
+      recoveries: [usdc],
+    })
+    const record = await get()
+    expect(record.phase).toBe("swapping")
+    expect(record.recoveryTxHash).toBeUndefined()
   })
 
   it("a bridge-out goes on bridging with its run", async () => {

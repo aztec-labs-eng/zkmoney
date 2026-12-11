@@ -249,6 +249,8 @@ export interface TrackerRails {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
+  /** The withdrawn token, DAI. A recovery of another token is not the withdrawal's. */
+  dai: Address
   /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
   bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
@@ -296,6 +298,7 @@ export function withdrawalStepper(
     deployment,
     readerForDeployment,
     swapEscrowReader,
+    dai,
     bridgeOut,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
@@ -571,10 +574,11 @@ export function withdrawalStepper(
     const release = deployed ? await releaseOf(record) : undefined
     if (deployed && (release || balance <= tip)) {
       // A failed log read throws and the step retries: read as "no log" it would misreport. A run
-      // or recovery logged before the release moved someone else's DAI, not the withdrawal's.
+      // or recovery logged before the release moved someone else's DAI, and a recovery of another
+      // token left the release's DAI where it was.
       const [executed, recovered] = await Promise.all([
         factory ? reader.executedLog(factory, escrow, release) : undefined,
-        reader.recoveredLog(escrow, { after: release }),
+        reader.recoveredLog(escrow, { after: release, token: dai }),
       ])
       if (recovered && !(executed && loggedBefore(executed, recovered))) {
         await patch(l2TxHash, {
