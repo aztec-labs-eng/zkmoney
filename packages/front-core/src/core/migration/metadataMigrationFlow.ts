@@ -339,7 +339,15 @@ export async function advanceMetadataMigration(
             await sendSubscription((...args) => steps.subscribeSubmitted(...args))
             if (observeOnly) await save({ phase: "waiting" })
           } else {
-            await save({ ...reset, phase: "waiting", waitReason: undefined })
+            const proof = submitted.recoveredExpiry
+            await save({
+              ...reset,
+              ...(proof && proof.hash === record.bootstrapTx && { bootstrapExpiry: proof.expiry }),
+              ...(proof &&
+                proof.hash === record.subscriptionTx && { subscriptionExpiry: proof.expiry }),
+              phase: "waiting",
+              waitReason: undefined,
+            })
           }
           return record
         }

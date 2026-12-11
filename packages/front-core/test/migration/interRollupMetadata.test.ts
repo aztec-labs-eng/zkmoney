@@ -159,6 +159,10 @@ function fixture() {
           return destination.generation.depositSIPAFactory
         case "ROLLUP_VERSION":
           return destination.rollupVersion
+        case "ROLLUP":
+          return addr(90)
+        case "INBOX":
+          return addr(91)
         case "isValidSignature":
           return "0x1626ba7e"
         default:
@@ -185,6 +189,7 @@ function fixture() {
         return { header: { globalVariables: { timestamp: state.finalized } } }
       },
       getL1Constants: async () => ({ l1StartBlock: 1n }),
+      getTxByHash: async () => undefined,
       getNodeInfo: vi.fn(async () => ({
         l1ChainId: 31337,
         rollupVersion: 60001,

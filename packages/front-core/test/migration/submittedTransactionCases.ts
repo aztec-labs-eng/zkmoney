@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
-import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { Tx, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { userRecordStateHash } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import type { Address, Hex } from "viem"
 import type { InterRollupFixture } from "./interRollupMetadata.test"
@@ -11,6 +12,56 @@ export function submittedTransactionCases(
     addr(n: number): Address
   },
 ) {
+  it.each([
+    "matching",
+    "no payload",
+    "wrong rollup",
+    "changed binding",
+    "different hash",
+    "changed inputs",
+  ] as const)("checks %s evidence before releasing a legacy setup", async (evidence) => {
+    const f = fixture()
+    const tx = Tx.random()
+    tx.data.constants.txContext.chainId = new Fr(31337)
+    tx.data.constants.txContext.version = new Fr(60001)
+    tx.data.expirationTimestamp = 200n
+    const hash = (await tx.recomputeHash()).toString()
+    if (evidence === "changed inputs") tx.data.expirationTimestamp--
+    const reopen = () => f.make({ external: true }).controller
+    await reopen().advance(true)
+    const saved = JSON.parse((await f.storage.getItem())!)
+    await f.storage.setItem(
+      "future-rollup",
+      JSON.stringify({
+        ...saved,
+        binding: evidence === "changed binding" ? f.field(7) : saved.binding,
+        bootstrapTx: evidence === "different hash" ? f.field(9) : hash,
+        bootstrapExpiry: undefined,
+      }),
+    )
+    let pending = true
+    if (evidence === "wrong rollup") f.state.rollup = f.addr(99)
+    Object.assign(f.wallet.node, {
+      getTxByHash: async () => (pending && evidence !== "no payload" ? tx : undefined),
+      getTxReceipt: async () => ({ status: pending ? TxStatus.PENDING : TxStatus.DROPPED }),
+    })
+    const observe = () => reopen().advance(false, undefined, { observeOnly: true })
+    expect((await observe())?.phase).toBe("waiting")
+    pending = false
+    f.state.finalized = 200n
+    if (evidence === "matching") {
+      expect((await observe())?.phase).toBe("waiting")
+      f.state.finalized++
+      expect((await observe())?.phase).toBe("needsApproval")
+      f.state.expiry = 500n
+      await Promise.all([reopen().advance(true), reopen().advance(true)])
+      expect(f.sends).toHaveLength(2)
+    } else {
+      f.state.finalized = 100_000n
+      expect(await reopen().advance(true)).toMatchObject({ halt: "submission" })
+      expect(f.sends).toHaveLength(1)
+    }
+  })
   it.each(["bootstrap", "subscription"] as const)(
     "replaces an expired %s once across two reopened controllers",
     async (setup) => {
