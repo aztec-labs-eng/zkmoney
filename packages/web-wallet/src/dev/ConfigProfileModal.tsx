@@ -474,6 +474,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
             <div className="ww-config-profile__errors-header">
               <span className="zkm-type-title-sm">{copy.jsonErrors}</span>
               <TopNavIconButton
+                variant="sheet"
                 icon="x"
                 ariaLabel={copy.close}
                 onClick={() => setShowErrors(false)}

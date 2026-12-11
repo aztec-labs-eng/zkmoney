@@ -2,9 +2,9 @@ import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import styles from "./MethodOption.module.css"
 
-const chevron = (name: "chevron-right" | "chevron-right", size: number) => (
+const chevron = (size: number) => (
   <span className={styles.chevron}>
-    <Icon name={name} size={size} color="var(--text-secondary)" />
+    <Icon name="chevron-right" size={size} color="var(--text-secondary)" />
   </span>
 )
 
@@ -45,7 +45,7 @@ export function MethodOption({
         </span>
         <span className={styles.foot}>
           {children}
-          {chevron("chevron-right", 10)}
+          {chevron(10)}
         </span>
       </button>
     )
@@ -65,7 +65,7 @@ export function MethodOption({
         <span className={styles.body}>{body}</span>
         {children}
       </span>
-      {chevron("chevron-right", 20)}
+      {chevron(16)}
     </button>
   )
 }

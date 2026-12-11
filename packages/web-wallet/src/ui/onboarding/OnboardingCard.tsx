@@ -38,12 +38,12 @@ export function OnboardingCard({
       )}
       {onBack && (
         <div className="ww-modal__back">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         </div>
       )}
       {onClose && (
         <div className="ww-modal__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          <TopNavIconButton variant="sheet" icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
       )}
       {children}

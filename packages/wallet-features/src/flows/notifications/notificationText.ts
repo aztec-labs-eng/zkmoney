@@ -52,6 +52,8 @@ export interface BridgeChains {
 export interface NotificationText {
   title: string
   description: string
+  /** The toast's whole line, where it says less than the title and description together. */
+  toast?: string
 }
 
 /** "$5" or "$2.50": the wallet quotes every figure in dollars. */
@@ -368,7 +370,10 @@ function claimPayer(request: PaymentRequest, claims: ClaimSources): string | und
   return "tag" in payer ? taggedPayerName(payer.tag, claims.contacts) : payer.name
 }
 
-/** "Ada says they paid $20.00", then the way and what for: "By bank transfer, for Dinner." */
+/**
+ * "Ada says they paid $20.00", then the way and what for: "By bank transfer, for Dinner." The toast
+ * says only the title.
+ */
 function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): NotificationText {
   const words = copy.claimedPaid
   const who = (claims && claimPayer(request, claims)) ?? words.someone
@@ -376,10 +381,12 @@ function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): Notifi
   const way = claims?.methods.find((m) => m.id === request.claimedPaid?.method)
   const method = way && payWayInline(way)
   const { note } = request
+  const title = any
+    ? fmt(words.anyAmount, { who })
+    : fmt(words.title, { who, amount: shareRequestAmount(request) })
   return {
-    title: any
-      ? fmt(words.anyAmount, { who })
-      : fmt(words.title, { who, amount: shareRequestAmount(request) }),
+    title,
+    toast: title,
     description:
       method && note
         ? fmt(words.byFor, { method, note })
@@ -390,6 +397,10 @@ function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): Notifi
         : words.check,
   }
 }
+
+/** The toast's line for a notification: its own, else "Title: description". */
+export const toastLine = (text: NotificationText): string =>
+  text.toast ?? fmt(copy.panel.toast, text)
 
 /** `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how. */
 export function notificationText(

@@ -42,8 +42,12 @@ export interface TopNavIconButtonProps {
   ariaLabel?: string
   disabled?: boolean
   testId?: string
-  /** "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with the brand gradient, as the phone's account button. */
-  variant?: "glass" | "outline" | "brand"
+  /**
+   * "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with
+   * the brand gradient, as the phone's account button; "sheet" is a modal's 36px back or close
+   * (Paper 1H3W-7).
+   */
+  variant?: "glass" | "outline" | "brand" | "sheet"
   /** The glyph's size, for a glyph whose drawing fills more of its box than its neighbors'. */
   iconSize?: number
   /** Pinned to the top-right corner, such as a CountBadge. */
@@ -79,6 +83,7 @@ export function TopNavIconButton({
           glass: "zkm-glass-circle--faint",
           outline: "zkm-top-nav-icon--outline",
           brand: "zkm-top-nav-icon--outline zkm-gradient-button",
+          sheet: "zkm-top-nav-icon--sheet",
         }[variant],
       ].join(" ")}
       onClick={onClick}
@@ -89,7 +94,11 @@ export function TopNavIconButton({
       disabled={disabled}
       data-testid={testId}
     >
-      <Icon name={icon} size={iconSize ?? (variant === "glass" ? 16 : 24)} color="var(--ink)" />
+      <Icon
+        name={icon}
+        size={iconSize ?? (variant === "glass" || variant === "sheet" ? 16 : 24)}
+        color={variant === "sheet" ? "var(--text-primary)" : "var(--ink)"}
+      />
       {overlay && <span className="zkm-top-nav-icon__overlay">{overlay}</span>}
       {badge && <span className="zkm-top-nav-icon__badge">{badge}</span>}
     </button>

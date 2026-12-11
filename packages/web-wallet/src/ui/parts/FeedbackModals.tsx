@@ -35,7 +35,7 @@ function Sheet({
   return (
     <Modal variant="bare" label={title} className="ww-modal--create ww-feedback" onClose={onClose}>
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <GradientText
         className="ww-feedback__title"

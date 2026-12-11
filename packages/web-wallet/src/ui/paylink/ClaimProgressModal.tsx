@@ -81,7 +81,7 @@ export function ClaimProgressModal({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-claim-progress__head">
         <Icon

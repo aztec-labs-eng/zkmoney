@@ -326,7 +326,12 @@ export function SplitScreen() {
           <div className="ww-receive-full" role="dialog" aria-label={eyebrow}>
             <div className="ww-receive-full__bar">
               <BrandLockup />
-              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={() => setFull(false)} />
+              <TopNavIconButton
+                variant="sheet"
+                icon="x"
+                ariaLabel={copy.close}
+                onClick={() => setFull(false)}
+              />
             </div>
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{eyebrow}</span>

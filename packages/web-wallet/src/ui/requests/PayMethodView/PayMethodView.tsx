@@ -41,7 +41,12 @@ export function PayMethodView({
   return (
     <>
       <span className="ww-invite__back">
-        <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={onBack} />
+        <TopNavIconButton
+          variant="sheet"
+          icon="arrow-left"
+          ariaLabel={copy.back}
+          onClick={onBack}
+        />
       </span>
       {mark}
       <div className="ww-paylink-summary">

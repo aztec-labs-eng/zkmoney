@@ -26,11 +26,11 @@ export function PayModalChrome({
     <>
       {onBack && (
         <div className="ww-pay__back">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         </div>
       )}
       <div className="ww-pay__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
       <PayHead
         avatar={

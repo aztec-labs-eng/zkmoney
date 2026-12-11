@@ -38,6 +38,7 @@ export function SheetHeader({
       <CornerButton kind={kind} label={label} onClick={onClick} />
     ) : (
       <TopNavIconButton
+        variant="sheet"
         icon={kind === "back" ? "arrow-left" : "x"}
         ariaLabel={label}
         onClick={onClick}

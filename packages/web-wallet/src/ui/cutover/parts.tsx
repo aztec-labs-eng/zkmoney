@@ -134,7 +134,7 @@ export function CutoverPage({
       <main className="ww-cutover__column" data-center={center || undefined}>
         {onBack && !phone && (
           <span className="ww-cutover__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
+            <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
           </span>
         )}
         {children}
@@ -171,7 +171,7 @@ export function CutoverSheet({
       <div className="ww-cutover-sheet__body" data-testid={testId}>
         {onClose && (
           <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+            <TopNavIconButton variant="sheet" icon="x" ariaLabel="Close" onClick={onClose} />
           </div>
         )}
         {children}

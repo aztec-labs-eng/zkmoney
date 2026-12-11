@@ -22,6 +22,11 @@ export const Outline: Story = {
   args: { icon: "notification-2-line", ariaLabel: "Notifications", variant: "outline" },
 }
 
+/** A modal's close. */
+export const Sheet: Story = {
+  args: { icon: "x", ariaLabel: "Close", variant: "sheet" },
+}
+
 export const IconSize: Story = {
   args: { icon: "logout", ariaLabel: "Log out", variant: "outline", iconSize: 18 },
 }

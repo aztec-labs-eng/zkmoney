@@ -17,7 +17,7 @@ export function BackButton({ label, onClick, testId }: BackButtonProps) {
       onClick={onClick}
       data-testid={testId}
     >
-      <Icon name="arrow-left" size={16} />
+      <Icon name="arrow-left" size={16} color="var(--text-primary)" />
     </button>
   )
 }

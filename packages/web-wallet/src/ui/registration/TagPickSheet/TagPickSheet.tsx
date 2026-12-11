@@ -52,7 +52,7 @@ export function TagPickSheet(props: {
   return (
     <Modal variant="bare" className={props.className} label={props.label} onClose={onClose}>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       {props.art}
       <GradientText size={24} weight={700}>

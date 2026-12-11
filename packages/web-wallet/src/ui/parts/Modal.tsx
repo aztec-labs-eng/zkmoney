@@ -962,12 +962,12 @@ function ModalCard({
     >
       {variant === "create" && onBack && (
         <div className="ww-modal__back">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         </div>
       )}
       {variant === "create" && onClose && (
         <div className="ww-modal__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          <TopNavIconButton variant="sheet" icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
       )}
       {(variant === undefined || variant === "page") && (title || onBack || onClose) && (

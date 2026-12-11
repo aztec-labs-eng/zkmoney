@@ -2208,7 +2208,7 @@ export function MigrationDetectionMount({
       >
         <div data-testid="migration-residuals-modal" className={styles.migration}>
           <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
+            <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={close} />
           </div>
           <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
             {copy.residuals.title}
@@ -2276,7 +2276,7 @@ export function MigrationDetectionMount({
         ) : (
           <>
             <div className="ww-modal__close">
-              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
+              <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={close} />
             </div>
             {offer ? (
               <UpgradeIntro title={title} lead={offerCopy.lead} />

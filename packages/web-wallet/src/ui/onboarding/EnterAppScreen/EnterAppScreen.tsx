@@ -137,6 +137,7 @@ export function EnterAppScreen() {
           {plainExits && (
             <div className={styles.close}>
               <TopNavIconButton
+                variant="sheet"
                 icon="x"
                 ariaLabel={copy.cancel}
                 testId="enter-cancel"

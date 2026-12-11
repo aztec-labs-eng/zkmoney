@@ -153,7 +153,7 @@ export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoC
       onClick={onClick}
     >
       {content}
-      <Icon name="chevron-right" size={20} className="zkm-promo-card__chevron" />
+      <Icon name="chevron-right" size={16} className="zkm-promo-card__chevron" />
     </button>
   )
 }

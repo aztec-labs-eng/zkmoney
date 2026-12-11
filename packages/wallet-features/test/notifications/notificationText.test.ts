@@ -14,7 +14,11 @@ import { operationText } from "../../src/operations/operationEntries"
 import { errorCatalog } from "../../src/errorCatalog"
 import { fmt } from "../../src/fmt"
 import copy from "../../src/notifications/notifications.copy"
-import { notificationText, type ClaimSources } from "../../src/flows/notifications/notificationText"
+import {
+  notificationText,
+  toastLine,
+  type ClaimSources,
+} from "../../src/flows/notifications/notificationText"
 import { payWayInline } from "../../src/flows/payDetails/payWays"
 
 const ZERO = "0x" + "0".repeat(40)
@@ -146,12 +150,22 @@ describe("a payer's word that they paid", () => {
   it("names who says they paid, how much and how, and asks the requester to check it arrived", () => {
     expect(claimed({ split: { index: 4, share: 0 }, note: "Dinner" })).toEqual({
       title: fmt(copy.claimedPaid.title, { who: "Mia", amount: "$31.00" }),
+      toast: fmt(copy.claimedPaid.title, { who: "Mia", amount: "$31.00" }),
       description: fmt(copy.claimedPaid.byFor, { method: way, note: "Dinner" }),
     })
     expect(claimed({ contactTag: "ada" }).title).toBe(
       fmt(copy.claimedPaid.title, { who: "@ada", amount: "$31.00" }),
     )
     expect(claimed({}).description).toBe(fmt(copy.claimedPaid.by, { method: way }))
+  })
+
+  it("toasts only who says they paid and how much", () => {
+    expect(toastLine(claimed({ note: "Dinner", contactTag: "ada" }))).toBe(
+      fmt(copy.claimedPaid.title, { who: "@ada", amount: "$31.00" }),
+    )
+    expect(toastLine({ title: "Sent", description: "To @ada" })).toBe(
+      fmt(copy.panel.toast, { title: "Sent", description: "To @ada" }),
+    )
   })
 
   it("says someone where the payer is open or unknown, and any amount as paid you", () => {

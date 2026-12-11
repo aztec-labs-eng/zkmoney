@@ -20,7 +20,7 @@ export function CancelSplitModal({
     <Modal variant="bare" label={copy.cancelTitle} onClose={onClose}>
       <div className={styles.head}>
         <span className="zkm-type-title-sm">{copy.cancelTitle}</span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className={styles.body}>
         <p className={styles.text}>{copy.cancelWarning}</p>

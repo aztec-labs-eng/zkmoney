@@ -31,7 +31,7 @@ import { errorMessage } from "../../../errors/catalog"
 function Close({ onClick }: { onClick: () => void }) {
   return (
     <div className="ww-verify__close">
-      <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClick} />
+      <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClick} />
     </div>
   )
 }

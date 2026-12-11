@@ -172,7 +172,7 @@ export function MenuListRow({
       {mark && (
         <Icon
           name={mark}
-          size={external ? 16 : 20}
+          size={16}
           className={
             external ? "zkm-menu-row__chevron zkm-menu-row__external" : "zkm-menu-row__chevron"
           }

@@ -315,13 +315,14 @@ export function ExternalWalletPayModal({
     >
       <div className="ww-deposit-warning__back">
         <TopNavIconButton
+          variant="sheet"
           icon="arrow-left"
           ariaLabel={payCopy.back}
           onClick={() => flow.dispatch({ type: "closed" })}
         />
       </div>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={payCopy.close} onClick={close} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={payCopy.close} onClick={close} />
       </div>
       {nav.crumb(false)}
       {summary}

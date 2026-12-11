@@ -1760,6 +1760,16 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* A modal's back or close (Paper 1H3W-7): a 36px disc in the sheet's pill fill. */
+.zkm-top-nav-icon.zkm-top-nav-icon--sheet {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface-sheet-pill);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .zkm-top-nav-icon__overlay {
   position: absolute;
   inset: 0;

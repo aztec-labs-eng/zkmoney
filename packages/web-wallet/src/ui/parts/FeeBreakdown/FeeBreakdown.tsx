@@ -69,7 +69,7 @@ export function FeeInfoButton({
             onClose={close}
           >
             <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
+              <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={close} />
             </div>
             <div className="ww-deposit-sheet__head">
               <GradientText size={24} weight={700}>

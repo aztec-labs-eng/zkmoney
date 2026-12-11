@@ -425,7 +425,12 @@ export function ReceiveScreen() {
           <div className="ww-receive-full" role="dialog" aria-label={copy.yourCode}>
             <div className="ww-receive-full__bar">
               <BrandLockup />
-              <TopNavIconButton icon="x" ariaLabel={copy.closeFullScreen} onClick={exitFull} />
+              <TopNavIconButton
+                variant="sheet"
+                icon="x"
+                ariaLabel={copy.closeFullScreen}
+                onClick={exitFull}
+              />
             </div>
             <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
             <div className="ww-receive-full__print">

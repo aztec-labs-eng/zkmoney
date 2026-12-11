@@ -17,7 +17,7 @@ export function AddWayModal({
     <Modal variant="bare" label={copy.addWay} onClose={onClose}>
       <div className={styles.head}>
         <span className="zkm-type-title-sm">{copy.addWay}</span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-contacts__group ww-lined-list">
         <SettingsRow

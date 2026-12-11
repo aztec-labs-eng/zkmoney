@@ -71,7 +71,7 @@ export function ErrorModalHost({
         >
           {payload.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel={words.close} onClick={dismiss} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={words.close} onClick={dismiss} />
       </div>
       <span
         style={{

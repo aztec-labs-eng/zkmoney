@@ -19,7 +19,10 @@ import {
   type EntryOpener,
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  toastLine,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { useOpenSession, useSession, useSessionKey } from "../../../session/session"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
@@ -189,7 +192,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={fmt(copy.panel.toast, notificationText(toast, bridge, claims))}
+          message={toastLine(notificationText(toast, bridge, claims))}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
           onDismiss={flow.dropToast}

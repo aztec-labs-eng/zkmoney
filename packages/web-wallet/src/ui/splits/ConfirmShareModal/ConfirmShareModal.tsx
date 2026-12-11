@@ -32,7 +32,7 @@ export function ConfirmShareModal({
     <Modal variant="bare" label={title} onClose={onClose}>
       <div className={styles.head}>
         <span className="zkm-type-title-sm">{title}</span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className={styles.body}>
         <p className={styles.text}>
