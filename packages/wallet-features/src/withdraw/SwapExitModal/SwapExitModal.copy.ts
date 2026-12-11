@@ -8,7 +8,7 @@ export default {
   moveRecoverInstead: "Or send the DAI to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
-  // Proposed copy, pending review. {symbol} is DAI or the vault's share token.
+  // {symbol} is DAI or the vault's share token.
   moveRecover:
     "No relayer has run this move, and none will. Send the {symbol} to an Ethereum address instead.",
   /** The exit the wallet asks the user to approve, filling `{run}` in `stages.execute`. */
@@ -33,7 +33,7 @@ export default {
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's funds",
-  // Proposed copy, pending review. What a move out recovers while its share symbol is unread.
+  // What a move out recovers while its share symbol is unread.
   shares: "vault shares",
   failed: {
     move: "Move failed",

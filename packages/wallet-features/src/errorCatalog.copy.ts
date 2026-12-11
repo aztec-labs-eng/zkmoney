@@ -319,7 +319,6 @@ export default {
     "A relayer finalized this withdrawal first and the funds have already reached the recipient. Refresh to see it complete.",
   "withdraw.notFinalizable": "This withdrawal can't be finalized yet. Try again in a little while.",
   "withdraw.enclaveUnreachable": "The signing service is unreachable. Try again in a little while.",
-  // Proposed copy, pending review.
   "withdraw.finalizeReverted":
     "The money in this withdrawal hasn't moved. Try again in a little while.",
   "withdraw.finalizeUnavailable": "Finalizing by hand isn't available on this network.",
