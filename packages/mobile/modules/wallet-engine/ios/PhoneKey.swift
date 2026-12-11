@@ -1,0 +1,321 @@
+import CryptoKit
+import CryptoTokenKit
+import ExpoModulesCore
+import Foundation
+@preconcurrency import LocalAuthentication
+import Security
+
+/// The phone key signs no more: the phone's Face ID or Touch ID changed since it was made, or the
+/// key is gone. The app's JavaScript reads it by its code.
+final class PhoneKeyInvalidatedException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEnginePhoneKeyInvalidated" }
+  override var reason: String {
+    "The phone key no longer signs: this phone's Face ID or Touch ID changed since it was made."
+  }
+}
+
+/// The account's second key, made on this phone: a P-256 key in the Secure Enclave that signs as a
+/// passkey would. Only the faces or fingers set up when it was made approve it
+/// (`.biometryCurrentSet`), never the passcode. The account installs it as a backup passkey, with a
+/// random credential id and a random secret that stands in for a passkey's PRF output: the page
+/// seals the account's master key under it. The secret is a Keychain item behind the same faces or
+/// fingers. A marker item that opens with no check holds the credential id, the public key and the
+/// Face ID or Touch ID state of the time, so the app reads the key's state without a sheet. All
+/// three are this phone's alone and open on no other phone. The words of each sheet come from the
+/// app. `make` and `sign` run off the main thread, as Apple asks of Keychain calls, and so
+/// should every other call.
+enum PhoneKey {
+  /// Whether this phone holds a phone key, and whether it still signs.
+  enum State: String {
+    case none
+    case ready
+    /// The key is gone, or the faces or fingers changed since it was made.
+    case invalidated
+    /// The key stays, but Face ID or Touch ID can't approve it now: it is off for the app, or
+    /// locked out until the passcode.
+    case unavailable
+  }
+
+  /// A key just made, as the page installs it: the credential id as base64url, the public key's x
+  /// and y and the secret as lowercase hex.
+  struct Made {
+    let credentialId: String
+    let pubkey: String
+    let secret: String
+  }
+
+  /// What the marker holds.
+  private struct Marker: Codable {
+    let credentialId: String
+    let pubkey: String
+    /// The hash of the faces or fingers set up when the key was made.
+    let biometry: Data?
+  }
+
+  private static let name = "money.zk.wallet.phone-key"
+
+  /// The Secure Enclave key.
+  private static var key: [String: Any] {
+    [
+      kSecClass as String: kSecClassKey,
+      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      kSecAttrApplicationTag as String: Data(name.utf8),
+    ]
+  }
+
+  /// The secret's item, or the marker's.
+  private static func item(_ account: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: name,
+      kSecAttrAccount as String: account,
+      kSecAttrSynchronizable as String: false,
+    ]
+  }
+
+  /// Whether this phone can make a phone key: it has a Secure Enclave, and a face or finger set up
+  /// that the app may use.
+  static func available() -> Bool {
+    SecureEnclave.isAvailable
+      && LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+  }
+
+  /// The phone key's state, read with no sheet. A change of faces or fingers shows as a new hash
+  /// of the set, and the removal of all of them as none set up.
+  static func state() -> State {
+    guard let marker = marker() else { return .none }
+    guard hasKey() else { return .invalidated }
+    let context = LAContext()
+    var error: NSError?
+    if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+      return context.domainState.biometry.stateHash == marker.biometry ? .ready : .invalidated
+    }
+    // Any other refusal, such as a lockout, leaves the set as it was.
+    return (error as? LAError)?.code == .biometryNotEnrolled ? .invalidated : .unavailable
+  }
+
+  /// The phone key's credential id as base64url and public key as hex, read with no sheet.
+  static func credential() -> (credentialId: String, pubkey: String)? {
+    marker().map { ($0.credentialId, $0.pubkey) }
+  }
+
+  /// Asks once for the person's Face ID or Touch ID, with `reason` on the sheet, then makes a phone
+  /// key in place of an earlier one that signs no more. Refused while a key may still sign, which
+  /// another account may list. Nil when the sheet was closed. A failure leaves no part of the new
+  /// key.
+  static func make(reason: String) async throws -> Made? {
+    guard [State.none, State.invalidated].contains(state()) else {
+      throw refused("this phone already has a phone key")
+    }
+    let context = LAContext()
+    // No passcode button: Face ID or Touch ID alone.
+    context.localizedFallbackTitle = ""
+    do {
+      try await context.evaluatePolicy(
+        .deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+    } catch let error where closed(error) {
+      return nil
+    }
+    try forget()
+    do {
+      return try made(after: context)
+    } catch {
+      try? forget()
+      throw error
+    }
+  }
+
+  /// The answer in place of a signature while Face ID or Touch ID can't approve the key, such as
+  /// in a lockout: no signature was made, and the page asks the passkey instead.
+  static let unavailableAnswer = "{\"unavailable\":true}"
+
+  /// The phone key's signature over a transaction's `hash`, as a passkey of `rpId` would give it:
+  /// the page's `PasskeySignature` in JSON. One Face ID or Touch ID sheet, with `reason` on it. Nil
+  /// when the sheet was closed, and `unavailableAnswer` while Face ID or Touch ID can't approve it.
+  /// Throws `PhoneKeyInvalidatedException` when the key signs no more.
+  static func sign(_ hash: Data, rpId: String, reason: String) async throws -> String? {
+    guard hash.count == 32 else { throw refused("a transaction's hash is 32 bytes") }
+    switch state() {
+    case .none: throw refused("this phone has no phone key")
+    case .invalidated: throw PhoneKeyInvalidatedException()
+    case .unavailable: return unavailableAnswer
+    case .ready: break
+    }
+    let authenticatorData = PhoneKeyAnswer.authenticatorData(
+      rpIdHash: Data(SHA256.hash(data: Data(rpId.utf8))))
+    let clientDataJSON = PhoneKeyAnswer.clientDataJSON(challenge: hash, rpId: rpId)
+    let context = LAContext()
+    context.localizedReason = reason
+    // No passcode button: Face ID or Touch ID alone.
+    context.localizedFallbackTitle = ""
+    let signature: Data
+    do {
+      signature = try await signing(
+        authenticatorData + Data(SHA256.hash(data: clientDataJSON)), with: context)
+    } catch {
+      if closed(error) { return nil }
+      switch state() {
+      case .invalidated: throw PhoneKeyInvalidatedException()
+      case .unavailable: return unavailableAnswer
+      default: throw error
+      }
+    }
+    return PhoneKeyAnswer.json(
+      authenticatorData: authenticatorData, clientDataJSON: clientDataJSON, signature: signature)
+  }
+
+  /// Deletes the key, the secret and the marker. The marker goes last, so a key whose delete
+  /// failed reads as invalidated, never as ready.
+  static func forget() throws {
+    for query in [key, item("secret"), item("marker")] {
+      let status = SecItemDelete(query as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else { throw failure(status) }
+    }
+  }
+
+  /// The key, the secret and the marker, made once `context` passed the check, which the secret's
+  /// item takes so nothing asks again.
+  private static func made(after context: LAContext) throws -> Made {
+    let keyAccess = try access([.privateKeyUsage, .biometryCurrentSet])
+    let attributes: [String: Any] = [
+      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      kSecAttrKeySizeInBits as String: 256,
+      kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+      kSecPrivateKeyAttrs as String: [
+        kSecAttrIsPermanent as String: true,
+        kSecAttrApplicationTag as String: Data(name.utf8),
+        kSecAttrAccessControl as String: keyAccess,
+      ],
+    ]
+    var error: Unmanaged<CFError>?
+    guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+      throw error!.takeRetainedValue() as Error
+    }
+    guard let publicKey = SecKeyCopyPublicKey(key) else { throw failure(errSecInvalidKeyRef) }
+    guard let point = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
+      throw error!.takeRetainedValue() as Error
+    }
+    // 0x04, then x and y.
+    guard point.count == 65 else { throw failure(errSecDecode) }
+    let credentialId = try random(16)
+    let secret = try random(32)
+    let secretAccess = try access(.biometryCurrentSet)
+    try add(
+      item("secret").merging([
+        kSecValueData as String: secret,
+        kSecAttrAccessControl as String: secretAccess,
+        kSecUseAuthenticationContext as String: context,
+      ]) { $1 })
+    let marker = Marker(
+      credentialId: PhoneKeyAnswer.base64url(credentialId),
+      pubkey: PhoneKeyAnswer.hex(point.dropFirst()),
+      biometry: context.domainState.biometry.stateHash)
+    let saved = try JSONEncoder().encode(marker)
+    try add(
+      item("marker").merging([
+        kSecValueData as String: saved,
+        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+      ]) { $1 })
+    return Made(
+      credentialId: marker.credentialId, pubkey: marker.pubkey, secret: PhoneKeyAnswer.hex(secret))
+  }
+
+  /// Signs `data` with the Secure Enclave key, which brings up the sheet `context` words. The call
+  /// waits for the person, so it holds a thread of its own rather than one of the tasks' threads.
+  private static func signing(_ data: Data, with context: LAContext) async throws -> Data {
+    try await withCheckedThrowingContinuation { done in
+      DispatchQueue.global(qos: .userInitiated).async {
+        done.resume(with: Result { try Self.signature(over: data, with: context) })
+      }
+    }
+  }
+
+  private static func signature(over data: Data, with context: LAContext) throws -> Data {
+    var found: CFTypeRef?
+    let query = key.merging([
+      kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+      kSecReturnRef as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecUseAuthenticationContext as String: context,
+    ]) { $1 }
+    let status = SecItemCopyMatching(query as CFDictionary, &found)
+    guard status == errSecSuccess, let found else { throw failure(status) }
+    var error: Unmanaged<CFError>?
+    guard
+      let signature = SecKeyCreateSignature(
+        found as! SecKey, .ecdsaSignatureMessageX962SHA256, data as CFData, &error) as Data?
+    else { throw error!.takeRetainedValue() as Error }
+    return signature
+  }
+
+  /// The marker, read with no sheet. Nil when there is none, or while the phone is locked.
+  private static func marker() -> Marker? {
+    var found: CFTypeRef?
+    let query = item("marker").merging([
+      kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+    ]) { $1 }
+    guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
+      let data = found as? Data
+    else { return nil }
+    return try? JSONDecoder().decode(Marker.self, from: data)
+  }
+
+  /// Whether the Secure Enclave key is there, asked with no sheet.
+  private static func hasKey() -> Bool {
+    let quiet = LAContext()
+    quiet.interactionNotAllowed = true
+    let query = key.merging([
+      kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecUseAuthenticationContext as String: quiet,
+    ]) { $1 }
+    let status = SecItemCopyMatching(query as CFDictionary, nil)
+    return status == errSecSuccess || status == errSecInteractionNotAllowed
+  }
+
+  /// Usable while the phone has a passcode, on this phone alone, and only after `flags`' check.
+  private static func access(_ flags: SecAccessControlCreateFlags) throws -> SecAccessControl {
+    var error: Unmanaged<CFError>?
+    guard
+      let access = SecAccessControlCreateWithFlags(
+        nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, flags, &error)
+    else { throw error!.takeRetainedValue() as Error }
+    return access
+  }
+
+  private static func add(_ attributes: [String: Any]) throws {
+    let status = SecItemAdd(attributes as CFDictionary, nil)
+    guard status == errSecSuccess else { throw failure(status) }
+  }
+
+  private static func random(_ count: Int) throws -> Data {
+    var bytes = Data(count: count)
+    let made = bytes.withUnsafeMutableBytes {
+      SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!)
+    }
+    guard made == errSecSuccess else { throw failure(made) }
+    return bytes
+  }
+
+  /// Whether `error`, or one under it, says the person, the app or iOS closed the sheet. A Secure
+  /// Enclave signature may report it as CryptoTokenKit's error over LocalAuthentication's.
+  private static func closed(_ error: Error) -> Bool {
+    if let error = error as? LAError {
+      return [.userCancel, .appCancel, .systemCancel].contains(error.code)
+    }
+    let error = error as NSError
+    if error.domain == NSOSStatusErrorDomain && error.code == Int(errSecUserCanceled) { return true }
+    if error.domain == TKErrorDomain && error.code == TKError.Code.canceledByUser.rawValue {
+      return true
+    }
+    return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(closed) ?? false
+  }
+
+  private static func refused(_ description: String) -> Exception {
+    Exception(name: "WalletEngineRefused", description: description)
+  }
+
+  private static func failure(_ status: OSStatus) -> NSError {
+    NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+  }
+}
