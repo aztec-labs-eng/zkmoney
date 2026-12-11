@@ -92,12 +92,11 @@ export function useKeepOpenNotice(
     useStore(page.prover.progress, (p) => p.signing),
   )
   const bound = useStore(operations.tabBound)
-  const next = selectKeepOpenNotice(
-    over ? bound : undefined,
-    records,
-    shown,
-    counting ? tick : page.now(),
-  )
+  // While the user's part runs again, such as a second passkey prompt, the notice steps aside.
+  const next =
+    bound && !over
+      ? { notice: undefined, shown: undefined }
+      : selectKeepOpenNotice(bound, records, shown, counting ? tick : page.now())
   if (next.shown !== shown) show(next.shown)
   return next.notice
 }

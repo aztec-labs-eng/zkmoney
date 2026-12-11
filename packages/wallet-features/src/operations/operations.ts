@@ -318,8 +318,9 @@ export function selectKeepOpenNotice(
     }
   }
   const operation = records.find((r) => r.operationId === shown?.id)
-  // A failing flow lets go of the tab before it records the failure: it holds on until then.
-  if (shown && operation?.state === "local") return { notice: undefined, shown }
+  // A failing flow lets go of the tab before it records the failure: the keep line holds until then,
+  // so the notice never leaves between its two lines.
+  if (shown && operation?.state === "local") return { notice: { operation, line: "keep" }, shown }
   const failed = operation?.state === "failed"
   const sent = operation?.state === "sent" || operation?.state === "settled"
   if (!shown || !operation || !(sent || failed)) return { notice: undefined, shown: undefined }

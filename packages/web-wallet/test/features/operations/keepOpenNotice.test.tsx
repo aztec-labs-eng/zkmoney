@@ -201,7 +201,13 @@ describe("KeepOpenNotice", () => {
   it("says a failure for a moment, without a way to try again, then leaves it to the bell", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await start("op-fail", { flow: "send", summary: "$24 to @ada" })
+    const lines: (string | null)[] = []
+    const watch = new MutationObserver(() => lines.push(line()))
+    watch.observe(container, { subtree: true, childList: true, attributes: true })
     await fail(new WalletError("unknown", "proof failed"))
+    watch.disconnect()
+    // It never leaves between its two lines, so nothing under it moves.
+    expect(lines).not.toContain(null)
     expect(line()).toBe("failed")
     const said = notice()!.querySelector("strong")!
     expect(said.textContent).toBe(flowCopy("send").failed)

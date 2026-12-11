@@ -550,6 +550,14 @@ describe("selectKeepOpenNotice", () => {
     expect(selectKeepOpenNotice(undefined, [failed], undefined, 0)).toEqual(none)
   })
 
+  it("holds the keep line while a flow that let go of the tab has yet to record its ending", () => {
+    const bound = record("local")
+    const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
+    const held = selectKeepOpenNotice(undefined, [bound], shown, 1_000)
+    expect(held.notice).toEqual({ operation: bound, line: "keep" })
+    expect(held.shown).toBe(shown)
+  })
+
   it("shows nothing once the operation went, nor for one it never followed", () => {
     const bound = record("local")
     const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
