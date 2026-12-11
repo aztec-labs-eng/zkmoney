@@ -258,6 +258,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(ctx.page.config.nodeApiKey && { nodeApiKey: ctx.page.config.nodeApiKey }),
       symbol,
       decimals,
+      contacts: async () => accountContacts(session).all(),
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the

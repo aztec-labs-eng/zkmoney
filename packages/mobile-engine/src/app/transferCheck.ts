@@ -3,12 +3,17 @@
  * bundle of experiments/transfer-check after each PXE sync, as its demo.sandbox.ts exports it: the
  * PXE's own tagging secrets, recorded as it syncs, and for each secret with a log the next 20
  * siloed tags past its highest used index. The background job's transfer-check mode reads it.
+ *
+ * The bundle also holds the bell's transfer copy and each contact's tag by address, so the job's
+ * notification reads as the bell's does. A contact's tag is one the transfer scanner checked in the
+ * registry before it saved the contact.
  */
 
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { SiloedTag, type AppTaggingSecret, type PreTag } from "@aztec-labs/stdlib/logs"
 import { bestEffort } from "@obsidion/core/errors"
 import { OxideTokenContract, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
+import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 
 /** Tags past each secret's highest used index: a sender's next 20 payments. */
 const N = 20
@@ -30,6 +35,8 @@ export interface TransferCheckDeps {
   nodeApiKey?: string
   symbol: string
   decimals: number
+  /** The account's contacts, read at each export. */
+  contacts: () => Promise<readonly { address: string; tag?: string }[]>
 }
 
 const compute = SiloedTag.compute.bind(SiloedTag)
@@ -65,6 +72,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): void {
       }
     }
     const secret = await deps.account.getEncryptionSecret()
+    const book = (await bestEffort("unknown", deps.contacts())) ?? []
     const bundle = {
       nodeUrl: deps.nodeUrl,
       ...(deps.nodeApiKey && { nodeApiKey: deps.nodeApiKey }),
@@ -77,6 +85,10 @@ export function exportTransferChecks(deps: TransferCheckDeps): void {
       // The check reads blocks from here, so it finds the handshakes announced since this sync.
       fromBlock: Number(await deps.node.getBlockNumber()),
       tags,
+      names: Object.fromEntries(
+        book.flatMap((c) => (c.tag ? [[c.address.toLowerCase(), c.tag]] : [])),
+      ),
+      notice: { title: copy.receive.title, description: copy.receive.description },
     }
     await handler.postMessage({ kind: "transferCheckBundle", body: JSON.stringify(bundle) })
   }

@@ -5,6 +5,7 @@ import android.util.Log
 import java.io.File
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -28,6 +29,20 @@ import uniffi.transfer_check.checkTransfers
 internal const val TRANSFER_TAG = "WalletTransferCheck"
 
 internal object TransferCheck {
+  // ponytail: copies of wallet-features' `dollars` (notificationText.ts) and `truncateMiddle`, for
+  // this test only. A shipped version takes the words from the page, as the full sync does.
+  private fun dollars(atomic: BigInteger, decimals: Int): String {
+    val unit = BigInteger.TEN.pow(decimals)
+    return if (atomic.mod(unit).signum() == 0) "$${atomic / unit}"
+    else "$" + BigDecimal(atomic, decimals).setScale(2, RoundingMode.HALF_UP).toPlainString()
+  }
+
+  private fun truncateMiddle(text: String, max: Int): String {
+    if (text.length <= max) return text
+    val shown = max - 3
+    return text.take((shown + 1) / 2) + "..." + text.takeLast(shown / 2)
+  }
+
   /** The event ids, `<txHash>:<tagIndex>`, a run already posted. */
   private const val SEEN = "transferCheckTest.seen"
 
@@ -39,6 +54,12 @@ internal object TransferCheck {
     timer.log("job started, process up $processAge ms")
     val bundle = TransferCheckBundle.read(app) ?: run {
       timer.log("skipped: no bundle; open the account in the app first")
+      return
+    }
+    // A bundle from an older page has no words for the notice. Checking with it would mark the
+    // payments it finds as seen with none posted.
+    if (!JSONObject(bundle).has("notice")) {
+      timer.log("skipped: the bundle is from an older page; open the account in the app first")
       return
     }
     val prefs = walletPreferences(app)
@@ -53,11 +74,13 @@ internal object TransferCheck {
         val id = event.getString("id")
         seen.add(id)
         prefs.edit().putStringSet(SEEN, seen.toSet()).apply()
-        val amount = BigDecimal(BigInteger(event.getString("amount")), meta.optInt("decimals", 18))
-          .stripTrailingZeros().toPlainString()
-        val title = "Received $amount ${meta.optString("symbol")}"
-        val memo = event.optString("memo").takeIf { !event.isNull("memo") } ?: ""
-        val shown = ActivityNotice.post(app, "transfer-check:$id", title, memo, System.currentTimeMillis())
+        // The bell's words for a received transfer, and the sender's contact tag, as the page left them.
+        val notice = meta.getJSONObject("notice")
+        val from = event.getString("from").lowercase()
+        val description = notice.getString("description")
+          .replace("{amount}", dollars(BigInteger(event.getString("amount")), meta.optInt("decimals", 18)))
+          .replace("{from}", meta.optJSONObject("names")?.optString(from)?.ifEmpty { null } ?: truncateMiddle(from, 15))
+        val shown = ActivityNotice.post(app, "transfer-check:$id", notice.getString("title"), description, System.currentTimeMillis())
         timer.log(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
       }
       "check finished"
