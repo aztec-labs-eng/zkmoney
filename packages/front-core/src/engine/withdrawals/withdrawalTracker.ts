@@ -21,6 +21,7 @@
  *   swapping → bridging → done                 (filled on the other chain)
  *                       → recoverable          (the bridge refunded the escrow its input token)
  *                                  → recovered (the user's recoverERC20 emptied it)
+ *                       → swapping             (a run an earlier build kept, with no run after the release)
  *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
@@ -480,13 +481,15 @@ export function withdrawalStepper(
     if (record.phase === "swapping" || record.phase === "recoverable") {
       await stepSwap(record)
     } else if (record.phase === "bridging") {
-      await stepBridge(await anchoredBridge(record))
+      const anchored = await anchoredBridge(record)
+      await (anchored.phase === "swapping" ? stepSwap(anchored) : stepBridge(anchored))
     }
   }
 
   /**
    * A bridge-out left bridging without its release's place, as a build that took the first run in
    * the window left it: that run may be a stranger's, so the run after the release replaces it.
+   * With no run after the release, the record drops the run it kept and watches its escrow again.
    */
   const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
     const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
@@ -495,9 +498,9 @@ export function withdrawalStepper(
     if (!at) return record
     const run = await swapEscrowReader.executedLog(factory, record.swapEscrow, at)
     return patch(record.l2TxHash!, {
-      phase: record.phase,
+      ...(run ? { phase: record.phase } : { phase: "swapping", phaseEnteredAt: now() }),
       releasedIn: keptRelease(at),
-      ...(run ? { swapExecuteTxHash: run.txHash } : {}),
+      swapExecuteTxHash: run?.txHash,
       reorgEpoch: record.reorgEpoch,
     })
   }
