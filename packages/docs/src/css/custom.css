@@ -188,6 +188,7 @@ html[data-theme="dark"] {
 }
 
 .dlw-images {
+  container-type: inline-size;
   overflow-x: auto;
   margin: 0 0 1em;
 }
@@ -215,8 +216,8 @@ html[data-theme="dark"] {
   word-break: break-all;
 }
 
-/* A wide screen fits every column by wrapping the hashes; a narrow one scrolls the table. */
-@media (min-width: 997px) {
+/* A table with room fits every column by wrapping the hashes; a narrow one scrolls. */
+@container (min-width: 480px) {
   .dlw-images td code {
     white-space: normal;
   }

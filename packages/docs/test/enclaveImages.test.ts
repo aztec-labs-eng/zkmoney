@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { OxideManifestValidationError } from "@obsidion/core/oxide"
 import { resolveTarget } from "@obsidion/deployctl/target"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -119,6 +120,18 @@ describe("parseDeployments", () => {
       { label: "v3", portal: PORTAL_NEW, pcr0: PCR_B },
       { label: "v1", portal: PORTAL_OLD, pcr0: PCR_A },
     ])
+  })
+
+  it.each([
+    {
+      refused: "a deployment with no bridges",
+      deployments: [{ label: "a", pcr0: PROD_PCR0, bridges: [] }],
+    },
+    { refused: "an unknown schema", schemaVersion: "6", deployments: [] },
+  ])("refuses $refused, as the wallet does", ({ schemaVersion = "5", deployments }) => {
+    expect(() => parseDeployments({ schemaVersion, deployments })).toThrow(
+      OxideManifestValidationError,
+    )
   })
 })
 
@@ -255,23 +268,15 @@ describe("the live networks", () => {
   )
 
   it("gives a deployment only the image its own PCR0 measures", async () => {
-    const olderPcr0 =
-      "965fd289fa2fd3e3dfb72a93d5a4c83df64fe5de45e9dc02086f5151dfe3dd52187ab52e7aa69bbe12b7b63539f5b0e0"
+    const { deployments } = LIVE.testnet.manifest as {
+      deployments: { label: string; pcr0: string }[]
+    }
+    const olderPcr0 = deployments.find((deployment) => deployment.label === "dep-v6")!.pcr0
     serveLive(TESTNET_SOURCES, { ...LIVE.testnet.images, [SHA_A]: olderPcr0 })
     const rows = await loadImageRows(TESTNET_SOURCES, new AbortController().signal)
     expect(rows.map((row) => [row.deployment.label, row.current, row.eifSha256])).toEqual([
       ["dep-v6b", true, null],
       ["dep-v6", false, SHA_A],
     ])
-  })
-
-  it.each([
-    {
-      refused: "a deployment with no bridges",
-      deployments: [{ label: "a", pcr0: PROD_PCR0, bridges: [] }],
-    },
-    { refused: "an unknown schema", schemaVersion: "6", deployments: [] },
-  ])("refuses $refused, as the wallet does", ({ schemaVersion = "5", deployments }) => {
-    expect(() => parseDeployments({ schemaVersion, deployments })).toThrow()
   })
 })

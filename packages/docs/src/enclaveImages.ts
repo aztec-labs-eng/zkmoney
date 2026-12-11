@@ -40,7 +40,7 @@ export function sourcesFor(network: EnclaveSources["network"]): EnclaveSources {
 export const ENCLAVE_SOURCES: EnclaveSources = sourcesFor(__ENCLAVE_NETWORK__)
 
 /**
- * One deployment of the manifest. A deployment core read lists one portal per bridge in
+ * One deployment of the manifest. A deployment that core reads lists one portal per bridge in
  * `portals`, with the first in `portal`. A schema-5 deployment also names the `teeRegistry` its
  * enclaves register on.
  */
