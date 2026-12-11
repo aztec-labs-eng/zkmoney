@@ -20,7 +20,7 @@ import {
   registration,
 } from "./support/passkeyAnswers"
 
-const RP_ID = "staging.zk.money"
+const RP_ID = "dev.zk.money"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 

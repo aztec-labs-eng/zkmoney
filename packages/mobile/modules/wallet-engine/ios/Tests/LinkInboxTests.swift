@@ -28,8 +28,8 @@ final class LinkInboxTests: XCTestCase {
     for url in [
       "https://zk.money/p#AAAA",
       "https://wallet.zk.money/link#AAAA",
-      "https://staging.zk.money/r#AAAA",
-      "https://wallet.staging.zk.money/pay/ada",
+      "https://dev.zk.money/r#AAAA",
+      "https://wallet.dev.zk.money/pay/ada",
       "https://Wallet.ZK.money/connect#AAAA",
     ] {
       XCTAssertTrue(receive(url), url)

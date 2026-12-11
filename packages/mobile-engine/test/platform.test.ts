@@ -27,8 +27,8 @@ describe("engine config", () => {
   })
 
   it("takes the usage proxy without its trailing slash", () => {
-    const env = { VITE_ZKMONEY_API_URL: "https://wallet.staging.zk.money/svc/usage/" }
-    expect(readEngineConfig(env).usageUrl).toBe("https://wallet.staging.zk.money/svc/usage")
+    const env = { VITE_ZKMONEY_API_URL: "https://wallet.dev.zk.money/svc/usage/" }
+    expect(readEngineConfig(env).usageUrl).toBe("https://wallet.dev.zk.money/svc/usage")
   })
 })
 

@@ -44,7 +44,7 @@ export function passkey(opts: { flags?: number; prf?: boolean; handle?: Uint8Arr
     credentialId,
     assert(): PasskeyAssertion {
       const authenticatorData = Buffer.concat([
-        sha256(Buffer.from("staging.zk.money")),
+        sha256(Buffer.from("dev.zk.money")),
         Buffer.from([opts.flags ?? VERIFIED_AND_BACKED_UP, 0, 0, 0, 0]),
       ])
       const clientDataJSON = Buffer.from(

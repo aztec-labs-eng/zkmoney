@@ -17,9 +17,9 @@
 # MOBILE_STAGING_NODE_API_KEY and MOBILE_PRODUCTION_NODE_API_KEY, the app's own node gateway keys for
 # the staging and production pages, separate from the web wallet's; MOBILE_STAGING_L1_RPC_URL, a
 # Sepolia L1 RPC whose key allows the app's origins, separate from the web wallet's; and
-# MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging page's
-# other settings are the `Preview` environment's, which mirror staging, as the web wallet's staging
-# previews use them. The signing credentials and the App Store Connect and Play keys stay on EAS.
+# MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging app runs on
+# the dev tier (targets/dev.json), so the staging page's other settings are the dev web wallet's,
+# written in its step. The signing credentials and the App Store Connect and Play keys stay on EAS.
 
 name: Mobile — EAS build
 
@@ -109,24 +109,24 @@ jobs:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env is the page's whole configuration (packages/mobile/README.md#sign-in-with-a-passkey).
-      # Its node key and L1 RPC are the app's own; its other settings are the ones the web wallet's
-      # staging previews build with.
+      # The staging app runs on the dev tier: its node key and L1 RPC are the app's own, for the same
+      # Aztec testnet node and Sepolia, and its other settings are the dev web wallet's
+      # (targets/dev.json), passkey domain included, so the app and wallet.dev.zk.money share accounts.
       - name: Build the page for staging
         if: needs.plan.outputs.variant == 'staging'
         env:
-          VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
-          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
-          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
+          VITE_NETWORK: testnet
+          VITE_CONFIG_PROFILE_URL: https://cdn.dev.zk.money/profiles/v6/current.json
+          VITE_CONFIG_EXPECTED_PROFILE_ID: dev-v6
           VITE_NODE_API_KEY: ${{ secrets.MOBILE_STAGING_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.MOBILE_STAGING_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: staging
-          # Usage data and error reports go to staging's proxy; the build refuses another tier's.
-          VITE_METRICS_ENVIRONMENT: staging
-          VITE_ZKMONEY_API_URL: https://wallet.staging.zk.money/svc/usage
-          # Withdrawal screening goes through staging's proxy, which holds the Predicate key.
-          VITE_PREDICATE_BASE_URL: https://wallet.staging.zk.money/svc/predicate
-          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
-          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+          VITE_PASSKEY_ENVIRONMENT: dev
+          # Paylinks and request links open the dev web wallet, one of the app's own link hosts.
+          VITE_LINK_ORIGIN: https://wallet.dev.zk.money
+          # Usage data and error reports go to dev's proxy; the build refuses another tier's.
+          VITE_METRICS_ENVIRONMENT: dev
+          VITE_ZKMONEY_API_URL: https://wallet.dev.zk.money/svc/usage
+          # No withdrawal screening, as on the dev web wallet: a testnet page then passes every address.
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_STAGING_NODE_API_KEY secret: the mobile app's own staging gateway key, not the web wallet's (packages/mobile/README.md#sign-in-with-a-passkey)."
@@ -136,7 +136,7 @@ jobs:
             echo "::error::Set the MOBILE_STAGING_L1_RPC_URL secret: a Sepolia L1 RPC that keeps old event logs, whose key allows the app's origins app (how Alchemy reads the iOS app's zkm-engine://app) and appassets.androidplatform.net (Android), or has no origin allowlist. The web wallet's key refuses the app (packages/mobile/README.md#sign-in-with-a-passkey)."
             exit 1
           fi
-          pnpm --filter @obsidion/mobile-engine build --mode staging
+          pnpm --filter @obsidion/mobile-engine build --mode dev
 
       # The web wallet's production settings, with the app's own node key in place of the web wallet's
       # (packages/mobile/README.md#build-the-production-version). The key ships in the page.
