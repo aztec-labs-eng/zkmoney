@@ -41,7 +41,14 @@ import { Modal } from "../../parts/Modal"
 import { usdFigure } from "../../parts/format"
 import { useL2TxUrl } from "../useL2TxUrl"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
-import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
+import {
+  creatorLinkAction,
+  isOtherRollupLink,
+  madeByPrevious,
+  signUpLinkAction,
+  type CreatorLinkAction,
+} from "@obsidion/front-core"
+import { usePreviousCreator } from "@obsidion/wallet-features/flows/backupPasskey/usePreviousCreator"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
@@ -49,7 +56,8 @@ import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePayli
 import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
-import { linkFragmentOf, type ActivityRowView } from "../../parts/activityView"
+import { linkFragmentOf } from "@obsidion/wallet-features/flows/shortLinks"
+import type { ActivityRowView } from "../../parts/activityView"
 import { StatusWithReason } from "../../parts/DepositStatusValue"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -100,6 +108,7 @@ export function TxDetailModal({
   const session = useSession()
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
+  const previousCreator = usePreviousCreator(session)
   const checking = useStore(session.paylinkSweep.checking)
   const linkTabLine = useTabLine(session, row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause(session)
@@ -119,12 +128,25 @@ export function TxDetailModal({
     paylinkRow: NonNullable<ActivityRowView["paylinkRow"]>
     amount: string
     createdMs: number
+    previous: boolean
   } | null>(null)
 
   const l2TxUrl = useL2TxUrl(row.networkId)
   const explorerUrl = row.txHash && l2TxUrl ? l2TxUrl(row.txHash) : null
   // A refund has no row of its own, so the link's own row is where its transaction is readable.
   const refundUrl = row.refundTxHash && l2TxUrl ? l2TxUrl(row.refundTxHash) : null
+  const gate =
+    row.paylinkRow && linkStatus && chainNow != null
+      ? {
+          nowSec: chainNow,
+          liveStatus: linkStatus,
+          account: deps && accountAddress,
+          previous: previousCreator,
+        }
+      : undefined
+  const offer = gate ? creatorLinkAction(row.paylinkRow!, row.status, gate) : null
+  // A link the previous account made, which this session can't sign for, says why in its place.
+  const signUpOffer = gate && !offer ? signUpLinkAction(row.paylinkRow!, row.status, gate) : null
   // The feed row's view, re-derived off the link status and the polled chain tip, so the two can
   // never read differently.
   const linkView = row.paylinkRow
@@ -132,14 +154,7 @@ export function TxDetailModal({
         status: row.status,
         create: true,
         linkStatus,
-        offer:
-          linkStatus && chainNow != null
-            ? creatorLinkAction(row.paylinkRow, row.status, {
-                nowSec: chainNow,
-                liveStatus: linkStatus,
-                account: deps && accountAddress,
-              })
-            : null,
+        offer: offer ?? signUpOffer,
         refundStatus: row.refundStatus,
         // A refund that began here, before the link holds its hash.
         refundStarting: !!withOperation(row.paylinkRow, operationIndex(ops)).refunding,
@@ -150,7 +165,8 @@ export function TxDetailModal({
   const state = linkView?.state
   const statusLabel = state ? PAYLINK_ROW_STATUS[state] : copy.badge.completed
   const paylinkBadgeStyle: StatusBadgeStyle = state ? PAYLINK_BADGE_STYLE[state] : "awaitingClaim"
-  const recovery = linkView?.recovery ?? null
+  const recovery = offer ? linkView?.recovery ?? null : null
+  const signUpOnly = signUpOffer ? linkView?.recovery ?? null : null
 
   if (recovering) {
     return (
@@ -162,6 +178,7 @@ export function TxDetailModal({
         createdMs={recovering.createdMs}
         untilClaimableSec={recovering.paylinkRow.untilClaimable}
         refundableUntilSec={recovering.paylinkRow.refundableUntil}
+        previous={recovering.previous}
         onClose={onClose}
       />
     )
@@ -368,11 +385,17 @@ export function TxDetailModal({
                       ? usdFigure(String(token.amount))
                       : row.amount.replace(/^[+-]/, ""),
                     createdMs: row.timestampMs,
+                    previous: madeByPrevious(
+                      row.paylinkRow!,
+                      accountAddress,
+                      previousCreator?.address,
+                    ),
                   })
                 })
               }
             />
           )}
+          {signUpOnly && <p className="ww-txd__notice">{copy.signUpOnly[signUpOnly]}</p>}
         </>
       ) : (
         // ponytail: cancellation is out of scope; a pending row shows no footer action.

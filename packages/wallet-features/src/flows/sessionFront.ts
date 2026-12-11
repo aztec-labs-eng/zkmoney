@@ -105,6 +105,7 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  type CheckpointedTip,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -380,6 +381,8 @@ export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeI
   loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
   config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
   chain: PageChain
+  /** The newest block an L1 checkpoint holds, which a spend is final at. */
+  checkpointedTip: CheckpointedTip
 }
 
 /** What a session's Tasks read of the front's page. */

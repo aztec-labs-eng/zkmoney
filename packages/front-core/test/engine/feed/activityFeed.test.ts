@@ -330,6 +330,30 @@ describe("selectFeed", () => {
     expect(offer("0xtwo")).toBeUndefined()
   })
 
+  it("offers the previous account's link on the next account only while the session signs for it", () => {
+    const nowSec = NOW / 1000
+    const made = link({
+      txHash: "0xp",
+      paylink: "https://l/#x",
+      fallbackSecret: "0xf",
+      obsidionAccountAddress: "0xone",
+      fromClaimable: 0,
+      untilClaimable: nowSec + 86_400,
+      refundableUntil: nowSec + 3_600,
+    })
+    const offer = (previous: { address: string; signs: boolean }) =>
+      (
+        feedOf(
+          { links: [made] },
+          { chainNowSec: nowSec, account: "0xtwo", previousCreator: previous },
+        ).items[0] as Extract<FeedItem, { kind: "link" }>
+      ).creatorAction
+    expect(offer({ address: "0xONE", signs: true })).toBe("cancel")
+    // A session opened with the backup passkey can't sign as the one-key account.
+    expect(offer({ address: "0xone", signs: false })).toBeUndefined()
+    expect(offer({ address: "0xthree", signs: true })).toBeUndefined()
+  })
+
   it("lists an old-version withdrawal, pending while it sends", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({

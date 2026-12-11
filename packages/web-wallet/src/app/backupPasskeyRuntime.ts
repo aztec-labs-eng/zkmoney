@@ -27,7 +27,6 @@ import {
   upgradeRunUnfinished,
   type UpgradeStatus,
 } from "@obsidion/wallet-features/migration/upgradeState"
-import { linkFragmentOf } from "../ui/parts/activityView"
 import { handOffAccount } from "../session/session"
 
 /** Whether the user closed the passkey prompt or let it time out. */
@@ -144,7 +143,6 @@ export async function buildBackupAddDeps(input: {
 /** The web's pieces of the rotation flow. */
 const FRONT: BackupFlowFront = {
   declined: passkeyDeclined,
-  linkFragmentOf,
   credentialIdBytes: base64UrlToBytes,
 }
 

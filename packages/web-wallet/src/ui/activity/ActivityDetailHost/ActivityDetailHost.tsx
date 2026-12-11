@@ -23,6 +23,7 @@ import {
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
+  madeByPrevious,
   type Feed,
   type FeedItem,
   type HoldingPrice,
@@ -71,6 +72,8 @@ import {
 } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { usePreviousCreator } from "@obsidion/wallet-features/flows/backupPasskey/usePreviousCreator"
+import { linkFragmentOf } from "@obsidion/wallet-features/flows/shortLinks"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
 import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
@@ -96,7 +99,6 @@ import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal
 import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import {
-  linkFragmentOf,
   txNoteFor,
   rowView,
   type RowItem,
@@ -148,6 +150,7 @@ type Exit =
       createdMs: number
       untilClaimableSec?: number
       refundableUntilSec?: number
+      previous: boolean
     }
 
 /** `backRun`: the upgrade whose sheet opened this detail, which Back returns to. */
@@ -252,6 +255,7 @@ export function ActivityDetailHost({
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
+  const previousCreator = usePreviousCreator(session)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps(session)
   const { checkAgain } = useWithdrawals(session)
@@ -392,6 +396,7 @@ export function ActivityDetailHost({
             createdMs: row.timestampMs,
             untilClaimableSec: paylinkRow.untilClaimable,
             refundableUntilSec: paylinkRow.refundableUntil,
+            previous: madeByPrevious(paylinkRow, accountAddress, previousCreator?.address),
           },
         }),
       )
@@ -740,6 +745,7 @@ export function ActivityDetailHost({
             createdMs={sheet.createdMs}
             untilClaimableSec={sheet.untilClaimableSec}
             refundableUntilSec={sheet.refundableUntilSec}
+            previous={sheet.previous}
             onClose={close}
           />
         )
