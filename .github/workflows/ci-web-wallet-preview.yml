@@ -54,10 +54,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Init oxide submodule
+      - name: Init oxide and card submodules
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -147,10 +147,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Init oxide submodule
+      - name: Init oxide and card submodules
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

@@ -28,6 +28,11 @@ export function serviceMounts(setting: Setting): Record<string, string> {
     "/svc/l1": setting("L1_RPC_TARGET", "http://localhost:8545"),
     "/svc/config": setting("CONFIG_SERVICE_TARGET", "http://localhost:8083"),
     "/svc/resolver": setting("RESOLVER_TARGET", "http://localhost:5070"),
+    // The card services of vendor/zkmoney-card, which SANDBOX_CARD=1 starts. The registration mount comes
+    // before `/svc/card`: the proxy takes the first mount whose path starts the request path.
+    "/svc/card-vaults": setting("CARD_VAULTS_TARGET", "http://localhost:5113"),
+    "/svc/card": setting("CARDHOLDER_API_TARGET", "http://localhost:5111"),
+    "/svc/waitlist": setting("WAITLIST_TARGET", "http://localhost:5114"),
   }
 }
 

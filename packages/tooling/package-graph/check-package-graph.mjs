@@ -184,6 +184,17 @@ for (const name of [...declaredOxidePackages].sort()) {
     errors.push(`missing Oxide workspace target: ${name} (initialize vendor/oxide)`)
   }
 }
+// The same for the card repository's packages under vendor/zkmoney-card.
+const declaredCardPackages = new Set(
+  [...dependenciesByName.values()]
+    .flatMap((dependencies) => [...dependencies])
+    .filter((dependency) => dependency.startsWith("@zkmoney-card/")),
+)
+for (const name of [...declaredCardPackages].sort()) {
+  if (!importTargetsByName.has(name)) {
+    errors.push(`missing card workspace target: ${name} (initialize vendor/zkmoney-card)`)
+  }
+}
 
 const duplicateNames = allPackages
   .map(({ name }) => name)
@@ -250,6 +261,14 @@ for (const { name, root, manifest } of packages) {
   const hasOxideDependency = [...declared].some((dependency) => dependency.startsWith("@oxide/"))
   if (hasOxideDependency && !reaches(name, "@obsidion/oxide-build", dependenciesByName)) {
     errors.push(`${name} imports @oxide/* but its dependency closure lacks @obsidion/oxide-build`)
+  }
+  const hasCardDependency = [...declared].some((dependency) =>
+    dependency.startsWith("@zkmoney-card/"),
+  )
+  if (hasCardDependency && !reaches(name, "@obsidion/card-build", dependenciesByName)) {
+    errors.push(
+      `${name} imports @zkmoney-card/* but its dependency closure lacks @obsidion/card-build`,
+    )
   }
 }
 

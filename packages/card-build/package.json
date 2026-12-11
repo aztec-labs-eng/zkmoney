@@ -1,0 +1,10 @@
+{
+  "name": "@obsidion/card-build",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build-only adapter that builds the browser package of the vendored card repository",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-card.mjs"
+  }
+}
