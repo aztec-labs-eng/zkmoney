@@ -108,6 +108,7 @@ const record = {
   recipientProvenance: "saved-recipient",
   amount: "210",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "swapping",
   startTime: Date.now() - 6 * 60_000,
   phaseEnteredAt: Date.now() - 6 * 60_000,
@@ -119,6 +120,16 @@ const record = {
   swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
+
+/** The escrow's log of the recovery that moved what it held. */
+const RECOVERED = {
+  txHash: L1_TX,
+  blockNumber: 210n,
+  logIndex: 0,
+  target: RECIPIENT,
+  token: `0x${"da".repeat(20)}`,
+  amount: 210n * 10n ** 18n,
+}
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
@@ -171,7 +182,7 @@ describe("SwapExitModal", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
-    h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
+    h.recoverSwapWithdrawal.mockResolvedValue(RECOVERED)
     h.recoverMove.mockResolvedValue(L1_TX)
     h.runMove.mockResolvedValue(L1_TX)
     session = openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })

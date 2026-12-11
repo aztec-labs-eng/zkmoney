@@ -234,6 +234,11 @@ export type PasskeyTelemetry = {
    * returns the same reference.
    */
   diagnostics(error?: unknown): PasskeyDiagnostics
+  /**
+   * What the phone's platform-authenticator check answered, as its rows send it: undefined on a
+   * laptop and until the read settles.
+   */
+  platformAuthenticator(): PasskeyPlatformAuthenticator | undefined
 }
 
 type EndCause = "userCancelled" | "superseded" | "unmounted"
@@ -832,5 +837,6 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       }
     },
     diagnostics,
+    platformAuthenticator: () => platformAuthenticator,
   }
 }
