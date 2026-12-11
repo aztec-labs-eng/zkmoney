@@ -11,11 +11,18 @@ import {
   ExecutionRevertedError,
   RawContractError,
   erc20Abi,
+  isAddressEqual,
+  parseEventLogs,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem"
-import { LegacySwapEscrowEventsAbi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import {
+  LegacySwapEscrowEventsAbi,
+  SwapEscrowAbi,
+  SwapEscrowFactoryAbi,
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { loggedBefore, type L1LogPosition } from "./l1LogPosition.js"
 
 export interface SwapEscrowReader {
   /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */
@@ -32,20 +39,42 @@ export interface SwapEscrowReader {
    */
   deploySimulates(factory: Address, data: Hex, sender: Address): Promise<boolean>
   /**
-   * Tx of the factory's execution log for `escrow`. Undefined when none is in the lookback window; an
-   * RPC failure throws so the caller retries rather than reading it as "no swap".
+   * The factory's first execution log for `escrow` logged after `after`. Anyone can fund and run an
+   * escrow, so given the withdrawal's release log, a run logged before it moved someone else's DAI.
+   * Undefined when none is in the lookback window; an RPC failure throws so the caller retries
+   * rather than reading it as "no swap".
    */
-  executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined>
+  executedLog(
+    factory: Address,
+    escrow: Address,
+    after?: L1LogPosition,
+  ): Promise<EscrowLog | undefined>
   /**
-   * The escrow's recovery log: which tx moved the DAI out, and where. Undefined when none is in the
-   * lookback window; an RPC failure throws.
+   * The escrow's first recovery log after `after`, of `token` when given: which tx moved what out,
+   * and where. Undefined when none is in the lookback window; an RPC failure throws.
    */
-  recoveredTxHash(escrow: Address): Promise<SwapEscrowRecovery | undefined>
+  recoveredLog(
+    escrow: Address,
+    filter?: { after?: L1LogPosition; token?: Address },
+  ): Promise<SwapEscrowRecovery | undefined>
+  /** The factory's run of `escrow` and the escrow's recovery that tx `txHash` logged. */
+  logsIn(
+    txHash: Hex,
+    factory: Address,
+    escrow: Address,
+  ): Promise<{ executed?: EscrowLog; recovered?: SwapEscrowRecovery }>
 }
 
-export interface SwapEscrowRecovery {
+/** An escrow's log: its tx, and where it sits in chain order. */
+export interface EscrowLog extends L1LogPosition {
   txHash: Hex
+}
+
+export interface SwapEscrowRecovery extends EscrowLog {
   target: Address
+  /** What the recovery moved: `amount` base units of `token`. */
+  token: Address
+  amount: bigint
 }
 
 export interface SwapEscrowReaderConfig {
@@ -95,11 +124,25 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
 
   // Factories and escrows deployed before oxide's `EscrowBase` emit the legacy event names, and a
   // persisted withdrawal keeps the factory it was built against, so both names are read.
-  async executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined> {
+  async executedLog(
+    factory: Address,
+    escrow: Address,
+    after?: L1LogPosition,
+  ): Promise<EscrowLog | undefined> {
     const hit = await this.findLog(async (fromBlock, toBlock) => {
-      const range = { address: factory, args: { escrow }, fromBlock, toBlock, strict: true } as const
+      const range = {
+        address: factory,
+        args: { escrow },
+        fromBlock,
+        toBlock,
+        strict: true,
+      } as const
       const [current, legacy] = await Promise.all([
-        this.client.getContractEvents({ ...range, abi: SwapEscrowFactoryAbi, eventName: "EscrowExecuted" }),
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowFactoryAbi,
+          eventName: "EscrowExecuted",
+        }),
         this.client.getContractEvents({
           ...range,
           abi: LegacySwapEscrowEventsAbi,
@@ -107,15 +150,23 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
         }),
       ])
       return [...current, ...legacy]
-    })
-    return hit?.transactionHash
+    }, after)
+    return hit && escrowLog(hit)
   }
 
-  async recoveredTxHash(escrow: Address): Promise<SwapEscrowRecovery | undefined> {
+  async recoveredLog(
+    escrow: Address,
+    filter: { after?: L1LogPosition; token?: Address } = {},
+  ): Promise<SwapEscrowRecovery | undefined> {
+    const args = filter.token ? { token: filter.token } : undefined
     const hit = await this.findLog(async (fromBlock, toBlock) => {
-      const range = { address: escrow, fromBlock, toBlock, strict: true } as const
+      const range = { address: escrow, args, fromBlock, toBlock, strict: true } as const
       const [current, legacy] = await Promise.all([
-        this.client.getContractEvents({ ...range, abi: SwapEscrowAbi, eventName: "EscrowRecovered" }),
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowAbi,
+          eventName: "EscrowRecovered",
+        }),
         this.client.getContractEvents({
           ...range,
           abi: LegacySwapEscrowEventsAbi,
@@ -123,27 +174,96 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
         }),
       ])
       return [...current, ...legacy]
-    })
-    return hit ? { txHash: hit.transactionHash, target: hit.args.target } : undefined
+    }, filter.after)
+    return hit && recovery(hit)
   }
 
-  /** The first mined log `fetch` yields, scanning the lookback window in bounded chunks. */
-  private async findLog<T extends { transactionHash: Hex | null }>(
+  async logsIn(
+    txHash: Hex,
+    factory: Address,
+    escrow: Address,
+  ): Promise<{ executed?: EscrowLog; recovered?: SwapEscrowRecovery }> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const from = (address: Address) => (log: { address: Address }) =>
+      isAddressEqual(log.address, address)
+    const executed = [
+      ...parseEventLogs({
+        abi: SwapEscrowFactoryAbi,
+        eventName: "EscrowExecuted",
+        logs,
+        args: { escrow },
+      }),
+      ...parseEventLogs({
+        abi: LegacySwapEscrowEventsAbi,
+        eventName: "SwapEscrowExecuted",
+        logs,
+        args: { escrow },
+      }),
+    ].find(from(factory))
+    const recovered = [
+      ...parseEventLogs({ abi: SwapEscrowAbi, eventName: "EscrowRecovered", logs }),
+      ...parseEventLogs({ abi: LegacySwapEscrowEventsAbi, eventName: "SwapEscrowRecovered", logs }),
+    ].find(from(escrow))
+    return {
+      ...(executed ? { executed: escrowLog(executed) } : {}),
+      ...(recovered ? { recovered: recovery(recovered) } : {}),
+    }
+  }
+
+  /**
+   * The first mined log `fetch` yields after `after`, scanning the lookback window, from `after`'s
+   * block when that is later, in bounded chunks.
+   */
+  private async findLog<T extends MinedLog>(
     fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,
-  ): Promise<(T & { transactionHash: Hex }) | undefined> {
+    after?: L1LogPosition,
+  ): Promise<T | undefined> {
     // Uncached: viem caches the head for a polling interval, and a lagging head misses the log of the
     // execution whose emptied balance the caller just read.
-    const toBlock = await this.client.getBlockNumber({ cacheTime: 0 })
-    const fromBlock = toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n
-    for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
-      const end =
-        start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
-      const hit = (await fetch(start, end)).find((log) => log.transactionHash)
-      if (hit) return hit as T & { transactionHash: Hex }
+    const head = await this.client.getBlockNumber({ cacheTime: 0 })
+    const window = head > this.maxLookbackBlocks ? head - this.maxLookbackBlocks : 0n
+    // An anchor older than the window is read for a window's length after it first, since its first
+    // log most likely follows it closely, then the window before the head.
+    const spans: [bigint, bigint][] =
+      after && after.blockNumber < window
+        ? [
+            [after.blockNumber, min(after.blockNumber + this.maxLookbackBlocks, window - 1n)],
+            [window, head],
+          ]
+        : [[after && after.blockNumber > window ? after.blockNumber : window, head]]
+    for (const [fromBlock, toBlock] of spans) {
+      for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
+        const end = min(start + this.logRangeBlocks - 1n, toBlock)
+        const hit = (await fetch(start, end))
+          .sort((a, b) => (loggedBefore(a, b) ? -1 : loggedBefore(b, a) ? 1 : 0))
+          .find((log) => !after || loggedBefore(after, log))
+        if (hit) return hit
+      }
     }
     return undefined
   }
 }
+
+const min = (a: bigint, b: bigint) => (a < b ? a : b)
+
+interface MinedLog extends L1LogPosition {
+  transactionHash: Hex
+}
+
+const escrowLog = ({ transactionHash, blockNumber, logIndex }: MinedLog): EscrowLog => ({
+  txHash: transactionHash,
+  blockNumber,
+  logIndex,
+})
+
+const recovery = (
+  log: MinedLog & { args: { token: Address; target: Address; amount: bigint } },
+): SwapEscrowRecovery => ({
+  ...escrowLog(log),
+  target: log.args.target,
+  token: log.args.token,
+  amount: log.args.amount,
+})
 
 /** Whether `call` runs on L1 now: false when it reverts, a throw when the read itself fails. */
 export async function callSimulates(

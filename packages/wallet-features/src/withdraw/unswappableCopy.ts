@@ -6,6 +6,7 @@
  * release itself waits. A route on the multi-step executor holds none either, and its release reverts.
  */
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import { coinFigure } from "../format"
 
 /** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
 export interface StuckEscrow {
@@ -19,6 +20,14 @@ export const escrowHeldSymbol = (
   record: WithdrawalRecord,
   { bridgeRefund }: Pick<StuckEscrow, "bridgeRefund">,
 ): string => (bridgeRefund ? record.swapOutput ?? "DAI" : "DAI")
+
+/** `atomic` base units of the token a stuck escrow holds, as the exit shows them. */
+export const escrowHeldFigure = (
+  record: WithdrawalRecord,
+  escrow: Pick<StuckEscrow, "bridgeRefund">,
+  atomic: bigint,
+  decimals: number,
+): string => coinFigure(atomic, decimals, escrowHeldSymbol(record, escrow))
 
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
   const payout = record.stablecoinPayout

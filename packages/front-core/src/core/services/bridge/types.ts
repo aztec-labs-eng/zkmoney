@@ -346,6 +346,12 @@ export interface WithdrawalRecord {
   /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
 
+  /**
+   * Where `l1TxHash` logs the release, its block as a decimal string. Anyone can fund and run an
+   * escrow, so a run or recovery is this withdrawal's only when logged after it.
+   */
+  releasedIn?: { blockNumber: string; logIndex: number }
+
   /** What `l1TxHash` transferred to `recipient`, raw token units: the amount that arrived. */
   receivedAmount?: string
 

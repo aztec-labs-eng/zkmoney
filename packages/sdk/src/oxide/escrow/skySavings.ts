@@ -35,6 +35,7 @@ import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawa
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
+import { loggedBefore, type L1LogPosition } from "./l1LogPosition.js"
 import {
   PAR_TIP_TOKEN,
   netOfSubsidy,
@@ -297,16 +298,6 @@ export interface SkyEscrowRecovery {
 export type SkyEscrowOutcome =
   | ({ kind: "ran"; assets: bigint; txHash: Hash } & L1LogPosition)
   | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
-
-/** Where a log sits on L1: chain order is by block, then by the log's index in its block. */
-export interface L1LogPosition {
-  blockNumber: bigint
-  logIndex: number
-}
-
-const loggedBefore = (log: L1LogPosition, at: L1LogPosition) =>
-  log.blockNumber < at.blockNumber ||
-  (log.blockNumber === at.blockNumber && log.logIndex < at.logIndex)
 
 /**
  * The escrow's outcome in `fromBlock..toBlock`: the first of its `SkyEscrowExecuted` and its
