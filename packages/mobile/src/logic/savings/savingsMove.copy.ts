@@ -12,9 +12,8 @@ export const copy = {
   savings: "Savings",
   available: { in: "Available in Wallet: {amount}", out: "Available: {amount}" },
   max: "Max",
-  /** Where the network fee comes from, over Review. */
+  /** Where the network fee comes from, over Review, when it comes off what lands. */
   feeNote: {
-    onTop: "The network fee is added on top. You'll see it before you confirm.",
     out: "The network fee comes off what lands in your Wallet.",
     /** Beyond the frames: MAX into Savings puts nothing on top. */
     inMax: "The network fee comes off what lands in Savings.",
@@ -64,7 +63,7 @@ export const copy = {
   /** Why a move can't go, one at a time: the amount step shows the first, as the web's sheet does. */
   problem: {
     noTerms: "Money can't move into this vault: its terms aren't available.",
-    overVault: "That's more than this vault holds.",
+    overVault: "That's more than this vault holds. Enter a lower amount or pick another vault.",
     overspent: {
       in: "That's more than your Wallet holds.",
       out: "That's more than Savings holds.",

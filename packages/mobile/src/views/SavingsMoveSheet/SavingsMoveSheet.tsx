@@ -35,18 +35,25 @@ import {
   doneRows,
   doneWords,
   feeNote,
+  formOnVault,
+  heldFigure,
+  maxOffered,
   maxText,
   moveAsk,
   moveFailure,
   moveFailureWords,
   moveRequest,
   movingWords,
+  offeredVault,
   problemWords,
   quoteSource,
   reviewable,
   reviewHead,
   reviewProblems,
   reviewRows,
+  shownQuote,
+  sourceQuote,
+  vaultChoices,
   type MoveDirection,
   type MoveForm,
   type MoveRow,
@@ -57,13 +64,16 @@ import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Held, Wait } from "../PaySheet/PaySheet"
 import { copy as payCopy } from "../PaySheet/PaySheet.copy"
+import { VaultPicker } from "../VaultPicker/VaultPicker"
 
 interface Props {
   engine: EngineClient
   direction: MoveDirection
   /** The figure it opens with, as Try again on Wallet's notice or a typed move gives it. */
   amount?: string
-  /** Savings' vaults, whose rates the heads name. */
+  /** The vault it opens on, as Try again gives it. Absent: the page picks it. */
+  holding?: string
+  /** Savings' vaults, whose rates the heads name and which the person picks from. */
   lines?: readonly EngineSavingsLine[]
   /** The wallet's balance, which the price reads with `lines`. */
   balance?: EngineBalance
@@ -80,14 +90,16 @@ interface Props {
 
 /**
  * Add to Savings and Move to Wallet, after Paper's S2 and S3: the amount, priced by the page as it
- * changes, then its review, with the vault's terms to accept on a move in, then the passkey, and
- * the move on its way. The move goes through the pay sheet's queue (`Sends`), so it waits for the
- * last payment and asks the passkey only with the app in front. A failure says whether money moved.
+ * changes, with the vault under it, which the person picks when the move can go through more than
+ * one, then its review, with the vault's terms to accept on a move in, then the passkey, and the
+ * move on its way. The move goes through the pay sheet's queue (`Sends`), so it waits for the last
+ * payment and asks the passkey only with the app in front. A failure says whether money moved.
  */
 export function SavingsMoveSheet({
   engine,
   direction,
   amount = "",
+  holding: opening,
   lines,
   balance,
   signedOut,
@@ -105,19 +117,20 @@ export function SavingsMoveSheet({
   const waitingSince = mine && !went ? mine.confirmedAt : undefined
   const { outcome, failure: refused } = went?.result ?? {}
   // A sheet shown again while its move runs opens on the review it was confirmed from.
+  const resumed = mine?.request.method === "moveSavings" ? mine.request.params : undefined
   const [form, setForm] = useState<MoveForm>(() =>
-    mine?.request.method === "moveSavings"
-      ? { amount: mine.request.params.amount, max: !!mine.request.params.max }
-      : { amount, max: false },
+    resumed ? { amount: resumed.amount, max: !!resumed.max } : { amount, max: false },
   )
   const [step, setStep] = useState<"amount" | "review">(mine ? "review" : "amount")
+  /** The vault the person picked, else none: the page picks it until they do. */
+  const [holding, setHolding] = useState(() => (resumed ? resumed.holding : opening))
   /** The vault whose terms the person ticked, which a quote for another vault leaves unticked. */
   const [acceptedFor, setAcceptedFor] = useState<string>()
   /** The price the person confirmed, which the passkey's words and the move on its way show. */
   const [reviewed, setReviewed] = useState<SavingsMoveQuote>()
   /** The move as this ask last saw it, kept should iOS end the page, which empties its Stores. */
   const [last, setLast] = useState<EnginePayment>()
-  const ask = moveAsk(direction, form)
+  const ask = moveAsk(direction, form, holding)
   // From its confirm until the page replies, the move keeps the price its review showed.
   const quoted = useSavingsMoveQuote(
     engine,
@@ -126,7 +139,15 @@ export function SavingsMoveSheet({
     !!mine && !went?.result,
   )
   const { quote } = quoted
-  const shown = quote ?? quoted.last
+  const offered = offeredVault(direction, holding, quote)
+  // While the person types, a vault the page no longer offers gives way to the one it picks. Under
+  // review, or once confirmed, the move keeps the vault its review named.
+  useEffect(() => {
+    if (mine || step !== "amount" || offered === holding) return
+    setHolding(offered)
+    setForm((was) => formOnVault(direction, was))
+  }, [mine, step, offered, holding, direction])
+  const shown = shownQuote(holding, quote, quoted.last)
   const priced = reviewed ?? shown
   // MAX names the figure it moves, which the field shows and the move carries.
   const maxFigure = form.max ? maxText(quote) : undefined
@@ -248,15 +269,26 @@ export function SavingsMoveSheet({
 
   const typed = form.max || ask.amount !== ""
   const closed = !!quote && quote.direction !== direction
+  // The choices don't depend on the vault picked, so the last quote's stand while the next is read.
+  const vaults = vaultChoices(direction, quote ?? quoted.last, lines)
+  const vault = vaults.find(({ id }) => id === (holding ?? shown?.vault?.id))
+  const pick = (id: string) => {
+    setHolding(id)
+    setForm((was) => formOnVault(direction, was))
+  }
   const [problem] = quote?.problems ?? []
   const head = amountHead(direction, shown, lines)
-  const available = availableText(direction, shown)
-  const max = maxText(shown)
+  // What the source holds stays in view while a change of vault is priced: only the price waits.
+  const source = sourceQuote(direction, holding, quote, quoted.last)
+  const held = heldFigure(direction, holding, source, lines)
+  const available = availableText(direction, held)
+  const max = maxText(source)
+  const note = feeNote(direction, form.max)
   return (
     <Sheet onClose={onClose}>
       <AmountForm
         title={head.title}
-        subtitle={head.subtitle}
+        subtitle={vault ? undefined : head.subtitle}
         onClose={onClose}
         amount={form.max && max ? max : form.amount}
         onAmount={(next) => setForm({ amount: next, max: false })}
@@ -269,7 +301,9 @@ export function SavingsMoveSheet({
             : undefined,
         }}
         action={
-          max ? { label: copy.max, onPress: () => setForm({ amount: max, max: true }) } : undefined
+          maxOffered(source, held)
+            ? { label: copy.max, onPress: () => setForm({ amount: max ?? form.amount, max: true }) }
+            : undefined
         }
         limit={
           closed
@@ -283,7 +317,8 @@ export function SavingsMoveSheet({
         busy={typed && quoted.pricing}
         onSubmit={() => setStep("review")}
       >
-        <NoteLine icon="info" label={feeNote(direction, form.max)} />
+        {vault && <VaultPicker vaults={vaults} vault={vault} onPick={pick} />}
+        {note && <NoteLine icon="info" label={note} />}
         {quoted.failure && (
           <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
         )}

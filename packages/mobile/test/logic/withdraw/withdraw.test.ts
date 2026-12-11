@@ -9,6 +9,7 @@ import {
   l1WalletNameAsWord,
   l1WalletSpelled,
   l1WalletsNamed,
+  l1WalletsOffered,
   l1WalletToSave,
 } from "../../../src/logic/withdraw/withdraw.ts"
 import type { ActivityItem, EngineContacts } from "@obsidion/mobile-engine/protocol"
@@ -123,6 +124,30 @@ test("a typed send or withdrawal reads a saved wallet's name with spaces as one 
   ]
   for (const [typed, read] of cases) assert.equal(l1WalletNameAsWord(typed, l1Wallets), read, typed)
   assert.equal(l1WalletSpelled(l1Wallets, "metatest"), l1Wallets[0])
+})
+
+test("a typed withdrawal offers every saved wallet or those it names; a send, only named ones with an amount", () => {
+  const card = { address: "0x1", name: "ether.fi Cash" }
+  const ledger = { address: "0x2", name: "Ledger" }
+  const unnamed = { address: "0x3" }
+  const cases: [string, Parameters<typeof l1WalletsOffered>[1], string[]][] = [
+    ["withdraw", { withdrawal: true }, ["0x1", "0x2", "0x3"]],
+    ["withdraw 20", { withdrawal: true, amount: "20" }, ["0x1", "0x2", "0x3"]],
+    ["withdraw etherfi", { withdrawal: true, name: "etherfi" }, ["0x1"]],
+    ["withdraw 20 to ledger", { withdrawal: true, amount: "20", name: "ledger" }, ["0x2"]],
+    ["withdraw to rainbow", { withdrawal: true, name: "rainbow" }, []],
+    ["send 20 to etherfi", { withdrawal: false, amount: "20", name: "etherfi" }, ["0x1"]],
+    ["send to etherfi", { withdrawal: false, name: "etherfi" }, []],
+    ["send 20", { withdrawal: false, amount: "20" }, []],
+  ]
+  for (const [typed, read, addresses] of cases) {
+    const offered = l1WalletsOffered([card, ledger, unnamed], read)
+    assert.deepEqual(
+      offered.map((w) => w.address),
+      addresses,
+      typed,
+    )
+  }
 })
 
 test("a wallet's chat holds the withdrawals to it and the deposits from it, oldest first", () => {

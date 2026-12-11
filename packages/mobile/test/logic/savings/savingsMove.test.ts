@@ -3,18 +3,27 @@ import { test } from "node:test"
 import type { SavingsMoveQuote } from "@obsidion/mobile-engine/protocol"
 import {
   amountHead,
+  askKey,
   availableText,
   doneRows,
   doneWords,
   feeNote,
+  formOnVault,
+  heldFigure,
+  maxOffered,
   maxText,
   moveAsk,
   moveFailure,
   moveFailureWords,
   moveRequest,
   movingWords,
+  offeredVault,
+  priceState,
   quoteSource,
   problemWords,
+  shownQuote,
+  sourceQuote,
+  vaultChoices,
   reviewable,
   reviewHead,
   reviewProblems,
@@ -43,6 +52,7 @@ const IN: SavingsMoveQuote = {
   max: usd(4819.31),
   feeOnTop: true,
   price: { leaves: usd(1000.84), lands: usd(1000), fee: usd(0.84) },
+  choices: ["sky"],
   problems: [],
 }
 /** Paper's S3: $500 out of Sky, its $0.62 fee off what lands. */
@@ -53,6 +63,7 @@ const OUT: SavingsMoveQuote = {
   max: usd(7800),
   feeOnTop: false,
   price: { leaves: usd(500), lands: usd(499.38), fee: usd(0.62) },
+  choices: ["sky"],
   problems: [],
 }
 
@@ -73,6 +84,134 @@ test("the form asks the page for the typed figure, or MAX", () => {
   })
 })
 
+test("the form names the vault the person picked, and none until they pick one", () => {
+  assert.deepEqual(moveAsk("in", { amount: "5", max: false }, "steak"), {
+    direction: "in",
+    holding: "steak",
+    amount: "5.00",
+  })
+  assert.equal("holding" in moveAsk("out", { amount: "5", max: false }), false)
+})
+
+test("the person picks among the vaults the quote offers, in its order", () => {
+  const lines = [{ id: "sky" }, { id: "steak" }, { id: "old" }] as never
+  const both = { ...IN, choices: ["steak", "sky"] }
+  assert.deepEqual(vaultChoices("in", both, lines), [{ id: "steak" }, { id: "sky" }])
+  // One vault leaves nothing to pick, and the head names it.
+  assert.deepEqual(vaultChoices("in", IN, lines), [])
+  assert.deepEqual(vaultChoices("in", undefined, lines), [])
+  assert.deepEqual(vaultChoices("in", both, undefined), [])
+  // Savings that only lets money out turns a move in out: its vaults are no choice for Add.
+  assert.deepEqual(vaultChoices("in", { ...OUT, choices: ["sky", "steak"] }, lines), [])
+})
+
+test("a vault the quote no longer offers is dropped, and the page picks one", () => {
+  const both = { ...IN, choices: ["sky", "steak"] }
+  assert.equal(offeredVault("in", "steak", both), "steak")
+  assert.equal(offeredVault("in", "old", both), undefined)
+  assert.equal(offeredVault("in", undefined, both), undefined)
+  // Until the quote is read, or while it turned the other way, the pick stands.
+  assert.equal(offeredVault("in", "old", undefined), "old")
+  assert.equal(offeredVault("in", "old", { ...OUT, choices: ["sky"] }), "old")
+})
+
+test("the amount step shows another vault's quote only until the picked one's is read", () => {
+  const steak = { ...IN, vault: { id: "steak" } }
+  assert.equal(shownQuote("steak", steak, IN), steak)
+  assert.equal(shownQuote(undefined, undefined, IN), IN)
+  assert.equal(shownQuote("sky", undefined, IN), IN)
+  assert.equal(shownQuote("steak", undefined, IN), undefined)
+})
+
+test("moving in, a change of vault keeps the Wallet's figures while the vault is priced", () => {
+  const steak = { ...IN, vault: { id: "steak" }, choices: ["sky", "steak"] }
+  const source = sourceQuote("in", "steak", undefined, IN)
+  assert.equal(source, IN)
+  assert.equal(
+    availableText("in", heldFigure("in", "steak", source, LINES)),
+    "Available in Wallet: $4,820.15",
+  )
+  assert.equal(maxText(source), "4819.31")
+  // The new vault's quote then names the same Wallet.
+  assert.equal(sourceQuote("in", "steak", steak, IN), steak)
+  assert.equal(
+    availableText("in", heldFigure("in", "steak", steak, LINES)),
+    "Available in Wallet: $4,820.15",
+  )
+  // A quote the page turned the other way holds nothing for a move in, nor does its reply.
+  assert.equal(sourceQuote("in", "steak", undefined, OUT), undefined)
+  assert.equal(sourceQuote("in", "steak", OUT, OUT), undefined)
+  assert.equal(maxOffered(undefined, heldFigure("in", "steak", undefined, LINES)), false)
+})
+
+test("moving out, a change of vault shows its worth at once, from its Savings line", () => {
+  const lines = [
+    { id: "sky", balance: usd(7800), terms: [] },
+    { id: "steak", balance: usd(3606.8), terms: [] },
+  ] as never
+  // Sky's last quote is no source for Steakhouse, whose line stands until its quote comes.
+  const source = sourceQuote("out", "steak", undefined, OUT)
+  assert.equal(source, undefined)
+  assert.equal(
+    availableText("out", heldFigure("out", "steak", source, lines)),
+    "Available: $3,606.80",
+  )
+  assert.equal(maxText(source), undefined)
+  // Its quote then shows the same figure, and MAX's.
+  const steak = { ...OUT, vault: { id: "steak" }, available: usd(3606.8), max: usd(3606.8) }
+  assert.equal(
+    availableText("out", heldFigure("out", "steak", steak, lines)),
+    "Available: $3,606.80",
+  )
+  assert.equal(maxText(sourceQuote("out", "steak", steak, OUT)), "3606.80")
+  // Back on Sky, its last quote holds again, as it does before the page picks a vault.
+  assert.equal(sourceQuote("out", "sky", undefined, OUT), OUT)
+  assert.equal(sourceQuote("out", undefined, undefined, OUT), OUT)
+  // Before the page picks a vault, no line stands for it.
+  assert.equal(heldFigure("out", undefined, undefined, lines), undefined)
+})
+
+test("Review spins until the page prices this ask and reads, as after a change of vault", () => {
+  const form = { amount: "5", max: false }
+  for (const direction of ["in", "out"] as const) {
+    const sky = askKey(moveAsk(direction, form, "sky"))
+    const steak = askKey(moveAsk(direction, form, "steak"))
+    const replied = { key: sky, source: "read" }
+    assert.deepEqual(priceState(replied, sky, "read", false), { fresh: true, pricing: false })
+    assert.deepEqual(priceState(replied, steak, "read", false), { fresh: false, pricing: true })
+    // A balance or a vault's figures read again price the same ask again.
+    assert.deepEqual(priceState(replied, sky, "read again", false), { fresh: false, pricing: true })
+    assert.deepEqual(priceState(undefined, sky, "read", false), { fresh: false, pricing: true })
+    // From its confirm, the move holds the price its review showed, so nothing spins.
+    assert.deepEqual(priceState(replied, steak, "read", true), { fresh: false, pricing: false })
+  }
+})
+
+test("a change of vault keeps MAX moving in, the Wallet's figure, and not moving out", () => {
+  const max = { amount: "4819.31", max: true }
+  assert.equal(formOnVault("in", max), max)
+  assert.deepEqual(formOnVault("out", max), { amount: "4819.31", max: false })
+  const typed = { amount: "5", max: false }
+  assert.deepEqual(formOnVault("out", typed), typed)
+})
+
+test("Max shows once the page says what it moves, or while an unquoted vault holds money", () => {
+  const cases: [
+    string,
+    SavingsMoveQuote | undefined,
+    ReturnType<typeof usd> | undefined,
+    boolean,
+  ][] = [
+    ["a quote with its max", IN, IN.available, true],
+    ["a quote with no max", { ...OUT, max: undefined }, OUT.available, false],
+    ["an unquoted vault's Savings line", undefined, usd(3606.8), true],
+    ["an unquoted vault that holds nothing", undefined, usd(0), false],
+    ["nothing known yet", undefined, undefined, false],
+  ]
+  for (const [name, source, held, offered] of cases)
+    assert.equal(maxOffered(source, held), offered, name)
+})
+
 test("the amount step names the vault: what it earns moving in, where it comes from moving out", () => {
   assert.deepEqual(amountHead("in", IN, LINES), {
     title: "Add to Savings",
@@ -87,16 +226,13 @@ test("the amount step names the vault: what it earns moving in, where it comes f
     subtitle: "From Sky Savings Rate",
   })
   assert.deepEqual(amountHead("in", undefined), { title: "Add to Savings" })
-  assert.equal(availableText("in", IN), "Available in Wallet: $4,820.15")
-  assert.equal(availableText("out", OUT), "Available: $7,800.00")
+  assert.equal(availableText("in", IN.available), "Available in Wallet: $4,820.15")
+  assert.equal(availableText("out", OUT.available), "Available: $7,800.00")
   assert.equal(maxText(IN), "4819.31")
 })
 
-test("the fee goes on top of a move in, except MAX, and comes off what lands moving out", () => {
-  assert.equal(
-    feeNote("in", false),
-    "The network fee is added on top. You'll see it before you confirm.",
-  )
+test("the fee is noted only where it comes off what lands: moving out or MAX in", () => {
+  assert.equal(feeNote("in", false), undefined)
   assert.equal(feeNote("in", true), "The network fee comes off what lands in Savings.")
   assert.equal(feeNote("out", false), "The network fee comes off what lands in your Wallet.")
 })
@@ -104,7 +240,11 @@ test("the fee goes on top of a move in, except MAX, and comes off what lands mov
 test("each problem reads in the app's words, with the figures it names", () => {
   const cases: [Parameters<typeof problemWords>[0], "in" | "out", string][] = [
     [{ kind: "noTerms" }, "in", "Money can't move into this vault: its terms aren't available."],
-    [{ kind: "overVault" }, "out", "That's more than this vault holds."],
+    [
+      { kind: "overVault" },
+      "out",
+      "That's more than this vault holds. Enter a lower amount or pick another vault.",
+    ],
     [{ kind: "overspent" }, "in", "That's more than your Wallet holds."],
     [{ kind: "overspent" }, "out", "That's more than Savings holds."],
     [
@@ -186,12 +326,18 @@ test("the move on its way names what left and what lands", () => {
 test("a move in goes only with the vault's terms ticked, and names the vault it accepts", () => {
   const ask = moveAsk("in", { amount: "1000", max: false })
   assert.equal(moveRequest(ask, IN, undefined), undefined)
-  assert.deepEqual(moveRequest(ask, IN, "sky"), { ...ask, direction: "in", terms: "sky" })
+  assert.deepEqual(moveRequest(ask, IN, "sky"), {
+    ...ask,
+    direction: "in",
+    holding: "sky",
+    terms: "sky",
+  })
   assert.equal(moveRequest(ask, { ...IN, vault: { id: "sky" } }, "sky"), undefined)
   // Terms ticked for one vault never stand for another's.
   assert.equal(moveRequest(ask, { ...IN, vault: { ...SKY, id: "fea-sky" } }, "sky"), undefined)
   const out = moveAsk("out", { amount: "500", max: false })
-  assert.deepEqual(moveRequest(out, OUT, undefined), { ...out, direction: "out" })
+  // The move goes through the vault its review named, whichever the page would pick by then.
+  assert.deepEqual(moveRequest(out, OUT, undefined), { ...out, direction: "out", holding: "sky" })
 })
 
 test("a move's price is read again once the balance or a vault's figures change", () => {

@@ -49,6 +49,8 @@ export type EnginePayment = {
   url?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
   move?: "in" | "out"
+  /** A Savings move's vault, which Try again moves through again. */
+  vault?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
@@ -107,6 +109,7 @@ export function paymentOf(
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
     ...(run.move && { move: run.move }),
+    ...(run.vault && { vault: run.vault }),
     ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
