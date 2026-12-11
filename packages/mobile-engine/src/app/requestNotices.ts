@@ -1,6 +1,7 @@
 // The open requests the account's contacts sent it and their reminders, which the bell lists beside
-// its own entries, and what the person did with each. The web's bell lists no request, so the page
-// keeps these marks itself, with the account's records.
+// its own entries, and what the person did with each. The web's bell lists only a contact's split
+// shares, which the app lists here instead, so the page keeps these marks itself, with the account's
+// records.
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   derived,

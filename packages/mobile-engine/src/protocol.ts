@@ -113,19 +113,16 @@ export type * from "./protocol/withdraw"
  * row carries its burn's withdrawal id, `burn`.
  * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
  * marks a live entry read as its row opens.
- * Version 41 adds `linkClaim`'s `signUp`, the `signUp` request's `link`, and the sign-up's
- * `proving` step.
- * Version 42 adds `signUp`'s `paid` offer, where the link pays the tag's own price, and drops
- * `belowThreshold`: a link that pays nothing toward the account offers `none`.
- * Version 43 adds the sign-up's tag step: `signUpTag`, `checkTag`, and `signUp`'s `tag`.
- * Version 44 replaces `signUp`'s `fee` and `receive` with its `split`, and adds `why` no ticket
- * applies.
- * Version 45 adds `failureTrace`, a held failure's stack, for a development build to copy.
- * Version 46 adds the paid sign-up's `chosenSplit`, the split for a @tag the person picks.
- * Version 47 adds the account's `registrationOwed`, a registration that still waits for its
- * deposit, `LinkClaimRun.auto`, the account's own claim of a sign-up's link, which the claim sheet
- * follows instead of claiming itself, a claimed run's `received`, and `LinkClaim.registering`.
- * Version 48 adds the account's `railPending`, a registration that has yet to reach the rollup.
+ * Version 41 adds a move quote's `choices`: the vaults the move can go through, which the app's
+ * `holding` picks from, and a move's `vault` on its payment.
+ * Version 42 gives each Savings line what the web's Vault details shows: its asset's `symbol`,
+ * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
+ * `moveEta`, how long a move confirmed now takes.
+ * Versions 43 to 48 are the paylink sign-up's test build (#5284): `linkClaim`'s `signUp`, with its
+ * `ticket`, `paid` and `none` offers, `split`, `chosenSplit` and `why`; the `signUp` request's `link`
+ * and `tag`, its `proving` step, `signUpTag` and `checkTag`; `failureTrace`, a held failure's stack;
+ * the account's `registrationOwed` and `railPending`; and `LinkClaimRun.auto`, the account's own
+ * claim of a sign-up's link, a claimed run's `received`, and `LinkClaim.registering`.
  */
 export type ProtocolVersion = 48
 

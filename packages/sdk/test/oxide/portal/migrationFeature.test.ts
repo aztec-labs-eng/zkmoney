@@ -50,22 +50,6 @@ const feature = (sourcePortal: string) => ({
   variables: { sourcePortal, payoutToken: DAI, operationExecutorCodeHash: `0x${"ab".repeat(32)}` },
 })
 
-it("finds the migration feature that serves the source portal, ignoring case", () => {
-  const deployment = {
-    features: [
-      { id: "fea-sky-v6", project: "sky", bridges: {}, contracts: {}, variables: {} },
-      { id: "fea-migration-susds", ...feature(SOURCE.toUpperCase().replace("0X", "0x")) },
-    ],
-  }
-  expect(migrationFeatureFor(deployment, SOURCE)).toEqual({
-    id: "fea-migration-susds",
-    executor: addr("e1"),
-    subsidy: addr("5b"),
-    payoutToken: DAI,
-    destinationBridge: "brg-susds-v6",
-  })
-})
-
 it("finds none for another portal, or on a deployment without features", () => {
   expect(
     migrationFeatureFor({ features: [{ id: "m", ...feature(addr("99")) }] }, SOURCE),

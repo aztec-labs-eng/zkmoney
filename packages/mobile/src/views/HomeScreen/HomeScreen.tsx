@@ -9,7 +9,7 @@ import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 
 interface Props {
-  /** Absent on the way in: the page draws from a launch's first frame, before the account opens. */
+  /** Absent on the way in: the page draws as skeletons until the account opens. */
   account?: WalletAccount
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean

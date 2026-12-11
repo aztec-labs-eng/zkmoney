@@ -85,6 +85,8 @@ export interface PaymentRun {
   address?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
   move?: "in" | "out"
+  /** A Savings move's vault, an `EngineSavingsLine` id, so Try again moves through it again. */
+  vault?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */

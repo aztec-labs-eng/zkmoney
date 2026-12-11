@@ -44,6 +44,7 @@ import {
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
+import { FrozenWithdrawalSource } from "./FrozenWithdrawalSource.js"
 import { sameAddress } from "../../oxide/address.js"
 import { migrationFeatureFor } from "../../oxide/portal/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
@@ -711,7 +712,10 @@ export function migrationRouteFor(
   }
 }
 
-/** A frozen source of this generation; a portal that is not frozen moves nothing. */
+/**
+ * A frozen source of this generation: a withdrawal opens its refunds to an address, an upgrade its
+ * migration. A portal that is not frozen moves nothing.
+ */
 export async function createLocalMetadataMigrationSource(
   options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
@@ -724,12 +728,15 @@ export async function createLocalMetadataMigrationSource(
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
     /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
     tipRecipient?: Address
-    /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+    /**
+     * A withdrawal to L1 in place of the upgrade, which needs no migration route: the source opens
+     * as a {@link FrozenWithdrawalSource}.
+     */
     withdrawal?: boolean
     /**
      * The destination's deployment. A frozen source migrates only through the migration feature it
-     * publishes for the source portal; see {@link migrationRouteFor}. Without one, a frozen source
-     * is refused.
+     * publishes for the source portal; see {@link migrationRouteFor}. Without one, an upgrade is
+     * refused.
      */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
     startProver?: () => Promise<unknown>
@@ -757,7 +764,7 @@ export async function createLocalMetadataMigrationSource(
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
-  return new FrozenMetadataMigrationSource({
+  const opened = {
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
     runtime: new FrozenRefundMigrationRuntime({
@@ -784,7 +791,10 @@ export async function createLocalMetadataMigrationSource(
       startProver: options.startProver,
       ...(migration ? { migration } : {}),
     }),
-  })
+  }
+  return options.withdrawal
+    ? new FrozenWithdrawalSource(opened)
+    : new FrozenMetadataMigrationSource(opened)
 }
 
 /**

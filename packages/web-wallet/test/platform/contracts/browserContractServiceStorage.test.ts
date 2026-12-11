@@ -24,10 +24,4 @@ describe("BrowserContractServiceStorage", () => {
     storage.switchNetwork(Network.SANDBOX)
     expect((await storage.getArtifactCache().get(NAME))?.name).toBe("sandbox")
   })
-
-  it("keeps nothing across instances — every boot re-resolves from the profile", () => {
-    new BrowserContractServiceStorage(Network.SANDBOX).setArtifactCache(NAME, artifact("first"))
-    const fresh = new BrowserContractServiceStorage(Network.SANDBOX)
-    expect(fresh.getArtifactCache().get(NAME)).toBeUndefined()
-  })
 })

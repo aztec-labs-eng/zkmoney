@@ -622,8 +622,14 @@ export function createEngine(deps: EngineDeps): Engine {
         const flows = held.running.get().map((r) => r.flow)
         throw new WalletError("operation.running", `running: ${flows.join(", ")}`)
       }
-      type Paid = { amount: string; tag?: unknown; address?: unknown; move?: "in" | "out" }
-      const { amount, tag: typed, address, move }: Paid = about?.(params) ?? (params as Paid)
+      type Paid = {
+        amount: string
+        tag?: unknown
+        address?: unknown
+        move?: "in" | "out"
+        vault?: unknown
+      }
+      const { amount, tag: typed, address, move, vault }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -636,6 +642,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(move && { move }),
+        ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()

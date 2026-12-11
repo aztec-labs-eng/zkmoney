@@ -55,7 +55,7 @@ export interface BridgedPayment<K extends BusyWork> {
     /** Holds the payment at its passkey until it resolves (`sendToContact`'s `confirmGate`). */
     gate?: Promise<unknown>,
   ): Promise<BridgedActions[K]["result"]>
-  about?(params: BridgedActions[K]["params"]): Pick<PaymentRun, "amount" | "tag" | "move">
+  about?(params: BridgedActions[K]["params"]): Pick<PaymentRun, "amount" | "tag" | "move" | "vault">
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -136,7 +136,10 @@ async function paidBy(
     Pick<Session, "moves">,
   op: OperationRecord,
 ): Promise<
-  | Pick<PaymentRun, "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "move">
+  | Pick<
+      PaymentRun,
+      "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "move" | "vault"
+    >
   | undefined
 > {
   if (op.flow === "withdraw" || op.flow === "savings") {
@@ -146,7 +149,11 @@ async function paidBy(
     const move = record && (await session.moves.get(record.localId))
     const figure = move && savingsMoveFigure(move, "main")
     return move && figure !== undefined
-      ? { amount: formatUnits(figure, DEFAULT_DECIMALS), move: move.direction }
+      ? {
+          amount: formatUnits(figure, DEFAULT_DECIMALS),
+          move: move.direction,
+          vault: move.holdingId,
+        }
       : undefined
   }
   if (op.kind === "send") {
@@ -325,7 +332,11 @@ export function bridgedSession(
       moveSavings: {
         flow: "savings",
         run: (move) => moveSavings(session, move),
-        about: ({ amount, direction }) => ({ amount, move: direction }),
+        about: ({ amount, direction, holding }) => ({
+          amount,
+          move: direction,
+          ...(holding && { vault: holding }),
+        }),
       },
     },
   }

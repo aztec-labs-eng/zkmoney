@@ -20,12 +20,20 @@ export default {
   },
   capacityDetail: "To fit current capacity, send at most {amount}.",
   summaryLabel: "Pay @{tag}",
-  anyAmount: "Any amount",
   feeIncluded: "Includes a {fee} deposit fee",
   expired: "This link has expired. Ask @{tag} for a new one.",
   sent: "Payment sent. @{tag} receives it once Ethereum confirms it.",
   unresolved:
     "A payment to this address may already be on its way. Check your wallet's activity before you pay again.",
+  // Proposed copy, pending review.
+  unresolvedSent:
+    "You started a payment of {amount} from this browser on {date} at {time}. It may already be on its way. Check your wallet's activity before you pay again.",
+  // Proposed copy, pending review.
+  unresolvedAt:
+    "You started a payment from this browser on {date} at {time}. It may already be on its way. Check your wallet's activity before you pay again.",
+  // Proposed copy, pending review.
+  notKept:
+    "This browser can't keep a record of your payment, so it couldn't warn you before you pay twice. Open this page in a normal window, or use the payment address.",
   back: "Back",
   close: "Close",
   show: "Show",

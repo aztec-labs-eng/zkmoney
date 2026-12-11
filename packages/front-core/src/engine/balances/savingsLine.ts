@@ -6,7 +6,6 @@ import {
   holdingValue,
   type HoldingPrice,
 } from "../../core/services/holdings/holdingFigures"
-import type { SavingsDirection } from "../../core/services/savings/types"
 import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../../oxide/chainReads"
 import {
   balanceToMove,
@@ -14,7 +13,7 @@ import {
   type TokenAmount,
 } from "../backup/backupRotations"
 import { WalletError } from "../errors"
-import type { MoveRecord } from "../moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../moves/moveTransition"
 import type { QueryState } from "../runtime/query"
 import type { Service } from "../runtime/service"
 import type { Session, CorePage } from "../session/session"
@@ -334,7 +333,7 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
  */
 export function moveLine(
   savings: SavingsLine,
-  direction: SavingsDirection,
+  direction: MoveDirection,
   picked?: string,
 ): SavingsLineFigures | undefined {
   if (picked === undefined)
@@ -344,7 +343,7 @@ export function moveLine(
 }
 
 /** The lines a move can go through: listed ones going in, those with shares going out. */
-export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
+export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
   savings.lines.filter(({ line, shares }) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )

@@ -21,7 +21,7 @@ export interface KeptMissed {
   method: UnlockMethod["kind"]
 }
 
-/** What Wallet's notice says on the way in, under Receive and Send. */
+/** What the way in's notice says on Accounts and Wallet, under Receive and Send. */
 export type WalletNotice =
   /** The wallet boots. `confirmed` once the passkey has answered and waits for it, never for a kept key. */
   | { kind: "starting"; confirmed: boolean }
@@ -169,11 +169,11 @@ export function askingOf(
 /**
  * What the app shows on the way in, from where the way in stands and the accounts the phone
  * remembers. Until the passkey or Face ID answers, the welcome stands in for the shell, and its
- * button spins while the app asks the phone. Once the passkey has answered, Wallet draws, and its
- * notice says where the way in stands. A passkey that opens no wallet, an account still on the
- * previous version, Android's missing passkey and a passkey that carries no @tag rise as sheets over
- * the welcome, which holds until the account is known. The app answers the @tag itself with the
- * remembered account's, and then Wallet draws.
+ * button spins while the app asks the phone. Once the passkey has answered, the shell draws on
+ * Accounts, whose notice says where the way in stands. A passkey that opens no wallet, an account
+ * still on the previous version, Android's missing passkey and a passkey that carries no @tag rise
+ * as sheets over the welcome, which holds until the account is known. The app answers the @tag
+ * itself with the remembered account's, and then the shell draws.
  */
 export function walletFirst(
   way: WayIn,

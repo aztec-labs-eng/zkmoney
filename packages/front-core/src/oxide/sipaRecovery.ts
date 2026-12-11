@@ -8,7 +8,14 @@ import {
   sipaETHRecoveryDigest,
 } from "@obsidion/l1-contracts/sipa_recovery.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
+import {
+  buildDepositIntent,
+  buildSipaRecoverCall,
+  type SipaDeployArgs,
+  deriveRecoveryAddress,
+  deriveRecoveryPrivateKey,
+  type SipaK1Point,
+} from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 
@@ -17,11 +24,6 @@ import {
   buildRecoverErc20Digest,
   signSipaRecovery,
 } from "../core/services/deposits/sipa/recoverySignature"
-import {
-  deriveRecoveryAddress,
-  deriveRecoveryPrivateKey,
-  type SipaK1Point,
-} from "../core/services/deposits/sipa/stealth"
 import {
   originDeployArgs,
   type SipaDeposit,

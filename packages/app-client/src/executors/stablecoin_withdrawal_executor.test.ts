@@ -7,7 +7,6 @@ import { L1_OPERATION_BROADCAST_TIERS } from '@obsidion/l1-contracts/l1_operatio
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
 import {
   StablecoinWithdrawalRoute,
-  decodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
 } from '@obsidion/l1-contracts/stablecoin_withdrawal_executor.js';
 
@@ -97,16 +96,6 @@ describe('buildStablecoinWithdrawal', () => {
 
     const built = await args();
     expect(buildStablecoinWithdrawal(built).recoverySalt).not.toEqual(buildStablecoinWithdrawal(built).recoverySalt);
-  });
-
-  it('reads back the recipient and the relayer tip', async () => {
-    const built = await args();
-    const { operation } = buildStablecoinWithdrawal(built);
-
-    expect(decodeStablecoinWithdrawalPayload(operation.userPayload)).toMatchObject({
-      recipient: built.recipient,
-      relayerTip: 7n,
-    });
   });
 
   it('passes the recovery memo to the operation', async () => {

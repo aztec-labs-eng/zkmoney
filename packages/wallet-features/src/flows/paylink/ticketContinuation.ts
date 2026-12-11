@@ -9,14 +9,17 @@ import {
   isTicketSignupCreating,
   loadedRegistrations,
   loadTicketSignupAttempt,
+  pastUserClaimLink,
   peekClaimStash,
   peekTicketSignup,
   type Page,
+  type RegistrationRoute,
   type PendingRegistrationRecord,
   quoteExpired,
   registrationSpentLink,
   type RegistrationTerms,
   type Session,
+  stashTicketSignup,
   type TabStash,
   type TicketDevice,
   type TicketSignupStash,
@@ -34,6 +37,34 @@ import { linkIdentity } from "./linkIdentity"
 export const NAME_SCHEDULE = {
   fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
   minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
+}
+
+/**
+ * Whether a ticket signup's tag is free. A ticket's always is. A link that pays for the name is
+ * free only on the signed terms' waiver, or, before any signed price, on the past-user grant its
+ * marker expects.
+ */
+export function ticketTagWaived(
+  marker: TicketSignupStash,
+  terms: RegistrationTerms | null | undefined,
+): boolean {
+  if (!marker.paid) return true
+  return terms?.fee !== undefined ? terms.feeWaived === true : marker.feeWaived === true
+}
+
+/** The route a ticket signup claims on: the past-user grant its marker expects, else the ticket's. */
+export const ticketSignupRoute = (marker: TicketSignupStash | null): RegistrationRoute =>
+  marker?.feeWaived ? "past_user" : "ticket"
+
+/**
+ * Prices a past user's signup at the name's own price once its grant is spent. The link pays the
+ * standard schedule, and it stays marked as the past-user check's link.
+ */
+export function dropTicketWaiver(stash: TabStash): void {
+  const marker = peekTicketSignup(stash)
+  if (!marker?.feeWaived) return
+  const { feeWaived, ...paid } = marker
+  stashTicketSignup(stash, { ...paid, schedule: NAME_SCHEDULE })
 }
 
 /** What the continuation reads in the session it runs in: its page's clock, and this tab's stash. */
@@ -79,6 +110,7 @@ function markerFor(
     schedule: { fee: terms.fee, minDeposit: terms.minDeposit },
     // No ticket priced a deposit the link pays, so its split shows the name's price.
     ...(terms.paylinkDeposit ? { paid: true as const } : {}),
+    ...(terms.paylinkPastUser ? { pastUser: true as const } : {}),
     ...stored,
   }
 }
@@ -170,9 +202,9 @@ export function unfundedRegistration(
 }
 
 /** The link pays the registration's deposit, with the tip its review committed: Home's claim of it
- *  burns that slice to the deposit address. */
+ *  burns that slice to the deposit address. The past-user check's link marks the terms. */
 export function bindLinkDeposit(
-  session: Pick<Session, "registrations">,
+  session: Pick<Session, "registrations"> & { page: Pick<Page, "platform"> },
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   link: { fragment: string; amount?: bigint; senderTag?: string },
   proverTip: bigint,
@@ -184,6 +216,9 @@ export function bindLinkDeposit(
     paylinkFunded: true,
     paylinkDeposit: true,
     paylinkId: linkIdentity(link.fragment),
+    ...(pastUserClaimLink(session.page.platform.storage.tabStash, link.fragment)
+      ? { paylinkPastUser: true }
+      : {}),
     ...(link.amount !== undefined ? { paylinkAmount: link.amount.toString() } : {}),
     ...(link.senderTag ? { paylinkSender: link.senderTag } : {}),
     proverTip: proverTip.toString(),

@@ -137,8 +137,6 @@ sequenceDiagram
   Note over U: Balance shows. The deposit is consumed by a later spend
 ```
 
-Detail: [SIPA deposits](../bridge/sipa-deposits.md).
-
 ## Withdrawal
 
 A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.

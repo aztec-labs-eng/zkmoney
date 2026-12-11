@@ -39,9 +39,9 @@
  * or from a reorg-dropped burn (a `demoted` event
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
- * `isWithdrawalDelayed`) — never a false failure notification. Every phase
- * patch here carries the record's `reorgEpoch`, so a demote racing a pass
- * fences the pass's stale write.
+ * `isWithdrawalDelayed`) — never a false failure notification. Every write
+ * here carries the record's `reorgEpoch`, so a demote racing a pass fences
+ * the pass's stale write.
  *
  * Layering: `node.getTxReceipt` and `fetchWithdrawalIds` are node RPC (fine
  * in front-core); the L1 CONTRACT read comes only through the injected
@@ -50,7 +50,7 @@
  * `isSpent` path never silently stalls.
  */
 
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -70,6 +70,7 @@ import type {
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
 import {
+  droppedMayLand,
   isAtLeastProven,
   isPostMineNonTerminal,
   isTerminalPhase,
@@ -100,11 +101,14 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
 export interface BurnTx {
   /** The finalization request of each withdrawal the tx makes. */
   finalizationRequests?: readonly Hex[]
+  /** When the tx can no longer be included, ms. */
+  expiresAtMs?: number
 }
 
 /**
  * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request; a new hash drops an older one.
+ * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
+ * hash drops an older one's.
  */
 async function stampRecord(
   store: Withdrawals,
@@ -126,6 +130,7 @@ async function stampRecord(
         phase: "submitting",
         l2TxHash: txHash as Hex,
         finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        expiresAtMs: tx?.expiresAtMs,
       },
     },
     w,
@@ -166,10 +171,15 @@ export function trackWithdrawalSubmission(
       own ? own.db.write((w) => stampIn(txHash, w, tx)) : stampIn(txHash, undefined, tx),
     /** The stamp inside the caller's transaction. */
     stampIn,
-    /** The record while the burn may still land, else null. */
-    async recover(node: Pick<AztecNode, "getTxReceipt">) {
-      if (!(await submission.survived(node))) return null
-      return (await store.get(localId)) ?? null
+    /**
+     * The record while the burn may still land, else null. A move's burn a node answered dropped
+     * may still land until its expiry: the tracker reads it again.
+     */
+    async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
+      const record = await store.get(localId)
+      const mayLand = (receipt: { status: TxStatus }) =>
+        !!record && droppedMayLand(record, receipt, now)
+      return record && (await submission.survived(node, mayLand)) ? record : null
     },
     stop: () => submission.stop(),
   }
@@ -339,6 +349,7 @@ export function withdrawalStepper(
       if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
+        if (droppedMayLand(record, receipt, now())) return
         await patch(record.localId, {
           phase: "failed",
           failure: {
@@ -388,7 +399,10 @@ export function withdrawalStepper(
     if (record.phase === "finalizing_l1") {
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
-      if (!spent) return
+      if (!spent) {
+        await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
+        return
+      }
       // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
       // clock there: a release before that would be missed, so the reader's own look-back stands.
       // A release outside the window never blocks `done`. Through an executor a failed read

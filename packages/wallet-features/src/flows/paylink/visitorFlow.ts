@@ -4,12 +4,13 @@
  * waits for the link page's status reads. Once the reads answer, it goes back into a ticket signup
  * this tab began, or into the signup a link sent the visitor here for.
  */
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   UNREAD,
   chainSeconds,
   clearTicketSignup,
   memoryStore,
+  pastUserClaimLink,
   peekTicketSignup,
   stashClaimLink,
   stashTicketSignup,
@@ -28,6 +29,7 @@ import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
 import { shownOffer } from "../../paylink/ticketOffer"
 import { visitorChoice } from "../../paylink/visitorChoice"
 import type { PaymentLink } from "../../paylink/types"
+import { pastUserPickFree, type PastUserVerified } from "../../registration/pastUser"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
 import { NAME_SCHEDULE, ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -35,10 +37,17 @@ import { ticketKnownSpent } from "./ticketSpent"
 import { linkBaseUnits } from "./ticketThresholdUnits"
 import { visitorTransition, type VisitorEvent, type VisitorState } from "./visitorTransition"
 
+/** A past user's schedule, base units: the earned grant's, which the link pays as any name's. */
+const PAST_USER_SCHEDULE = {
+  fee: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee.toString(),
+  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min.toString(),
+}
+
 /** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
   Pick<TicketDevice, "device"> & {
     linkVouchers: ReturnType<typeof linkVouchers>
+    pastUser: { state: ReadonlyStore<{ verified: PastUserVerified | undefined }> }
     page: {
       ticketOffer: PageTicketOffer
       chainClock: ChainClock
@@ -156,9 +165,14 @@ export function openVisitorFlow(
     latest().analytics.ticketStarted()
   }
 
-  const begin = (paid = false): boolean => {
+  const begin = (linkPays = false): boolean => {
     const r = read()
     if (r.offer === undefined || !r.known) return false
+    // The past-user check's link pays the name its grant earned, and never spends a ticket. Once
+    // the grant is spent, it pays the name's own price.
+    const pastUser = pastUserClaimLink(tabStash, fragment)
+    const waived = pastUser && pastUserPickFree(session.pastUser.state.get().verified)
+    const paid = linkPays || pastUser
     const ticket = r.canCashOut && (paid || !!r.offer)
     if (!paid && r.eligibility !== undefined && r.eligibility !== "eligible") return false
     // The link pays the name only with its amount in the marker: a later read never reaches it.
@@ -169,7 +183,16 @@ export function openVisitorFlow(
     if (ticket) {
       stashTicketSignup(tabStash, {
         fragment,
-        ...(paid || !offer
+        ...(waived
+          ? {
+              paid: true as const,
+              pastUser: true as const,
+              feeWaived: true as const,
+              schedule: PAST_USER_SCHEDULE,
+            }
+          : pastUser
+          ? { paid: true as const, pastUser: true as const, schedule: NAME_SCHEDULE }
+          : paid || !offer
           ? { paid: true as const, schedule: NAME_SCHEDULE }
           : { threshold: offer.threshold, schedule: offer.schedule }),
         ...(link.memo ? { memo: link.memo } : {}),

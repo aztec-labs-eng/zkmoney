@@ -319,7 +319,8 @@ export function linkClaimView(
       }),
     ...(link?.senderTag && { senderTag: link.senderTag }),
     ...(link?.memo && { memo: link.memo }),
-    status: link?.status ?? "unclaimed",
+    // A link in a token no deployment lists can't be claimed, so the sheet shows it as retired.
+    status: link?.status === "unrecognized" ? "retired" : link?.status ?? "unclaimed",
     ...(wait === 0 && { open: true as const }),
     ...(time && wait != null && wait > 0 && { opensAt: openingBlockAt(time, wait, grid) }),
     ...(time && until != null && { closesAt: toSecond(time.at + (until - time.seconds) * 1000) }),

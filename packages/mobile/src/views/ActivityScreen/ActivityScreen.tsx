@@ -1,6 +1,12 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
-import { useState } from "react"
-import { ScrollView, StyleSheet, View } from "react-native"
+import { useRef, useState } from "react"
+import {
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutRectangle,
+  type ScrollViewInstance,
+} from "react-native"
 import {
   ActivityRowSkeleton,
   Chip,
@@ -21,8 +27,9 @@ import { copy } from "./ActivityScreen.copy"
 export const ROWS_PER_PAGE = 50
 
 /**
- * The Activity page, which opens over Wallet: the account's whole feed, filtered by the chips and
- * grouped by day. The chips stay on one line that scrolls sideways from edge to edge.
+ * The Activity page: the account's whole feed, filtered by the chips and grouped by day. The chips
+ * stay on one line that scrolls sideways from edge to edge, and starts scrolled to show the one
+ * that is on.
  */
 export function ActivityScreen({
   activity,
@@ -34,13 +41,23 @@ export function ActivityScreen({
   activity?: EngineActivity
   /** How many rows to show, newest first. */
   limit: number
-  /** The filter the page opens on, as the search's Paylinks opens it on Pending. */
+  /** The filter the page opens on. */
   initialFilter?: ActivityFilter
   onOpen(item: ActivityItem): void
   onBack(): void
 }) {
   const sides = usePageSides()
   const [filter, setFilter] = useState<ActivityFilter>(initialFilter)
+  const chips = useRef<ScrollViewInstance>(null)
+  const firstLayout = useRef<{ row?: number; chip?: LayoutRectangle; shown?: boolean }>({})
+  /** Once the row and the initial chip have laid out, scrolls just far enough to show that chip. */
+  const showInitialChip = (layout: { row?: number; chip?: LayoutRectangle }) => {
+    const seen = Object.assign(firstLayout.current, layout)
+    if (seen.shown || seen.row === undefined || !seen.chip) return
+    seen.shown = true
+    const x = seen.chip.x + seen.chip.width + sides.right - seen.row
+    if (x > 0) chips.current?.scrollTo({ x, animated: false })
+  }
   const items = activity?.items ?? []
   const now = Date.now()
   const groups = activityGroups(items, filter, limit, now)
@@ -48,8 +65,10 @@ export function ActivityScreen({
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <ScrollView
+        ref={chips}
         horizontal
         showsHorizontalScrollIndicator={false}
+        onLayout={(event) => showInitialChip({ row: event.nativeEvent.layout.width })}
         style={[styles.chips, { marginLeft: -sides.left, marginRight: -sides.right }]}
         contentContainerStyle={[
           styles.chipRow,
@@ -57,12 +76,20 @@ export function ActivityScreen({
         ]}
       >
         {FILTERS.map((key) => (
-          <Chip
+          <View
             key={key}
-            label={filters.filters[key]}
-            active={filter === key}
-            onPress={() => setFilter(key)}
-          />
+            onLayout={
+              key === initialFilter
+                ? (event) => showInitialChip({ chip: event.nativeEvent.layout })
+                : undefined
+            }
+          >
+            <Chip
+              label={filters.filters[key]}
+              active={filter === key}
+              onPress={() => setFilter(key)}
+            />
+          </View>
         ))}
       </ScrollView>
       {!activity?.complete && <ActivityRowSkeleton rows={5} />}

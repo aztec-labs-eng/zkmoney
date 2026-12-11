@@ -74,7 +74,7 @@ function session(shares: () => Promise<RescanToken[]> = async () => []) {
   const visible = memoryStore(true)
   const runtime = startRuntime(
     [
-      withdrawalRescan(NEEDS, first, shares),
+      withdrawalRescan(NEEDS, first, shares).task,
       withdrawalRecheck(NEEDS, { first, fresh: rescans, shares, now: Date.now }),
     ],
     {

@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * A link read shows the creator's tag only when the name registry puts that tag on the funding
- * transfer's sender, and a note read that never answers or fails leaves the link unclaimed without
- * its note.
+ * transfer's sender, shows the note's amount only in a token the active or a historic deployment
+ * lists, and a note read that never answers or fails leaves the link unclaimed without its note.
  */
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,12 +16,18 @@ const MEMO = "lunch"
 const TAG = "river"
 const CHAIN = sandboxProfile().shared.l1ChainId
 const ROLLUP_VERSION = Number(sandboxProfile().shared.rollupVersion)
+const ACTIVE = { portal: "0x" + "11".repeat(20), l2Token: "0x" + "07".repeat(32) }
+/** A token no deployment lists. */
+const LOOK_ALIKE = "0x" + "0d".repeat(32)
 
 const resolved = vi.hoisted(() => ({
   senderTag: undefined as string | undefined,
   hang: false,
   failure: undefined as Error | undefined,
+  token: "",
 }))
+/** Whether the page's token check can't answer. */
+const deployments = { unread: false }
 const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
@@ -40,7 +46,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
       return resolved.hang ? new Promise<never>(() => {}) : this.note()
     }
     note = () => ({
-      note: { amount: 5n * 10n ** 18n, tokenAddress: { toString: () => "0xtoken" } },
+      note: { amount: 5n * 10n ** 18n, tokenAddress: { toString: () => resolved.token } },
       commitment: { toString: () => "0x0" },
       memo: MEMO,
       senderTag: resolved.senderTag,
@@ -53,13 +59,26 @@ const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/spons
 const { readLinkStatus } = await import("@obsidion/wallet-features/flows/paylink/linkStatus")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
+const { fakeReads } = await import("../../support/fakeReads")
 const page = {
   config,
   platform: browserHost(currentSession(), testAnalytics(), testErrors().report),
-  chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
+  chain: fakeReads({
+    resolveTag: (tag: string) => resolveTagViaRegistry(tag),
+    // The page's token check: the active deployment's token passes, any other is refused.
+    paylinkTuple: async (token: string) => {
+      if (deployments.unread) throw new Error("l1 down")
+      if (token !== ACTIVE.l2Token) throw new WalletError("paylink.deploymentUnavailable")
+      return ACTIVE
+    },
+  }),
   escrowRead: () => ({ read: async () => ({ note: {} }) }),
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never
+
+beforeEach(() => {
+  resolved.token = ACTIVE.l2Token
+})
 
 describe("viewLink's sender tag", () => {
   beforeEach(() => {
@@ -96,6 +115,47 @@ describe("viewLink's sender tag", () => {
     const link = viewLink(deps, "frag")
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await link).toMatchObject({ memo: MEMO, senderTag: undefined })
+  })
+})
+
+describe("viewLink's token", () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    resolved.hang = false
+    resolved.failure = undefined
+    resolveTagViaRegistry.mockResolvedValue({ status: "notFound" })
+  })
+
+  it("shows the amount of a note in a token a deployment lists", async () => {
+    expect(await viewLink(deps, "frag")).toMatchObject({
+      status: "unclaimed",
+      amount: "5",
+      tokenAddress: ACTIVE.l2Token,
+    })
+  })
+
+  it("marks a note in a token no deployment lists unrecognized, with nothing of the note shown", async () => {
+    resolved.token = LOOK_ALIKE
+    const link = await viewLink(deps, "frag")
+    expect(link.status).toBe("unrecognized")
+    expect(link.amount).toBeUndefined()
+    expect(link.baseUnits).toBeUndefined()
+    expect(link.tokenAddress).toBeUndefined()
+    expect(link.memo).toBeUndefined()
+    expect(link.claimableFrom).toBeUndefined()
+  })
+
+  it("logs a token check that cannot answer, and shows the link unclaimed without its note", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    resolved.token = LOOK_ALIKE
+    deployments.unread = true
+    try {
+      expect(await viewLink(deps, "frag")).toMatchObject({ status: "unclaimed", amount: undefined })
+      expect(warn).toHaveBeenCalledWith("[paylink.statusUnread]", expect.any(Error))
+    } finally {
+      deployments.unread = false
+      warn.mockRestore()
+    }
   })
 })
 

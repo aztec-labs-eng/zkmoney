@@ -1,6 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import { type UserAgentInfo, macosSyncedCopyReadsRight } from "../browser/userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -377,6 +376,8 @@ export const SIGN_UP_SHEET_COPY = {
     windows10:
       "On Windows 10, Windows Hello can't hold your passkey. When Chrome asks where to save it, " +
       "pick Google Password Manager.",
+    /** Where Edge's row admits Windows Hello, before a prompt that also offers Microsoft's manager. */
+    edgeHello: "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
     /** Where the row admits Windows Hello, which keeps the only copy, as a key does. */
     helloWarning: {
       label: "About Windows Hello",
@@ -512,17 +513,6 @@ export const APPROVE_AGAIN_COPY = {
   continueLabel: "Continue",
   cancelLabel: "Cancel",
 } as const
-
-/** The phone variant, or the key-only one where no phone can be reached. */
-type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
-
-/**
- * The steps to show for what the browser said about reaching a phone. A front calls this rather
- * than matching on the reach itself, so the two never drift.
- */
-export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy {
-  return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
-}
 
 /** Which wording the advice takes: `use` where 1Password's script answers the page's creation. */
 export type ExtensionAdvice = "use" | "install"

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
@@ -8,13 +10,14 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
-import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
 import { Modal } from "../../parts/Modal"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
+import { GoldenTicket } from "../../parts/GoldenTicket/GoldenTicket"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { openVerifyPastUserFlow } from "@obsidion/wallet-features/flows/registration/verifyPastUserFlow"
 import { l1Account } from "../../../session/l1Wallet"
@@ -59,52 +62,103 @@ function Result(props: {
   )
 }
 
+/** A signed-in pass: its welcome-back ticket and the one action under it. */
+function TicketResult(props: { ticket: ReactNode; onClose: () => void; children: ReactNode }) {
+  return (
+    <Modal
+      variant="bare"
+      className="ww-verify ww-verify--result"
+      label={copy.title}
+      onClose={props.onClose}
+    >
+      <Close onClick={props.onClose} />
+      {props.ticket}
+      {props.children}
+    </Modal>
+  )
+}
+
 /**
  * Proves a past zk.money wallet. The address is checked against the list in this browser before
- * any signature. With `tag` (a paid tag waiting on activation) a pass claims that tag at the free
- * price; otherwise Welcome back hands on to the tag pick.
+ * any signature. A pass before any account goes on to the signup on its link's page, and a pass
+ * with no link left goes on to the free name's pick. A signed-in pass shows its link as its
+ * ticket, under which it claims `tag` (a paid tag waiting on activation) at the free price or
+ * picks its free name.
  */
 export function VerifyPastUserModal(props: {
   tag?: string
   claim: ChosenNameClaim
   onChoose: () => void
-  onKeepRandom?: () => void
-  onPickInstead?: () => void
+  /** The account has its tag already: a pass earns only the paylink. */
+  registered?: boolean
 }) {
   const session = useSession()
-  const { state, owner } = usePastUserCheck(session)
+  const { state: check, owner } = usePastUserCheck(session)
+  // A registered account holds its tag already, so a pass recalled from earlier earns nothing more:
+  // it checks again for the paylink.
+  const state =
+    props.registered && check.step === "confirmed" ? { step: "connect" as const } : check
   const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
-  const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
-    openVerifyPastUserFlow(
-      {
-        session,
-        l1Account: l1Account(session.page.l1Wallet),
-        claim: props.claim,
-        lookup: (address) => lookupPastUser(session.page.config, address),
-      },
-      latest,
-    ),
+  const navigate = useNavigate()
+  const flow = useScreenFlow(
+    { connect: wallet.connect, navigate, choose: props.onChoose, tag: props.tag },
+    (latest) =>
+      openVerifyPastUserFlow(
+        {
+          session,
+          l1Account: l1Account(session.page.l1Wallet),
+          claim: props.claim,
+          lookup: (address) => lookupPastUser(session.page.config, address),
+          registered: props.registered,
+        },
+        latest,
+      ),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
+  const ticket = useStore(flow.ticket)
+  // A listed address is screened before it signs, and a blocked check shows the verdict it ended on.
+  const screened = useScreenedAddress(
+    state.step === "blocked" ? state.account ?? null : lookup.kind === "found" ? address : null,
+  )
 
   const close = () => {
     pastUser.reset(owner)
     setVerifyOpen(false)
   }
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
+  const verdict = screened.cleared
+    ? "cleared"
+    : screened.verdict?.status === "blocked" || screened.verdict?.status === "error"
+    ? "refused"
+    : "checking"
 
-  if (state.step === "confirmed") {
+  if (state.step === "confirmed" || state.step === "linked") {
     const { tag } = props
+    // The flow hands this pass on: to its link's page, or to the free name's pick.
+    if (state.step === "confirmed" && !tag && (!ticket || !owner)) return null
+    const art = (
+      <GoldenTicket
+        {...ticket}
+        tokenDecimals={tokenDecimalsForNetwork(session.page.config.network)}
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tag={tag ?? ""}
+        variant="welcomeBack"
+        unpaid={!ticket}
+        // A linked pass earned only its link, not a free name.
+        free={state.step === "confirmed"}
+      />
+    )
+    if (state.step === "linked") {
+      return (
+        <TicketResult ticket={art} onClose={close}>
+          <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
+        </TicketResult>
+      )
+    }
     return (
-      <Result
-        label={copy.confirmed.title}
-        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={tag ? fmt(copy.confirmed.bodyTag, { tag }) : copy.confirmed.body}
-        onClose={claiming ? () => {} : close}
-        closeButton
-      >
+      <TicketResult ticket={art} onClose={claiming ? () => {} : close}>
         {claimError !== undefined && (
           <p className="ww-invite__error" role="alert">
             {errorMessage(claimError)}
@@ -120,19 +174,7 @@ export function VerifyPastUserModal(props: {
             props.onChoose()
           }}
         />
-        {!tag && props.onKeepRandom && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-verify__link"
-            onClick={() => {
-              setVerifyOpen(false)
-              props.onKeepRandom?.()
-            }}
-          >
-            {copy.confirmed.keepRandom}
-          </button>
-        )}
-      </Result>
+      </TicketResult>
     )
   }
 
@@ -157,6 +199,30 @@ export function VerifyPastUserModal(props: {
           }}
         >
           {copy.claimed.retry}
+        </button>
+      </Result>
+    )
+  }
+
+  if (state.step === "blocked") {
+    const reason = screened.verdict?.status === "blocked" ? screened.verdict.reason : undefined
+    return (
+      <Result
+        label={copy.blocked.title}
+        art={<Icon name="x" size={48} color="var(--accent-pink)" />}
+        body={reason?.message ?? copy.blocked.body}
+        onClose={close}
+      >
+        {state.account && <ScreeningBlockedReport address={state.account} flow="past-user" />}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-verify__pill"
+          onClick={() => {
+            pastUser.reset(owner)
+            flow.type("")
+          }}
+        >
+          {copy.blocked.retry}
         </button>
       </Result>
     )
@@ -210,7 +276,7 @@ export function VerifyPastUserModal(props: {
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         {copy.title}
       </GradientText>
-      <p className="ww-verify__lede">{copy.lede}</p>
+      <p className="ww-verify__lede">{props.registered ? copy.ledeRegistered : copy.lede}</p>
       <div className="ww-verify__connect">
         <button
           type="button"
@@ -264,6 +330,7 @@ export function VerifyPastUserModal(props: {
         address={address}
         state={lookup}
         connected={same(wallet.account)}
+        verdict={verdict}
         onAddress={flow.type}
         onRetry={flow.retry}
       />
@@ -272,12 +339,22 @@ export function VerifyPastUserModal(props: {
           {errorMessage(new WalletError(state.error))}
         </p>
       )}
+      {lookup.kind === "found" && !screened.cleared && (
+        <ScreeningNotice
+          flow="past-user"
+          verdict={screened.verdict}
+          checkingCopy={copy.screening.checking}
+          blockedFallback={copy.screening.blocked}
+          errorCopy={copy.screening.unreachable}
+          onRetry={screened.rescreen}
+        />
+      )}
       {lookup.kind === "found" && (
         <div className="ww-verify__sign">
           <PrimaryGradientButton
             title={signing ? copy.signing : copy.sign}
             testId="past-user-sign"
-            isDisabled={signing}
+            isDisabled={signing || !screened.cleared}
             onClick={flow.sign}
           />
           <p className="ww-verify__note">
@@ -293,18 +370,6 @@ export function VerifyPastUserModal(props: {
             {copy.signNote}
           </p>
         </div>
-      )}
-      {props.onPickInstead && lookup.kind !== "found" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-verify__link"
-          onClick={() => {
-            close()
-            props.onPickInstead?.()
-          }}
-        >
-          {copy.pickInstead}
-        </button>
       )}
     </Modal>
   )

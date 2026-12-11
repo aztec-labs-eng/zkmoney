@@ -72,7 +72,8 @@ locals {
   }
 }
 
-# Written after the services apply, so a failed run leaves the previous record in place.
+# Written after the services apply, so a failed run leaves the previous record in place. It waits only for the
+# services it records, so a gateway release that targets its record plans no other service's drift.
 resource "aws_ssm_parameter" "release" {
   for_each = { for key, value in local.release : key => value if !startswith(key, "relayer/") }
 
@@ -83,7 +84,7 @@ resource "aws_ssm_parameter" "release" {
   lifecycle {
     prevent_destroy = true
   }
-  depends_on = [module.oxide_periphery]
+  depends_on = [module.oxide_periphery.resolver, module.oxide_periphery.observer]
 }
 
 resource "aws_ssm_parameter" "relayer_release" {

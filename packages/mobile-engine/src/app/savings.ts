@@ -1,10 +1,12 @@
 // The account's Savings: the shared moves and Savings line in the Session, as the app reads them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   derived,
   memoryStore,
   moveNet,
   moveQuotes,
+  moveNowEta,
   moveValue,
   openMoves,
   replayMoves,
@@ -16,6 +18,7 @@ import {
   selectHoldingRows,
   selectOfferedRate,
   selectSavingsEstimate,
+  selectSavingsListed,
   selectSavingsRate,
   selectSavingsTokens,
   settleMoves,
@@ -41,7 +44,7 @@ import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { savingsMoveRow as moveRow } from "@obsidion/wallet-features/flows/savings/savingsMoveRow"
-import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { selectSavingsShown } from "@obsidion/wallet-features/savings/savingsShown"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import type { ActivityItem, EngineDollars, EngineSavings, SavingsMoveState } from "../protocol"
@@ -75,6 +78,7 @@ export function savingsWork(
     moves: session.moves,
     withdrawals: session.withdrawals,
     now: page.now,
+    activeSince: () => page.activeSince.get(),
     ports,
   }
   const moves = openMoves(movesDeps)
@@ -99,7 +103,7 @@ export function savingsWork(
     moveQuote,
     // The app offers no switch between vaults, so no swap is priced.
     movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote: null }),
-    tasks: [lookup, settle, replay],
+    tasks: [lookup, settle, replay.task],
     close() {
       ports.close()
       moves.close()
@@ -148,33 +152,58 @@ const sharesReadSince = ({ lines, sharesReadAt }: SavingsLine, sessionStart: num
   lines.every(({ line }) => (sharesReadAt.get(line.id) ?? 0) > sessionStart)
 
 /**
+ * The ids of the deployment's holdings once they are read, while the wallet lists none of them.
+ * Undefined otherwise. Savings is then empty unless the account already holds one.
+ */
+export const unlistedHoldings = (
+  holdings: ReadonlyStore<QueryState<DeploymentHoldings>>,
+  listed: readonly string[] | undefined,
+): ReadonlyStore<readonly string[] | undefined> =>
+  derived([holdings], (read) =>
+    read.status === "ready" && !selectSavingsListed(read, listed)
+      ? read.value.holdings.map(({ id }) => id)
+      : undefined,
+  )
+
+/**
  * The account's Savings as the web's Savings view reads it: shown once a balance read is in, its
- * figure as last read plus what is on its way in, the rates, and each vault in the profile's words.
- * `firstBalance` holds once this session's first balance is read. Shares an earlier session stored
- * show Savings before it, so Savings keeps its place while the app syncs on open, as the Wallet's
- * stored balance does. It is complete once every line's shares are read after `sessionStart`,
- * which the first balance read does not do: Savings' shares join the reads after it.
+ * figure as last read plus what is on its way in, the rates, and each vault in the profile's words,
+ * as the web's Vault details shows them. `firstBalance` holds once this session's first balance is
+ * read. Shares an earlier session stored show Savings before it, so Savings keeps its place while
+ * the app syncs on open, as the Wallet's stored balance does. It is complete once every line's
+ * shares are read after `sessionStart`, which the first balance read does not do: Savings' shares
+ * join the reads after it. With `unlisted` ({@link unlistedHoldings}), it is also complete at $0
+ * once this session reads the account's shares of each and it holds none, so the app shows Savings
+ * empty instead of loading. `moveEta` is how long a move confirmed now takes, in the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
   read: { firstBalance: boolean; sessionStart: number },
   words: Readonly<Record<string, HoldingWords>>,
+  moveEta?: string,
+  unlisted?: readonly string[],
 ): EngineSavings {
   const { value, earned } = selectSavingsEstimate(line, false, 0)
   const rate = selectSavingsRate(line, arriving.savingsInto)
   const offered = selectOfferedRate(line)
-  const balance = dollars(value === undefined ? undefined : value + arriving.savings)
+  const none =
+    !!unlisted &&
+    line.lines.length === 0 &&
+    unlisted.every((id) => (line.sharesReadAt.get(id) ?? 0) > read.sessionStart)
+  const total = none ? 0n : value
+  const balance = dollars(total === undefined ? undefined : total + arriving.savings)
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
     shown: selectSavingsShown(line, read.firstBalance || sharesStored(line)),
-    complete: line.hydrated && sharesReadSince(line, read.sessionStart),
+    complete: (line.hydrated && sharesReadSince(line, read.sessionStart)) || none,
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
     ...(rate !== undefined && { rate: rate.toString(), rateText: apyPercent(rate) }),
     ...(offered !== undefined && { offered: offered.toString(), offeredText: apyPercent(offered) }),
+    ...(moveEta !== undefined && { moveEta }),
     lines: selectHoldingRows(line, words, arriving.vaultSwapping).map((row) => {
       const name = row.words?.rateName ?? row.symbol
       const worth = dollars(row.value)
@@ -187,33 +216,57 @@ export function selectSavingsView(
           rateText: apyPercent(row.rate),
         }),
         ...(worth && { balance: worth }),
+        ...(row.symbol !== undefined && { symbol: row.symbol }),
         open: !row.exitOnly && row.words !== undefined,
+        ...(row.isNew && { isNew: true as const }),
+        ...(row.held && { held: true as const }),
         terms: row.words?.terms ?? [],
+        ...(row.words && {
+          yieldFrom: row.words.yieldFrom,
+          moveBack: row.words.moveBack,
+          risk: row.words.risk,
+        }),
       }
     }),
   }
 }
 
 /**
+ * How long a move confirmed at `now` takes, door to door, as the web's Vault details words it after
+ * Move back: "about 40 min". None until the rollup's timing is read.
+ */
+function selectMoveEta(timing: QueryState<SavingsMoveTiming>, now: number): string | undefined {
+  const eta = timing.status === "ready" ? moveNowEta(timing.value, now) : undefined
+  return eta && etaPhrase(eta.seconds)
+}
+
+/**
  * The Savings view's Store. With no shares stored it holds back `shown` until the account's first
  * balance is read, and it holds back `complete` until this session, from `sessionStart`, reads
- * every line's shares.
+ * every line's shares. `moveTiming` and `clock` time a move confirmed now, which each vault's Move
+ * back names.
  */
 export function openSavings(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<SavingsLine>,
   arriving: ReadonlyStore<Arriving>,
   words: Readonly<Record<string, HoldingWords>>,
+  moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>,
+  clock: ReadonlyStore<number>,
   sessionStart: number,
+  unlisted: ReadonlyStore<readonly string[] | undefined>,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
   void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
     if (read) firstBalance.set(true)
   })
+  const moveEta = derived([moveTiming, clock] as const, selectMoveEta)
   return {
-    view: derived([line, arriving, firstBalance.readonly] as const, (savings, coming, read) =>
-      selectSavingsView(savings, coming, { firstBalance: read, sessionStart }, words),
+    view: derived(
+      [line, arriving, firstBalance.readonly, moveEta, unlisted] as const,
+      (savings, coming, read, eta, ids) =>
+        selectSavingsView(savings, coming, { firstBalance: read, sessionStart }, words, eta, ids),
     ),
     close: () => closed.abort(),
   }

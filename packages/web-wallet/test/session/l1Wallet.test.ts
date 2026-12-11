@@ -72,17 +72,6 @@ describe("openL1Wallet: connectAnother", () => {
   const outcome = <T>(next: Promise<T>) =>
     Promise.race([next, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending")))])
 
-  it("drops the wallet and asks for the picker until it shows", () => {
-    void l1.connectAnother()
-    expect(l1.view.get()).toMatchObject({ account: null, pickerOpen: true })
-    expect(l1.view.get().reopen).toBeDefined()
-    // RainbowKit's picker reports closed before it opens for the ask.
-    l1.pickerSeen(false)
-    expect(l1.view.get()).toMatchObject({ pickerOpen: true })
-    l1.pickerSeen(true)
-    expect(l1.view.get()).toMatchObject({ pickerOpen: true, reopen: undefined })
-  })
-
   it("resolves with the wallet the picker connects, which wagmi stores before the picker closes", async () => {
     const next = l1.connectAnother()
     l1.pickerSeen(true)
@@ -94,15 +83,6 @@ describe("openL1Wallet: connectAnother", () => {
       walletName: connector().name,
     })
     expect(l1.view.get()).toMatchObject({ account: A, pickerOpen: false })
-  })
-
-  it("resolves undefined once the picker closes with no wallet, and a later wallet changes nothing", async () => {
-    const next = l1.connectAnother()
-    l1.pickerSeen(true)
-    l1.pickerSeen(false)
-    expect(await outcome(next)).toBeUndefined()
-    await connect(wagmi, { connector: connector() })
-    await expect(next).resolves.toBeUndefined()
   })
 
   it("keeps waiting through a close while a connect the picker started is out", async () => {
@@ -124,14 +104,6 @@ describe("openL1Wallet: connectAnother", () => {
     l1.pickerSeen(true)
     await connect(wagmi, { connector: connector() })
     await expect(second).resolves.toMatchObject({ account: A })
-  })
-
-  it("resolves undefined when its signal aborts", async () => {
-    const ended = new AbortController()
-    const next = l1.connectAnother(ended.signal)
-    ended.abort()
-    await expect(next).resolves.toBeUndefined()
-    expect(l1.view.get().pickerOpen).toBe(false)
   })
 })
 

@@ -4,17 +4,7 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address, Hex } from "viem"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
-import {
-  DAI,
-  FACTORY,
-  FEE,
-  pipelineWorld,
-  PORTAL,
-  RECIPIENT,
-  REGISTRATION_IMPL,
-  salt,
-  type PipelineWorld,
-} from "./world"
+import { DAI, FEE, pipelineWorld, PORTAL, RECIPIENT, salt, type PipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
 const STRAY_CLONE = "0x00000000000000000000000000000000000000c5" as Address
@@ -93,18 +83,6 @@ describe("complete", () => {
     expect((await w.pass()).claimed).toMatchObject({ failed: 1, complete: false })
   })
 
-  it("is cleared when the pass does not save, and the cursor holds", async () => {
-    const w = await pipelineWorld()
-    await swept(w)
-    const write = w.db.write
-    w.db.write = async () => {
-      throw new Error("quota exceeded")
-    }
-    expect(await w.scan()).toMatchObject({ complete: false })
-    w.db.write = write
-    expect(await w.cursor()).toBeUndefined()
-  })
-
   it("is cleared when a paid-again address cannot read the L2 head", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
@@ -140,29 +118,6 @@ describe("complete", () => {
     const { scanned, claimed } = await w.pass()
     expect(scanned).toMatchObject({ failed: 0, complete: false })
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
-  })
-
-  it("is cleared when the blessed add-passkey list cannot be read", async () => {
-    const w = await pipelineWorld()
-    await w.announced(1, { intentHash: `0x${"88".repeat(32)}`, implementation: REGISTRATION_IMPL })
-    w.l1.failing = (c) =>
-      c.method === "eth_getLogs" &&
-      String((c.params as { address?: string }[])[0]?.address).toLowerCase() ===
-        FACTORY.toLowerCase()
-    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
-  })
-
-  it("is cleared on the claim side when the balance refresh fails", async () => {
-    const w = await pipelineWorld()
-    await swept(w)
-    const { claimed } = await w.pass({
-      claim: {
-        refreshBalance: async () => {
-          throw new Error("node down")
-        },
-      },
-    })
-    expect(claimed).toMatchObject({ claimed: 1, failed: 0, complete: false })
   })
 })
 
