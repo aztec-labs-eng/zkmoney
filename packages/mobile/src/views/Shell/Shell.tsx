@@ -80,8 +80,8 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
 interface Props {
   engine: EngineClient
   /**
-   * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
-   * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
+   * Absent on the way in, before the account opens: the menu's button shows the remembered
+   * account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
   account?: WalletAccount
   /** The open tab's pages, its own page first and the open page last. */

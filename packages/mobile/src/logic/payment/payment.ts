@@ -218,17 +218,6 @@ export function onWallet(payment: EnginePayment): boolean {
 }
 
 /**
- * Wallet carries the payment and it has not ended: the page proves or sends it, or the node has it
- * and no block does yet. A paylink's cancel is not Wallet's: its own sheet follows it.
- */
-export const stillRunning = (payment: EnginePayment | undefined): boolean =>
-  !!payment &&
-  payment.kind !== "cancelPaylink" &&
-  onWallet(payment) &&
-  payment.step !== "failed" &&
-  !(payment.step === "settled" && payment.inBlock)
-
-/**
  * The link a paylink's sheet shows, from when the passkey has answered, as the web wallet does. The
  * create named it before the passkey asked, and it stays the same link once the node has it.
  */
