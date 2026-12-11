@@ -16,7 +16,6 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { normalizePubkeyHex } from "@obsidion/sdk"
-import type { AccountHistory } from "../backupPasskey/accountHistory"
 
 type Fr = AnchoredKey["msk"]
 type Address = Parameters<typeof resolveOxideIdentity>[1]
@@ -112,18 +111,14 @@ export interface MovedLine {
 }
 
 /**
- * Home's line after a switch: its notice once (`once`), and the money line for as long as the
- * catch-up's mark says money stays at the address before and no check found it empty since.
+ * Home's line after a switch: its notice once (`once`), and the money line while the catch-up's
+ * mark says money stays at the address before, which a check that finds none there settles.
  */
 export function selectMovedLine(
   once: boolean,
   mark: RotationMark | undefined,
-  history: AccountHistory,
 ): MovedLine | undefined {
-  const emptied =
-    history.kind === "rotation" &&
-    (history.status.kind === "empty" || history.status.kind === "moved")
-  const left = mark?.left !== undefined && !emptied
+  const left = mark?.left !== undefined
   if (!once && !left) return undefined
   if (!once) return { left }
   return { notice: mark?.left === "afterAll" ? "afterAll" : "moved", left }
