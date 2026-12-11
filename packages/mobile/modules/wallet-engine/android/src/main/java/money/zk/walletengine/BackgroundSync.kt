@@ -51,14 +51,15 @@ import org.json.JSONObject
  * with no window, open the account and sync it, and how long does that take next to a sync with the
  * app open?
  *
- * Each time the app leaves the screen, it schedules the job a minute later. The job skips when the
+ * Each time the app leaves the screen, it schedules the job a minute later. While the app stays
+ * away, each run schedules the next, so a run starts at most every 5 minutes. The job skips when the
  * app's own page is still open in the process, so it measures the case where Android ended the
  * process. Both the foreground page and the job log the same steps under SYNC_TAG:
  *
  *   adb logcat -s WalletEngineSync:I
  *
  * Once the account opens, the job reads the bell's list. It posts each unread entry newer than the
- * moment the app left the screen as an Android notification (`ActivityNotice`). After its first
+ * moment the app left the screen as an Android notification (`ActivityNotice`), once across runs. After its first
  * complete balance, it keeps the page open 2 minutes more, so a transfer sent while it runs lands.
  *
  * The account opens from a copy of the kept record that needs no fingerprint (`BackgroundRecord`),
@@ -75,22 +76,51 @@ internal object BackgroundSync {
   const val LIMIT_MS = 9 * 60_000L
   /** How long the page stays open after its first complete balance, for a transfer sent meanwhile. */
   const val LINGER_MS = 2 * 60_000L
+  /**
+   * How often a run starts while the app stays away. Each run schedules the next itself, as
+   * WorkManager repeats a periodic job at most every 15 minutes.
+   */
+  private const val REPEAT_MS = 5 * 60_000L
   /** When the app last left the screen, in ms since 1970: the bell's entries before it were seen. */
   private const val LEFT_AT = "backgroundSyncTest.leftAt"
 
   /** The job's page while it runs. */
   var current: HeadlessPage? = null
 
+  /** The bell's entries a run posted since the app last left the screen, so the next run skips them. */
+  private const val POSTED = "backgroundSyncTest.posted"
+
   fun leftAt(context: Context): Long = walletPreferences(context).getLong(LEFT_AT, Long.MAX_VALUE)
 
+  fun posted(context: Context): Set<String> =
+    walletPreferences(context).getStringSet(POSTED, null)?.toSet() ?: emptySet()
+
+  fun savePosted(context: Context, ids: Set<String>) {
+    walletPreferences(context).edit().putStringSet(POSTED, ids).apply()
+  }
+
+  /** The app left the screen: the first run starts a minute later. */
   fun schedule(context: Context) {
-    walletPreferences(context).edit().putLong(LEFT_AT, System.currentTimeMillis()).apply()
+    walletPreferences(context).edit()
+      .putLong(LEFT_AT, System.currentTimeMillis())
+      .remove(POSTED)
+      .apply()
+    enqueue(context, DELAY_SECONDS * 1000, ExistingWorkPolicy.REPLACE)
+  }
+
+  /** A run that took `ranMs` ended with the app still away: the next starts 5 minutes after it began. */
+  fun scheduleNext(context: Context, ranMs: Long) {
+    // APPEND waits for the running job to end. REPLACE would cancel it.
+    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), ExistingWorkPolicy.APPEND_OR_REPLACE)
+  }
+
+  private fun enqueue(context: Context, delayMs: Long, policy: ExistingWorkPolicy) {
     val request = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
-      .setInitialDelay(DELAY_SECONDS, TimeUnit.SECONDS)
+      .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
       .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
       .build()
-    WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, request)
-    Log.i(SYNC_TAG, "[background] job scheduled in ${DELAY_SECONDS}s")
+    WorkManager.getInstance(context).enqueueUniqueWork(WORK, policy, request)
+    Log.i(SYNC_TAG, "[background] job scheduled in ${delayMs / 1000}s")
   }
 
   /** Ends the job's page before the app opens its own on the same data. */
@@ -113,6 +143,7 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
       Log.i(SYNC_TAG, "[background] skipped: no record; open the account with a fingerprint first")
       return@withContext Result.success()
     }
+    val started = SystemClock.elapsedRealtime()
     val timer = SyncTimer("background")
     timer.log("job started, process up $processAge ms")
     val page = HeadlessPage(app, timer)
@@ -135,22 +166,24 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
       BackgroundSync.stop()
     }
     timer.log(outcome)
+    if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started)
     Result.success()
   }
 
   /**
    * Subscribes to the bell's list, and posts each unread entry newer than the moment the app last
-   * left the screen as an Android notification, once.
+   * left the screen as an Android notification, once across runs.
    */
   private suspend fun notifyNewEntries(app: Context, page: HeadlessPage, timer: SyncTimer) {
     val since = BackgroundSync.leftAt(app)
-    val posted = mutableSetOf<String>()
+    val posted = BackgroundSync.posted(app).toMutableSet()
     page.onNotifications = { items ->
       for (i in 0 until items.length()) {
         val item = items.optJSONObject(i) ?: continue
         val id = item.optString("id")
         val fresh = !item.optBoolean("read") && !item.optBoolean("pending") && item.optLong("ts") > since
         if (!fresh || !posted.add(id)) continue
+        BackgroundSync.savePosted(app, posted)
         val shown = ActivityNotice.post(app, id, item.optString("title"), item.optString("description"), item.optLong("ts"))
         timer.log(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
       }
