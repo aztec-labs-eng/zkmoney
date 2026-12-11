@@ -266,6 +266,9 @@ describe("searchResults", () => {
     expect(find("dark").actions).toEqual(["settings"])
     expect(find("top").actions).toEqual(["addMoney"])
     expect(find("qr").actions).toEqual(["scan", "yourCode"])
+    expect(find("with").actions).toEqual(["withdraw"])
+    expect(find("withdrawal").actions).toEqual(["withdraw"])
+    expect(find("cash out").actions).toEqual(["withdraw"])
   })
 
   it("finds Add money, Paylinks and the account's own details once typed", () => {
