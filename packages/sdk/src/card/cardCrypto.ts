@@ -120,7 +120,7 @@ export function verifyK1(key: K1PublicKey, signature: K1Signature, message: Fr):
     x: join(key.x[0], key.x[1]),
     y: join(key.y[0], key.y[1]),
   })
-  return secp256k1.verify(sig, be32(message.toBigInt()), point.toRawBytes(false), {
+  return secp256k1.verify(sig.toCompactRawBytes(), be32(message.toBigInt()), point.toRawBytes(false), {
     prehash: false,
   })
 }
