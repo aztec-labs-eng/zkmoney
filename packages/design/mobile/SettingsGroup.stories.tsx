@@ -6,11 +6,11 @@ const meta = {
   title: "Rows & Lists/SettingsGroup",
   component: SettingsGroup,
   args: {
-    title: "Background",
+    title: "Theme",
     rows: [
-      { kind: "choice", label: "Flat", checked: false, onPress: action("flat") },
-      { kind: "choice", label: "Film", checked: true, onPress: action("film") },
-      { kind: "choice", label: "Fine", checked: false, onPress: action("fine") },
+      { kind: "choice", label: "System", checked: true, onPress: action("system") },
+      { kind: "choice", label: "Light", checked: false, onPress: action("light") },
+      { kind: "choice", label: "Dark", checked: false, onPress: action("dark") },
     ],
   },
 } satisfies Meta<typeof SettingsGroup>

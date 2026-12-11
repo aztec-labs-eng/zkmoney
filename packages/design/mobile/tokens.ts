@@ -20,35 +20,17 @@ import {
 const dark = themeValues("dark")
 
 /**
- * The page's background, as the app's Settings pick it: the redesign's flat page, or Film's or Fine's
- * grain over it. Each has its own page, tile and control colors.
+ * The colors, gradients, tones, badges, stops and shadows of one theme. The page is Film: a grain
+ * that `Backdrop` draws over its color, with tiles and controls tuned to it.
  */
-export const backgrounds = ["flat", "film", "fine"] as const
-export type Background = (typeof backgrounds)[number]
-
-/** The page, tile and control colors under `background`: the redesign's own on the flat page. */
-function surfaces(design: Readonly<Record<TokenName, string>>, background: Background) {
-  if (background === "flat") {
-    return {
-      page: design["surface-page"],
-      tile: design["surface-tile"],
-      control: design["surface-control"],
-    }
-  }
-  return {
-    page: design[`surface-page-${background}`],
-    tile: design[`surface-tile-${background}`],
-    control: design[`surface-control-${background}`],
-  }
-}
-
-/** The colors, gradients, tones, badges, stops and shadows of one theme, under one background. */
-function palette(theme: Theme, background: Background) {
+function palette(theme: Theme) {
   const design = themeValues(theme)
-  const { page, tile, control } = surfaces(design, background)
+  const page = design["surface-page-film"]
+  const tile = design["surface-tile-film"]
+  const control = design["surface-control-film"]
   return {
     color: {
-      /** The page's color: under Film or Fine, its grain's average, which `Backdrop` draws over. */
+      /** The page's color: its grain's average, which `Backdrop` draws over. */
       canvas: page,
       /** A sheet's fill: flat, at the page's color. */
       sheet: page,
@@ -126,19 +108,13 @@ function palette(theme: Theme, background: Background) {
 
 export type Palette = ReturnType<typeof palette>
 
-const inTheme = (theme: Theme): Readonly<Record<Background, Palette>> => ({
-  flat: palette(theme, "flat"),
-  film: palette(theme, "film"),
-  fine: palette(theme, "fine"),
-})
-
 /**
- * Each theme's palette under each background. A component takes the one on screen, through
- * `usePalette` or `themedStyles`.
+ * Each theme's palette. A component takes the one on screen, through `usePalette` or
+ * `themedStyles`.
  */
-export const palettes: Readonly<Record<Theme, Readonly<Record<Background, Palette>>>> = {
-  dark: inTheme("dark"),
-  light: inTheme("light"),
+export const palettes: Readonly<Record<Theme, Palette>> = {
+  dark: palette("dark"),
+  light: palette("light"),
 }
 
 export const space = {

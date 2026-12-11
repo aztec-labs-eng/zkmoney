@@ -1,39 +1,34 @@
-import type { Background } from "@obsidion/mobile-ds"
-
 /** The theme Settings offer: the phone's own, or light or dark whatever the phone shows. */
 export type ThemeChoice = "system" | "light" | "dark"
 
 /** What Settings' Appearance picked. */
 export interface AppearanceChoice {
   theme: ThemeChoice
-  background: Background
 }
 
-/** A phone that kept no choice follows its own theme, over Film. */
-export const DEFAULT_APPEARANCE: AppearanceChoice = { theme: "system", background: "film" }
+/** A phone that kept no choice follows its own theme. */
+export const DEFAULT_APPEARANCE: AppearanceChoice = { theme: "system" }
 
 const THEMES: Readonly<Record<ThemeChoice, true>> = { system: true, light: true, dark: true }
-const BACKGROUNDS: Readonly<Record<Background, true>> = { flat: true, film: true, fine: true }
 
-/** The choice the phone kept, as the JSON the app wrote. A part it lacks or cannot read takes the default's. */
+/**
+ * The choice the phone kept, as the JSON the app wrote. A theme it lacks or cannot read takes the
+ * default's, and any other field, such as the page background earlier builds kept, is dropped.
+ */
 export function appearanceFrom(json: string | null): AppearanceChoice {
-  let fields: { theme?: unknown; background?: unknown } = {}
+  let fields: { theme?: unknown } = {}
   try {
     const parsed: unknown = JSON.parse(json ?? "{}")
     if (parsed && typeof parsed === "object") fields = parsed
   } catch {
     // Unreadable: the defaults.
   }
-  const { theme, background } = fields
+  const { theme } = fields
   return {
     theme:
       typeof theme === "string" && Object.hasOwn(THEMES, theme)
         ? (theme as ThemeChoice)
         : DEFAULT_APPEARANCE.theme,
-    background:
-      typeof background === "string" && Object.hasOwn(BACKGROUNDS, background)
-        ? (background as Background)
-        : DEFAULT_APPEARANCE.background,
   }
 }
 
@@ -48,14 +43,14 @@ export interface Appearance {
   /** For `useSyncExternalStore`: the same object until the choice changes. */
   get(): AppearanceChoice
   subscribe(listener: () => void): () => void
-  /** Picks a theme or a background: shows it at once, and keeps it on the phone for the next launch. */
-  set(change: Partial<AppearanceChoice>): void
+  /** Picks a theme: shows it at once, and keeps it on the phone for the next launch. */
+  set(choice: AppearanceChoice): void
 }
 
 /**
  * The look Settings picked, read from the phone at once and handed to `show`, which hands its theme
- * to React Native and its background to the design system. It shows as this returns, so a call
- * before the first render draws the first frame in it.
+ * to React Native. It shows as this returns, so a call before the first render draws the first
+ * frame in it.
  */
 export function createAppearance(
   native: AppearanceNative,
@@ -70,9 +65,8 @@ export function createAppearance(
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    set(change) {
-      const next = { ...choice, ...change }
-      if (next.theme === choice.theme && next.background === choice.background) return
+    set(next) {
+      if (next.theme === choice.theme) return
       choice = next
       show(choice)
       native.setAppearance(JSON.stringify(choice))
