@@ -5,7 +5,7 @@ import type { EngineDollars, TermsLink } from "./savings"
 export interface SavingsMoveAsk {
   /** `in` adds the wallet's money to Savings, `out` moves Savings' money to the wallet. */
   direction: "in" | "out"
-  /** The vault the move goes through, an `EngineSavingsLine` id. Absent: the one the web picks. */
+  /** The vault the move goes through, one of a quote's `choices`. Absent: the one the web picks. */
   holding?: string
   /** The typed dollar figure as decimal text, such as "12.50". */
   amount: string
@@ -47,6 +47,11 @@ export interface SavingsMoveQuote {
   direction: "in" | "out"
   /** Absent while Savings has no vault the move can go through. */
   vault?: SavingsMoveVault
+  /**
+   * Every vault the move can go through, by `EngineSavingsLine` id in Savings' order, as the web's
+   * sheet offers them: each listed one moving in, each with shares moving out.
+   */
+  choices: string[]
   /** What the source holds: the wallet's balance moving in, the vault's worth moving out. */
   available?: EngineDollars
   /** What MAX moves; absent while nothing can move. */

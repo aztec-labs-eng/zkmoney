@@ -5,6 +5,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
+import { askKey, priceState } from "../logic/savings/savingsMove"
 
 /** How long the form holds still before the page prices it, so a typed figure asks once. */
 const SETTLE_MS = 250
@@ -32,7 +33,7 @@ export function useSavingsMoveQuote(
   pricing: boolean
   retry(): void
 } {
-  const key = JSON.stringify(ask)
+  const key = askKey(ask)
   const [reply, setReply] = useState<{
     key: string
     source: string
@@ -61,13 +62,11 @@ export function useSavingsMoveQuote(
     setAttempt((n) => n + 1)
   }, [])
   const mine = reply?.key === key ? reply : undefined
-  const fresh = mine?.source === source
   return {
     quote: mine?.quote,
     last,
     failure: mine?.failure,
-    fresh,
-    pricing: !held && !fresh,
+    ...priceState(reply, key, source, held),
     retry,
   }
 }

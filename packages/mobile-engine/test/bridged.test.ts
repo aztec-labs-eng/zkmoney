@@ -63,11 +63,16 @@ it("names a cancel by its link's amount, and refuses an id the activity lists no
   })
 })
 
-it("names a Savings move by the figure its review showed, and its direction", () => {
+it("names a Savings move by the figure its review showed, its direction and its vault", () => {
   const { moveSavings } = bridgedWith().payments
   expect(moveSavings.about?.({ direction: "out", amount: "21" })).toEqual({
     amount: "21",
     move: "out",
+  })
+  expect(moveSavings.about?.({ direction: "out", holding: "steak", amount: "21" })).toEqual({
+    amount: "21",
+    move: "out",
+    vault: "steak",
   })
 })
 
@@ -250,7 +255,7 @@ describe("the payment an earlier page left", () => {
     })
   })
 
-  it("rebuilds a Savings move with what it gave the wallet, and its direction", async () => {
+  it("rebuilds a Savings move with what it gave the wallet, its direction and its vault", async () => {
     const earlier = account()
     await earlier.moveOut(1_000)
     expect(await earlier.lastPayment()).toEqual({
@@ -258,6 +263,7 @@ describe("the payment an earlier page left", () => {
       flow: "savings",
       amount: "20.75",
       move: "out",
+      vault: "sky",
       startedAt: 1_000,
       step: "sending",
       since: 2_000,

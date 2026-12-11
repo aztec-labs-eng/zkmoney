@@ -228,7 +228,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 40
+const PROTOCOL: ProtocolVersion = 41
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -572,8 +572,14 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       const ready = takePrepared(kind, params)
       if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
-      type Paid = { amount: string; tag?: unknown; address?: unknown; move?: "in" | "out" }
-      const { amount, tag: typed, address, move }: Paid = about?.(params) ?? (params as Paid)
+      type Paid = {
+        amount: string
+        tag?: unknown
+        address?: unknown
+        move?: "in" | "out"
+        vault?: unknown
+      }
+      const { amount, tag: typed, address, move, vault }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -586,6 +592,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(move && { move }),
+        ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()

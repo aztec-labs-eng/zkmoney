@@ -153,7 +153,7 @@ type PageSheet =
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
-  | { kind: "move"; direction: MoveDirection; amount?: string }
+  | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -680,11 +680,19 @@ export function Root({
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
-  /** Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives. */
-  const openMove = (direction: MoveDirection, amount?: string) => {
+  /**
+   * Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives, and the
+   * vault Try again moves through.
+   */
+  const openMove = (direction: MoveDirection, amount?: string, vault?: string) => {
     if (!account) return
     sends.clear()
-    openSheet({ kind: "move", direction, ...(amount && { amount }) })
+    openSheet({
+      kind: "move",
+      direction,
+      ...(amount && { amount }),
+      ...(vault && { holding: vault }),
+    })
   }
   const pay = (to: PayTo) => {
     if (!account) return
@@ -782,6 +790,7 @@ export function Root({
         engine={engine}
         direction={moving.direction}
         amount={moving.amount}
+        holding={moving.holding}
         lines={account?.savings?.lines}
         balance={account?.balance}
         signedOut={!state?.account}
