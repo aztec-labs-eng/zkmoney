@@ -236,6 +236,38 @@ describe("sipaDepositTransition", () => {
     })
   })
 
+  it("ends claimed when an older sweep is claimed after a newer one, with or without a scan between", () => {
+    const pending = ["7", "8"].map((inboxIndex) => ({
+      inboxIndex,
+      amount: "5",
+      messageKey: HASH,
+      blockNumber: "1",
+      sweepTxHash: HASH,
+    }))
+    const start = record({ phase: "pendingClaim", inboxIndex: "8", pendingSweeps: pending })
+    const newerClaimed = sipaDepositTransition(start, { type: "claimed", sweep: sweep("8") }, NOW)!
+    const scanned = sipaDepositTransition(
+      newerClaimed,
+      {
+        type: "observed",
+        fields: { phase: "pendingClaim", inboxIndex: "7", pendingSweeps: pending.slice(0, 1) },
+      },
+      NOW,
+    )!
+    expect(scanned.phase).toBe("pendingClaim")
+
+    const older = { type: "claimed", sweep: sweep("7") } as const
+    expect(sipaDepositTransition(newerClaimed, older, NOW)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "8",
+      pendingSweeps: undefined,
+    })
+    expect(sipaDepositTransition(scanned, older, NOW)).toMatchObject({
+      phase: "claimed",
+      pendingSweeps: undefined,
+    })
+  })
+
   it("stamps the terminal time once", () => {
     const done = sipaDepositTransition(record(), { type: "claimed", sweep: sweep("7") }, NOW)!
     expect(done.endTime).toBe(NOW)
