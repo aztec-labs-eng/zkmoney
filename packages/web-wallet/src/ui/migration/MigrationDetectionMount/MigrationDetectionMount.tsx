@@ -2199,8 +2199,9 @@ export function MigrationDetectionMount({
             })
           setSignOpen(true)
         }}
+        // A held lock sends every action, withdraw too, to the upgrade.
         onWithdraw={
-          registerForFollower || (updateOnly && withdrawable.length === 0)
+          registerForFollower || held || (updateOnly && withdrawable.length === 0)
             ? undefined
             : () => {
                 if (account)
