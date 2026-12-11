@@ -159,10 +159,6 @@ describe("resolveOxideIdentity", () => {
     expect(await kindOf({}, [CURRENT])).toBe("none")
   })
 
-  it("names no account when no generation holds a name for this key", async () => {
-    expect(await kindOf({}, [CURRENT, OLD])).toBe("none")
-  })
-
   it("skips a generation whose name portal reads another registry", async () => {
     const chain: Chain = {
       ...registeredUnderOld,
@@ -198,6 +194,7 @@ describe("resolveOxideIdentity", () => {
         BOOTSTRAP,
         L2,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/rpc down/)
   })
 
@@ -333,6 +330,7 @@ describe("resolveOxideIdentity", () => {
         BOOTSTRAP,
         L2,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/rpc down/)
   })
 

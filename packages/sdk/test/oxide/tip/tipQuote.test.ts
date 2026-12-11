@@ -92,11 +92,9 @@ describe("tipQuote", () => {
   })
 
   it("reads the feed a contract names instead of the chain's", async () => {
-    const client = fakeClient()
-    await readTipPrices(client as unknown as PublicClient, { eth: { feed: TOKEN_FEED } })
-    expect(client.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: TOKEN_FEED }),
-    )
+    const client = fakeClient({ usdPerToken: usd(2000n) }) as unknown as PublicClient
+    const prices = await readTipPrices(client, { eth: { feed: TOKEN_FEED } })
+    expect(prices.usdPerEth).toBe(usd(2000n))
   })
 })
 

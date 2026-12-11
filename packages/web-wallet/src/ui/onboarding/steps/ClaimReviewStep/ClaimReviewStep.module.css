@@ -1,0 +1,11 @@
+/* The working claim's label and its detail read as one group, clear of the actions below. */
+.working {
+  margin-bottom: 24px;
+}
+.workingText {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}

@@ -20,6 +20,18 @@ export interface RequestStoreWrites {
    * request of theirs, or none sent before `at`.
    */
   remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }>
+  /**
+   * An outgoing request's payer said they paid with pay method `method`, which marks a plain
+   * request paid and leaves a split share to its requester; `applied: false` = missing row, not a
+   * pending outgoing request the feed lists, or already claimed. `sentAt` dates the claim.
+   */
+  claimPaidAnotherWay(
+    requestId: string,
+    method: number,
+    sentAt: number | undefined,
+  ): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`; `applied: false` = nothing changed. */
+  setDepositAddress(requestId: string, sipaAddress: string): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
 }
@@ -61,6 +73,8 @@ export interface IncomingRequestInput {
   networkId: string
   note?: string
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
   /** When the requester sent the message (ms), from the XMTP envelope. */
   sentAt?: number
 }

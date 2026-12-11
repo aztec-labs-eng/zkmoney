@@ -256,7 +256,7 @@ function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
 const RETRY_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000]
 
 /** Wait before the next attempt after `failures` failed ones. A broadcast never stops retrying. */
-export function retryDelay(failures: number): number {
+function retryDelay(failures: number): number {
   return RETRY_BACKOFF_MS[Math.min(failures, RETRY_BACKOFF_MS.length) - 1] ?? 0
 }
 

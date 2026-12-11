@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest"
 import {
   chainFacts,
   savingsMoving,
+  savingsState,
   withdrawalInFlight,
 } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
 
@@ -163,5 +164,33 @@ describe("savingsMoving", () => {
     expect(savingsMoving([replayed], [rebuilt])).toBe(false)
     // A plain withdrawal is no Savings move.
     expect(savingsMoving([], [burn("done")])).toBe(false)
+  })
+})
+
+describe("savingsState", () => {
+  const moves = (records: MoveRecord[], over = {}) => ({
+    records,
+    loaded: true,
+    failed: false,
+    ...over,
+  })
+  const burns = { records: [], hydrated: true }
+
+  it("lets the switch go once every read is in and no move has yet to land", () => {
+    expect(savingsState(true, moves([move({ phase: "claimed" })]), burns)).toBe("settled")
+    expect(savingsState(true, moves([]), burns)).toBe("settled")
+  })
+
+  it("holds the switch while a move has yet to land", () => {
+    expect(savingsState(true, moves([move()]), burns)).toBe("moving")
+  })
+
+  it.each([
+    ["the moves are not replayed", false, moves([]), burns],
+    ["the saved moves are unread", true, moves([], { loaded: false }), burns],
+    ["the saved moves do not read", true, moves([], { failed: true }), burns],
+    ["the withdrawals are unread", true, moves([]), { records: [], hydrated: false }],
+  ])("reads as unread while %s", (_, replayed, read, withdrawals) => {
+    expect(savingsState(replayed, read, withdrawals)).toBe("unread")
   })
 })

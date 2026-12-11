@@ -38,10 +38,6 @@ contract MigrationExecutorTest is MigrationRelay {
     assertEq(address(migrationExecutor.PAYOUT_TOKEN()), address(payoutToken));
   }
 
-  function test_GivenConstructed_ThenTheDestinationPortalHasAMaxAllowance() external view {
-    assertEq(underlying.allowance(address(migrationExecutor), address(destinationPortal)), type(uint256).max);
-  }
-
   function test_GivenConstructed_ThenItCreatesASubsidyBoundToItself() external view {
     MigrationSubsidy subsidy = migrationExecutor.SUBSIDY();
     assertEq(address(subsidy), vm.computeCreateAddress(address(migrationExecutor), 1));

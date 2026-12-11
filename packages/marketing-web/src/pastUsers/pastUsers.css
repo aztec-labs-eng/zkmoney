@@ -1,0 +1,208 @@
+/* The past-user offer page. It builds on the site's tokens, buttons and brand in styles.css. */
+
+[hidden] {
+  display: none !important;
+}
+
+.pu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 48px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.pu-top__back {
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-decoration: none;
+}
+.pu-top__back:hover {
+  color: var(--text-primary);
+}
+.pu-top__short {
+  display: none;
+}
+
+.pu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 560px);
+  align-items: start;
+  gap: 48px 96px;
+  padding-block: 80px 120px;
+}
+
+.pu__badge {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: var(--surface-raised);
+  font-size: 14px;
+  font-weight: 700;
+}
+.pu__title {
+  margin-top: 24px;
+  font-size: clamp(40px, 5vw, 56px);
+  font-weight: 500;
+  line-height: 1.15;
+}
+.pu__lede {
+  max-width: 440px;
+  margin-top: 24px;
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1.6;
+}
+.pu__steps {
+  display: grid;
+  gap: 16px;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.pu__steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  counter-increment: step;
+}
+.pu__steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-card);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+}
+.pu__notice {
+  max-width: 400px;
+  margin-top: 40px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pu-card {
+  padding: 40px 44px;
+  border: 1px solid var(--border-card);
+  border-radius: 32px;
+  background: var(--surface-card);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.pu-card__label {
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 700;
+}
+.pu-card__count {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 8px;
+}
+[data-remaining] {
+  font-size: 96px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.pu-card__of {
+  color: var(--text-secondary);
+  font-size: 22px;
+}
+.pu-card__bar {
+  height: 10px;
+  margin-top: 32px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--surface-raised);
+}
+.pu-card__bar > div {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  transition: width 0.6s ease;
+}
+.pu-card__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.pu-card__unavailable {
+  margin-top: 8px;
+  font-size: 22px;
+  line-height: 1.45;
+}
+.pu-card__terms {
+  display: flex;
+  gap: 72px;
+  margin: 32px 0;
+  padding-top: 32px;
+  border-top: 1px solid var(--border-hairline);
+}
+.pu-card__terms dt {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.pu-card__terms dd {
+  margin: 4px 0 0;
+  font-weight: 700;
+}
+.pu-card__foot {
+  margin-top: 16px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .pu {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 32px 64px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pu-top {
+    padding: 14px var(--gutter);
+  }
+  .pu-top__long {
+    display: none;
+  }
+  .pu-top__short {
+    display: inline;
+  }
+  .pu__steps {
+    display: none;
+  }
+  .pu__notice {
+    margin-top: 24px;
+  }
+  .pu-card {
+    padding: 28px 24px;
+    border-radius: 24px;
+  }
+  [data-remaining] {
+    font-size: 80px;
+  }
+  .pu-card__terms {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .pu-card__terms > div {
+    display: flex;
+    justify-content: space-between;
+  }
+  .pu-card__terms dd {
+    margin: 0;
+  }
+}

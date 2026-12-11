@@ -70,6 +70,11 @@ export type LaptopCreation =
       chromeTip?: ChromeTip
       /** Client Hints say Windows 10, whose Windows Hello gives no key; the sheet says so first. */
       windows10?: true
+      /**
+       * Edge on a row that admits Windows Hello: its prompt also offers Microsoft Password Manager,
+       * so the sheet says which to choose.
+       */
+      edge?: true
     }
 
 /** A `LaptopCreation` that offers the local route. */
@@ -171,7 +176,10 @@ export function laptopCreationFor(
     // Another Chromium has no Google Password Manager; Windows Hello and the extensions remain.
     if (hinted && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
       const key: Row = windows ? "windowsEdgeBrave" : "linuxEdgeBrave"
-      return row(ua.osFamily, key, [...hello, "1password", "proton"], withdrawn, gpmTip)
+      const creation = row(ua.osFamily, key, [...hello, "1password", "proton"], withdrawn, gpmTip)
+      const edgeHello =
+        creation.local && creation.managers.includes("windows_hello") && ua.browserFamily === "edge"
+      return edgeHello ? { ...creation, edge: true } : creation
     }
     return { local: false, chromeTip: gpmTip ?? false }
   }
@@ -209,12 +217,16 @@ export function laptopCreationFor(
   return PHONE
 }
 
-/** `creation` with `manager` taken off its row; a row left empty falls back to the phone, tip kept. */
+/**
+ * `creation` with `manager` taken off its row; a row left empty falls back to the phone, tip kept.
+ * Edge's mark goes with Windows Hello.
+ */
 export function withoutManager(creation: LaptopCreation, manager: LocalManager): LaptopCreation {
   if (!creation.local || !creation.managers.includes(manager)) return creation
   const managers = creation.managers.filter((m) => m !== manager)
   if (managers.length === 0) return { local: false, chromeTip: creation.chromeTip ?? false }
-  return { ...creation, managers }
+  const { edge, ...rest } = creation
+  return { ...rest, managers, ...(edge && manager !== "windows_hello" ? { edge } : {}) }
 }
 
 /** The live browser's decision. A phone never creates on a laptop's terms, so it reads no hints. */

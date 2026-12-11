@@ -117,8 +117,8 @@ describe("admitDeposit on a bridge-in", () => {
       { ...settlement, txAmountCap: undefined },
       ask(usdc("1000"), landed),
     )
-    const limit = publicLimitAtomic(6, price(99n, 100n))!
-    expect(limits.maxLandedAtomic).toBe((limit * landed) / usdc("1000"))
+    // 5,050.50 USDC sent is the limit at $0.99; at 0.99 DAI landed per USDC it lands 4,999.995.
+    expect(limits.maxLandedAtomic).toBe(dai("4999.995"))
   })
 
   it("bounds MAX by the cap on the settlement credit", () => {

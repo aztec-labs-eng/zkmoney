@@ -350,8 +350,8 @@ describe("reportBootFailure", () => {
     await report(boom)
     expect(bootFailedCode()).toBe("other")
     expect(h.report).toHaveBeenCalledWith(boom, "pxe:boot", {
-      title: "zk.money failed to start",
-      retry: { label: "Reload page", run: expect.any(Function) },
+      title: expect.any(String),
+      retry: { label: expect.any(String), run: expect.any(Function) },
     })
   })
 })

@@ -20,7 +20,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `auth.zk.money` | none | none | Production WebAuthn related-origins document | Private S3; hosting and CNAME in `iac/websites`, files published separately | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
 | `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=`. `utm_*` parameters ride every redirect | CloudFront Function only | none |
-| none | none | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on staging's backend | S3 `previews/` | none |
+| none | `wallet-pr-<n>.dev.zk.money` | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on the tier's backend | S3 `previews/` | none |
 | none | none | `wallet-pr-<n>.preview.zk.money` | Wallet PR previews on **prod's** backend, hosted in the staging account | S3, plus `/svc/*` to staging's proxy Lambda | `obsidion-staging-web-wallet-prod-previews` |
 
 More specific records win over a wildcard, so `wallet.`, `api.` and the others never land on a wildcard distribution.
@@ -80,7 +80,7 @@ flowchart LR
 | Step | Behavior |
 | --- | --- |
 | Viewer-request function | Applies the basic-auth gate when the KVS key `basic-auth` exists. Rewrites extension-less paths to `index.html`. Stamps `x-obsidion-viewer-ip` on `/svc/*`. |
-| Always public | `POST /svc/usage/events`, `POST /svc/usage/error-reports` on the wallet alias; `GET` of `/link`, `/request`, `/og.png`, `/favicon.png`, and the Home Screen app's `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` |
+| Always public | `POST /svc/usage/events`, `POST /svc/usage/error-reports`, `POST /svc/predicate/v2/attestation` on the wallet alias; `GET` of `/link`, `/request`, `/split`, `/og.png`, `/favicon.png`, and the Home Screen app's `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` |
 | Static files | S3 through Origin Access Control. Every response gets COOP `same-origin` and COEP `require-corp` (needed for threaded proving) |
 | `/svc/*` | No caching. CloudFront adds its own `x-origin-verify` header; the Lambda rejects requests without it. POST only. |
 | Proxy routes | From SSM `/obsidion/<env>/web-wallet/PROXY_ROUTES`, cached 5 min. Prod: `usage` to `https://api.zk.money/v1/usage`, `predicate` to `https://api.predicate.io` |
@@ -97,7 +97,7 @@ Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#se
 | Basic-auth curtain | Wallet and previews when the KVS key exists | Write or delete the KVS key, see [Operations](../../iac/docs/operations.md#open-or-close-the-basic-auth-gate) |
 | Origin lock | ALB: prefix list on every tier, plus header on dev and prod. svc proxy: header on every tier | Rotate by tainting the `random_password` |
 
-Distributions without a WAF: `cdn.`, `addresses.`, the tag redirect, and staging's `wallet-pr-<n>` previews.
+Distributions without a WAF: `cdn.`, `addresses.`, the tag redirect, and the dev and staging `wallet-pr-<n>` previews.
 
 ## Private network
 

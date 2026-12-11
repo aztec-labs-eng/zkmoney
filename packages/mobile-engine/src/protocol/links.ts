@@ -77,7 +77,10 @@ export interface LinkClaim {
   /** The sender's @tag, when the registry names them, without the @. */
   senderTag?: string
   memo?: string
-  /** By chain time. `claimed` covers a link the sender cancelled; `retired`, one made before an upgrade. */
+  /**
+   * By chain time. `claimed` covers a link the sender cancelled; `retired`, one made before an
+   * upgrade or in a token no deployment lists.
+   */
   status: "unclaimed" | "claimed" | "expired" | "retired"
   /**
    * By the chain's time the window is open, so the page claims the link. Absent while it is shut,

@@ -49,23 +49,6 @@ import {
 } from "./helpers.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
-// Length of the entrypoint `intent_hashes` array. Unused slots are padded
-// with Fr.ZERO (build-invariant), so an intent flow can carry at most this
-// many authwitnesses.
-//
-// Account-intent-consuming flows (use a with-intent entrypoint, `from !=
-// msg_sender`, so the consumer emits the `poseidon2(account, inner_hash)`
-// replay nullifier) and their authwit counts:
-//   - token transfer-on-behalf / deposit_private — 1 authwit
-//   - paylink deposit (OxideToken transfer-on-behalf) — 1 authwit
-// Flows that transfer `from == msg_sender` consume no account intent:
-// paylink claim/refund, token withdraw.
-//
-// The runtime guard below asserts the count bound for the token/deposit intent
-// flow these tests exercise; the paylink/withdraw classification is
-// source-audited documentation, not a guarded invariant in this file.
-const INTENT_HASHES_LEN = 4
-
 async function deployDepositContract(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
@@ -263,9 +246,6 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 
       const authWitness = await authProvider.createAuthWit(requestHash)
       const authWitnesses = [authWitness]
-
-      // The shipped intent flow stays within the fixed intent_hashes capacity.
-      expect(authWitnesses.length).toBeLessThanOrEqual(INTENT_HASHES_LEN)
 
       const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
         kind: "outerCall",

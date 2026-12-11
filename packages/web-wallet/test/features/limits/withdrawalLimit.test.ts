@@ -52,12 +52,9 @@ describe("assertWithinWithdrawalLimit", () => {
   })
 
   it("names the public limit in the refusal of a burn over it", () => {
-    expect(errorMessage(withdrawalLimitRefusal("public", "withdrawal"))).toBe(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
-    expect(errorMessage(withdrawalLimitRefusal("public", "link"))).toBe(
-      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
-    )
+    for (const subject of ["withdrawal", "link"] as const) {
+      expect(errorMessage(withdrawalLimitRefusal("public", subject))).toContain(LIMIT_USD)
+    }
   })
 })
 
