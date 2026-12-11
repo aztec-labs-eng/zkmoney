@@ -57,6 +57,5 @@ export default {
   keep: "Keep",
   cancelFailed: "Your request wasn't cancelled. Try again.",
   cancelled: "You cancelled this request.",
-  missing: "This split isn't on this device yet.",
   close: "Close",
 } as const

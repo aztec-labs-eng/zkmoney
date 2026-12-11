@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   GradientInitialAvatar,
   SecondaryPage,
@@ -82,7 +82,7 @@ export function SplitScreen() {
   )
 
   if (!record || !view)
-    return panel(copy.untitled, loaded && <span className="ww-receive__hint">{copy.missing}</span>)
+    return loaded ? <Navigate to={REQUESTS_PATH} replace /> : panel(copy.untitled, null)
 
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: record.token.decimals })
   const named = (who: ShareWho) =>
@@ -219,7 +219,7 @@ export function SplitScreen() {
               {view.even
                 ? view.openAmounts.length > 0 && (
                     <SettingsRow
-                      icon="link"
+                      leading={<IconCircle name="link" size={32} glyphSize={16} />}
                       label={
                         view.openAmounts.length === 1
                           ? copy.openPlace
@@ -231,7 +231,7 @@ export function SplitScreen() {
                 : view.openAmounts.map((amount, i) => (
                     <SettingsRow
                       key={i}
-                      icon="link"
+                      leading={<IconCircle name="link" size={32} glyphSize={16} />}
                       label={copy.anyoneCanPay}
                       labelSize={14}
                       trailing={<span className={styles.owed}>{usd(amount)}</span>}
