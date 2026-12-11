@@ -4,7 +4,7 @@ import { REQUEST_STORAGE_KEY } from "../../../src/core/storages/storage-constant
 import { createTransfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   FUNDING_SKEW_MS,

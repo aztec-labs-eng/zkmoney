@@ -8,7 +8,7 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideToken
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
-import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
+import { transferEvents, type TransferEvents } from "../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   type Requests,
@@ -22,7 +22,7 @@ import type { TokenTransaction } from "../../src/types/transactions"
 
 /**
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
- * everything B learns rides the on-chain `Transfer.meta` and B's own `TransferEventScanner` — no
+ * everything B learns rides the on-chain `Transfer.meta` and B's own `transferEvents` scan — no
  * XMTP, no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
  * scanner tick; a link-request row flips through the same tick via the meta reference entry; a forged sender tag
  * (registry resolves it to someone else) falls back to the raw address and adds no contact.
@@ -60,7 +60,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
-  let scanner: TransferEventScanner
+  let scanner: TransferEvents
   const contactsByAddr = new Map<string, string>()
   const registry = new Map<string, string>()
 
@@ -89,7 +89,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     registry.set("alice", alice.getAddress().toString())
     registry.set("mallory", bob.getAddress().toString())
 
-    scanner = new TransferEventScanner({
+    scanner = transferEvents({
       now: () => Date.now(),
       source: createTransferEventSource({
         wallet: sandbox.wallet,
@@ -120,7 +120,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       },
     })
     // Only explicit passes scan, so "one poll" is literal per assertion.
-    await scanner.pass(scanContext(), { full: true })
+    await scanner.pass(scanContext())
   }, TIMEOUT)
 
   const scanContext = () => ({
@@ -165,7 +165,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const memo = "coffee ☕ thanks!"
       const sent = await pay({ senderTag: "alice", memo })
 
-      await scanner.pass(scanContext(), { full: true })
+      await scanner.pass(scanContext())
 
       const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
@@ -185,7 +185,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       await requests.add(row)
 
       const sent = await pay({ requestId: row.id })
-      await scanner.pass(scanContext(), { full: true })
+      await scanner.pass(scanContext())
 
       expect(
         ((await transactions.byHash(sent.txHash)) as TokenTransaction | undefined)?.requestId,
@@ -203,7 +203,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       contactsByAddr.clear()
       const sent = await pay({ senderTag: "mallory", memo: "it's me, mallory" })
 
-      await scanner.pass(scanContext(), { full: true })
+      await scanner.pass(scanContext())
 
       const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()

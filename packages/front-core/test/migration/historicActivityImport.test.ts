@@ -8,7 +8,6 @@ import {
   retiredDatabaseOf,
   retiredSipaDeposit,
   TRANSACTIONS_STORAGE_KEY,
-  scannedNetworks,
   type RetiredDatabase,
   type WithdrawalRecord,
 } from "../../src/core"
@@ -17,7 +16,7 @@ import { createMoveStore } from "../../src/engine/moves/moves"
 import type { SavedSavingsMove } from "../../src/storageMigrations/savingsMoves"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedNetworks, scannedRow } from "../../src/engine/transfers/transferEvents"
 import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"

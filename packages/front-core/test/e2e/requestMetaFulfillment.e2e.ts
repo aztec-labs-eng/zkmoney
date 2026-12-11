@@ -17,7 +17,7 @@ import {
 import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { derived } from "../../src/engine/store/store"
 
 /**

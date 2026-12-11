@@ -12,7 +12,8 @@ import {
   createContacts,
   createRequests,
   memoryStore,
-  TransferEventScanner,
+  transferEvents,
+  type TransferEvents,
   WalletError,
   createTransfers,
   memoryBackend,
@@ -93,8 +94,8 @@ function scannerOver(
   txStorage: Transfers,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
-): TransferEventScanner {
-  return new TransferEventScanner({
+): TransferEvents {
+  return transferEvents({
     now: () => Date.now(),
     source: {
       headBlock: async () => 10,
@@ -136,7 +137,7 @@ describe("web chain-native transfer ingest", () => {
     const txStorage = await freshTxStorage(storage)
     const contacts = contactStoreFake([])
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()])
-    await scanner.pass(scanContext, { full: true })
+    await scanner.pass(scanContext)
 
     const row = (await txStorage.byHash(TX_HASH)) as TokenTransaction | undefined
     expect(row).toBeDefined()
@@ -349,7 +350,7 @@ describe("requests from a sender added from a transfer", () => {
     const txStorage = await freshTxStorage(storage)
     const events = [scannedEvent({ amount: "10000" })]
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), events)
-    await scanner.pass(scanContext, { full: true })
+    await scanner.pass(scanContext)
     expect((await contacts.all()).find((c) => c.tag === "alice")).toMatchObject({ autoAdded: true })
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {

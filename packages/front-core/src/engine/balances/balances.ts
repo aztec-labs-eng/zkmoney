@@ -26,7 +26,7 @@ export interface BalanceEntry {
 export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
   `${network}:${accountCompleteAddress}`
 
-/** The account's last balance reads. The sync coordinator writes the live scope's. */
+/** The account's last balance reads. The account's transfer scan writes the live scope's. */
 export interface BalanceStore {
   ready: Promise<void>
   view: ReadonlyStore<RecordSet<BalanceEntry>>
