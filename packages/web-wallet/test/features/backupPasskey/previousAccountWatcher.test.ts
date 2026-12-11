@@ -37,6 +37,7 @@ const h = vi.hoisted(() => {
     unlocked: undefined as unknown,
     record: undefined as unknown,
     pipeline: { passFor: vi.fn(), historyFor: vi.fn() },
+    settleMoves: vi.fn(),
     balance: 0n,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
@@ -250,6 +251,7 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
+  h.settleMoves.mockReset().mockResolvedValue(undefined)
   const session = openTestSession({
     auth: fakeAuth(),
     contractService: { contracts: true },
@@ -272,7 +274,7 @@ beforeEach(() => {
     teeSignerOfToken: async () => ({ signer: true }),
   })
   watcher = new PreviousAccountWatcher(
-    { session, saved, pipeline: h.pipeline, savingsValue },
+    { session, saved, pipeline: h.pipeline, savingsValue, settleMoves: h.settleMoves },
     READS,
   )
   h.tokenService = {
@@ -563,6 +565,17 @@ describe("the check", () => {
         main(ONE),
         { kind: "savings", token: SAVINGS_L2, amount: 3n * ONE, dust: DUST, value: 4n * ONE },
       ])
+    })
+
+    it("reads the shares of a move burned before the switch once the settle pass claimed them", async () => {
+      const pxe = fakeWallet()
+      signIn(ROOT)
+      h.settleMoves.mockImplementation(async () => {
+        h.savingsBalance = 2n * ONE
+      })
+
+      await watcher.check(pxe.wallet)
+      expect(watcher.state.get().holdings?.[1]).toMatchObject({ kind: "savings", amount: 2n * ONE })
     })
 
     it("leaves the shares unpriced while the session fails to read their price", async () => {

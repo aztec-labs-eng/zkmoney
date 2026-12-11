@@ -184,7 +184,14 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
       if (!found) throw new Error("the portal shows no deposit just made")
       const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
       const at = Number(timestamp) * 1000
-      return { inboxIndex: found.index, amount: found.amount, messageKey: found.key, at, secret }
+      return {
+        inboxIndex: found.index,
+        amount: found.amount,
+        messageKey: found.key,
+        at,
+        secret,
+        recipient: address,
+      }
     },
     withhold: async (_, messageKey) => {
       const land = withheld.withholdMessage(messageKey)

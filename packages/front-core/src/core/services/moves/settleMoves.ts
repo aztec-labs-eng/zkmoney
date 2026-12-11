@@ -1,3 +1,5 @@
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { Database } from "../../../engine/store/database"
 import { bestEffort, WalletError } from "../../../engine/errors"
@@ -229,8 +231,26 @@ export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q 
 }
 
 /**
- * Carries one move as far as the chain allows, then claims its deposit once its message is on L2.
- * Until then the move stays `depositSeen` for a later pass.
+ * The account a move's deposit opens to under `secret`: the session's, or the one-key account a
+ * backup passkey add moved the wallet from, to which a move burned before the switch commits. A
+ * deposit that opens to neither is claimed for the session's.
+ */
+async function claimant(
+  routes: Pick<MoveRoutes, "commitment">,
+  account: MovesAccount,
+  secret: Fr,
+  commitment: Hex,
+): Promise<AztecAddress> {
+  const opens = async (recipient: AztecAddress) =>
+    (await routes.commitment(secret, recipient)).toLowerCase() === commitment.toLowerCase()
+  if (await opens(account.address)) return account.address
+  const previous = await account.previousAccount()
+  return previous && (await opens(previous)) ? previous : account.address
+}
+
+/**
+ * Carries one move as far as the chain allows, then claims its deposit once its message is on L2,
+ * for the account it opens to. Until then the move stays `depositSeen` for a later pass.
  */
 async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
@@ -251,8 +271,9 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   if (messageKey && !(await account.messageReady(messageKey))) return
   const lands = at.into?.holding ?? (record.direction === "in" ? at.holding : undefined)
   const destination = lands ? lands.held : at.holding.base
-  const { recipient } = account.salts(record.nonce, record.rail)
-  await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
+  const { recipient: secret } = account.salts(record.nonce, record.rail)
+  const recipient = await claimant(at.routes, account, secret, record.recipientCommitment)
+  await account.claim(destination, { ...record.deposit, secret, recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
   await bestEffort("balance.unread", deps.refreshBalance())
 }

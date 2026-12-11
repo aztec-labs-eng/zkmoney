@@ -231,6 +231,8 @@ export interface BurnResult {
 
 export interface DepositClaim extends MoveDeposit {
   secret: Fr
+  /** The account the deposit opens to, which the claim credits: one this PXE holds. */
+  recipient: AztecAddress
 }
 
 /**
@@ -265,11 +267,17 @@ export interface MovesAccount<Watch = never> {
    * leaves no record of it.
    */
   burn: (request: BurnRequest, signal?: AbortSignal) => Promise<BurnResult>
+  /**
+   * The one-key account a backup passkey add moved the wallet from, once this PXE holds it, so a
+   * claim can credit it; undefined when there is none. A move burned before the switch commits
+   * its deposit to it.
+   */
+  previousAccount: () => Promise<AztecAddress | undefined>
   /** Whether the L1→L2 message `messageKey` is on L2, where a claim of its deposit reads it. */
   messageReady: (messageKey: Hex) => Promise<boolean>
   /**
-   * Claims the deposit; resolves too when it was claimed, and throws while its L1→L2 message is
-   * not on L2. An abort of `signal` stops it before it claims.
+   * Claims the deposit for its recipient; resolves too when it was claimed, and throws while its
+   * L1→L2 message is not on L2. An abort of `signal` stops it before it claims.
    */
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**

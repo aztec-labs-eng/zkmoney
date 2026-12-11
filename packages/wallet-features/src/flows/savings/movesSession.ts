@@ -3,6 +3,7 @@
  * account holds one, the executor rail, over the pinned deployment's holdings, and this browser's
  * account. Each burn runs as one user operation through the withdrawal burn sequence.
  */
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -101,6 +102,8 @@ export function movesPorts(
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
     /** Whether the account's withdrawal rescan sighted a burn the moves engine may own. */
     sighted: ReadonlyStore<boolean>
+    /** The rotated wallet's previous one-key account, registered in `wallet`'s PXE. */
+    previousAccount: (wallet: ObsidionWallet) => Promise<string | undefined>
   },
 ): Service<MovePorts<MoveSendWatch>> {
   const { wallet, account, token, contractService, page } = session
@@ -136,7 +139,17 @@ export function movesPorts(
       return {
         rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
+          {
+            session,
+            wallet,
+            account,
+            main,
+            contractService,
+            sky,
+            vaults,
+            recoveryAccount,
+            previousAccount: () => session.previousAccount(wallet),
+          },
           secret,
           pinned.portal,
         ),
@@ -270,6 +283,7 @@ interface AccountParts {
   sky: readonly SkyEscrowHolding[]
   vaults: readonly ExecutorHolding[]
   recoveryAccount: Address
+  previousAccount: () => Promise<string | undefined>
 }
 
 function browserAccount(
@@ -409,7 +423,12 @@ function browserAccount(
         : deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge)).getBalance(),
     burn,
+    async previousAccount() {
+      const address = await parts.previousAccount()
+      return address === undefined ? undefined : AztecAddress.fromStringUnsafe(address)
+    },
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
+    // The PXE's utility stores the deposit under its recipient, any account it holds.
     async claim(bridge, deposit, signal) {
       signal?.throwIfAborted()
       await (
@@ -417,7 +436,7 @@ function browserAccount(
       ).ensureSweptDeposit({
         inboxIndex: deposit.inboxIndex,
         amount: deposit.amount,
-        recipient: account.getAddress(),
+        recipient: deposit.recipient,
         sharedSecretSalt: deposit.secret,
       })
     },
