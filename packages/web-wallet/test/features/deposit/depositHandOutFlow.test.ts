@@ -271,6 +271,7 @@ describe("the fake address source", () => {
       wallet: fixed("wallet", {} as never),
       keys,
       discovery: () => fixed("discovery", {} as never),
+      deployments: () => ({ read: async () => [] } as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
         loaded: true,

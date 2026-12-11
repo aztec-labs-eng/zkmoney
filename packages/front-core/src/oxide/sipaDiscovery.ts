@@ -10,6 +10,7 @@ import {
   fetchHistoricalSipaResolverOperators,
   getBroadcasterArtifact,
   selectManifestResolverOperator,
+  type ManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
@@ -96,7 +97,7 @@ export async function setupSipaDiscovery(deps: {
         manifest,
       )
     : [
-        selectManifestResolverOperator(
+        manifestOperator(
           await deps.scans.operatorRecords(accountMetadataRegistry as Address, tuple).read(),
           manifest,
         ),
@@ -112,6 +113,25 @@ export async function setupSipaDiscovery(deps: {
   )
 
   return { resolver, broadcaster }
+}
+
+/**
+ * The operator serving the manifest. A deployment that replaces its SIPA set moves the operator's
+ * record to the new table and publishes the manifest one after the other, in either order, and
+ * discovery must not stop in between: while the record of the operator the manifest names is on
+ * another table, that record is the one. The owner is the manifest's, so no squatter can pose as it.
+ */
+function manifestOperator(
+  records: readonly SipaResolverOperatorRecord[],
+  manifest: ManifestResolverOperator,
+): SipaResolverOperatorRecord {
+  const { resolverOperator, forwardingTable } = manifest
+  const named =
+    resolverOperator &&
+    records.find((record) => record.owner.toLowerCase() === resolverOperator.toLowerCase())
+  return named && named.forwardingTable.toLowerCase() !== forwardingTable.toLowerCase()
+    ? named
+    : selectManifestResolverOperator(records, manifest)
 }
 
 async function registerSender(pxe: SipaDiscoveryPxe, sender: AztecAddress): Promise<void> {
