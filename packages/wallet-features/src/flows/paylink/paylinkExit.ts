@@ -13,17 +13,22 @@
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
-import { decodePaylinkInline, exitPaylinkWithVoucher, paylinkVoucherUses } from "@obsidion/sdk"
+import {
+  RAIL_VOUCHER,
+  decodePaylinkInline,
+  exitPaylinkWithVoucher,
+  paylinkVoucherUses,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   type AddressScreener,
   bestEffort,
+  type Chain,
   chainOf,
   type ChainSession,
   owePaylinkClaim,
   paylinkIdentity,
-  RAIL_VOUCHER,
   type Page,
   reportPaylinkClaims,
   type Session,
@@ -88,12 +93,12 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
  * read again for it.
  */
 export async function linkVoucherUses(
-  session: ChainSession & { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
+  session: { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
+  chain: Chain,
   fragment: string,
   tokenAddress?: string,
 ): Promise<number> {
   const params = decodePaylinkInline(fragment)
-  const chain = await chainOf(session)
   const tuple = tokenAddress
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
@@ -244,8 +249,6 @@ async function cashOutLinkFlow(
   const { record, result } = await runBurn({
     op,
     session: deps.session,
-    // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
-    reportContext: "paylink:claim",
     record: {
       recipient,
       // Whoever held the link typed this address; no contact in this browser stands behind it.

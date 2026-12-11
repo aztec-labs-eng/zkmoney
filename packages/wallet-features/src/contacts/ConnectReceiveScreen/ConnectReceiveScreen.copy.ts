@@ -6,5 +6,5 @@ export default {
   wantsToConnect: "Wants to connect",
   add: "Add contact",
   decline: "Decline",
-  unreadable: "Couldn't read this code",
+  tryAgain: "Try again",
 } as const

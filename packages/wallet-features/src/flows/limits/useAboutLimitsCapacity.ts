@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react"
+import { useMemo } from "react"
 import {
   depositCapacityStore,
   evaluateCapacityEligibility,
@@ -14,16 +14,13 @@ import { capacityFacts } from "../../limits/aboutLimitsFacts"
 import type { CapacitySource } from "../../limits/capacitySources"
 import type { CapacityFacts } from "../../limits/aboutLimitsView"
 
-const noSubscribe = () => () => {}
-const noState = () => undefined
-
 /**
  * The sheet's capacity facts, from the shared registry's store for `source`. Only `active` resolves
  * the deployment's key; a recorded deposit never falls back to it.
  */
 export function useAboutLimitsCapacity(
   session: {
-    page: Pick<Page, "now"> &
+    page: Pick<Page, "now" | "seconds"> &
       Parameters<typeof depositCapacityStore>[0] & {
         chain: { capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey> }
       }
@@ -38,10 +35,8 @@ export function useAboutLimitsCapacity(
 
   const key = source.kind === "key" ? source.key : activeKey
   const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
-  const state: PortalCapacityState | undefined = useSyncExternalStore(
-    store ? store.subscribe : noSubscribe,
-    store ? store.getState : noState,
-  )
+  useStore(store?.reads ?? UNREAD)
+  const state: PortalCapacityState | undefined = useStore(page.seconds, (at) => store?.state(at))
 
   if (source.kind === "pending") return { facts: { state: "loading" } }
   if (source.kind === "unresolved") return { facts: { state: "unavailable" }, retry: source.retry }

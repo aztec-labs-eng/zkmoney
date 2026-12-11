@@ -5,6 +5,7 @@ import {
   type Feed,
   type FeedItem,
 } from "@obsidion/front-core/headless"
+import type { LinkShareRoute } from "../splits/splitLanding"
 
 /** A transfer or a created link: the items a transaction row shows. */
 type RowItem = Extract<FeedItem, { kind: "tx" | "link" }>
@@ -27,8 +28,6 @@ export type DetailTarget =
   | { kind: "upgradeRun"; id: string }
   /** `address:index` picks that payment's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
-  /** The payment that bought the tag, keyed as a deposit is. */
-  | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
@@ -38,9 +37,17 @@ export type DetailTarget =
   /** A bridge-in from another chain, by origin hash. */
   | { kind: "bridgeIn"; id: string }
 
-/** What a just-created paylink or a tapped notification puts in router state. */
-export interface RouterState {
+/**
+ * What a just-created paylink, a tapped notification, or a split's link for a signed-in payer puts
+ * in router state.
+ */
+export interface RouterState extends Partial<LinkShareRoute> {
   openTxHash?: string
+  /**
+   * A transaction's later transfer, by its item id, opened once that row is listed. `openTxHash`
+   * alone opens the first.
+   */
+  openTxRow?: string
   /** A creator paylink row by its claim URL: the key a row has before its tx hash. */
   openPaylink?: string
   openWithdrawalId?: string
@@ -66,17 +73,17 @@ export type RoutedSheet = { detail: DetailTarget; notice?: DetailNotice }
  */
 export function routedDetail(feed: Feed, state: RouterState | null): RoutedSheet | undefined {
   if (!state) return undefined
-  const { openTxHash, openPaylink, openWithdrawalId, openDepositAddress } = state
+  const { openTxHash, openTxRow, openPaylink, openWithdrawalId, openDepositAddress } = state
   const { openUpgradeRun, openRequestId, openBridgeIn, notice: text } = state
   const notice = text ? { text, staleOn: state.noticeStaleOn } : undefined
   if (openTxHash || openPaylink) {
-    const item = feed.items.find(
-      (i): i is RowItem =>
-        (i.kind === "tx" || i.kind === "link") &&
-        (openTxHash
-          ? rowHash(i) === openTxHash
-          : i.kind === "link" && i.link.paylink === openPaylink),
-    )
+    const rows = feed.items.filter((i): i is RowItem => i.kind === "tx" || i.kind === "link")
+    // A transaction with several transfers lists a row for each; the first is keyed by the hash.
+    const item = openTxRow
+      ? rows.find((i) => i.id === openTxRow)
+      : openTxHash
+      ? rows.find((i) => i.id === openTxHash) ?? rows.find((i) => rowHash(i) === openTxHash)
+      : rows.find((i) => i.kind === "link" && i.link.paylink === openPaylink)
     if (item) return { detail: { kind: "tx", item }, notice }
   }
   const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })

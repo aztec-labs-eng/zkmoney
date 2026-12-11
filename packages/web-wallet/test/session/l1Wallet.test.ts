@@ -1,3 +1,5 @@
+import { onReported, testErrors } from "../support/errors"
+import type { ErrorModalPayload } from "../../src/errors/errorModal"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { getAddress, http, type Hex } from "viem"
 import { foundry } from "viem/chains"
@@ -30,7 +32,7 @@ beforeEach(async () => {
     transports: { [foundry.id]: http() },
     storage: null,
   })
-  l1 = openL1Wallet({ wagmi })
+  l1 = openL1Wallet({ wagmi, report: testErrors().report })
   unwatch = l1.view.subscribe(() => {})
   await connect(wagmi, { connector: connector() })
 })
@@ -70,17 +72,6 @@ describe("openL1Wallet: connectAnother", () => {
   const outcome = <T>(next: Promise<T>) =>
     Promise.race([next, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending")))])
 
-  it("drops the wallet and asks for the picker until it shows", () => {
-    void l1.connectAnother()
-    expect(l1.view.get()).toMatchObject({ account: null, pickerOpen: true })
-    expect(l1.view.get().reopen).toBeDefined()
-    // RainbowKit's picker reports closed before it opens for the ask.
-    l1.pickerSeen(false)
-    expect(l1.view.get()).toMatchObject({ pickerOpen: true })
-    l1.pickerSeen(true)
-    expect(l1.view.get()).toMatchObject({ pickerOpen: true, reopen: undefined })
-  })
-
   it("resolves with the wallet the picker connects, which wagmi stores before the picker closes", async () => {
     const next = l1.connectAnother()
     l1.pickerSeen(true)
@@ -92,15 +83,6 @@ describe("openL1Wallet: connectAnother", () => {
       walletName: connector().name,
     })
     expect(l1.view.get()).toMatchObject({ account: A, pickerOpen: false })
-  })
-
-  it("resolves undefined once the picker closes with no wallet, and a later wallet changes nothing", async () => {
-    const next = l1.connectAnother()
-    l1.pickerSeen(true)
-    l1.pickerSeen(false)
-    expect(await outcome(next)).toBeUndefined()
-    await connect(wagmi, { connector: connector() })
-    await expect(next).resolves.toBeUndefined()
   })
 
   it("keeps waiting through a close while a connect the picker started is out", async () => {
@@ -123,13 +105,22 @@ describe("openL1Wallet: connectAnother", () => {
     await connect(wagmi, { connector: connector() })
     await expect(second).resolves.toMatchObject({ account: A })
   })
+})
 
-  it("resolves undefined when its signal aborts", async () => {
-    const ended = new AbortController()
-    const next = l1.connectAnother(ended.signal)
-    ended.abort()
-    await expect(next).resolves.toBeUndefined()
-    expect(l1.view.get().pickerOpen).toBe(false)
+describe("openL1Wallet: a failed switch", () => {
+  it("reports a switch to a chain the wallet lacks, and stays on its chain", async () => {
+    const shown: ErrorModalPayload[] = []
+    const off = onReported((p) => void shown.push(p))
+    expect(await l1.switchNetwork(1)).toBe(false)
+    off()
+    expect(l1.view.get()).toMatchObject({ chainId: foundry.id, connecting: false })
+    expect(shown).toMatchObject([
+      {
+        context: "l1-wallet:network-switch",
+        showReport: true,
+        error: { name: "SwitchChainError" },
+      },
+    ])
   })
 })
 

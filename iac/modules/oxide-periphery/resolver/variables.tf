@@ -169,3 +169,8 @@ variable "requests_per_hour" {
   type    = number
   default = 100
 }
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
+}

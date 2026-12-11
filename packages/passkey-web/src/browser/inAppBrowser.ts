@@ -1,6 +1,6 @@
 import { bestEffortSync } from "@obsidion/core/errors"
 import { currentDevicePosture } from "./devicePosture.js"
-import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "../refusals/refusalCopy.js"
+import { IN_APP_BROWSER_REFUSAL } from "../refusals/refusalCopy.js"
 import {
   currentUserAgentInfoSync,
   type OsFamily,
@@ -74,11 +74,6 @@ export function brandEvidence(brands: unknown): BrandEvidence {
   if (names.includes("Android WebView")) return "webview"
   if (names.includes("Google Chrome")) return "chrome"
   return names.length > 0 ? "other" : "none"
-}
-
-/** Chromium's WebView names itself in the Client Hints brands; no real browser does. */
-export function isAndroidWebViewBrand(brands: unknown): boolean {
-  return brandEvidence(brands) === "webview"
 }
 
 /**
@@ -183,12 +178,10 @@ export function currentAppDropsOpenLink(): boolean {
  * passkeys, or an iOS app's web view, whose rejection looks like a closed sheet. Matched by name,
  * because a `DOMException` is not an `Error` in every realm.
  */
-export function inAppBrowserRefusal(err: unknown): RefusalState | undefined {
-  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown }
-  const text = typeof message === "string" ? message : ""
-  if (name === "NotSupportedError") return { name, message: text }
-  if (name === "NotAllowedError" && currentIsIosInAppBrowser()) {
-    return { name: IN_APP_BROWSER_REFUSAL, message: text }
-  }
+export function inAppBrowserRefusal(err: unknown): { name: string } | undefined {
+  const { name } = (err ?? {}) as { name?: unknown }
+  if (name === "NotSupportedError") return { name }
+  if (name === "NotAllowedError" && currentIsIosInAppBrowser())
+    return { name: IN_APP_BROWSER_REFUSAL }
   return undefined
 }

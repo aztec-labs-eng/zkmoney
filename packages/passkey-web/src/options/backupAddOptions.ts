@@ -1,12 +1,12 @@
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/passkeyTelemetry"
 import {
   BACKUP_ADD_SHEET_COPY,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
 } from "../refusals/refusalCopy.js"
 import type { OsFamily } from "../browser/userAgentInfo.js"
-import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyProvider } from "@obsidion/core/passkeyTelemetry"
 
 /** Where the user says the backup passkey will live. */
 export type BackupAddChoice = "1password" | "proton" | "computer" | "phone" | "phone-or-key" | "key"
@@ -106,7 +106,8 @@ export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOpti
     advice: lines(extension !== "1password" && script && PHONE_STEPS_COPY.local.extension),
     ...(phone === undefined && { managersLink: own.managersLink }),
   })
-  if (protonKept) {
+  // A backup in the sign-up passkey's own manager is refused.
+  if (protonKept && signUpProvider !== "proton_pass") {
     options.push({
       id: "proton",
       label: own.proton.label,

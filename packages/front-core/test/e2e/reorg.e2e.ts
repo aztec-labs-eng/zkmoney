@@ -10,7 +10,7 @@ import { createTransfers } from "../../src/engine/transfers/transfers"
 import type { Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import {
   ReorgMonitor,
   type ConfirmationOutcome,
@@ -97,6 +97,7 @@ describe("reorg e2e (light node)", () => {
   /** Passes every 400 ms, one at a time, against the chain the test drives. */
   const startMonitor = (graceWindowMs: number): PausableSerialTask => {
     const monitor = new ReorgMonitor({
+      now: () => Date.now(),
       transactionStorage: storage,
       graceWindowMs,
       onOutcome: (o) => {

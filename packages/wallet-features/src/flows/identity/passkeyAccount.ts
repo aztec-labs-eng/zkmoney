@@ -2,7 +2,9 @@
  * A passkey's account adopted on this wallet: the key source, the ceremony behind the screen's gate,
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
+import type { PasskeyFacts } from "@obsidion/sdk"
 import {
   collectingDeriver,
   pubkeyHexFrom,
@@ -15,6 +17,9 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { gateCancelled, type AttemptGate } from "./ceremonyGate"
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 type Fr = AnchoredKey["msk"]
 type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
@@ -37,6 +42,8 @@ export interface AdoptedKey {
   staleSet?: readonly string[]
   /** The address the incoming record names. */
   expectedAddress?: string
+  /** Where the account record says the passkey lives; its own assertion proves the backup flag. */
+  facts?: PasskeyFacts
 }
 
 /** A recovery's result, settled: the key, its account's set, and both candidate master keys. */
@@ -58,13 +65,26 @@ export interface RecoveryRecord {
   credentialId: string
   l2Address: string
   pubkey: string
-  prfSlot: PrfSlot
+  prfSlot?: PrfSlot
   isMskRoot: boolean
   backup?: { account: string; envelope: string }
   passkeySet: readonly string[]
-  authenticatorType: "platform"
+  authenticatorType: "platform" | "security-key"
   transports?: readonly string[]
+  prfAaguid?: string
+  securityKey?: true
+  backupEligible?: boolean
 }
+
+/** Where a passkey lives, as the account record names it, in the record an adoption writes. */
+export const recordedFacts = (
+  facts: PasskeyFacts | undefined,
+): Pick<RecoveryRecord, "authenticatorType" | "prfAaguid" | "securityKey" | "backupEligible"> => ({
+  authenticatorType: facts?.securityKey ? "security-key" : "platform",
+  ...(facts?.aaguid && { prfAaguid: facts.aaguid }),
+  ...(facts?.securityKey && { securityKey: true }),
+  ...(facts?.backupEligible !== undefined && { backupEligible: facts.backupEligible }),
+})
 
 /** What an adoption asks the auth service of the session it starts in. */
 export interface AdoptionAuth {
@@ -114,9 +134,28 @@ export interface SignInDeps<
   handOff(session: S, account: ObsidionAccount): S
 }
 
+/**
+ * Whether the account a sign-in committed must reload the page before anything writes its records:
+ * the records this page loaded went stale, the page served another account before it, or the
+ * session no longer serves the account the device committed.
+ */
+export const pageReloads = (
+  session: Parameters<WalletPlatform["session"]["stillCommitted"]>[0] & {
+    auth: { recordsStale(): boolean }
+    device: Parameters<WalletPlatform["session"]["servesAnotherAccount"]>[0]
+    page: { platform: Pick<WalletPlatform, "session"> }
+  },
+) =>
+  session.auth.recordsStale() ||
+  session.page.platform.session.servesAnotherAccount(session.device) ||
+  (session.namespace.id !== null && !session.page.platform.session.stillCommitted(session))
+
 /** The record an adoption writes for its key: the account `derived` under the key's set. */
 export const recoveryRecord = (
-  recovered: Pick<AdoptedKey, "credentialId" | "pubkey" | "passkeys" | "backup" | "transports">,
+  recovered: Pick<
+    AdoptedKey,
+    "credentialId" | "pubkey" | "passkeys" | "backup" | "transports" | "facts"
+  >,
   derived: string,
   slot: PrfSlot,
 ): RecoveryRecord => ({
@@ -127,7 +166,7 @@ export const recoveryRecord = (
   isMskRoot: recovered.backup === undefined,
   ...(recovered.backup ? { backup: recovered.backup } : {}),
   passkeySet: recovered.passkeys ?? [recovered.pubkey],
-  authenticatorType: "platform",
+  ...recordedFacts(recovered.facts),
   transports: recovered.transports,
 })
 
@@ -221,17 +260,17 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
     await session.sessionLock(async () => {
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
       if (staleRecord) await writeRecord(held)
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await session.sessionLock(async () => {
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
       await persistAccount(signIn.accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
     })
     // A save over a record that failed to open is read by the session the hand-off opens.
     const failed = session.accountRecord?.view.get().failed
@@ -281,6 +320,8 @@ export type CeremonyRequest = {
   /** The tag's account and the keys it installed, as the auth service names them. */
   account?: object
   credentialId?: string
+  /** The credentials a tag's credential list names, for a sign-up L1 does not hold yet. */
+  credentialIds?: readonly string[]
   chosen?: boolean
   discover?: boolean
   chooser?: boolean
@@ -308,6 +349,7 @@ export interface CeremonyAuth<
   recoverFromCache(options?: { restore?: boolean }): Promise<R | undefined>
   beginRecovery(request: {
     credentialId?: string
+    credentialIds?: readonly string[]
     discover?: boolean
     chosen?: boolean
     signal?: AbortSignal
@@ -343,6 +385,7 @@ export async function resolveKeySource<R extends RecoveredKey>(
 
 /** Whether the key this session holds is the credential `request` names, or any key when it names none. */
 function heldKeyAnswers(cached: RecoveredKey, request: CeremonyRequest): boolean {
+  if (request.credentialIds) return request.credentialIds.includes(cached.credentialId)
   return !request.credentialId || cached.credentialId === request.credentialId
 }
 
@@ -366,6 +409,7 @@ async function ceremonyFor<R extends RecoveredKey, B extends R | UnsettledKey<R>
     ? await auth.adoptAccountPasskey({ ...request.account, ...cancel })
     : await auth.beginRecovery({
         credentialId: request.credentialId,
+        ...(request.credentialIds ? { credentialIds: request.credentialIds } : {}),
         ...(request.chosen ? { chosen: true } : {}),
         ...cancel,
       })

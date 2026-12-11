@@ -36,7 +36,6 @@ export {
   assertPaylinkTerms,
   buildPaylinkNoteView,
   packPaylinkData,
-  PAYLINK_TERMS_REFUSAL,
   paylinkTerms,
   unpackPaylinkData,
   type PaylinkClaimWindowStatus,

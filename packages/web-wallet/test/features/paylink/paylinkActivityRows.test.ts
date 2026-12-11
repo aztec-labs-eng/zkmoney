@@ -250,7 +250,10 @@ describe("paylink activity rows", () => {
       new Map(rows.map((r) => [r.txHash, true]))
     await walletStorage.flush()
     const { paylinks, transfers, operations } = openTestSession()
-    await sweepLinks({ checkSpent: spent, links: paylinks, operations, transfers }, "0xnet")
+    await sweepLinks(
+      { checkSpent: spent, links: paylinks, operations, transfers, now: Date.now },
+      "0xnet",
+    )
 
     const create = (await savedRows()).find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(create.isClaimed).toBeFalsy()

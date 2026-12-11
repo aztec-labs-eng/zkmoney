@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
+import { type BridgeGadgets, readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeaturePins } from '../feature/feature_pins.js';
@@ -65,7 +65,6 @@ import {
   parseSweepFees,
   parseTableRows,
   planRowWrites,
-  requireBeneficiaryFees,
   rowTypeFees,
   sweepFeeRows,
 } from './table_rows.js';
@@ -75,9 +74,10 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The name-core seed: the registration fee token and the registration terms, which the controller takes as
 // constructor inputs, the sweep gas ceiling of each SIPA type, which name-core sets on every deposit subsidy, and the
-// sweep fees of each SIPA type by row, which name-core writes on the forwarding table for its factories. The rows of
-// the sweep fees are the rows of the app. `droppedRegistrationFactories` lists the registration factories that leave
-// the controller's whitelist; drop one only after none of its SIPAs is pending.
+// sweep fees of each SIPA type by row, which name-core writes on the forwarding table for its factories, and the config
+// of each row's deposit subsidy. The rows of the sweep fees are the rows of the app, and the deposit configs list each
+// of them. `droppedRegistrationFactories` lists the registration factories that leave the controller's whitelist; drop
+// one only after none of its SIPAs is pending.
 export type NameCoreSeed = {
   feeTokenAddress: string;
   feeTokenCodeHash: string;
@@ -85,8 +85,14 @@ export type NameCoreSeed = {
   registrationFee: string;
   sweepGasCeilings: SweepGasCeilings;
   sweepFees: SweepFees;
+  depositConfigs: DepositConfigs;
   droppedRegistrationFactories: string[];
 };
+
+// The config that name-core sets on a row's deposit subsidy: the relayer profit that it targets, the most that it pays
+// for one operation, and the smallest amount that a deposit credits. A maxSubsidyPerOperation of "0" pays nothing.
+export type DepositConfig = { targetRelayerProfit: string; maxSubsidyPerOperation: string; minCreditedAmount: string };
+export type DepositConfigs = Record<string, DepositConfig>;
 
 // The sweep gas ceilings, by SIPA type.
 export type SweepGasCeilings = Partial<Record<SipaType, string>>;
@@ -98,9 +104,11 @@ const seedFields = [
   'registrationFee',
   'sweepGasCeilings',
   'sweepFees',
+  'depositConfigs',
   'droppedRegistrationFactories',
 ];
 const optionalSeedFields = ['droppedRegistrationFactories'];
+const depositConfigFields = ['targetRelayerProfit', 'maxSubsidyPerOperation', 'minCreditedAmount'] as const;
 
 function positive(value: unknown, name: string): string {
   const text = stringField(value, name, decimal);
@@ -142,9 +150,36 @@ function addressList(value: unknown, name: string): string[] {
   return list;
 }
 
-// A revision recorded before the seed held the sweep gas ceilings or the sweep fees has none; a checked-in seed must
-// hold them.
-const recordedOptionalFields = ['sweepGasCeilings', 'sweepFees'];
+// A deposit config for each row of the sweep fees. Each value is a uint128 of the DepositSubsidy.
+function parseDepositConfigs(value: unknown, sweepFees: SweepFees): DepositConfigs {
+  const configs = record(value, 'deposit configs');
+  const rows = Object.keys(configs).sort();
+  requireValue(
+    JSON.stringify(rows) === JSON.stringify(sweepFeeRows(sweepFees)),
+    `the deposit configs list rows (${rows.join(', ')}) other than the rows of the sweep fees ` +
+      `(${sweepFeeRows(sweepFees).join(', ')})`,
+  );
+  return Object.fromEntries(
+    Object.entries(configs).map(([key, value]) => {
+      const config = record(value, `row ${key} deposit config`);
+      requireValue(
+        Object.keys(config).length === depositConfigFields.length &&
+          depositConfigFields.every(field => field in config),
+        `row ${key} deposit config must contain only ${depositConfigFields.join(', ')}`,
+      );
+      const fields = depositConfigFields.map(field => {
+        const text = stringField(config[field], `row ${key} ${field}`, decimal);
+        requireValue(BigInt(text) < 2n ** 128n, `row ${key} ${field} must fit uint128`);
+        return [field, text];
+      });
+      return [key, Object.fromEntries(fields) as DepositConfig];
+    }),
+  );
+}
+
+// A revision recorded before the seed held the sweep gas ceilings, the sweep fees or the deposit configs has none; a
+// checked-in seed must hold them.
+const recordedOptionalFields = ['sweepGasCeilings', 'sweepFees', 'depositConfigs'];
 
 export function parseNameCoreSeedDocument(value: unknown, { recorded = false, local = false } = {}): NameCoreSeed {
   const document = record(value, 'name-core seed');
@@ -160,13 +195,15 @@ export function parseNameCoreSeedDocument(value: unknown, { recorded = false, lo
     Object.keys(d).every(key => seedFields.includes(key)) && required.every(key => key in d),
     'name-core seed deployment has missing or unexpected fields',
   );
+  const sweepFees = 'sweepFees' in d ? parseSweepFees(d.sweepFees) : {};
   const seed: NameCoreSeed = {
     feeTokenAddress: stringField(d.feeTokenAddress, 'fee token', address).toLowerCase(),
     feeTokenCodeHash: stringField(d.feeTokenCodeHash, 'fee token code hash', bytes32).toLowerCase(),
     registrationMin: positive(d.registrationMin, 'registration minimum'),
     registrationFee: positive(d.registrationFee, 'registration fee'),
     sweepGasCeilings: 'sweepGasCeilings' in d ? parseSweepGasCeilings(d.sweepGasCeilings, recorded) : {},
-    sweepFees: 'sweepFees' in d ? parseSweepFees(d.sweepFees) : {},
+    sweepFees,
+    depositConfigs: 'depositConfigs' in d ? parseDepositConfigs(d.depositConfigs, sweepFees) : {},
     droppedRegistrationFactories: addressList(d.droppedRegistrationFactories, 'dropped registration factories'),
   };
   // A registration deposits its minimum less the registration fee into the Portal, so that amount must be positive.
@@ -346,9 +383,9 @@ function cast(rpc: string, at: string, signature: string, args: string[] = []): 
 }
 
 // The seed's rows are the rows of the app. Registrations settle in the fee token, so its row lists registration
-// fees, and the registration fee pays their sweep tip. Only the table's beneficiary row charges a beneficiary fee, and
-// it is the fee token's row, because the table's beneficiary also takes the registration fees.
-export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>, beneficiaryRow: string): void {
+// fees, and the registration fee pays their sweep tip. Any row can charge a beneficiary fee: the table pays the jar of
+// the run's fees, which takes every token.
+export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>): void {
   const keys = Object.keys(rows).sort();
   requireValue(
     JSON.stringify(sweepFeeRows(seed.sweepFees)) === JSON.stringify(keys),
@@ -361,11 +398,6 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
     BigInt(seed.registrationFee) >= BigInt(registration.sweepTip),
     `registration fee is below the registration sweep tip of row ${feeKey}`,
   );
-  requireValue(
-    beneficiaryRow === feeKey,
-    `the forwarding table pays row ${beneficiaryRow}'s FPC funder, but registration fees are in row ${feeKey}'s token`,
-  );
-  requireBeneficiaryFees(seed.sweepFees, beneficiaryRow);
 }
 
 // The rows that a run writes on the table: the bridge, token and Portal of each row, and name-core's factory of each
@@ -484,9 +516,11 @@ export function handoverFrom(
   return { calls, registrationFactories: owner.registrationFactories };
 }
 
-function depositConfig(document: BridgeSeedDocument): string[] {
-  const d = document.policies.deposits;
-  return [d.targetRelayerProfit, d.maxSubsidyPerOperation, d.minCreditedAmount];
+// The config that name-core sets on the deposit subsidy of row `key`, from the name-core seed.
+function depositConfig(seed: NameCoreSeed, key: string): string[] {
+  const config = seed.depositConfigs[key];
+  requireValue(config, `the name-core seed has no deposit config for row ${key}`);
+  return depositConfigFields.map(field => config[field]);
 }
 
 // The SIPA factories of name-core's root pins.
@@ -595,7 +629,7 @@ export async function nameCoreInputs(
           bridge: bridge.id,
           token: bridge.variables.underlyingAddress.toLowerCase(),
           portal: bridge.variables.portal.toLowerCase(),
-          document: bridge.document,
+          gadgets: bridge.gadgets,
         },
       ];
     }),
@@ -604,16 +638,19 @@ export async function nameCoreInputs(
     new Set(Object.values(rows).map(row => row.token)).size === Object.keys(rows).length,
     'two rows of the name-core have the same token',
   );
-  requireSeedRows(seed, rows, table.seed.beneficiaryRow);
+  requireSeedRows(seed, rows);
   const feeTokenBridge = feeTokenRow(rows, seed.feeTokenAddress);
-  // A registration deposits its minimum less the registration fee into the fee token's Portal.
-  const feeDeployment = rows[feeTokenBridge]!.document.deployment;
+  // A registration deposits its minimum less the registration fee into the fee token's Portal. The Portal's global
+  // limit is one of its immutables, which the code hash that the bridges file lists fixes.
+  const feeBridge = bridges[feeTokenBridge]!;
+  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const globalLimit = cast(rpc, feeBridge.variables.portal, 'GLOBAL_LIMIT()(uint256)').split(' ')[0]!;
   requireValue(
-    BigInt(seed.registrationMin) <= BigInt(feeDeployment.txAmountCap),
+    BigInt(seed.registrationMin) <= BigInt(feeBridge.oxide.txAmountCap),
     `registration minimum exceeds the transaction amount cap of ${feeTokenBridge}`,
   );
   requireValue(
-    BigInt(seed.registrationMin) < BigInt(feeDeployment.globalLimit),
+    BigInt(seed.registrationMin) < BigInt(globalLimit),
     `registration minimum exceeds the global limit of ${feeTokenBridge}`,
   );
   const current = readCurrent(store, nameCoreUnit, id);
@@ -623,7 +660,6 @@ export async function nameCoreInputs(
       `accounts identity is fixed for name-core ${id}`,
     );
   const chain = environmentChain(environment);
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   requireValue(
     liveCodeHash(seed.feeTokenAddress, rpc).toLowerCase() === seed.feeTokenCodeHash.toLowerCase(),
     'fee token code hash differs from its seed',
@@ -692,7 +728,7 @@ export async function nameCoreInputs(
   };
   const nameRows = Object.fromEntries(
     Object.entries(rows)
-      .filter(([, row]) => row.document.deployment.withdrawalSubsidyEnabled)
+      .filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled)
       .map(([key, row]) => [
         key,
         {
@@ -703,9 +739,9 @@ export async function nameCoreInputs(
           mixer,
           owner,
           token: row.token,
-          priceFeedAddress: row.document.deployment.withdrawalPriceFeedAddress,
-          priceFeedCodeHash: row.document.deployment.withdrawalPriceFeedCodeHash,
-          depositConfig: depositConfig(row.document),
+          priceFeedAddress: row.gadgets.withdrawalPriceFeedAddress,
+          priceFeedCodeHash: row.gadgets.withdrawalPriceFeedCodeHash,
+          depositConfig: depositConfig(seed, key),
           previousDepositConfig: (sameSubsidy(key) && calls[`setDepositConfig_${key}`]) || ['0', '0', '0'],
           sweepGasCeilings: Object.fromEntries(
             sipaTypes
@@ -750,13 +786,13 @@ type Resolved = {
   accounts: AccountsReceipt;
   table: ForwardingTableReceipt;
   channel: ChannelReceipt;
-  rows: Record<string, { bridge: string; portal: string; token: string; document: BridgeSeedDocument }>;
+  rows: Record<string, { bridge: string; portal: string; token: string; gadgets: BridgeGadgets }>;
   requires: Requires;
 };
 
 // The accounts, the forwarding table, the bridge of each row and the channel that a name-core revision binds, with the
-// bridge seed of each row. The table and the channel must be on the bridges' L2, because the factories route through
-// the table and the deposit subsidies pay only the channel executor's relays.
+// gadgets seed of each row's bridge. The table and the channel must be on the bridges' L2, because the factories route
+// through the table and the deposit subsidies pay only the channel executor's relays.
 function resolveNameCore(
   store: Store,
   environment: string,
@@ -775,13 +811,8 @@ function resolveNameCore(
   const rows: Resolved['rows'] = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
     requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
-    const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
-    const document = readSeedDocument(environment, bridge.id, factory);
-    requireValue(
-      deploymentSeedSha256(document) === bridge.seed.sha256,
-      `checked-in seed of ${bridge.id} differs from its bridge receipt`,
-    );
-    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, document };
+    const gadgets = readBridgeGadgets(environment, bridge.id);
+    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, gadgets };
   }
   return {
     accounts,
@@ -879,13 +910,13 @@ export async function publishNameCore(input: {
   );
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
-  // The deposit subsidy of each row that has one, with the settings that its bridge seed and the name-core seed give.
-  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.document.deployment.withdrawalSubsidyEnabled);
+  // The deposit subsidy of each row that has one, with the settings that the name-core seed gives.
+  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled);
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
-  for (const [key, row] of subsidized) {
+  for (const [key] of subsidized) {
     depositSubsidies[key] = unitResource(input.row(key), 'contract', 'depositSubsidy').address.toLowerCase();
-    subsidyCalls[`setDepositConfig_${key}`] = depositConfig(row.document);
+    subsidyCalls[`setDepositConfig_${key}`] = depositConfig(seed.seed, key);
     for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings))
       subsidyCalls[`setSweepGasCeiling_${key}_${type}`] = [true, gas];
   }
@@ -1008,8 +1039,8 @@ export async function publishNameCore(input: {
       functionName: '$depositConfig',
     });
     requireValue(
-      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(row.document)),
-      `row ${key} deposit config differs from its bridge seed`,
+      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(seed.seed, key)),
+      `row ${key} deposit config differs from the name-core seed`,
     );
     for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
       const [listed, ceiling] = await client.readContract({

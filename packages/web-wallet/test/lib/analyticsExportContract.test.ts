@@ -31,8 +31,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
+// eslint-disable-next-line local/source-read -- ZKM-2601
 const SRC = join(__dirname, "../../src/")
 
 function sources(dir: string): string[] {

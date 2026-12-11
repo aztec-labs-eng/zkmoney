@@ -6,14 +6,15 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  broadcastDeferredError,
-  TransferEventScanner,
+  broadcastDeferral,
+  transferEvents,
   bestEffort,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
   createCatchUp,
   createRequests,
+  selectContactDirectory,
   createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
@@ -24,6 +25,7 @@ import {
   linkVouchers,
   liveStore,
   memoryStore,
+  UNREAD,
   mergedRows,
   newLinkVouchers,
   notificationStamps,
@@ -44,7 +46,6 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  holdingUsd,
   settleMoves,
   sponsoredAllowance,
   readSponsoredAllowance,
@@ -53,12 +54,11 @@ import {
   savingsLookup,
   sipaBroadcasts,
   type BalanceStore,
+  type ContactDirectory,
   type Contacts,
   type Loaded,
   type MoveRail,
   type AccountService,
-  type Milestone,
-  type Milestones,
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
@@ -91,12 +91,12 @@ import {
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
-  RotationDriver,
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
   type Page,
   type QueryEntry,
+  type Session,
   type SessionCore,
   type Claims,
   type FundingPage,
@@ -120,7 +120,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
-import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
+import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
@@ -131,6 +131,7 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
+import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
@@ -140,9 +141,12 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
+import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
+import { backupRotationWork } from "./backupPasskey/backupRotationTask"
 import { receiveOwner, walletCodeDeps } from "./receive/walletCodeDeps"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
@@ -186,11 +190,6 @@ import type { OnboardingMock } from "./onboarding/signupFlow"
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
-/** A visitor has no account to ride the rail. */
-const UNREAD_RAIL: RailQuery = memoryStore({
-  status: "pending",
-  refreshing: false,
-} as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,
@@ -198,6 +197,12 @@ const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = 
 
 const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
   kind: "none",
+}).readonly
+
+const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirectory>({
+  contacts: [],
+  hydrated: true,
+  failed: false,
 }).readonly
 
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
@@ -208,17 +213,7 @@ const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = me
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
 
-/** Whether `milestone` is reached, or its wait ran out. */
-const passed = (milestones: Milestones, milestone: Milestone): ReadonlyStore<boolean> =>
-  liveStore(milestones.reached(milestone), {
-    whileSubscribed: (set) => {
-      const unsubscribed = new AbortController()
-      void milestones
-        .after({ [milestone]: true }, unsubscribed.signal)
-        .then((over) => over && set(true))
-      return () => unsubscribed.abort()
-    },
-  })
+const NOT_REPLAYED: ReadonlyStore<boolean> = memoryStore(false).readonly
 
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
@@ -264,7 +259,7 @@ function views(
     paylinks,
     session.operations,
     session.moves,
-    passed(milestones, "movesReplayed"),
+    milestones.passed({ movesReplayed: true }),
     {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
@@ -287,6 +282,8 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
+    requests,
+    session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -308,14 +305,14 @@ function views(
  * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
  * local proving is single-flight, so an attempt never starts under another proof.
  */
-const broadcastGate = (
+export const broadcastGate = (
   proving: Prover,
   now: () => number,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw broadcastDeferredError(now())
+    if (provingBusy(proving.state.get())) return broadcastDeferral(now())
     let result!: Awaited<ReturnType<typeof attempt>>
     await proving.runBackground(async () => {
       result = await attempt()
@@ -323,14 +320,7 @@ const broadcastGate = (
     return result
   },
   busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
+  describe: broadcastOperation,
 })
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
@@ -354,6 +344,8 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "requests"
+  | "backupRotation"
 
 type Listed = readonly [TaskGroup, Task]
 
@@ -417,7 +409,6 @@ interface ReadParts extends RegistrationParts {
   railPending: RailQuery
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
-  rotationDriver: RotationDriver
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
@@ -498,11 +489,7 @@ export function sessionFront(
         get pipeline() {
           return pipeline
         },
-        savingsValue: async (token, shares) => {
-          const { holdings } = await page.chain.holdings.read()
-          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
-          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
-        },
+        savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -531,7 +518,7 @@ export function sessionFront(
           account,
           wallet,
           when: derived(
-            [deps.visible, passed(milestones, "firstBalance")],
+            [deps.visible, milestones.passed({ firstBalance: true })],
             (shown, read) => shown && read,
           ),
           xmtpCatchUp,
@@ -584,6 +571,7 @@ export function sessionFront(
         ? [
             backupReports({
               rotations: session.backupRotations,
+              operations: session.operations,
               funnel: session.backupFunnel,
               telemetry: page.platform.telemetry,
             }),
@@ -655,8 +643,6 @@ export function sessionFront(
       balanceStore,
       resolveTag: (tag) => resolveTagForCommit(page, tag),
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () =>
-        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
@@ -670,7 +656,14 @@ export function sessionFront(
       balances: balanceStore.view,
       sighted: sighted.readonly,
     })
-    const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
+    const movesDeps = {
+      db,
+      moves: session.moves,
+      withdrawals,
+      now: page.now,
+      activeSince: () => page.activeSince.get(),
+      ports,
+    }
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
@@ -689,6 +682,7 @@ export function sessionFront(
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
+      now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
@@ -700,13 +694,18 @@ export function sessionFront(
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+      shareRescanTokens(page, account),
+    )
+    // A move into a vault the profile does not list binds its rail only once the rescan sights
+    // its burn, so the replay counts only after the rescan.
+    const savingsReplayed = derived(
+      [rebuild.rescanned, replay.replayed],
+      (rescanned, replayed) => rescanned && replayed,
+    )
     const tasks: Listed[] = [
       ...tagged("scan", [scan.task]),
-      ...tagged("withdrawals", [
-        withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-          shareRescanTokens(page, account),
-        ),
-      ]),
+      ...tagged("withdrawals", [rebuild.task]),
       ...tagged("savings", [
         savingsLookup({
           wallet,
@@ -721,7 +720,7 @@ export function sessionFront(
           },
         }),
         settle,
-        replay,
+        replay.task,
       ]),
       ...tagged("withdrawals", [
         oldVersionWithdrawalTask({
@@ -805,7 +804,7 @@ export function sessionFront(
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
-              new TransferEventScanner({
+              transferEvents({
                 source: createTransferEventSource({
                   wallet,
                   tokenAddress: token.metadata.address,
@@ -813,6 +812,7 @@ export function sessionFront(
                   contractService,
                 }),
                 db,
+                now: page.now,
                 transactionStore: transfers,
                 tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
                 contacts: createContactsByL2(contacts),
@@ -840,6 +840,7 @@ export function sessionFront(
                   `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
                 store: transfers,
                 links: session.paylinks,
+                now: page.now,
                 db,
                 token: token.metadata,
               })
@@ -853,7 +854,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -902,7 +903,7 @@ export function sessionFront(
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
-    : UNREAD_RAIL
+    : UNREAD
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -937,10 +938,30 @@ export function sessionFront(
                 sipaAddresses,
                 requests: signedIn.requests,
                 page,
+                auth: page.auth,
+                payDetails: core.payDetails,
               },
               owner,
             )
           },
+          now: page.now,
+        })
+      : null
+  /** The session these parts belong to, once `openSession` has built it. */
+  const member = memoryStore<Session | null>(null)
+  const { backupRotations } = core
+  /** The saved backup-passkey rotations the account's Task moves on; a visitor has none. */
+  const rotation =
+    account && backupRotations
+      ? backupRotationWork({
+          rotations: backupRotations,
+          operations: session.operations,
+          identity: session.identity,
+          wallet,
+          contractService,
+          account,
+          session: member.readonly,
+          wake,
           now: page.now,
         })
       : null
@@ -1014,6 +1035,14 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  /** What the account's other ways to pay and its split bills read; null for a visitor. */
+  const requesting = signedIn && {
+    ...session,
+    network: page.config.network,
+    requests: signedIn.requests,
+    sipaAddresses,
+    xmtpClient: messaging?.client ?? null,
+  }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1025,6 +1054,20 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("requests", [
+      ...(core.payDetails && account
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: core.payDetails,
+              auth: page.auth,
+            }),
+          ]
+        : []),
+      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+    ]),
+    ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
       reorg({
         wallet,
@@ -1032,21 +1075,28 @@ export function sessionFront(
         withdrawals,
         operations,
         tracker: session.withdrawalTracker,
+        now: page.now,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    ...tagged("contacts", messaging ? [messaging.inbox] : []),
+    ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
-  const fasterOffer = fasterOffers(
-    page.query,
-    page.loaders?.fasterOffer ??
-      ((signal) => loadFasterWithdrawal(session.burnDurations, page, signal)),
-    page.now,
-  )
-  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => page)
+  const fasterOffer = page.loaders?.fasterOffer
+    ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now)
+    : fasterOffers(
+        page.query,
+        { speedupEstimator: page.speedupEstimator },
+        (signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        page.now,
+      )
+  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
+    wallet: page.wallet,
+    speedupEstimator: page.speedupEstimator,
+  })
   const keys = accountKeys(page.query, {
     page: page,
     auth: page.auth,
@@ -1072,10 +1122,14 @@ export function sessionFront(
       ...registration.named,
       settleMoves: work?.settle ?? null,
     },
-    /** Called once the session's runtime runs these tasks. */
-    started() {
+    /** Called with the built session once its runtime runs these tasks. */
+    started(built) {
+      member.set(built)
       // Another account, network or name, or the name turning active, opens Receive's code again.
       if (receive && runs("receive")) stops.push(codeOwner.subscribe(() => void wake(receive.task)))
+      // A record written while the Task waits on its cadence is resumed at once.
+      if (rotation && runs("backupRotation"))
+        stops.push(rotation.resumeKeys.subscribe(() => void wake(rotation.work.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
@@ -1105,8 +1159,10 @@ export function sessionFront(
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
       /** A backup add's one-key account balances, read while Home counts them. */
-      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
-        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      oneKeyBalances: oneKeyBalances(
+        page.query,
+        { wallet, contractService },
+        (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
       ),
       /** The backup entry's chain reads, read while the entry can show. */
       backupChainReads: backupChainReads(page.query, session),
@@ -1143,8 +1199,8 @@ export function sessionFront(
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
-      /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
-      rotationDriver: new RotationDriver(),
+      /** The saved rotations' Task, drives and steps; null for a visitor. */
+      backupRotation: rotation?.work ?? null,
       /** A rotated wallet's previous account; null for a visitor. */
       previousAccount,
       /** The moves' commands; null for a visitor. */
@@ -1156,12 +1212,17 @@ export function sessionFront(
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** Each link's status, read again while a page follows it. */
-      linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
-        readLinkStatus(session, fragment, held, signal),
+      linkStatus: linkStatuses(
+        page.query,
+        { wallet, contractService },
+        (fragment, held: LinkStatus | undefined, signal, chain) =>
+          readLinkStatus(session, chain, fragment, held, signal),
       ),
       /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
-      linkVouchers: linkVouchers(page.query, (fragment, token) =>
-        linkVoucherUses(session, fragment, token),
+      linkVouchers: linkVouchers(
+        page.query,
+        { wallet, contractService },
+        (fragment, token, chain) => linkVoucherUses(session, chain, fragment, token),
       ),
       /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
@@ -1173,6 +1234,8 @@ export function sessionFront(
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
       runnableRails: work?.rails.runnable ?? NO_RAILS,
+      /** The rescan finished and the replay read every rail bound now; never for a visitor. */
+      savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
@@ -1219,6 +1282,7 @@ export function sessionFront(
       work?.ports.close()
       work?.moves.close()
       sipaKeys?.close()
+      rotation?.work.deps.close()
       registration.close()
       sipaDiscovery.close()
       messaging?.client.close()
@@ -1245,6 +1309,7 @@ declare module "@obsidion/front-core/headless" {
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsReplayed: ReadonlyStore<boolean>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
     previousAccount: PreviousAccountWatcher | null
   }

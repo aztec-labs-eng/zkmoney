@@ -2,7 +2,7 @@
 # Runs one test as CI3 runs it (scripts/test-cmds.sh lists them all), from the repository root:
 #   scripts/run_test.sh <package> <test file> [vitest args]   a test file, under the package's vitest
 #   scripts/run_test.sh <package> <package script> [args]      a package.json script, e.g. typecheck
-#   scripts/run_test.sh graph-check     the dependency graph, and the tests of the .github scripts and iac functions
+#   scripts/run_test.sh graph-check     the dependency graph, and the tests of the .github and .claude scripts and iac functions
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
 #   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, and every package
 #                                       runner holds to it
@@ -27,8 +27,7 @@ fi
 case "$1" in
   graph-check)
     pnpm graph:check
-    exec node --test '.github/scripts/*.test.mjs' \
-      'iac/modules/app-tier/**/*.test.mjs' iac/accounts/prod/function/apex-links.test.mjs
+    exec node --test '.github/scripts/*.test.mjs' '.claude/scripts/*.test.mjs' 'iac/**/*.test.mjs'
     ;;
   tf-check)
     # terraform init's working data in a directory of this run's own, not in each root under iac/.

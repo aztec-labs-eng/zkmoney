@@ -122,11 +122,13 @@ describe("RegistryTagResolver.resolveTag", () => {
     const failing = async (): Promise<string[]> => {
       throw new Error("manifest down")
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     await expect(resolver(client).resolveTag("alice", 4n, failing)).rejects.toThrow(/manifest down/)
   })
 
   it("propagates a transport failure as a throw (deferred-retry contract)", async () => {
     const { client } = stubClient({ account: ACCOUNT, throws: true })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     await expect(resolver(client).resolveTag("alice", 4n)).rejects.toThrow(/RPC down/)
   })
 

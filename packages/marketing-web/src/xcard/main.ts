@@ -1,13 +1,14 @@
 import "./donateCard.css"
 import { donationFromQuery } from "@obsidion/sdk/donation"
+import { tierApex } from "../tier"
+import { xBrowser } from "../xBrowser"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
 
 const params = new URLSearchParams(location.search)
 // The tier's wallet and config: wallet.zk.money and cdn.zk.money from zk.money, and the staging
 // ones from staging.zk.money.
-const apex = location.hostname.replace(/^www\./, "")
-const tier = apex === "zk.money" || apex.endsWith(".zk.money") ? apex : "zk.money"
+const tier = tierApex(location.hostname)
 const profileUrl = `https://cdn.${tier}/profiles/v6/current.json`
 
 // The card is drawn at 480×480 and scaled to the frame X gives it.
@@ -59,7 +60,7 @@ mountDonateCard({
       cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
     ),
   // X's own browser keeps a new tab inside X, so Donate goes straight to the wallet's page instead.
-  openTab: /\b(Twitter for iPhone|TwitterAndroid)\b/.test(navigator.userAgent)
+  openTab: xBrowser(navigator.userAgent)
     ? undefined
     : (url) => {
         const tab = window.open(url, "_blank")

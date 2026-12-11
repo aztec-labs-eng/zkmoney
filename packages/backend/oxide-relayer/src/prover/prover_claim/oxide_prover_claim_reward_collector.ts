@@ -9,7 +9,7 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
-import type { PriceOracle } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { FinalizationRequestWatcher } from '../finalization_request_watcher.js';
 import {

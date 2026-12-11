@@ -38,15 +38,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
 import {
-  RAIL_REGISTRATION_BROADCAST,
-  RAIL_REGISTERED,
   buildClaimSubscribeWitness,
   deriveBootstrapKey,
   registrationKeyProof,
   claimSponsorContext,
 } from "@obsidion/front-core"
-import { railByName } from "@obsidion/sdk"
-import { errorMessage } from "../../../src/errors/catalog"
+import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED, railByName } from "@obsidion/sdk"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { selfPayingSession } from "../../support/sponsors"
@@ -286,7 +283,7 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
 })
 
 describe("an account the name's record has moved past", () => {
-  it("fails the sponsored action with the outdated-account words, the identity error as its cause", async () => {
+  it("fails the sponsored action as an outdated account, the identity error as its cause", async () => {
     const deps = await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
@@ -301,9 +298,6 @@ describe("an account the name's record has moved past", () => {
     expect(failed).toBeInstanceOf(WalletError)
     expect(failed).toMatchObject({ code: "account.outdated" })
     expect((failed as WalletError).cause).toMatchObject({ code: "identity.unverified" })
-    expect(errorMessage(failed)).toBe(
-      "This page is running an outdated account for your wallet. Refresh the page to continue.",
-    )
   })
 })
 

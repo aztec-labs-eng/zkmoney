@@ -3,7 +3,7 @@
  * delivers each transfer to both parties): reads the account-scoped private events of the oxide
  * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
- * `TransferEventScanner`. A payout lane is kept only when its keys derive the event's `from` under
+ * `transferEvents`. A payout lane is kept only when its keys derive the event's `from` under
  * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
  * contract service every payout lane is dropped.
  */
@@ -152,7 +152,6 @@ export function createWalletSyncSource(deps: {
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
-      await deps.prepareToken()
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
         WalletBalanceRead
@@ -165,7 +164,7 @@ export function createWalletSyncSource(deps: {
           scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
         },
         deps.readBalances,
-        opts,
+        { ...opts, prepare: deps.prepareToken },
       )
       return {
         events: await decodeEvents(events, deps.contractService),

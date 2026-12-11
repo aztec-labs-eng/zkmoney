@@ -349,7 +349,12 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
     const file = (key: string) => join(dir, encodeURIComponent(key))
     const storage = {
-      getItem: async (key: string) => readFile(file(key), "utf8").catch(() => null),
+      // A key never written reads as absent.
+      getItem: async (key: string) =>
+        readFile(file(key), "utf8").catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null
+          throw error
+        }),
       setItem: async (key: string, value: string) => writeFile(file(key), value),
     }
     const frozenSource = source?.frozen
@@ -549,10 +554,13 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
     const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
     await until(async () => {
       const record = await controller.advance(false, undefined, { exclusive })
-      if (record?.phase === "needsAttention") throw new Error(record.error)
+      if (record?.phase === "needsAttention")
+        throw new Error(record.error?.detail ?? record.error?.code)
       if (record?.subscriptionTx || record?.allowance === "registered") return true
       // Blocks that take in the notification's L1-to-L2 message.
-      await debug.warpL2TimeAtLeastBy(1).catch(() => {})
+      await debug
+        .warpL2TimeAtLeastBy(1)
+        .catch((error: unknown) => console.warn("Warping L2 time failed", error))
       return undefined
     }, 600_000)
     if (mode === "subscribed-first") {
@@ -578,7 +586,8 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
     controller = await restartWallet()
     await until(async () => {
       const record = await controller.advance()
-      if (record?.phase === "needsAttention") throw new Error(record.error)
+      if (record?.phase === "needsAttention")
+        throw new Error(record.error?.detail ?? record.error?.code)
       return record?.phase === "done" || undefined
     }, 300_000)
     expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })
@@ -608,7 +617,8 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       let restartedOnce = false
       await until(async () => {
         const record = await funds.advance()
-        if (record?.phase === "needsAttention") throw new Error(record.error)
+        if (record?.phase === "needsAttention")
+          throw new Error(record.error?.detail ?? record.error?.code)
         if (record?.phase === "done") return true
         // Restart both sides once a refund is sent, before its deposit is claimed.
         if (!restartedOnce && (await fundsBatches.get("remaining-0"))?.broadcastTx) {

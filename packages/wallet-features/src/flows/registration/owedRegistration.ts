@@ -4,7 +4,6 @@ import {
   depositOwed,
   derived,
   isTicketSignup,
-  quoteExpired,
   registrationUiState,
   type Page,
   type PendingRegistrationRecord,
@@ -13,7 +12,6 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
 import { admittedIn } from "../../registration/admission"
-import { signedWithoutSchedule } from "../../registration/registrationAsk"
 import {
   openRegistration,
   type OpenRegistration,
@@ -22,7 +20,11 @@ import {
 
 export interface OwedRegistration {
   record: PendingRegistrationRecord
-  /** The deposit screen cannot ask for this deposit: the pending step resolves it first. */
+  /**
+   * The registration needs attention the deposit screen cannot give: a stalled publish, a refund, a
+   * funded admission or a ticket sign-up. The pending step resolves it first. Paused registrations
+   * stay the deposit screen's, which shows its target paused.
+   */
   needsCheck: boolean
 }
 
@@ -30,7 +32,7 @@ export interface OwedRegistration {
 export const owedRecord = (open: OpenRegistration | null): PendingRegistrationRecord | null =>
   open?.stage !== undefined && depositOwed(open.stage) ? open.record : null
 
-/** What the deposit screen reads of the owed `record`, at `nowMs`; null without one. */
+/** What the deposit screen reads of the owed `record`; null without one. */
 export function owedRegistration(
   record: PendingRegistrationRecord | null,
   reads: {
@@ -39,20 +41,48 @@ export function owedRegistration(
     admitted: boolean
     refunded: boolean
   },
-  nowMs: number,
 ): OwedRegistration | null {
   if (!record) return null
   const { terms, stalled, admitted, refunded } = reads
   const needsCheck =
     // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
-    quoteExpired(terms, nowMs) ||
-    signedWithoutSchedule(terms) ||
     stalled ||
     // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
     refunded
   return { record, needsCheck }
+}
+
+/**
+ * The way into `record` is the deposit screen's sheet: it is the owed registration and needs no
+ * check. Before the wallet is `entered` nothing is owed yet, so a record awaiting its deposit enters
+ * it, and a check it needs shows there. A ticket sign-up's link funds it on the pending step, which
+ * resolves every other open record too.
+ */
+export function selectDepositEntry(
+  owed: OwedRegistration | null,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "phase" | "terms"> | null,
+  entered: boolean,
+): boolean {
+  if (record === null) return false
+  if (!entered) return record.phase === "awaiting_deposit" && !isTicketSignup(record.terms)
+  return (
+    owed?.needsCheck === false &&
+    owed.record.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
+  )
+}
+
+/**
+ * Where a way into the deposit leads: Home, with its deposit sheet open, for an owed registration
+ * the sheet asks for; the pending step that resolves one that needs a check; the deposit page with
+ * nothing owed. The deposit page never shows an owed registration.
+ */
+export function selectDepositRoute(
+  owed: OwedRegistration | null,
+): "/" | "/deposit" | `/claim/${string}` {
+  if (!owed) return "/deposit"
+  return selectDepositEntry(owed, owed.record, true) ? "/" : `/claim/${owed.record.tag}`
 }
 
 export type OwedRegistrationReads = OpenRegistrationReads & {
@@ -74,14 +104,15 @@ export function owedRegistrationStore(
     ({ records }, deposits, _list, _identity, now) => {
       const record = owedRecord(openRegistration(own))
       if (!record) return null
+      const terms = claimRecord(records, record.account, record.tag)?.terms ?? null
       const reads = {
-        terms: claimRecord(records, record.account, record.tag)?.terms ?? null,
+        terms,
         // Money sent to an address nobody published is not swept until the claim is.
         stalled: !record.broadcast && registrationUiState(record, now) === "escalated",
         admitted: admittedIn(rules, deposits, record),
         refunded: own.registrationRecovery.refunded(record),
       }
-      return owedRegistration(record, reads, now)
+      return owedRegistration(record, reads)
     },
     (a, b) => a?.record === b?.record && a?.needsCheck === b?.needsCheck,
   )

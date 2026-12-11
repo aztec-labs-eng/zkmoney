@@ -15,7 +15,6 @@ import type {
   RegistrationFunding,
   RegistrationTerms,
 } from "@obsidion/front-core/headless"
-import type { Address } from "viem"
 import { usdFigure } from "../format"
 import type { AdmissionRules } from "../registration/admission"
 import {
@@ -82,33 +81,19 @@ export function registrationDepositEntry(
     row,
     pricing,
     network,
-    unsignedFallback,
-    chainAmounts,
-    depositAdmitted,
-    sweepFee,
-    live,
-    heldToken,
     funding,
   }: {
     record: PendingRegistrationRecord
     row: RegistrationDepositRow
     pricing: RegistrationDepositPricing
     network: Network
-    unsignedFallback: boolean
-    chainAmounts: RegistrationSchedule | null | undefined
-    depositAdmitted: boolean
-    /** The relayer's cut on a sweep, once it is known. */
-    sweepFee: bigint | undefined
-    /** What the address holds now, and the token holding it. */
-    live: bigint
-    heldToken: Address | undefined
     funding: RegistrationFunding | null | undefined
   },
   /** The feed's placeholder for a figure still being read. */
   detecting: string,
 ) {
   const { gross, credit, short } = row
-  const { scheduleUnavailable, feeOwed, kind, quote } = pricing
+  const { scheduleUnavailable, feeOwed } = pricing
   const decimals = tokenDecimalsForNetwork(network)
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
@@ -121,32 +106,6 @@ export function registrationDepositEntry(
     : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
     ? usdFigure(rules.formatUnits(gross, decimals))
     : undefined
-  // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
-  // the modal's facts take over.
-  const pay =
-    // A deployment that prices no registration a sweep could take has nothing to ask for.
-    !(unsignedFallback && chainAmounts === null) && row.owed && !depositAdmitted
-      ? {
-          token: record.depositToken as Address,
-          chainId: record.l1ChainId,
-          total: quote.total,
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
-          kind,
-          heldToken: live > 0n ? heldToken : undefined,
-          terms:
-            live > 0n
-              ? undefined
-              : {
-                  total: quote.total,
-                  fee: feeOwed,
-                  sweepFee,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
-                  tokenDecimals: decimals,
-                  kind,
-                  scheduleUnavailable,
-                },
-        }
-      : undefined
   const deposited: DepositTokenAmount | undefined = funding
     ? { amount: funding.amount, decimals: funding.token.decimals, symbol: funding.token.symbol }
     : gross !== undefined && gross > 0n
@@ -162,6 +121,5 @@ export function registrationDepositEntry(
     label,
     deposited,
     fee,
-    pay,
   }
 }

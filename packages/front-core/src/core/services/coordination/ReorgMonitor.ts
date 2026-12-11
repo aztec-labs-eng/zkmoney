@@ -4,7 +4,7 @@
 // as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
 // receipt is the source of truth, so reorgs need no separate detection channel.
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
@@ -17,7 +17,7 @@ import { loadRecords, timeKey } from "../../../engine/store/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
-import { PENDING, type Transfers } from "../../../engine/transfers/transfers"
+import { PENDING, unfinalizedBefore, type Transfers } from "../../../engine/transfers/transfers"
 import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { Operations } from "../../../engine/operations/operations"
 import type { OperationRecord } from "../../../engine/operations/operationTransition"
@@ -26,6 +26,7 @@ import type { Transaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { MAX_TX_LIFETIME } from "@aztec-labs/constants"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
@@ -42,7 +43,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "where" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -60,15 +61,16 @@ export interface ReorgMonitorDeps {
   withdrawalStorage?: ReorgWithdrawalStore
   /**
    * This device's operations: a reorg of one's transaction reopens it, and `resolveSent` then
-   * settles or fails it again. No alert speaks for them: the bell shows the operation.
+   * settles or fails it again. A resumable one is skipped: its owner's Task ends it. No alert
+   * speaks for them: the bell shows the operation.
    */
   operationStorage?: ReorgOperationStore
   concurrency?: number
   /** How long a demoted payment may stay un-re-included before the alert fires. */
   graceWindowMs?: number
   onOutcome?: ConfirmationListener
-  /** Optional clock for tests; defaults to `Date.now`. */
-  now?: () => number
+  /** The page's wall time, ms epoch. */
+  now: () => number
 }
 
 export interface ReorgPassSummary {
@@ -80,15 +82,33 @@ export interface ReorgPassSummary {
 
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_GRACE_WINDOW_MS = 90_000
-/** How far back a pass reads settled rows and ended operations; a pending row is read at any age. */
-export const REORG_MARGIN_MS = 24 * 60 * 60 * 1000
 /**
- * How long a withdrawal's burn must keep reading dropped before the record fails. Ten polls and
- * about four mainnet slots, so a replica trailing by blocks has caught up: failing late costs
- * nothing, failing a burn that landed reports funds lost. Measured from the record's
- * `burnDroppedAt`, so it spans page loads.
+ * How far back a pass reads every row and ended operation, the transaction's lifetime: the chain
+ * can't include it once that has passed. An older record is read until the chain fixes its fate.
  */
-const DROPPED_BURN_SETTLE_MS = 5 * 60_000
+export const REORG_MARGIN_MS = MAX_TX_LIFETIME * 1000
+/**
+ * How many rows, and how many operations, older than the margin a pass reads, oldest first and
+ * resuming where the last pass stopped. Rows saved before the `unfinalized` index carry no tier, so
+ * they all start in it and leave over a few passes.
+ */
+export const REORG_BACKLOG = 32
+/**
+ * How long a transaction must keep reading dropped before its failure counts: a withdrawal's burn
+ * before the record fails, a failed payment before it leaves the walk. Ten polls and about four
+ * mainnet slots, so a replica trailing by blocks has caught up: failing late costs nothing, failing
+ * a burn that landed reports funds lost. Measured from a time the record keeps, so it spans page
+ * loads.
+ */
+const DROPPED_SETTLE_MS = 5 * 60_000
+
+/**
+ * Whether a failed transaction that reads dropped can no longer be included: the settle window has
+ * passed since its lifetime from `startedAt` ended and since it failed at `failedAt`, so a replica
+ * trailing by blocks has seen a landing just before the deadline.
+ */
+const cannotLand = (startedAt: number, failedAt: number | undefined, now: number) =>
+  now >= Math.max(startedAt + REORG_MARGIN_MS, failedAt ?? 0) + DROPPED_SETTLE_MS
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
@@ -98,18 +118,18 @@ export class ReorgMonitor {
   /** txHash (lowercase) → alert debounce for a demoted payment. In-memory: a restart re-seeds a fresh window. */
   private readonly grace = new Map<string, { deadline: number; alerted: boolean }>()
 
+  /** The last older row and operation a pass read, where the next one resumes; none starts over. */
+  private rowsAfter: Transaction | undefined
+  private opsAfter: OperationRecord | undefined
+
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
     this.graceWindowMs = deps.graceWindowMs ?? DEFAULT_GRACE_WINDOW_MS
-    this.now = deps.now ?? Date.now
+    this.now = deps.now
   }
 
   private emit(outcome: ConfirmationOutcome): void {
-    try {
-      this.deps.onOutcome?.(outcome)
-    } catch (err) {
-      console.warn("[ReorgMonitor] listener threw:", err)
-    }
+    bestEffortSync("invariant", () => this.deps.onOutcome?.(outcome), undefined)
   }
 
   /** One pass; its caller runs one at a time. */
@@ -125,23 +145,28 @@ export class ReorgMonitor {
 
     const jobs: Promise<void>[] = []
     const push = (fn: () => Promise<void>) => {
-      jobs.push(
-        limit(fn).catch((err) => {
-          console.warn("[ReorgMonitor] record reconcile failed:", err)
-        }),
-      )
+      jobs.push(bestEffort("storage.unavailable", limit(fn)))
     }
 
     // --- Activity rows: every txHash-bearing row across all kinds, including
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
-    // submit and carry no receipt to reconcile.
+    // submit and carry no receipt to reconcile. A transaction's rows move together and are
+    // reconciled as one.
     const txStore = this.deps.transactionStorage
     if (txStore) {
-      const [recent, pending] = await Promise.all([
-        loadRecords(txStore.where("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
+      const since = this.now() - REORG_MARGIN_MS
+      const [recent, pending, older] = await Promise.all([
+        loadRecords(txStore.where("time", { after: timeKey(since) })),
         loadRecords(txStore.where("pending", PENDING)),
+        loadRecords(
+          txStore.where(
+            "unfinalized",
+            unfinalizedBefore(networkId, since, REORG_BACKLOG, this.rowsAfter),
+          ),
+        ),
       ])
-      const read = new Map([...recent, ...pending].map((row) => [row.id, row]))
+      this.rowsAfter = older.length === REORG_BACKLOG ? older[older.length - 1] : undefined
+      const read = new Map([...recent, ...pending, ...older].map((row) => [row.id, row]))
       const rows = [...read.values()].filter(
         (tx) =>
           !!tx.txHash &&
@@ -149,25 +174,45 @@ export class ReorgMonitor {
           tx.detailedStatus !== QueueStatus.CANCELLED &&
           stampedOn(tx, networkId),
       )
+      const byTx = new Map<string, Transaction[]>()
       for (const row of rows) {
-        push(() => this.reconcileTxRow(txStore, row, fetchReceipt, summary))
+        const key = row.txHash.toLowerCase()
+        byTx.set(key, [...(byTx.get(key) ?? []), row])
+      }
+      for (const txRows of byTx.values()) {
+        push(() => this.reconcileTxRow(txStore, txRows, fetchReceipt, summary))
       }
     }
 
     const opStore = this.deps.operationStorage
     if (opStore) {
       const since = this.now() - REORG_MARGIN_MS
-      const ops = opStore.view
+      const ended = opStore.view
         .get()
         .records.filter(
           (r) =>
             !!r.txHash &&
-            !r.background &&
+            !r.resumable &&
             !r.finalized &&
-            (r.state === "settled" || r.state === "failed") &&
-            (r.endedAt ?? 0) >= since,
+            (r.state === "settled" || r.state === "failed"),
         )
-      for (const op of ops) push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
+      const recent = ended.filter((r) => (r.endedAt ?? 0) >= since)
+      const byEnd = (a: OperationRecord, b: OperationRecord) =>
+        (a.endedAt ?? 0) - (b.endedAt ?? 0) || a.operationId.localeCompare(b.operationId)
+      const backlog = ended.filter((r) => (r.endedAt ?? 0) < since).sort(byEnd)
+      // Resumes by order, so the last one read may have left the list since.
+      const after = this.opsAfter
+      const from = after
+        ? Math.max(
+            0,
+            backlog.findIndex((r) => byEnd(r, after) > 0),
+          )
+        : 0
+      const older = backlog.slice(from, from + REORG_BACKLOG)
+      this.opsAfter = older.length === REORG_BACKLOG ? older[older.length - 1] : undefined
+      for (const op of [...recent, ...older]) {
+        push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
+      }
     }
 
     // Withdrawals: post-mine phases re-verify the burn receipt, and a dropped-burn failure stays
@@ -194,25 +239,31 @@ export class ReorgMonitor {
 
   private async reconcileTxRow(
     store: ReorgTransactionStore,
-    row: Transaction,
+    rows: readonly Transaction[],
     fetchReceipt: (txHash: string) => Promise<ReorgTxReceiptLike | null>,
     summary: ReorgPassSummary,
   ): Promise<void> {
-    const txHash = row.txHash
+    const txHash = rows[0].txHash
     const key = txHash.toLowerCase()
-    const epoch = row.reorgEpoch
-    const incoming =
-      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
     // Demoted by the reorg layer: pending with a bumped epoch. A restart loses the in-memory
     // debounce, so a demoted row found without one gets a fresh window.
-    const demoted = row.status === "pending" && (epoch ?? 0) > 0
-    if (demoted && !this.grace.has(key)) {
+    const isDemoted = (row: Transaction) => row.status === "pending" && (row.reorgEpoch ?? 0) > 0
+    if (rows.some(isDemoted) && !this.grace.has(key)) {
       this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
     }
 
     const receipt = await fetchReceipt(txHash)
     if (!receipt) return
     const status = receipt.status
+    // Rows filed in different passes can disagree. The row the receipt moves stands for the
+    // transaction: one not yet successful when the chain includes it, a successful one otherwise.
+    const included =
+      !isRevertedInclusion(receipt) && (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status))
+    const row = rows.find((r) => (r.status === "success") !== included) ?? rows[0]
+    const epoch = row.reorgEpoch
+    const incoming =
+      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
+    const demoted = isDemoted(row)
 
     const writeAnchor = async (tier: TxStatus) => {
       const changed =
@@ -220,10 +271,7 @@ export class ReorgMonitor {
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      const current = await store.byHash(txHash)
-      if (!current) return
-      await store.apply(current.id, {
-        type: "anchored",
+      await store.anchorByHash(txHash, {
         tier,
         blockNumber: receipt.blockNumber,
         blockHash: receipt.blockHash,
@@ -231,7 +279,13 @@ export class ReorgMonitor {
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
-      if (row.status !== "failed") {
+      if (row.status === "failed") {
+        // A failed row leaves the walk once the chain fixes its fate.
+        const final =
+          status === TxStatus.FINALIZED ||
+          (status === TxStatus.DROPPED && cannotLand(row.timestamp, row.endTime, this.now()))
+        if (final) await writeAnchor(status)
+      } else {
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
@@ -253,7 +307,7 @@ export class ReorgMonitor {
     // executionResult can never flip a failed row back to SUCCESS.
     const canCorrectFailed = receipt.executionResult === TxExecutionResult.SUCCESS
 
-    if (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)) {
+    if (included) {
       if (row.status === "success") {
         if (status !== TxStatus.FINALIZED && hasBlockMoved(row, receipt)) {
           // moved blocks between checks: demote now, re-confirm at the new anchor next pass
@@ -315,7 +369,12 @@ export class ReorgMonitor {
     const { status } = receipt
     const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
     const failed = status === TxStatus.DROPPED || isRevertedInclusion(receipt)
-    if (op.state === "settled" && status === TxStatus.FINALIZED && !failed) {
+    const final =
+      op.state === "settled"
+        ? status === TxStatus.FINALIZED && !failed
+        : (status === TxStatus.FINALIZED && failed) ||
+          (status === TxStatus.DROPPED && cannotLand(op.startedAt, op.endedAt, this.now()))
+    if (final) {
       await store.apply(op.operationId, { type: "finalized" })
     } else if (
       op.state === "settled"
@@ -363,7 +422,7 @@ export class ReorgMonitor {
         await store.apply(row.localId, { type: "burnDropped", at: this.now() })
         return
       }
-      if (this.now() - row.burnDroppedAt < DROPPED_BURN_SETTLE_MS) return
+      if (this.now() - row.burnDroppedAt < DROPPED_SETTLE_MS) return
     }
 
     // The transition refuses a released record; only a record it changed is reported.

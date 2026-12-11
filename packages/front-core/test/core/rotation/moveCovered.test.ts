@@ -66,18 +66,27 @@ function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [I
     notes.add(note)
     used.add(auth.nonce)
   }
-  const { send, refund } = run.deps.move
-  run.deps.move.send = vi.fn(async (...args: Parameters<typeof send>) => {
-    if (args[1] > run.world.shape.balance) throw new WalletError("backupPasskey.envelopeRefused", "Balance too low")
-    cover(args[4])
-    await send(...args)
-    const balance = run.world.shape.balance - args[1]
-    run.world.shape = { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
-  })
-  run.deps.move.refund = vi.fn(async (...args: Parameters<typeof refund>) => {
-    cover(args[3])
-    await refund(...args)
-  })
+  const sent = async (onTxHash: TxHashCallback) => {
+    const hash = word(0x100 + ++run.world.hashes)
+    run.world.receipts.set(hash, receipt(TxStatus.PENDING))
+    await onTxHash(hash, { expiresAtMs: 5000 })
+  }
+  run.deps.move.send = vi.fn(
+    run.asSend(async (_t, amount, onTxHash, _signal, auth) => {
+      if (amount > run.world.shape.balance)
+        throw new WalletError("backupPasskey.envelopeRefused", "Balance too low")
+      cover(auth)
+      await sent(onTxHash)
+      const balance = run.world.shape.balance - amount
+      run.world.shape = { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
+    }),
+  )
+  run.deps.move.refund = vi.fn(
+    run.asRefund(async (_l, onTxHash, _signal, auth) => {
+      cover(auth)
+      await sent(onTxHash)
+    }),
+  )
   return { ...run, used }
 }
 
@@ -88,9 +97,14 @@ async function landAndStep(run: ReturnType<typeof harness>) {
   return resumeRotation(run.deps, (await run.store.get(OWNER))!)
 }
 
-/** Each chunk of the move's run as stored: its state and the covered send it rides. */
-const chunks = (record: BackupRotationRecord | undefined) =>
-  record?.move?.runs.at(-1)?.chunks.map((c) => [c.state, c.preauth])
+/** Each chunk of the move's run as it reads now: its state and the covered send it rides. */
+const chunks = (run: ReturnType<typeof harness>, record: BackupRotationRecord | undefined) =>
+  Promise.all(
+    (record?.move?.runs.at(-1)?.chunks ?? []).map(async (c) => [
+      (await run.joined(c)).state,
+      c.preauth,
+    ]),
+  )
 
 describe("a move the pay's approval covers", () => {
   it("saves what the approval authorized with the funding's hash, and a reload reads it", async () => {
@@ -119,7 +133,7 @@ describe("a move the pay's approval covers", () => {
     expect((await landAndStep(run)).wait).toBe("chunk")
     const done = await landAndStep(run)
     expect(done.wait).toBeUndefined()
-    expect(chunks(await run.store.get(OWNER))).toEqual([
+    expect(await chunks(run, await run.store.get(OWNER))).toEqual([
       ["mined", 0],
       ["mined", 1],
     ])
@@ -136,7 +150,7 @@ describe("a move the pay's approval covers", () => {
     await landAndStep(run)
     await landAndStep(run)
     expect((await landAndStep(run)).wait).toBeUndefined()
-    expect(chunks(await run.store.get(OWNER))).toEqual([
+    expect(await chunks(run, await run.store.get(OWNER))).toEqual([
       ["mined", 0],
       ["mined", 1],
       ["mined", 2],
@@ -154,7 +168,7 @@ describe("a move the pay's approval covers", () => {
     run.deps.store = reopen(run.storage)
     const resumed = await resumeRotation(run.deps, (await run.deps.store.get(OWNER))!)
     expect(resumed.wait).toBe("chunk")
-    expect(chunks(resumed.record)).toEqual([
+    expect(await chunks(run, resumed.record)).toEqual([
       ["mined", 0],
       ["submitted", 1],
     ])
@@ -167,7 +181,7 @@ describe("a move the pay's approval covers", () => {
       confirmed({ preauth: preauth([transfer(2n * DAI, 0x41), transfer(DAI, 0x42)]) }),
     )
     const failed = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
-    expect(chunks(failed.record)).toEqual([
+    expect(await chunks(run, failed.record)).toEqual([
       ["planned", undefined],
       ["planned", 1],
     ])
@@ -177,7 +191,7 @@ describe("a move the pay's approval covers", () => {
     const asking = await landAndStep(run)
     expect(asking.wait).toBe("approval")
     const approved = await resumeRotation(run.deps, asking.record, { prompt: true })
-    expect(chunks(approved.record)).toEqual([
+    expect(await chunks(run, approved.record)).toEqual([
       ["mined", 1],
       ["submitted", undefined],
     ])
@@ -187,23 +201,21 @@ describe("a move the pay's approval covers", () => {
     const run = node()
     await run.store.put(confirmed({ preauth: preauth([transfer(3n * DAI, 0x41)]) }))
     const send = run.deps.move.send
-    run.deps.move.send = vi.fn(async () => {
-      throw new Error("the node is unreachable")
-    })
+    run.deps.move.send = vi.fn(run.failing(new Error("the node is unreachable")))
     await expect(resumeRotation(run.deps, (await run.store.get(OWNER))!)).rejects.toThrow()
     const kept = await run.store.get(OWNER)
-    expect(chunks(kept)).toEqual([["planned", 0]])
+    expect(await chunks(run, kept)).toEqual([["planned", 0]])
     expect(kept?.preauth?.sends[0]?.failure).toBeUndefined()
     run.deps.move.send = send
     const retried = await resumeRotation(run.deps, kept!)
     expect(retried.wait).toBe("chunk")
-    expect(chunks(retried.record)).toEqual([["submitted", 0]])
+    expect(await chunks(run, retried.record)).toEqual([["submitted", 0]])
   })
 
   it("cuts a covered chunk again over the live balance once a spend elsewhere leaves it too large", async () => {
     const run = node({ shape: { notes: [2n * DAI], depositTotal: 0n, balance: 2n * DAI } })
     // The run was planned over 3 DAI; another device spent 1 DAI from the one-key account since.
-    const planned = { token: "tok", amount: (3n * DAI).toString(), state: "planned" as const }
+    const planned = { token: "tok", amount: (3n * DAI).toString() }
     await run.store.put(
       confirmed({
         preauth: preauth([transfer(3n * DAI, 0x41)]),
@@ -214,14 +226,14 @@ describe("a move the pay's approval covers", () => {
     )
     const parked = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     expect(parked.record).toMatchObject({ phase: "attention", attention: "move" })
-    expect(chunks(parked.record)).toEqual([["planned", undefined]])
+    expect(await chunks(run, parked.record)).toEqual([["planned", undefined]])
     expect(parked.record.preauth?.sends[0]?.failure).toBeUndefined()
     const retried = await retryMove(run.deps, parked.record)
     expect(retried.wait).toBe("chunk")
-    expect(retried.record.move?.runs.at(-1)?.chunks).toMatchObject([
-      { amount: (2n * DAI).toString(), state: "submitted" },
-    ])
-    expect(chunks(retried.record)).toEqual([["submitted", undefined]])
+    expect(
+      await Promise.all(retried.record.move!.runs.at(-1)!.chunks.map(run.joined)),
+    ).toMatchObject([{ amount: (2n * DAI).toString(), state: "submitted" }])
+    expect(await chunks(run, retried.record)).toEqual([["submitted", undefined]])
   })
 
   it("never rides a cover the node refused again in a later run", async () => {
@@ -234,7 +246,7 @@ describe("a move the pay's approval covers", () => {
     await run.store.put(confirmed({ preauth: preauth([refused, transfer(DAI, 0x42)]) }))
     const fresh = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     expect(fresh.wait).toBe("chunk")
-    expect(chunks(fresh.record)).toEqual([
+    expect(await chunks(run, fresh.record)).toEqual([
       ["submitted", 1],
       ["planned", undefined],
     ])
@@ -254,6 +266,7 @@ describe("a move the pay's approval covers", () => {
   it("leaves the pay's batch signature off once a block holds the funding, final or not", async () => {
     const run = node()
     run.world.receipts.set(word(30), receipt(TxStatus.CHECKPOINTED))
+    await run.payOp(funding(), word(30))
     await run.store.put(
       signedRecord("rerooted", {
         fundings: [funding({ expiresAtMs: 5000 })],
@@ -262,7 +275,7 @@ describe("a move the pay's approval covers", () => {
     )
     const sent = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     expect(sent.wait).toBe("chunk")
-    expect(chunks(sent.record)).toEqual([
+    expect(await chunks(run, sent.record)).toEqual([
       ["submitted", 0],
       ["planned", undefined],
     ])
@@ -272,15 +285,17 @@ describe("a move the pay's approval covers", () => {
   it("plans a chunk the node refused again at once, asking for an approval", async () => {
     const run = node()
     await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
-    run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
-      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-      throw rejection()
-    })
+    run.deps.move.send = vi.fn(
+      run.asSend(async (_t, _a, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        throw rejection()
+      }),
+    )
     const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
-    const chunk = refused.record.move?.runs[0]?.chunks[0]
+    const chunk = await run.joined(refused.record.move!.runs[0]!.chunks[0]!)
     expect(chunk).toMatchObject({ state: "planned" })
-    expect(chunk?.txHash).toBeUndefined()
-    expect(chunk?.preauth).toBeUndefined()
+    expect(chunk.txHash).toBeUndefined()
+    expect(chunk.preauth).toBeUndefined()
     expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
@@ -293,17 +308,19 @@ describe("a move the pay's approval covers", () => {
       const run = node()
       await run.store.put(confirmed({ preauth: preauth([transfer(3n * DAI, 0x41)]) }))
       const send = run.deps.move.send
-      run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
-        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-        throw new TxRejectedError(word(0x1ff), new Error(`Invalid tx: ${reason}`), [reason])
-      })
+      run.deps.move.send = vi.fn(
+        run.asSend(async (_t, _a, onTxHash) => {
+          await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+          throw new TxRejectedError(word(0x1ff), new Error(`Invalid tx: ${reason}`), [reason])
+        }),
+      )
       const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
       expect(refused.record).toMatchObject(parked)
-      expect(chunks(refused.record)).toEqual([["planned", 0]])
+      expect(await chunks(run, refused.record)).toEqual([["planned", 0]])
       expect(refused.record.preauth?.sends[0]?.failure).toBeUndefined()
       run.deps.move.send = send
       const next = await resumeRotation(run.deps, refused.record)
-      expect(chunks(next.record)).toEqual([[again, 0]])
+      expect(await chunks(run, next.record)).toEqual([[again, 0]])
     },
   )
 
@@ -312,14 +329,16 @@ describe("a move the pay's approval covers", () => {
     await run.store.put(
       confirmed({ preauth: preauth([{ link: "link-1", nonce: word(0x40), batch: 0 }]) }),
     )
-    run.deps.move.refund = vi.fn(async (_l: string, onTxHash: TxHashCallback) => {
-      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-      throw rejection()
-    })
+    run.deps.move.refund = vi.fn(
+      run.asRefund(async (_l, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        throw rejection()
+      }),
+    )
     const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
-    const link = refused.record.refunds?.links[0]
+    const link = await run.joined(refused.record.refunds!.links[0]!)
     expect(link).toMatchObject({ state: "planned" })
-    expect(link?.txHash).toBeUndefined()
+    expect(link.txHash).toBeUndefined()
     expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
@@ -332,6 +351,8 @@ describe("a move the pay's approval covers", () => {
     await run.store.put(confirmed({ preauth: covered }))
     const sent = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     expect(sent.wait).toBe("chunk")
-    expect(sent.record.refunds?.links).toMatchObject([{ state: "submitted", preauth: 0 }])
+    expect(await Promise.all(sent.record.refunds!.links.map(run.joined))).toMatchObject([
+      { state: "submitted", preauth: 0 },
+    ])
   })
 })

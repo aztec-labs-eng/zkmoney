@@ -9,7 +9,7 @@ import type { PublicClient } from 'viem';
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
-import type { PriceOracle } from '../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_claim_reward_collector.js';
 
 /**

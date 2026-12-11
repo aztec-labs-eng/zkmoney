@@ -7,9 +7,11 @@ import { captureInboundInvite } from "@obsidion/wallet-features/flows/invite/inb
 import { captureLanding, type Landing } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { importOrReload } from "./platform/moduleDownload"
+import { wallNow } from "./platform/wallClock"
 import { deviceStash } from "./platform/storage/rollupStorage"
 import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
 import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
+import copy from "./main.copy"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts
 // the wallet's boot, once per page.
@@ -42,7 +44,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
     if (this.state.error) {
       return (
         <div style={{ padding: 24, fontFamily: "monospace", color: "#f66" }}>
-          <p>zk.money failed to start:</p>
+          <p>{copy.failedToStart}</p>
           <pre style={{ whiteSpace: "pre-wrap" }}>{errorMessage(this.state.error)}</pre>
         </div>
       )
@@ -53,8 +55,8 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 
 function startWallet() {
   const missing = missingBrowserFeatures()
-  const WalletBoot = walletBoot(captureLanding())
-  captureInboundInvite(deviceStash, window.location.href, Date.now())
+  const WalletBoot = walletBoot(captureLanding(wallNow()))
+  captureInboundInvite(deviceStash, window.location.href, wallNow())
 
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>

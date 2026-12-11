@@ -1,7 +1,6 @@
-import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import { WalletError } from "../engine/errors"
+import { bestEffort, WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"
 
 type BlockReader = Pick<PublicClient, "getBlock">
@@ -68,16 +67,11 @@ export async function rollupScanFloor(
   publicClient: PublicClient,
   rollupVersion: string,
 ): Promise<bigint | undefined> {
-  let read: [OxideDeployment[], bigint]
-  try {
-    read = await Promise.all([
-      reads.manifestDeployments.read(),
-      publicClient.getBlockNumber({ cacheTime: 0 }),
-    ])
-  } catch (error) {
-    console.warn("[oxide] the rollup's first deployment block could not be read:", error)
-    return undefined
-  }
+  const read = await bestEffort(
+    "config.unread",
+    Promise.all([reads.manifestDeployments.read(), publicClient.getBlockNumber({ cacheTime: 0 })]),
+  )
+  if (!read) return undefined
   const [deployments, head] = read
   const tuples = deployments
     .flatMap((deployment) => deployment.bridges.map((bridge) => bridge.tuple))

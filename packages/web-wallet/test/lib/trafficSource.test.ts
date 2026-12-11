@@ -81,6 +81,10 @@ it("reads a link from zk.money's website as the site channel, keeping the visit'
   expect(attribution("https://wallet.zk.money/?invite=abc&via=site", "").channel).toBe("invite")
 })
 
+it("reads a split bill's link as the split_link channel", () => {
+  expect(attribution("https://wallet.zk.money/split#abc", "").channel).toBe("split_link")
+})
+
 it("reads an address it cannot parse as a direct visit to no link", () => {
   expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
 })

@@ -5,6 +5,7 @@ import {
   rerootToPasskeySet,
   type RerootDeps,
 } from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
+import type { SavingsState } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 
 /** The root key the support record's change was built on. */
@@ -19,7 +20,7 @@ const ROOT_RECORD: RecoveryMetadata = {
 }
 
 function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
-  const session = { held: true }
+  const session = { held: true, savings: "settled" as SavingsState }
   const calls: string[] = []
   const written: (RecoveryMetadata & { userHandle?: string })[] = []
   const provider = { id: "two-key" } as unknown as AlphaAuthProvider
@@ -50,6 +51,7 @@ function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
     switchAccount: vi.fn(() => {
       calls.push("switch")
     }),
+    savings: () => session.savings,
   }
   const checkpoints: unknown[] = []
   const checkpoint = async (fields: unknown) => {
@@ -93,6 +95,30 @@ describe("rerootToPasskeySet", () => {
     expect(h.deps.switchAccount).toHaveBeenCalledWith(h.account)
   })
 
+  it.each([
+    ["the Savings moves are unread", "unread", "backupPasskey.savingsUnread"],
+    ["a Savings move has yet to land", "moving", "backupPasskey.savingsMoving"],
+  ] as const)("stops before the switch while %s, writing nothing", async (_, savings, code) => {
+    const h = harness()
+    h.session.savings = savings
+    await expect(
+      rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
+    ).rejects.toMatchObject({ code })
+    expect(h.calls).toEqual([])
+
+    h.session.savings = "settled"
+    await rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint)
+    expect(h.calls).toEqual(["account", "persist", "commit", "switch", "identity", "checkpoint"])
+  })
+
+  it("writes a switch already made again on a resume, whatever Savings holds", async () => {
+    const h = harness()
+    h.session.savings = "moving"
+    const record = signedRecord({ phase: "swept", reroot: { switched: true } })
+    await rerootToPasskeySet(h.deps, record, h.checkpoint)
+    expect(h.calls).toEqual(["account", "persist", "commit", "switch", "identity", "checkpoint"])
+  })
+
   it("saves nothing while the account builds, so a reload then finds the one-key wallet", async () => {
     const h = harness()
     const unloaded = new Error("page unloaded")
@@ -106,7 +132,9 @@ describe("rerootToPasskeySet", () => {
   it("refuses a two-key address that is not the signed one, writing nothing", async () => {
     const h = harness()
     const record = signedRecord({ phase: "swept", plan: { ...PLAN, address: OWNER } })
-    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toThrow("does not match")
+    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toMatchObject({
+      code: "backupPasskey.changeMismatch",
+    })
     expect(h.calls).toEqual([])
   })
 
@@ -123,9 +151,9 @@ describe("rerootToPasskeySet", () => {
     const h = harness()
     const record = signedRecord({ phase: "swept" })
     const { envelopeHex: _, ...backup } = record.backup
-    await expect(rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint)).rejects.toThrow(
-      "nothing signed",
-    )
+    await expect(
+      rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint),
+    ).rejects.toMatchObject({ code: "backupPasskey.changeUnsigned" })
     expect(h.calls).toEqual([])
   })
 

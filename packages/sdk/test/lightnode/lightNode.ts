@@ -507,8 +507,29 @@ export class LightAztecNode {
   getCheckpointsData(query: Arg<LightArchiver, "getCheckpointsData", 0>) {
     return this.archiver.getCheckpointsData(query)
   }
-  getWorldStateSyncStatus() {
-    return Promise.resolve({ latestBlockNumber: this.sync.blockNumber })
+  async getWorldStateSyncStatus() {
+    const [summary, tips] = await Promise.all([
+      this.sync.ws.getStatusSummary(),
+      this.archiver.getL2Tips(),
+    ])
+    return {
+      latestBlockNumber: this.sync.blockNumber,
+      latestBlockHash: tips.proposed.hash,
+      finalizedBlockNumber: summary.finalizedBlockNumber,
+      oldestHistoricBlockNumber: summary.oldestHistoricalBlock,
+      treesAreSynched: summary.treesAreSynched,
+    }
+  }
+  /**
+   * Removes the world state of the blocks before `block`, as a full node with a rolling history retention does: only up
+   * to the finalized block, and a query at a removed block fails after. The node prunes only when a test asks it to.
+   */
+  async pruneHistoryBefore(block: number) {
+    const finalized = (await this.archiver.getL2Tips()).finalized.block.number
+    if (block > finalized)
+      throw new Error(`light node: block ${block} is past the finalized block ${finalized}`)
+    await this.sync.ws.setFinalized(BlockNumber(finalized))
+    await this.sync.ws.removeHistoricalBlocks(BlockNumber(block))
   }
 
   // Contracts and logs
@@ -890,9 +911,14 @@ export async function createLightNode(
     span("node.buildBlock", () => buildBlockInner(txs, minTimestamp))
   async function buildBlockInner(txs: Tx[], minTimestamp?: bigint) {
     const blockNumber = BlockNumber(sync.blockNumber + 1)
-    const timestamp = nextTimestamp(minTimestamp)
     // Every message L1 has mined since the last block, as automine consumes them.
     const scan = l1 ? await span("l1.inboxScan", () => l1.newInboxMessages()) : undefined
+    // As on a chain that follows L1's slots, the block is no older than the L1 blocks whose messages it takes in. A
+    // client that rebuilds the message tree from the Inbox's events reads the L1 blocks up to the block's timestamp.
+    const l1Time = l1 ? l1.chain.head.header.timestamp : 0n
+    const timestamp = nextTimestamp(
+      minTimestamp !== undefined && minTimestamp > l1Time ? minTimestamp : l1Time,
+    )
     const messages = scan?.messages ?? []
     if (messages.length) await stores.messages.addL1ToL2Messages(messages)
     const leaves = messages.map((m) => m.leaf)

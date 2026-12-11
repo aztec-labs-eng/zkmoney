@@ -6,6 +6,8 @@
 import {
   clockPasses,
   memoryStore,
+  type FpcRefuel,
+  type FpcRefuelCursors,
   task,
   type Prover,
   type ReadonlyStore,
@@ -13,7 +15,7 @@ import {
   type Store,
   type Task,
 } from "@obsidion/front-core/headless"
-import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
+import type { FpcRefuelTarget } from "@obsidion/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
@@ -25,9 +27,13 @@ export interface FeeWork {
   oweFpcRefuel(fpc: FpcRefuelTarget): void
 }
 
-/** What the refuel task reads of the front's page: its refuel check, its prover and its clock. */
+/**
+ * What the refuel task reads of the front's page: its refuel check, the cursors where each FPC's
+ * next check scans from, its prover and its clock.
+ */
 export interface FeesPage {
-  fpcRefuel: Service<Pick<FpcRefuelService, "refuel">>
+  fpcRefuel: Service<FpcRefuel>
+  fpcRefuelCursors: FpcRefuelCursors
   prover: Pick<Prover, "runBackground">
   now: () => number
   seconds: ReadonlyStore<number>
@@ -41,6 +47,7 @@ export function feeWork(page: FeesPage): FeeWork {
     refuels: fpcRefuels({
       owed,
       refuel: page.fpcRefuel,
+      cursors: page.fpcRefuelCursors,
       prover: page.prover,
       now: page.now,
       seconds: page.seconds,
@@ -59,7 +66,8 @@ export function feeWork(page: FeesPage): FeeWork {
  */
 export function fpcRefuels(deps: {
   owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
-  refuel: Service<Pick<FpcRefuelService, "refuel">>
+  refuel: Service<FpcRefuel>
+  cursors: FpcRefuelCursors
   prover: Pick<Prover, "runBackground">
   now: () => number
   seconds: ReadonlyStore<number>
@@ -98,10 +106,13 @@ export function fpcRefuels(deps: {
             // owed until its check ends, so a failed check leaves the rest owed.
             const fpc = signal.aborted ? undefined : next(checked)
             if (!fpc) return
-            checked.add(fpc.address.toString())
-            await refuel.refuel(fpc)
+            const key = fpc.address.toString()
+            checked.add(key)
+            const cursor = await deps.cursors.get(key)
+            const reached = await refuel.refuel(fpc, cursor)
+            if (reached) await deps.cursors.save(key, reached)
             const rest = new Map(owed.get())
-            rest.delete(fpc.address.toString())
+            rest.delete(key)
             owed.set(rest)
           })
         } catch (e) {

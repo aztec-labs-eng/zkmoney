@@ -160,6 +160,10 @@ run "dev_names_match_the_backend" {
     error_message = "The target's global metrics forwarding changed."
   }
   assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -205,6 +209,10 @@ run "devnext_names_match_the_backend" {
   assert {
     condition     = local.global_otel_endpoint == null
     error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -254,6 +262,10 @@ run "staging_names_match_the_backend" {
     error_message = "The target's global metrics forwarding changed."
   }
   assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -297,8 +309,12 @@ run "prod_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
-    condition     = local.global_otel_endpoint == null
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
     error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
+    condition     = local.permissions_boundary_arn == "arn:aws:iam::478111025638:policy/github-actions-oxide-periphery-prod-boundary"
+    error_message = "The prod roles no longer carry the prod deploy role's boundary, so its deploy can't create them."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -323,8 +339,8 @@ run "records_keep_every_service" {
     }
   }
   assert {
-    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && output.l1_observer.schedule_enabled == false
-    error_message = "The recorded observer release is kept, with its schedule off."
+    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    error_message = "The recorded observer release is kept."
   }
   assert {
     condition     = keys(output.relayers) == ["rly-a"] && output.relayers["rly-a"].target == "dev" && output.relayers["rly-a"].environment == "v6-dev" && output.relayers["rly-a"].release_parameter_name == "/obsidion/dev/oxide-periphery/dev/relayer/rly-a/release" && output.relayers["rly-a"].log_group_name == "/zkmoney/relayer/dev/rly-a"

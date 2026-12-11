@@ -1,12 +1,14 @@
+import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/front-core"
+import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 })
 
@@ -27,6 +29,17 @@ describe("claimErrorMessage", () => {
       },
     )
     expect(claimErrorMessage(err)).toContain("isn't visible on the network yet")
+  })
+
+  it("tells a visitor whose link was spent mid-signup what happened, never to wait and retry", () => {
+    const spent = claimErrorMessage(
+      new WalletError("registration.ticketLinkSpent", "claimed or refunded in block 42"),
+    )
+    const retryable = claimErrorMessage(Object.assign(new Error("late"), { retryable: true }))
+
+    expect(spent).toBe(errorWords["registration.ticketLinkSpent"])
+    expect(spent).not.toBe(retryable)
+    expect(spent).not.toContain("42")
   })
 
   it("tells the three name refusals apart, and none of them borrows the conflict's deadline", () => {

@@ -9,6 +9,7 @@ import type { Hex } from "viem"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   type ContractService,
+  assertGoldenTicketLinkUnspent,
   assertGoldenTicketNoteSettled,
   decodePaylinkInline,
   finishGoldenTicketWitness,
@@ -90,7 +91,7 @@ export function prewarmGoldenTicket(
   chain: Chain,
   fragment: string,
 ): void {
-  prepared.prover.warm().catch((err) => console.warn("golden ticket prover warm-up failed", err))
+  void bestEffort("prover.unwarmed", prepared.prover.warm())
   void bestEffort("unknown", prepared.read(chain, fragment))
 }
 
@@ -124,7 +125,8 @@ async function redeemableWitness(
  * before it: the network issues tickets, the note clears the threshold, and the note covers the
  * registration burn on the schedule the service advertises for a ticket right now (`covers`). An
  * advertised schedule that is missing cannot price a burn, so it does not cover. A network that paused tickets between the offer read and the
- * redeem reads as unavailable too: the route refuses before anything is spent.
+ * redeem reads as unavailable too: the route refuses before anything is spent. The link is read
+ * again after the proof, so a link claimed or refunded meanwhile spends no ticket.
  */
 export async function redeemGoldenTicketForLink(args: {
   wallet: ObsidionWallet
@@ -175,6 +177,7 @@ export async function redeemGoldenTicketForLink(args: {
   try {
     const { proof } = await prepared.prover.prove(ticket.inputs)
     await settled
+    await assertGoldenTicketLinkUnspent({ wallet, contractService }, decodePaylinkInline(fragment))
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
       root: ticket.publicInputs.root.toString() as Hex,

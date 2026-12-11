@@ -7,7 +7,7 @@ import type { AztecNode } from '@aztec-labs/stdlib/interfaces/server';
 import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
-import type { PriceOracle } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer, type ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import type { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';

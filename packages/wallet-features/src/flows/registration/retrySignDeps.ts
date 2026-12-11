@@ -13,6 +13,7 @@ export interface RetrySignSession {
   page: Built[2]
   sipaDeposits: Built[4]
   accountRecord: Built[5]
+  device: Built[6]
 }
 
 /** What the account's keys re-sign `record`'s claim with, under the tag's grant. */
@@ -29,4 +30,5 @@ export const retrySignDeps = (
     networkId,
     session.sipaDeposits,
     session.accountRecord,
+    session.device,
   )

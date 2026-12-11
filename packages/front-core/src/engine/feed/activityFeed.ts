@@ -26,7 +26,7 @@ import {
   sipaReasonShown,
   type SipaProcessingState,
 } from "../../core/services/deposits/sipaProcessing"
-import { isFirstSipaPayment, sipaCredits } from "../../core/services/deposits/sipaCredits"
+import { sipaCredits } from "../../core/services/deposits/sipaCredits"
 import {
   isAccountMoveSipa,
   isSettledSipaPhase,
@@ -70,6 +70,7 @@ import {
   backupAddRunning,
   backupAdded,
   backupFee,
+  registrationCost,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -83,7 +84,6 @@ import {
   registrationFor,
   registrationTagForDeposit,
   registrationTagForSipa,
-  tagPriceOf,
   withdrawalExit,
   withdrawalIntent,
   type BackupFee,
@@ -98,6 +98,7 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
+import { rowKey } from "../transfers/transfers"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -136,6 +137,8 @@ export interface FeedSources {
   movesReplayed: boolean
   /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
+  /** The read of `oldVersionWithdrawals` failed, so it may miss saved runs. */
+  oldVersionWithdrawalsUnread?: boolean
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
@@ -261,6 +264,8 @@ export type FeedItem = Base &
         added?: true
         /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
+        /** A registration burn's cost, as {@link registrationCost} reads it. */
+        cost?: bigint
         /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
         running?: true
       }
@@ -276,11 +281,6 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
-        /**
-         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
-         * what landed, so the two rows net what the balance gained.
-         */
-        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
@@ -289,7 +289,6 @@ export type FeedItem = Base &
         /** The bridge-in that paid the address from another chain. */
         bridgeIn?: BridgeInRecord
       }
-    | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
     | {
@@ -355,6 +354,8 @@ export interface Feed {
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
+  /** This browser's old-version withdrawals could not be read, so they are hidden. */
+  oldVersionWithdrawalsUnread: boolean
   arriving: Arriving
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
@@ -416,7 +417,7 @@ export interface PaidLinkPayer {
 
 /** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
   contacts: readonly ContactRow[],
 ): PaidLinkPayer | undefined {
@@ -563,7 +564,7 @@ function txItems(
       }
       return {
         kind: "tx",
-        id: tx.txHash || tx.id,
+        id: rowKey(tx),
         ts: tx.timestamp,
         direction: tx.action === "send" || create ? "out" : "in",
         pending: tx.status === "pending",
@@ -717,14 +718,15 @@ function withdrawalItem(
   record: WithdrawalRecord,
   sources: FeedSources,
   ctx: FeedContext,
+  ops: OperationIndex,
 ): FeedItem {
   const base = { id: record.localId, ts: bridgeItemTime({ kind: "bridge.withdrawal", record }) }
   const exit = withdrawalExit(record, sources.now)
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const recovery = fundingRecovery(record, sources.rotations, recipient)
-  const running = backupAddRunning(record, sources.rotations, recipient)
+  const recovery = fundingRecovery(record, sources.rotations, recipient, ops)
+  const running = backupAddRunning(record, sources.rotations, recipient, ops)
   const added = backupAdded(record, sources.rotations, recipient)
   return {
     ...base,
@@ -746,7 +748,8 @@ function withdrawalItem(
     recovery,
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
-    fee: backupFee(record, sources.rotations, recipient),
+    fee: backupFee(record, sources.rotations, recipient, ops),
+    cost: registrationCost(record, recipient),
   }
 }
 
@@ -785,26 +788,7 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  // The tag's price came out of the address's first payment before it reached L2; its own row says
-  // where it went.
-  const price = tagPriceOf(record)
-  const purchase: FeedItem[] =
-    tag && price && record.phase === "claimed" && isFirstSipaPayment(record)
-      ? [
-          {
-            kind: "tagPurchase",
-            id: `${record.sipaAddress}:tag`,
-            ts: ts - 1,
-            direction: "out",
-            pending: false,
-            record,
-            tag,
-            price,
-          },
-        ]
-      : []
   return [
-    ...purchase,
     {
       kind: "deposit",
       // A past payment to the address is a row of its own.
@@ -828,7 +812,6 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
-      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
@@ -1113,7 +1096,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
         // A move's burn no move here carries yet: the move replay rebuilds it.
         if (record.skyMove || record.vaultMove) return []
-        return [withdrawalItem(record, sources, ctx)]
+        return [withdrawalItem(record, sources, ctx, ops)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []
@@ -1158,6 +1141,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
+    oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
     arriving: arrivingFunds({
       deposits,

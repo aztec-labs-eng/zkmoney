@@ -23,5 +23,6 @@ export function incomingRequestToRow(input: IncomingRequestInput, now: number): 
     note: input.note,
     expiresAt: input.expiresAt,
     networkId: input.networkId,
+    ...(input.splitShare && { splitShare: true }),
   }
 }

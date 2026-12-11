@@ -17,9 +17,9 @@ const row = { refundableUntil: 1500, untilClaimable: 2000 } as PaylinkTransactio
  */
 const at = (chainNow: number, link: PaylinkTransaction | null = row, spentAt?: number) => {
   const deps = {
+    session: { page: { checkpointedTip: { read: async () => 10 } } },
     wallet: {
       node: {
-        getBlockNumber: async (tag: string) => (tag === "checkpointed" ? 10 : 0),
         getBlockData: async () => ({
           header: { globalVariables: { timestamp: BigInt(chainNow) } },
         }),

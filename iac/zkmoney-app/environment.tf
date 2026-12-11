@@ -106,11 +106,12 @@ module "app_tier" {
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
     dev     = false
-    staging = false
+    staging = true
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
-  enable_web_wallet_previews         = var.environment == "staging"
+  # Dev's previews are public: the dev wallet has no basic-auth key.
+  enable_web_wallet_previews         = var.environment != "prod"
   enable_tag_redirect_distribution   = var.environment == "prod"
   web_wallet_prod_preview_zone       = var.environment == "staging" ? "preview.zk.money" : null
   web_wallet_prod_preview_ios_apps   = var.environment == "staging" ? ["YL5MS3Z639.keyboard-app.proto.zk.money"] : []
@@ -120,7 +121,7 @@ module "app_tier" {
   # The mobile app build that opens the tier's wallet links as universal links.
   web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
   # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
-  # the store build (as iac/apex lists them), the team's staging key for the staging build.
+  # the store build (as iac/websites lists them), the team's staging key for the staging build.
   web_wallet_android_link_apps = var.environment == "prod" ? [
     {
       package_name = "money.zk.mobile"

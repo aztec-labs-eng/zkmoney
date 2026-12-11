@@ -71,7 +71,18 @@ describe("probeNameAvailability", () => {
     expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
   })
 
-  it("answers unknown within one timeout, however many reads the client retries", async () => {
+  it("reads once: a failed read answers unknown, though the next read would answer", async () => {
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "available" })))
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers unknown within one timeout when the service never replies", async () => {
     vi.useFakeTimers()
     vi.stubGlobal(
       "fetch",

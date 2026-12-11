@@ -95,7 +95,7 @@
     },
     {
       "action": "goto",
-      "path": "/claim?demo=onboarding&mock=deposit&handle=demo"
+      "path": "/claim?demo=onboarding&mock=terms&handle=demo"
     },
     {
       "action": "waitFor",
@@ -104,7 +104,7 @@
     {
       "action": "screenshot",
       "file": "registration.png",
-      "state": "Registration awaiting deposit: top of card"
+      "state": "Registration terms: top of card"
     },
     {
       "action": "scroll",
@@ -114,7 +114,7 @@
     {
       "action": "screenshot",
       "file": "registration-bottom.png",
-      "state": "Registration awaiting deposit: scrolled to final controls"
+      "state": "Registration terms: scrolled to final controls"
     }
   ],
   "finalScreenshot": false

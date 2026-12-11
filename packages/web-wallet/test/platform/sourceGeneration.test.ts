@@ -1,6 +1,7 @@
 import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
 import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
 import {
   checkedModule,
   loadSourceGeneration,
@@ -140,5 +141,33 @@ describe("withSourceSigner", () => {
     expect(await a).toBe("a: raw aa")
     expect(await b).toBe("b: raw bb")
     expect(await keys.passkey.sign(new Uint8Array([0xcc]))).toBe("raw cc")
+  })
+})
+
+describe("the v5 bundle's bb.js start", () => {
+  afterEach(offMacUserAgent)
+
+  /** The bb.js settings the page hands the v5 bundle, which starts its own bb.js on them. */
+  async function bundleSettings(nodeUrl: string) {
+    const open = vi.fn(async (_params: { bb: object }) => ({ address: "0xv5" }))
+    const bundle = async () =>
+      ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open } as never)
+    const page = {
+      config: { sourceRollups: [{ nodeUrl }] },
+      chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+    } as never
+    const { account, auth } = sessionOn(signerOf(ROOT), "0x0001")
+    await openSourceGenerationSession(page, nodeUrl, account, auth, bundle)
+    return open.mock.calls[0]![0].bb
+  }
+
+  it("gives a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    expect(await bundleSettings("https://v5-ipad.rpc.example")).toEqual(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a Mac none of them", async () => {
+    onMacUserAgent(0)
+    expect(await bundleSettings("https://v5-mac.rpc.example")).toEqual({})
   })
 })

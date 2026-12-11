@@ -4,6 +4,7 @@ export const SHEET_TITLE = "About limits"
 export const CHECK_AGAIN = "Check again"
 export const UNAVAILABLE = "Unavailable"
 export const MORE_INFO = "See more information about limits"
+export const ABOUT_THIS_WAIT = "About this wait"
 
 // Maximum per transaction
 

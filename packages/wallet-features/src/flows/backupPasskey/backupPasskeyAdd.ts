@@ -1,6 +1,7 @@
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
-  fundingStarted,
+  pubkeyToR1KeyArg,
+  recoverySecret,
   sealMasterKey,
   type BackupRotationRecord,
   type BackupRotations,
@@ -10,9 +11,14 @@ import {
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
-import type { Address } from "viem"
-import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
-import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
+import {
+  deriveMskFromPrfOutput,
+  recoveryEntryToHex,
+  type backupPointerEntry,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
+import { bytesToHex, type Address } from "viem"
+import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
@@ -31,7 +37,10 @@ export interface BackupAddDeps {
   store: BackupRotations
   /** An upgrade run has yet to finish: the add would move the account out from under it. */
   upgradeUnfinished(): boolean
-  seal?: typeof sealMasterKey
+  /** Seals the master key to the backup's PRF output: its envelope. */
+  seal: typeof sealMasterKey
+  /** Seals the backup's recovery pointer to its envelope. */
+  sealPointer: typeof backupPointerEntry
   /** Wall time, ms epoch. */
   now: () => number
   attemptId?: () => string
@@ -48,8 +57,11 @@ export interface BackupPasskeyDeps {
     /** Where the account's upgrade stands, read when the add starts. */
     upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
   }): Promise<BackupAddDeps>
-  /** The rotation flow's deps for the session and `owner`. */
-  flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
+  /**
+   * The rotation flow's deps for the session and `owner`; the front's own re-root hands the page
+   * the two-key account.
+   */
+  flow(input: { session: Session; owner: Address }): Promise<BackupFlowDeps>
 }
 
 declare module "@obsidion/front-core/headless" {
@@ -76,30 +88,39 @@ export function startBackupAdd(
     try {
       return await saveCreated(deps, creation, signal)
     } catch (err) {
-      throw new LeftoverPasskeyError(err)
+      throw new WalletError("backupPasskey.passkeyLeftover", undefined, { cause: err })
     }
   }, signal)
 }
 
 /**
- * Seals the master key under the new backup passkey's PRF output for `owner`, and returns the
- * backup's record fields. The PRF output and the master key copy are zeroed either way.
+ * Seals the master key under the new backup passkey's PRF output for `owner`, and the recovery
+ * pointer to that envelope, and returns the backup's record fields. The PRF output and the master
+ * key copy are zeroed either way.
  */
 export async function sealBackup(
   creation: BackupKeyCreation,
-  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal">,
+  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal" | "sealPointer">,
 ): Promise<BackupRotationRecord["backup"] & { envelopeHex: string }> {
   const { created } = creation
   let masterKey: Uint8Array | undefined
   let envelope: Uint8Array
+  let pointer: RecoveryEntry
   try {
     masterKey = deps.masterKey()
-    envelope = await (deps.seal ?? sealMasterKey)({
+    envelope = await deps.seal({
       masterKey,
       prfOutput: creation.prfOutput,
       slot: creation.slot,
       account: deps.owner,
       credentialId: created.credentialId,
+    })
+    // Sealed under the candidate a sign-in with this passkey derives from the same PRF output.
+    const candidate = recoverySecret(deriveMskFromPrfOutput(creation.prfOutput))
+    pointer = await deps.sealPointer(candidate, {
+      key: pubkeyToR1KeyArg(toHex(created.pubkey)),
+      account: deps.owner,
+      envelope: bytesToHex(envelope),
     })
   } finally {
     creation.prfOutput.fill(0)
@@ -109,11 +130,14 @@ export async function sealBackup(
     credentialId: created.credentialId,
     pubkeyHex: toHex(created.pubkey),
     envelopeHex: toHex(envelope),
+    pointer: recoveryEntryToHex(pointer),
     userHandle: deps.passkey.base64Url(created.userHandle),
     prfSlot: creation.slot,
     prfAaguid: created.aaguid,
     securityKey: creation.securityKey,
+    ...(created.backupEligible !== undefined && { backupEligible: created.backupEligible }),
     transports: created.transports,
+    ...(creation.nonDiscoverable && { nonDiscoverable: true }),
   }
 }
 
@@ -133,20 +157,16 @@ async function saveCreated(
     createdAt: at,
     updatedAt: at,
   }
-  // The abort is read in the same step as the insert, so an add ended while the store was being
-  // read saves nothing.
-  const stored = await deps.store.update(deps.owner, (current) => {
-    signal?.throwIfAborted()
-    return current ? null : record
-  })
-  if (stored !== record) throw new BackupStepError("pending", "an attempt is already pending")
+  // An add ended before its insert saves nothing.
+  signal?.throwIfAborted()
+  const { applied } = await deps.store.apply(deps.owner, { type: "created", record })
+  if (!applied)
+    throw new WalletError("backupPasskey.attemptPending", "an attempt is already pending")
   // An add ended while its record was being written drops that record, as long as it is still
   // this attempt and nothing was sent for it.
   if (signal?.aborted) {
-    await deps.store.removeIf(
-      deps.owner,
-      (c) => c.attemptId === record.attemptId && c.phase === "created" && !fundingStarted(c),
-    )
+    const abandoned = { type: "abandoned", attemptId: record.attemptId, at: deps.now() } as const
+    await deps.store.apply(deps.owner, abandoned)
     signal.throwIfAborted()
   }
   return record

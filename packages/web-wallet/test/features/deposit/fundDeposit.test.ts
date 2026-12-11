@@ -20,7 +20,7 @@ import {
   type FundDepositDeps,
   type FundDepositParams,
 } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
+import { WalletError } from "@obsidion/core/errors"
 import {
   isFundingRefusal,
   runFundingPreflight,
@@ -138,10 +138,7 @@ describe("fundDeposit balance check", () => {
     }
     await expect(
       fundDeposit(params as unknown as FundDepositParams, { ...deps, balance: async () => short }),
-    ).rejects.toMatchObject({
-      code: "deposit.insufficientBalance",
-      data: { raw: "1000000000000000000", display: short.display, symbol: "DAI", decimals: "18" },
-    })
+    ).resolves.toEqual({ shortfall: short })
     expect(writes).toEqual([])
   })
 })
@@ -171,12 +168,7 @@ describe("fundDeposit hold before the wallet prompt", () => {
       false,
     ],
     ["a desktop submission that failed", "desk-1", new Error("rpc"), true],
-    [
-      "a desktop send left unresolved",
-      "desk-1",
-      new DesktopSendUnresolvedError(new Error("lost")),
-      false,
-    ],
+    ["a desktop send left unresolved", "desk-1", new WalletError("desktop.sendUnresolved"), false],
   ])("ends on %s: %s", (_, submission, error, ends) => {
     expect(holdEnds(submission, error, testPlatform())).toBe(ends)
   })
@@ -235,6 +227,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
     createPortalCapacityStore(KEY, {
       read,
+      now: () => Date.now(),
       query: testQuery(),
     })
   const unreadable = () =>

@@ -6,10 +6,20 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { type TestTokenContract, ClaimFPCContract, type ContractService } from "@obsidion/contracts"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
+import type { ArrayType, ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
+import {
+  type TestTokenContract,
+  ClaimFPCContract,
+  type ContractService,
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+  registerContractInPXE,
+} from "@obsidion/contracts"
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
@@ -25,9 +35,15 @@ import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/aut
 import { TIMEOUT } from "../../utils/index.js"
 import {
   linkAnnounceInteraction,
+  linkAnnounceInteractions,
   LinkKind,
   randomLinkKey,
 } from "../../../src/services/paylink/link/linkLocator.js"
+import {
+  findLinkRecord,
+  linkRecordPayloads,
+  MAX_LINK_RECORD_BYTES,
+} from "../../../src/services/paylink/link/linkRecord.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -225,6 +241,114 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             sendOptsFor(fresh.account, messageRailAlt, flavor),
           ),
         )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "onboards a user whose first batch is a split's largest record, all its parts in one tx",
+      async () => {
+        // A split's first publish from an account with no subscription yet: every part of the
+        // record rides the batch, and the gate is the entrypoint's own call, not a batched one.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const key = randomLinkKey()
+        const record = {
+          version: 1,
+          bytes: crypto.getRandomValues(new Uint8Array(MAX_LINK_RECORD_BYTES)),
+        }
+        const parts = linkRecordPayloads(record)
+        const announces = await linkAnnounceInteractions(
+          wallet,
+          contractService,
+          LinkKind.Split,
+          key,
+          parts,
+        )
+        const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap(
+          (r) => r.calls,
+        )
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = `subscribe[registration,${parts
+          .map(() => "link_locator.announce")
+          .join(",")}]`
+        await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+
+        expect(
+          await findLinkRecord(wallet.node, contractService, LinkKind.Split, key.seed),
+        ).toEqual(record)
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "onboards a user whose first batch is a full noticeboard post",
+      async () => {
+        // A registration's recovery entries: one `post` at the most posts a call takes, which is
+        // what the call's budget is read off.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.noticeboard)
+        const instance = await getContractInstanceFromInstantiationParams(artifact, {
+          salt: new Fr(0n),
+        })
+        await registerContractInPXE(wallet.pxe, instance, artifact)
+        const tags = artifact.functions.find((fn) => fn.name === "post")!.parameters[0]!
+        const posts = (tags.type as ArrayType).length
+        const innerCalls = (
+          await Contract.at(instance.address, artifact, wallet).methods.post!(
+            Array.from({ length: posts }, () => Fr.random()),
+            Array.from({ length: posts }, () =>
+              Array.from({ length: PRIVATE_LOG_CIPHERTEXT_LEN }, () => Fr.random()),
+            ),
+            posts,
+          ).request()
+        ).calls
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = "subscribe[registration,noticeboard.post]"
+        const sent = await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+        const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+        const effect = await wallet.node.getTxEffect(txHash)
+        // One log per post, plus the subscription note's delivery log.
+        expect(effect!.data.privateLogs).toHaveLength(posts + 1)
       },
       TIMEOUT * 2,
     )

@@ -31,8 +31,7 @@ function opened(key: string, record?: object) {
   } as never
   return {
     secretKey,
-    run: () =>
-      rootSigner(account, auth, { sessionChanged: () => new Error("the session changed") }),
+    run: () => rootSigner(account, auth),
   }
 }
 /** A challenge signed through the provider rootSigner hands out. */

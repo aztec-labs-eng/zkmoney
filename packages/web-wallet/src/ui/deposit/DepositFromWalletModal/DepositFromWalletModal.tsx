@@ -89,9 +89,8 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
 
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
-  if ("code" in note) return errorMessage(new WalletError(note.code))
   if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
-  return note.error.message
+  return errorMessage(new WalletError(note.code))
 }
 
 /**
@@ -154,9 +153,9 @@ export function DepositFromWalletModal({
   /**
    * Runs before the desktop helper is approved to send, with the desktop submission id, and, for a payer, before the
    * browser wallet's prompt, with an id for that send. It must resolve once it has durably recorded that a send may
-   * follow, or reject so nothing is approved.
+   * follow, or reject so nothing is approved. `sent` is what the wallet is asked to send, in base units.
    */
-  onApproving: (submission: string) => Promise<void>
+  onApproving: (submission: string, sent: bigint) => Promise<void>
   /** The submission `onApproving` ran for ended before any approval: nothing was sent under it. */
   onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */

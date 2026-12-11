@@ -10,6 +10,7 @@ export const CHANNELS = [
   "paylink",
   "ticket",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
@@ -66,6 +67,7 @@ function channelOf(url: URL): Channel {
   const path = url.pathname.replace(/\/+$/, "")
   if (path === "/link" || path === "/p") return "paylink"
   if (path === "/request" || path === "/r") return "request_link"
+  if (path === "/split") return "split_link"
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
   if (url.searchParams.get("via") === "site") return "site"
@@ -129,7 +131,7 @@ export interface Landing {
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
   /** A payment link turned out to pay for the account. */
-  markTicket(now?: number): void
+  markTicket(now: number): void
 }
 
 /**
@@ -137,7 +139,7 @@ export interface Landing {
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
  * stays attributed.
  */
-export function captureLanding(now = Date.now()): Landing {
+export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
   let landing: Attribution = {
@@ -172,7 +174,7 @@ export function captureLanding(now = Date.now()): Landing {
     attribution: () => landing,
     withSource,
     stamp,
-    markTicket(at = Date.now()) {
+    markTicket(at) {
       landing = { ...landing, channel: "ticket" }
       store(landing, at)
     },

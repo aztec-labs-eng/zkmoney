@@ -5,7 +5,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import type { PriceOracle } from '../../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import type { DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { portalId } from '../types.js';
 import {

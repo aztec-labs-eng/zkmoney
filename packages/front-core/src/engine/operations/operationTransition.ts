@@ -108,8 +108,6 @@ export interface OperationBase {
    */
   handedOffAt?: number
   txHash?: string
-  /** The message a flow failed with. */
-  error?: string
   /** The `WalletError` code a flow failed with: a reader tells a retryable failure from a final one. */
   failure?: Pick<Failure, "code">
   cause?: OperationFailureCause
@@ -118,7 +116,10 @@ export interface OperationBase {
   readAt?: number
   /** Cleared from the notifications panel. */
   dismissedAt?: number
-  /** Its block is final: no reorg reopens it. */
+  /**
+   * The chain can no longer change its fate: a settled one's block is final, or a failed one's
+   * transaction can no longer be included. No reorg reopens it.
+   */
   finalized?: boolean
 }
 
@@ -144,7 +145,6 @@ export type OperationEvent =
   | {
       type: "failed"
       at: number
-      error?: string
       failure?: Pick<Failure, "code">
       cause?: OperationFailureCause
       quiet?: boolean
@@ -196,7 +196,6 @@ export function operationTransition(
       if (!ended(r) || !r.txHash || r.finalized) return undefined
       const next: OperationRecord = { ...r, state: "sent" }
       delete next.endedAt
-      delete next.error
       delete next.failure
       delete next.cause
       delete next.readAt
@@ -204,18 +203,17 @@ export function operationTransition(
       return next
     }
     case "finalized":
-      return r.state === "settled" && !r.finalized ? { ...r, finalized: true } : undefined
+      return ended(r) && !r.finalized ? { ...r, finalized: true } : undefined
     case "noted":
       return r.kind && !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
         : undefined
     case "failed": {
       if (ended(r)) return undefined
-      const { error, failure, cause, at: endedAt, quiet } = e
+      const { failure, cause, at: endedAt, quiet } = e
       const read = quiet ? endedAt : undefined
       return {
         ...r,
-        error,
         failure,
         cause,
         state: "failed",

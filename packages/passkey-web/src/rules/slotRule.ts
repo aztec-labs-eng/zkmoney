@@ -1,4 +1,5 @@
 import { ZERO_AAGUID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import type {
   PasskeyAttachment,
@@ -8,12 +9,7 @@ import type {
 import type { DevicePosture } from "../browser/devicePosture.js"
 import type { LocalManager } from "./laptopCreation.js"
 import { providerNameFor } from "./passkeyProviders.js"
-import {
-  LaptopPasskeyRefusedError,
-  LocalPasskeyRequiredError,
-  PhoneRequiredError,
-  SecurityKeyRequiredError,
-} from "../refusals/passkeyErrors.js"
+import { type Advice, laptopRefused, phoneRequired } from "../refusals/passkeyErrors.js"
 
 export type { PrfSlot }
 
@@ -108,21 +104,21 @@ export function checkCreationRoute(
   securityKey: boolean,
   providerName?: string,
   localManagers?: readonly LocalManager[],
-  advice?: string,
+  advice?: Advice,
 ): void {
   const local = localManagers !== undefined
   if (attachment === expectedAtCreation(posture, securityKey, local)) return
   // Each refusal names the device this ceremony was already using: the key it started on, this
   // phone's own passkey, the phone a laptop is waiting for, or the managers its own route admits.
-  if (securityKey) throw new SecurityKeyRequiredError()
-  if (posture === "phone") throw new LocalPasskeyRequiredError()
+  if (securityKey) throw new WalletError("passkey.securityKeyRequired")
+  if (posture === "phone") throw new WalletError("passkey.localPasskeyRequired")
   if (localManagers) {
     if (attachment === "cross-platform") {
-      throw new LaptopPasskeyRefusedError("not-local", localManagers)
+      throw laptopRefused("not-local", localManagers)
     }
-    throw new PhoneRequiredError({ localManagers })
+    throw phoneRequired({ localManagers })
   }
-  throw new PhoneRequiredError({
+  throw phoneRequired({
     ceremony: "create",
     providerName: attachment === "platform" ? providerName : undefined,
     advice,
@@ -140,7 +136,7 @@ export function checkAssertionRoute(
   // The device's own passkey is admitted only when the caller opted in; an unreported attachment
   // is refused either way, so nothing downstream picks a slot from a route the browser did not name.
   if (localAllowed && attachment === "platform") return
-  throw new PhoneRequiredError()
+  throw phoneRequired()
 }
 
 /**

@@ -10,7 +10,7 @@ import type { SanctionsList } from '@obsidion/watcher-lib/sanctions';
 import type { PublicClient } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { PriceOracle } from '../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';

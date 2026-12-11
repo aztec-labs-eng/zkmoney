@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { getOxideToken } from "../../oxide/oxideTokenContract"
 /**
- * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
+ * D3a: publish a registration SIPA to relayers. It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
  * for itself and spends the rail's only use.
  *
@@ -28,9 +28,11 @@ import {
   encodeRegistrationProofs,
   BroadcasterContract,
   OxideSipaIntent,
+  noticeboardPostInteractions,
   sipaFactoryOf,
   type ContractService,
   ensureContractRegisteredInPXE,
+  RAIL_REGISTRATION_BROADCAST,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -42,7 +44,6 @@ import type {
 } from "../../oxide/oxideRegistration"
 
 import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST } from "../sponsorship/rails"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -116,9 +117,9 @@ export async function registeredBroadcaster(
 }
 
 /**
- * The calls that publish a registration SIPA: the `SIPA` event to the account and the sweeps the
- * relayer runs. Its own broadcast sends them, and so does a ticket claim batch that carries them.
- * Refuses an address the subsidy would not sweep.
+ * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
+ * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
+ * batch that carries them. Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
@@ -137,7 +138,7 @@ export async function registrationBroadcastCalls(
     "registration",
     bridgeUnderlying(tuple),
   )
-  const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
+  const [deployed, broadcaster, token, sweepRoutes, recovery] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed) {
         await assertSubsidySweepsSipa(l1, {
@@ -154,8 +155,9 @@ export async function registrationBroadcastCalls(
     registeredBroadcaster(chain, wallet, tuple),
     getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
+    noticeboardPostInteractions(wallet, contractService, payload.recovery),
   ])
-  return buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweeps = await buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
@@ -177,6 +179,7 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     routes: sweepRoutes,
   })
+  return [...sweeps, ...recovery]
 }
 
 /**

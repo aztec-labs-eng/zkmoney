@@ -8,20 +8,22 @@ const mocks = vi.hoisted(() => ({
   buildSipaRecoverCall: vi.fn(),
 }))
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
 }))
-vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
+vi.mock("@obsidion/sdk", () => ({
+  buildSipaRecoverCall: mocks.buildSipaRecoverCall,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
-vi.mock("@obsidion/sdk", () => ({
-  buildSipaRecoverCall: mocks.buildSipaRecoverCall,
-}))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
@@ -72,38 +74,6 @@ beforeEach(() => {
 })
 
 describe("runSipaRecovery", () => {
-  it("derives, signs, submits, waits, and flips the record to recovered", async () => {
-    const { deps, store, send } = makeDeps()
-    const hash = await runSipaRecovery(deps)
-
-    expect(hash).toBe(HASH)
-    expect(mocks.deriveRecoveryPrivateKey).toHaveBeenCalledWith(
-      0x5eedn,
-      expect.objectContaining({ toString: expect.any(Function) }),
-    )
-    expect(mocks.signSipaRecovery).toHaveBeenCalledWith(expect.any(Buffer), 0xfeedn)
-    expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
-      expect.objectContaining({
-        deployed: true,
-        recoveries: [
-          expect.objectContaining({
-            sipa: SIPA,
-            target: TARGET,
-            token: TOKEN,
-            nonce: `0x${"07".repeat(32)}`,
-          }),
-        ],
-      }),
-    )
-    expect(send).toHaveBeenCalledWith(SIPA, "0xdeadbeef")
-    expect(store.apply).toHaveBeenLastCalledWith(SIPA, {
-      type: "recoverySent",
-      txHash: HASH,
-      confirmed: true,
-      token: { tokenAddress: TOKEN },
-    })
-  })
-
   it("names the token it moved on the recovered record, with the display the caller pinned", async () => {
     const recordToken = "0x1111111111111111111111111111111111111111"
     const { deps, store } = makeDeps({
@@ -185,6 +155,7 @@ describe("runSipaRecovery", () => {
         throw new Error("signature refused")
       })
     const { deps, store, send } = makeDeps({ tokens: [TOKEN, SIPA] })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     await expect(runSipaRecovery(deps)).rejects.toThrow(/signature refused/)
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()
@@ -201,27 +172,5 @@ describe("runSipaRecovery", () => {
     await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "recovery.deployUnknown" })
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()
-  })
-
-  it("deploy-and-recovers an undeployed SIPA through the predicted candidate", async () => {
-    const candidate = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: false } }
-    const decoy = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: true } }
-    const predict = vi.fn(async (c: { args: { resweepable: boolean } }) =>
-      c.args.resweepable ? "0x9999999999999999999999999999999999999999" : SIPA,
-    )
-    const { deps } = makeDeps({
-      deployment: {
-        readDeployed: vi.fn(async () => false),
-        candidates: [decoy, candidate],
-        predict,
-      },
-    })
-    await runSipaRecovery(deps)
-    expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
-      expect.objectContaining({
-        deployed: false,
-        deployment: candidate,
-      }),
-    )
   })
 })

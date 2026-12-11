@@ -10,14 +10,13 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAlreadyClaimedDepositError, type TokenService } from "@obsidion/sdk"
-import { bestEffort } from "../engine/errors"
+import { bestEffort, WalletError } from "../engine/errors"
 import type {
   SipaDeposit,
   SipaDepositEvent,
   SipaDeposits,
   SIPAPendingSweep,
 } from "../engine/deposits/sipaDeposits"
-import { logger } from "../utils/logger"
 import { sipaLedgerEntry, stopIfAborted } from "./sipaScan"
 import { sipaSweepRow, type SipaRow } from "./sipaRows"
 
@@ -28,6 +27,8 @@ export interface SipaClaimsNode {
 }
 
 export interface SipaClaimDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   store: Pick<SipaDeposits, "byRecipient" | "applyAll">
   node: SipaClaimsNode
   /** The recipient whose sweeps this run claims. */
@@ -122,7 +123,7 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       deps.store.applyAll([
         [
           item.record.sipaAddress,
-          { type: "claimLanded", inboxIndex: item.sweep.inboxIndex, at: Date.now() },
+          { type: "claimLanded", inboxIndex: item.sweep.inboxIndex, at: deps.now() },
         ],
       ]),
     )
@@ -151,56 +152,60 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         result.pendingSettlement += 1
         continue
       }
-      const ready = readiness[i]!
-      if (ready.status === "rejected") throw ready.reason
-      if (!ready.value) {
+      const outcome = await bestEffort(
+        "deposit.claimUnfinished",
+        (async () => {
+          const ready = readiness[i]!
+          if (ready.status === "rejected") throw ready.reason
+          if (!ready.value) return "pending" as const
+          const tokenService = await tokenServiceFor(row.l2Token)
+          await tokenService.claimSweptDeposit({
+            inboxIndex: BigInt(sweep.inboxIndex),
+            amount: BigInt(sweep.amount),
+            recipient: deps.recipient,
+            sharedSecretSalt: Fr.fromHexString(record.messageSecret),
+          })
+          return "claimed" as const
+        })().catch((error: unknown) => {
+          // An earlier run may have stored it and stopped before its balance read.
+          if (isAlreadyClaimedDepositError(error)) return "reconciled" as const
+          throw new WalletError("deposit.claimUnfinished", sweep.inboxIndex, { cause: error })
+        }),
+      )
+      if (outcome === "pending") {
         result.pendingSettlement += 1
         continue
       }
-      const tokenService = await tokenServiceFor(row.l2Token)
-      await tokenService.claimSweptDeposit({
-        inboxIndex: BigInt(sweep.inboxIndex),
-        amount: BigInt(sweep.amount),
-        recipient: deps.recipient,
-        sharedSecretSalt: Fr.fromHexString(record.messageSecret),
-      })
       live()
-      await land(item)
-      result.claimed += 1
-    } catch (err) {
-      live()
-      // An earlier run may have stored it and stopped before its balance read.
-      if (isAlreadyClaimedDepositError(err)) {
-        await land(item)
-        result.reconciled += 1
+      if (!outcome) {
+        result.failed += 1
         continue
       }
-      result.failed += 1
-      logger.warn(`[sipaClaim] sweep ${sweep.inboxIndex} failed (will retry next run):`, err)
+      await land(item)
+      result[outcome] += 1
     } finally {
       step()
     }
   }
   live()
   let refreshed = true
-  if (landed > 0) {
-    try {
-      await deps.refreshBalance?.()
-    } catch (err) {
-      refreshed = false
-      logger.warn("[sipaClaim] balance refresh failed:", err)
-    }
-  }
+  if (landed > 0 && deps.refreshBalance)
+    refreshed =
+      (await bestEffort(
+        "balance.unread",
+        deps.refreshBalance().then(() => true),
+      )) ?? false
   live()
   let saved = true
   if (events.length > 0) {
-    try {
-      await deps.store.applyAll(events)
-    } catch (err) {
+    saved =
+      (await bestEffort(
+        "storage.unavailable",
+        deps.store.applyAll(events).then(() => true),
+      )) ?? false
+    if (!saved) {
       live()
-      saved = false
       result.failed += 1
-      logger.warn("[sipaClaim] the claims did not save (reconciled next run):", err)
     }
   }
   result.complete = saved && refreshed && result.failed === 0

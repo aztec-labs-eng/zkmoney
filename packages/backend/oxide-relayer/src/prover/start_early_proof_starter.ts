@@ -2,7 +2,7 @@ import type { PublicClient } from 'viem';
 
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
-import type { PriceOracle } from '../price_oracle/price_oracle.js';
+import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { ProfitablePartialEpochProofStarter } from './prover_claim/profitable_partial_epoch_proof_starter.js';
 
 /**

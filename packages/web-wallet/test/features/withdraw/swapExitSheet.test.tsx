@@ -2,6 +2,7 @@
  * The swap exit sheet a stuck or unswappable swap withdrawal opens: which exits it offers on which
  * grounds, what each promises, and what it says when one lands.
  */
+import { testErrors } from "../../support/errors"
 import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -29,7 +30,6 @@ const h = vi.hoisted(() => ({
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
   runMove: vi.fn(),
-  showReportableError: vi.fn(),
 }))
 
 vi.mock("../../../src/session/useL1Wallet", () => ({
@@ -49,7 +49,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -229,7 +228,7 @@ describe("SwapExitModal", () => {
           "Your wallet still has the previous request open. Approve or reject it there first.",
         )
         await act(async () => held.reject(new Error("wallet closed")))
-        expect(h.showReportableError).not.toHaveBeenCalled()
+        expect(testErrors().report).not.toHaveBeenCalled()
         expect(button(/^Run the swap now$/)!.disabled).toBe(false)
       } finally {
         vi.useRealTimers()
@@ -376,7 +375,7 @@ describe("SwapExitModal", () => {
     it("surfaces a failed recovery and returns to the form", async () => {
       h.recoverSwapWithdrawal.mockRejectedValueOnce(new Error("reverted"))
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).toHaveBeenCalledWith(
+      expect(testErrors().report).toHaveBeenCalledWith(
         expect.any(Error),
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
@@ -389,7 +388,7 @@ describe("SwapExitModal", () => {
         Object.assign(new Error("closed"), { name: "NotAllowedError" }),
       )
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

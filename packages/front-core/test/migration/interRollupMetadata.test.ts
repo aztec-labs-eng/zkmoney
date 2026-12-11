@@ -5,11 +5,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { zeroHash, type Address, type Hex } from "viem"
 import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import {
-  decodeMetadataUpdateIntentData,
-  decodeUserRecordMetadata,
-  userRecordStateHash,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { userRecordStateHash } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   MetadataMigrationService,
   type MetadataMigrationServiceOptions,
@@ -36,17 +32,21 @@ const chain = vi.hoisted(() => ({
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
   sponsor: vi.fn(async (args) => ({ calls: args.innerCalls })),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSubscribePayload: chain.subscribe,
   buildClaimSponsorPayload: chain.sponsor,
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/services/claimFpc/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../../sdk/src/services/name/registrationMessage.js", () => ({
   registrationInbox: () => ({}),
   findRegistrationMessage: async () =>
@@ -379,6 +379,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const f = fixture()
     const { service } = f.make({ external: true })
     f.wallet.node.getNodeInfo.mockResolvedValue({ rollupVersion: 50001 } as never)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(service.prepare()).rejects.toThrow("different destination rollup")
     expect(f.signRecordUpdate).not.toHaveBeenCalled()
     expect(f.runtime.build).not.toHaveBeenCalled()
@@ -388,6 +389,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const { service } = f.make({ external: true })
     const plan = await service.prepare()
     f.state.registry = addr(200)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(service.broadcast(plan, vi.fn())).rejects.toThrow("registry or controller changed")
     expect(f.sends).toHaveLength(0)
   })
@@ -396,7 +398,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     f.state.bootstrapSpent = true
     const { controller } = f.make({ external: true })
     await controller.advance(true)
-    expect(controller.getSnapshot()?.error).toContain("allowance is already spent")
+    expect(controller.getSnapshot()?.error).toMatchObject({ code: "migration.allowanceSpent" })
     expect(f.sends).toHaveLength(0)
   })
   it("rejects a saved plan when the destination metadata coordinates change", async () => {
@@ -404,6 +406,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const plan = await f.make({ external: true }).service.prepare()
     f.options.record.resolverOperator = addr(200)
     await expect(f.make({ external: true }).service.broadcast(plan, vi.fn())).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       "account or deployment changed",
     )
     expect(f.sends).toHaveLength(0)

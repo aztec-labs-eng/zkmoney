@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads Oxide's
-// bridge seeds from the checkout, and every contract it deploys from the forge output.
+// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads every
+// contract it deploys from the forge output. Only the tests read Oxide's checkout.
 export const repoRoot = path.resolve(root, '../../..');
 export const oxideRoot = path.join(repoRoot, 'vendor/oxide');
 export const l1Artifacts = path.join(repoRoot, 'packages/l1-contracts/solidity/out');

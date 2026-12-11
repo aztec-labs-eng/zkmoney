@@ -13,12 +13,12 @@
  * the open payment links, whose escrows refund to L1 too, so their rows start no L2 reclaim: notes
  * a reclaim makes after the freeze are outside the frozen snapshot.
  *
- * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found. A failed balance read or SIPA scan is reported as `incomplete`, so an
- * unread source never reads as an empty one.
+ * Each probe runs on its own through `bestEffort`: one failing deployment or probe must not hide
+ * residuals the other probes found. A failed balance read or SIPA scan is reported as
+ * `incomplete`, so an unread source never reads as an empty one.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -194,61 +194,72 @@ export async function probeHistoricResiduals(
           if (!sources.length) return { descriptors: [], inTransit: [] }
           return scanSweptDeposits(await target(), sources)
         })())
-      try {
-        const refundable = await deps.frozenSource?.(
-          tuple,
-          async () => (await sweptScan()).descriptors,
-        )
-        frozen = refundable !== undefined
-        if (refundable !== undefined) {
-          balance = refundable.notes + refundable.links
-          sweptDeposits = refundable.deposits
-          waitingDeposits = refundable.waiting
-          waitingAmount = refundable.waitingAmount
-          unverifiedMoves = refundable.unverifiedMoves ?? 0
-          const { inTransit } = await sweptScan()
-          inTransitDeposits = inTransit.length
-          inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
-        }
-      } catch (error) {
+      const frozenRead = await bestEffort(
+        "refund.unchecked",
+        (async () => {
+          const refundable = await deps.frozenSource?.(
+            tuple,
+            async () => (await sweptScan()).descriptors,
+          )
+          frozen = refundable !== undefined
+          if (refundable !== undefined) {
+            balance = refundable.notes + refundable.links
+            sweptDeposits = refundable.deposits
+            waitingDeposits = refundable.waiting
+            waitingAmount = refundable.waitingAmount
+            unverifiedMoves = refundable.unverifiedMoves ?? 0
+            const { inTransit } = await sweptScan()
+            inTransitDeposits = inTransit.length
+            inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
+          }
+          return true
+        })().catch((error: unknown) => {
+          throw new WalletError("refund.unchecked", tuple.portal, { cause: error })
+        }),
+      )
+      if (!frozenRead) {
         incomplete = true
         frozenUnknown = true
-        console.warn(`[migration] frozen probe failed for historic portal ${tuple.portal}:`, error)
       }
       const live = !frozen && !incomplete
       if (live) {
-        try {
-          // Explicit-address pin — a service created without one captures the live registry slot.
-          const tokenService = await TokenService.create(
-            deps.wallet,
-            deps.account,
-            AztecAddress.fromStringUnsafe(tuple.l2Token),
-          )
-          balance = await tokenService.getBalance(deps.account)
-        } catch (error) {
-          incomplete = true
-          console.warn(
-            `[migration] balance probe failed for historic token ${tuple.l2Token}:`,
-            error,
-          )
-        }
+        const read = await bestEffort(
+          "balance.unread",
+          (async () => {
+            // Explicit-address pin — a service created without one captures the live registry slot.
+            const tokenService = await TokenService.create(
+              deps.wallet,
+              deps.account,
+              AztecAddress.fromStringUnsafe(tuple.l2Token),
+            )
+            return tokenService.getBalance(deps.account)
+          })().catch((error: unknown) => {
+            throw new WalletError("balance.unread", tuple.l2Token, { cause: error })
+          }),
+        )
+        if (read === undefined) incomplete = true
+        else balance = read
       }
 
       if (deps.sipaDiscovery && live) {
-        try {
-          const sources = await deps.sipaDiscovery.sources(tuple)
-          if (sources.length > 0) {
-            const scan = await scanRefundableDeposits(await target(), sources, (deposits) =>
-              deps.sipaDiscovery!.consumed(tuple, deposits),
-            )
-            sweptDeposits = scan.refundable.length
-            inTransitDeposits = scan.inTransit.length
-            inTransitAmount = scan.inTransit.reduce((sum, d) => sum + d.balance, 0n)
-          }
-        } catch (error) {
-          incomplete = true
-          console.warn(`[migration] SIPA scan failed for historic portal ${tuple.portal}:`, error)
-        }
+        const scanned = await bestEffort(
+          "scan.incomplete",
+          (async () => {
+            const sources = await deps.sipaDiscovery!.sources(tuple)
+            if (sources.length > 0) {
+              const scan = await scanRefundableDeposits(await target(), sources, (deposits) =>
+                deps.sipaDiscovery!.consumed(tuple, deposits),
+              )
+              sweptDeposits = scan.refundable.length
+              inTransitDeposits = scan.inTransit.length
+              inTransitAmount = scan.inTransit.reduce((sum, d) => sum + d.balance, 0n)
+            }
+            return true
+          })().catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", tuple.portal, { cause: error })
+          }),
+        )
+        if (!scanned) incomplete = true
       }
 
       let paylinkEscrows = 0

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
+import copy from "./Warning.copy"
 
 export type WarningTone = "warning" | "success" | "error" | "info"
 
@@ -76,7 +77,7 @@ export function Warning({
           <button
             type="button"
             className="zkm-btn-reset ww-withdraw__warning-dismiss"
-            aria-label="Dismiss"
+            aria-label={copy.dismiss}
             onClick={(e) => {
               // Inside the summary, so it would also toggle the card.
               e.preventDefault()

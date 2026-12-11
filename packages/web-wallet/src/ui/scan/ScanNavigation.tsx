@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { WalletError } from "@obsidion/core/errors"
 import type { ScanDestination } from "@obsidion/wallet-features/scan/scanHandoff"
 import { useDomEffect } from "../parts/useDomEffect"
 
@@ -53,8 +54,7 @@ export function useScanNavigation() {
   const handoff = useContext(NavigationContext)
   return useCallback(
     (destination: ScanDestination) => {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!handoff) throw new Error("Scanner navigation requires AppShell")
+      if (!handoff) throw new WalletError("invariant", "Scanner navigation requires AppShell")
       handoff(destination)
     },
     [handoff],

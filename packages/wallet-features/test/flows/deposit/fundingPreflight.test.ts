@@ -50,6 +50,7 @@ const snapshot = (availableAtomic: bigint, blockAgeS = 0): PortalCapacitySnapsho
 const storeWith = (read: Read): PortalCapacityStore =>
   createPortalCapacityStore(KEY, {
     read,
+    now: () => Date.now(),
     query: testQuery(),
   })
 const available = (atomic: bigint) => storeWith(async () => snapshot(atomic))
@@ -101,29 +102,36 @@ describe("runFundingPreflight under proceed", () => {
     return { store, pending }
   }
 
-  describe("when its own read fails after another read answered", () => {
+  /** A store whose first read has answered with `answer`. */
+  const answered = async (answer: PortalCapacitySnapshot | Error) => {
+    const { store, pending } = controlled()
+    const earlier = store.reads.read()
+    if (answer instanceof Error) pending[0]!.reject(answer)
+    else pending[0]!.resolve(answer)
+    await earlier
+    return { store, pending }
+  }
+
+  describe("when its own read fails after an earlier read answered", () => {
     it("lets the deposit through after a fit, or after a shortfall whose head was not current", async () => {
       for (const answer of [snapshot(50_000n * DAI), snapshot(0n, 3_600)]) {
-        const { store, pending } = controlled()
-        void store.refresh()
+        const { store, pending } = await answered(answer)
         const check = proceed(store, known(10n))
-        pending[0]!.resolve(answer)
-        await Promise.resolve()
         pending[1]!.reject(new Error("rpc down"))
         await expect(check).resolves.toBeUndefined()
-        expect(store.getState()).toMatchObject({ status: "unavailable", lastSnapshot: answer })
+        expect(store.state(Date.now())).toMatchObject({
+          status: "unavailable",
+          lastSnapshot: answer,
+        })
       }
     })
   })
 
   describe("when its own read does not answer in time", () => {
-    it("stops on a current shortfall that another read published meanwhile", async () => {
+    it("stops on a current shortfall that an earlier read found", async () => {
       vi.useFakeTimers()
-      const { store, pending } = controlled()
-      void store.refresh()
+      const { store, pending } = await answered(snapshot(0n))
       const check = refusal(proceed(store, known(10n)))
-      await vi.advanceTimersByTimeAsync(1_000)
-      pending[0]!.resolve(snapshot(0n))
       await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
       expect(pending).toHaveLength(2)
       expect(await check).toMatchObject({
@@ -132,15 +140,14 @@ describe("runFundingPreflight under proceed", () => {
       })
     })
 
-    it("stops on a mismatch that another read published meanwhile", async () => {
+    it("stops on a mismatch that an earlier read found", async () => {
       vi.useFakeTimers()
-      const { store, pending } = controlled()
-      void store.refresh()
-      const check = refusal(proceed(store, UNKNOWN))
-      pending[0]!.reject(
+      const { store, pending } = await answered(
         new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1"),
       )
+      const check = refusal(proceed(store, UNKNOWN))
       await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      expect(pending).toHaveLength(2)
       expect(await check).toMatchObject({
         code: "deposit.capacityChanged",
         detail: "unsupported",
@@ -159,11 +166,8 @@ describe("runFundingPreflight under proceed", () => {
   it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
     const overCap = { code: "deposit.capacityChanged", detail: "exceeds-operation-cap" }
     expect(await refusal(proceed(available(50_000n * DAI), known(6_000n)))).toMatchObject(overCap)
-    const { store, pending } = controlled()
-    void store.refresh()
+    const { store, pending } = await answered(snapshot(50_000n * DAI))
     const check = refusal(proceed(store, known(6_000n)))
-    pending[0]!.resolve(snapshot(50_000n * DAI))
-    await Promise.resolve()
     pending[1]!.reject(new Error("rpc down"))
     expect(await check).toMatchObject(overCap)
   })
@@ -176,6 +180,7 @@ describe("runFundingPreflight under proceed", () => {
           l1ChainId,
           l1Timestamp: synced ? BigInt(Math.floor(Date.now() / 1000)) : undefined,
         }),
+        now: () => Date.now(),
         query: testQuery(),
       })
     const error = await refusal(proceed(withReference(11155111), UNKNOWN))

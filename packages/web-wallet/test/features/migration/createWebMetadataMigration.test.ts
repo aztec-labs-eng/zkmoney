@@ -74,7 +74,6 @@ const pageChain = Object.assign(
 )
 const platform = {
   session: { stillCommitted: () => true },
-  errors: { sessionChanged: () => new Error("the session changed") },
   storage: {
     account: new InMemoryStorageAdapter(),
     locks: {
@@ -213,26 +212,6 @@ describe("createWebMetadataMigration — retired holdings", () => {
   })
 })
 
-it("passes an ordinary-recovery queue role through to the shared session", async () => {
-  h.sourceChain.mockResolvedValue({ kind: "generation", session: {} })
-  await createWebMetadataMigration({
-    wallet: {} as never,
-    account,
-    deposits: { get: async () => undefined },
-    auth,
-    own,
-    sourceChain: h.sourceChain,
-    handle: undefined,
-    contractService: {} as never,
-    toTokenService: {} as never,
-    historic,
-    current,
-    recoveryOnly: true,
-    steps: { session: h.session },
-  })
-  expect(h.session.mock.calls[0]![0]).toMatchObject({ recoveryOnly: true })
-})
-
 describe("an unusable migration feature", () => {
   beforeEach(() => {
     h.routeFor.mockImplementation(() => {
@@ -246,6 +225,17 @@ describe("an unusable migration feature", () => {
     await expect(sourceFor()).rejects.toThrow()
     expect(refundRuntime).not.toHaveBeenCalled()
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+
+  it("logs the unusable feature with the source's portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
+    await expect(sourceFor()).rejects.toThrow()
+    expect(warn).toHaveBeenCalledWith(
+      "[migration.routeUnusable]",
+      expect.objectContaining({ code: "migration.routeUnusable", detail: "0xv5portal" }),
+    )
+    warn.mockRestore()
   })
 })
 

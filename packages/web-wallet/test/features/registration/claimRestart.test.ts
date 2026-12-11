@@ -1,3 +1,4 @@
+// @vitest-environment node
 // A claim that restarts a refunded registration, or replaces one nothing reached, at the earned price.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { formatUnits } from "viem"

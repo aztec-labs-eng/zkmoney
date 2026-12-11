@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   accountRecordState,
   collectOnboardingKeys,
@@ -19,6 +19,7 @@ import {
 import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
+  FrozenWithdrawalSource,
   frozenRuntimeFromSourceGeneration,
   migrationRouteFor,
   type ContractService,
@@ -35,6 +36,9 @@ import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import type { UpgradeLockPage } from "./upgradeLock"
 import { FREEZE_POLL_MS, pause } from "./freezeWatch"
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -117,20 +121,16 @@ export async function createWebMetadataMigration(params: {
   const { config, chain: pageChain, platform } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
-  const keys = await collectOnboardingKeys(
-    { auth: params.auth, page: params.own.page },
-    params.account,
-  )
+  const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !balances || !platform.session.stillCommitted(own))
-    throw platform.errors.sessionChanged()
+  if (!storageId || !balances || !platform.session.stillCommitted(own)) throw sessionChanged()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw platform.errors.sessionChanged()
+      throw sessionChanged()
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
@@ -177,21 +177,27 @@ export async function createWebMetadataMigration(params: {
         cause: error,
       })
     })
-    try {
-      const route = migrationRouteFor(
-        deployment,
-        params.historic.portal as Address,
-        destinationPortal,
-        operationExecutor,
-      )
-      return { deployment, route }
-    } catch (error) {
-      console.warn(
-        `[migration] the migration feature for ${params.historic.portal} is unusable:`,
-        error,
-      )
-      return { deployment: undefined, route: undefined }
-    }
+    return (
+      bestEffortSync(
+        "migration.routeUnusable",
+        () => {
+          try {
+            const route = migrationRouteFor(
+              deployment,
+              params.historic.portal as Address,
+              destinationPortal,
+              operationExecutor,
+            )
+            return { deployment, route }
+          } catch (error) {
+            throw new WalletError("migration.routeUnusable", params.historic.portal, {
+              cause: error,
+            })
+          }
+        },
+        undefined,
+      ) ?? { deployment: undefined, route: undefined }
+    )
   }
   const paylinkRows = () => sourceLinkRows({ tuple: params.historic, current: params.current, own })
   const lockName = `${storageId}/${key}`
@@ -298,7 +304,7 @@ export async function createWebMetadataMigration(params: {
             ),
         }
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
-        return new FrozenMetadataMigrationSource({
+        const opened = {
           ...context,
           client,
           wallet: params.wallet,
@@ -309,7 +315,10 @@ export async function createWebMetadataMigration(params: {
             route && { route, client },
           ),
           destinationAsset: asset.toString() as Address,
-        })
+        }
+        return params.withdrawal
+          ? new FrozenWithdrawalSource(opened)
+          : new FrozenMetadataMigrationSource(opened)
       }
       if (!sourceContext)
         return {

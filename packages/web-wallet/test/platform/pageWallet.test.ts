@@ -9,6 +9,7 @@ import type { TabState } from "../../src/platform/storage/activeTab"
 import type { CreateWallet, PxeTarget } from "../../src/platform/wallet"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { testWalletDbs } from "../support/fakeWalletDb"
+import { IPHONE_BB_SETTINGS, onMacUserAgent } from "../support/macUserAgent"
 
 const TARGET: PxeTarget = {
   kind: "pxe",
@@ -24,7 +25,7 @@ const TARGET: PxeTarget = {
 }
 
 const DOWNLOAD = () => new TypeError("Failed to fetch dynamically imported module: /pxe.js")
-const BOOTED = () => Promise.resolve({ node: {} } as never)
+const BOOTED = () => Promise.resolve({ node: {}, syncAhead: () => {} } as never)
 
 // Each page re-evaluates the wallet's module graph, which is slow under coverage.
 vi.setConfig({ testTimeout: 30_000 })
@@ -82,18 +83,17 @@ async function page(create: CreateWallet) {
   return {
     built: pageWallet.wallet,
     revokeTab: () => revokeTab(tab),
-    NodeUnreachableError: wallet.NodeUnreachableError,
   }
 }
 
 /** Boots one page to a final state, or to the reload a failed download asks for. */
 async function boot(create: CreateWallet) {
   const reloads = reload.mock.calls.length
-  const { built, NodeUnreachableError } = await page(create)
+  const { built } = await page(create)
   await vi.waitFor(() => {
     expect(built.get().status !== "pending" || reload.mock.calls.length > reloads).toBe(true)
   })
-  return { state: built.get(), NodeUnreachableError }
+  return { state: built.get() }
 }
 
 describe("the page wallet's boot", () => {
@@ -147,9 +147,9 @@ describe("the page wallet's boot", () => {
     const transport = Object.assign(new Error("rpc"), {
       cause: { data: new Error("fetch failed") },
     })
-    const { state, NodeUnreachableError } = await boot(() => Promise.reject(transport))
+    const { state } = await boot(() => Promise.reject(transport))
     const error = state.status === "failed" ? state.error : undefined
-    expect(error).toBeInstanceOf(NodeUnreachableError)
+    expect(error).toMatchObject({ code: "node.unreachable" })
     expect((error as Error).cause).toBe(transport)
     expect(reload).not.toHaveBeenCalled()
   })
@@ -163,5 +163,26 @@ describe("the page wallet's boot", () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(built.get().status).toBe("pending")
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe("the page wallet's bb.js start", () => {
+  /** The bb.js options the boot hands the wallet, which its PXE's prover starts on. */
+  async function bootOptions() {
+    const create = vi.fn<CreateWallet>(BOOTED)
+    await boot(create)
+    return create.mock.calls[0]![2]
+  }
+
+  it("gives a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    expect(await bootOptions()).toMatchObject(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a Mac none of them", async () => {
+    onMacUserAgent(0)
+    const options = await bootOptions()
+    expect(options).not.toHaveProperty("memory")
+    expect(options).not.toHaveProperty("srsSize")
   })
 })

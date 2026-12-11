@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
 import { Fragment, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import type { Address } from "viem"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
@@ -17,6 +18,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -30,7 +32,6 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
@@ -78,6 +79,7 @@ import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDet
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   contactLookupFlowDeps,
   openContactLookupFlow,
@@ -107,6 +109,7 @@ function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
+  const openDeposit = useOpenDeposit()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -171,12 +174,15 @@ function ContactDetail() {
   const thread = useStore(
     wallClock,
     (now) => ({
-      day: new Date(now).toDateString(),
+      today: localDay(now),
       items: entry ? selectContactChat(feed, requests, chatContactOf(entry), now) : [],
     }),
-    (a, b) => a.day === b.day && sameChat(a.items, b.items),
+    (a, b) => a.today === b.today && sameChat(a.items, b.items),
   )
-  const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
+  const messages = useMemo(
+    () => thread.items.map((item) => chatMessageOf(item, thread.today)),
+    [thread],
+  )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SipaDeposit
@@ -270,7 +276,7 @@ function ContactDetail() {
       if (e instanceof WalletError && e.code === "contact.nameTaken") {
         setRenameError(copy.errors.aliasTaken)
       } else {
-        showReportableError(e, "contact:rename")
+        session.page.platform.errors.report(e, "contact:rename")
       }
     } finally {
       setSavingAlias(false)
@@ -288,11 +294,14 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
-        Date.now(),
+        session.page.now(),
         requestDraft.note,
       )
       if (!row) {
-        showReportableError(new WalletError("request.invalidAmount"), "contact:request-compose")
+        session.page.platform.errors.report(
+          new WalletError("request.invalidAmount"),
+          "contact:request-compose",
+        )
         return
       }
       await session.requests.add(row)
@@ -330,7 +339,12 @@ function ContactDetail() {
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
         state: {
-          request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
+          request: {
+            id: row.id,
+            tag: entry?.tag,
+            amount: savedRequestAmountDisplay(row),
+            note: row.note,
+          },
           from: "detail",
           contact: entry,
           saved,
@@ -357,7 +371,7 @@ function ContactDetail() {
     if (source.kind === "withdrawalGroup")
       return host.open({ kind: "withdrawal", id: source.group.groupId })
     if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
-    const row = txRowView(source)
+    const row = txRowView(source, session.page.now())
     setTxDetail({
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, [...requests]),
@@ -370,13 +384,28 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
+        onClick: () =>
+          void declineRequestById(session, m.id).catch((cause: unknown) =>
+            session.page.platform.errors.report(
+              new WalletError("request.undeclined", m.id, { cause }),
+              "contact:decline",
+            ),
+          ),
         secondary: true,
       }
       if (notUpgraded) return [decline]
       return [
         decline,
-        { label: copy.actions.send, onClick: () => void payRequest(m).catch(console.warn) },
+        {
+          label: copy.actions.send,
+          onClick: () =>
+            void payRequest(m).catch((cause: unknown) =>
+              session.page.platform.errors.report(
+                new WalletError("request.unread", m.id, { cause }),
+                "contact:pay-request",
+              ),
+            ),
+        },
       ]
     }
     if (m.role === "request-out") {
@@ -555,7 +584,7 @@ function ContactDetail() {
               title={copy.actions.receive}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => navigate("/deposit"))}
+              onClick={() => guard("deposit", () => openDeposit())}
             />
             <PrimaryGradientButton
               title={copy.actions.send}

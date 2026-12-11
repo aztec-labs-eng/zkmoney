@@ -28,7 +28,7 @@ const PAYLOAD = {
 async function pageAnalytics() {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  return createAnalytics(captureLanding(), testDemo())
+  return createAnalytics(captureLanding(Date.now()), testDemo())
 }
 
 describe("firePaylinkEvent", () => {

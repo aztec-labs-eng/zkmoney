@@ -111,7 +111,6 @@ describe("capacityFacts", () => {
         status: "unavailable",
         key,
         error: new Error("rpc"),
-        failedAt: 1,
         lastSnapshot: snapshot,
         lastFetchedAt: 1,
       },

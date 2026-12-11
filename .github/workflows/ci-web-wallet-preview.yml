@@ -1,7 +1,6 @@
 # Builds a per-PR web-wallet UI bundle against a deployed tier and uploads it as an artifact.
 # Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over `workflow_run` so
-# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code
-# (the ci-vercel-pages / deploy-desktop-download-web split).
+# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code.
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
@@ -9,12 +8,13 @@
 # which mirror that tier's WEB_WALLET_* environment config. That is deliberate, not a leak: each
 # of those values is already baked verbatim into the publicly served bundle of that tier.
 #
-# preview-wallet or preview-full builds against STAGING (environment `Preview`); preview-prod against
-# PROD's backend (environment `preview-prod`: mainnet), hosted on staging under
-# preview.zk.money so no prod passkey is reachable from PR code; it cannot coexist with any staging
-# preview label. Both build environments hold variables only — a pull_request job could mint an OIDC token from any
-# environment attached here; the publish roles live in default-branch-only environments. Neither job
-# records a GitHub deployment (`deployment: false`); the publish records one with the preview's URL.
+# One label picks the backend. preview-staging builds against STAGING (environment `Preview`),
+# preview-dev against DEV (environment `preview-dev`), and preview-prod against PROD's backend
+# (environment `preview-prod`: mainnet), hosted on staging under preview.zk.money so no prod passkey
+# is reachable from PR code. The build environments hold variables only — a pull_request job could
+# mint an OIDC token from any environment attached here; the publish roles live in
+# default-branch-only environments. Neither job records a GitHub deployment (`deployment: false`);
+# the publish records one with the preview's URL.
 #
 # One-time setup: set the environment variables .github/scripts/web-wallet-preview-config.sh checks.
 
@@ -38,7 +38,7 @@ env:
 concurrency:
   group:
     ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'),
-    github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet",
+    github.event.action) && !contains(fromJSON('["preview-staging", "preview-dev",
     "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' &&
     github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
@@ -75,33 +75,36 @@ jobs:
       github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'),
+      contains(fromJSON('["preview-staging", "preview-dev", "preview-prod"]'),
       github.event.label.name)) && (contains(github.event.pull_request.labels.*.name,
-      'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
+      'preview-staging') || contains(github.event.pull_request.labels.*.name, 'preview-dev') ||
       contains(github.event.pull_request.labels.*.name, 'preview-prod'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
       name:
         ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' ||
+        contains(github.event.pull_request.labels.*.name, 'preview-dev') && 'preview-dev' ||
         'Preview' }}
       deployment: false
     env:
       TARGET:
         ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' ||
-        'staging' }}
+        contains(github.event.pull_request.labels.*.name, 'preview-dev') && 'dev' || 'staging' }}
     outputs:
       provisioned: ${{ steps.check.outputs.provisioned }}
       target: ${{ env.TARGET }}
       passkey_environment: ${{ steps.check.outputs.passkey_environment }}
     steps:
       - name: Refuse conflicting preview labels
-        if: >-
-          env.TARGET == 'prod-preview' && (contains(github.event.pull_request.labels.*.name,
-          'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          echo "::error::preview-prod cannot be combined with a staging preview label — pick one backend"
-          exit 1
+          picked="$(jq '[.[] | select(IN("preview-staging", "preview-dev", "preview-prod"))] | length' <<<"$LABELS")"
+          if [ "$picked" -gt 1 ]; then
+            echo "::error::preview-staging, preview-dev and preview-prod each pick a backend — keep one"
+            exit 1
+          fi
 
       # The L1 RPC prefers the secret: a key in a variable would be unmasked in logs.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -135,7 +138,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment:
-      name: ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' || 'Preview' }}
+      name:
+        ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' ||
+        needs.guard.outputs.target == 'dev' && 'preview-dev' || 'Preview' }}
       deployment: false
     env:
       TARGET: ${{ needs.guard.outputs.target }}
@@ -187,8 +192,9 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: ${{ needs.guard.outputs.passkey_environment }}
           VITE_ZKMONEY_API_URL: /svc/usage
-          # Every preview's /svc is staging's proxy; the publish checks the preview slot.
-          VITE_METRICS_ENVIRONMENT: staging
+          # A preview's /svc is its host tier's proxy: dev's for dev previews, staging's for the rest.
+          # The publish checks the slot.
+          VITE_METRICS_ENVIRONMENT: ${{ needs.guard.outputs.target == 'dev' && 'dev' || 'staging' }}
           # Staging has no swap stack; previews still show the fresh-address screens for review.
           VITE_FRESH_ADDRESS_SHOWCASE: "true"
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
@@ -197,18 +203,12 @@ jobs:
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+          # Dev previews run without screening, like the dev wallet. The others always screen.
+          VITE_PREDICATE_DISABLED: ${{ needs.guard.outputs.target == 'dev' && 'true' || '' }}
           # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
-          # sign-up). Prod-backed ones opt in only once mainnet can run the backup-passkey add
-          # (iac/docs/web-wallet-hosting.md).
-          VITE_BACKUP_PASSKEY_SETTINGS:
-            ${{ (needs.guard.outputs.target == 'staging' ||
-            vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
-          VITE_BACKUP_PASSKEY_SIGNUP:
-            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"
@@ -220,6 +220,7 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREDICATE_DISABLED: ${{ needs.guard.outputs.target == 'dev' && 'true' || '' }}
         run: packages/tooling/deployctl/bash/web/assert_bundle_baked.sh packages/web-wallet/dist
 
       # The deploy gate cross-checks it against the PR's labels.

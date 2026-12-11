@@ -5,7 +5,7 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
+ * One sub-service: the domain signer, gated by the bootstrap-key credential.
  * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
  * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
  * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
@@ -48,11 +48,14 @@ import {
   createEligibilityLeavesRouter,
   pastUserLeaves,
   pastUserList,
+  pastUserLookup,
   pastUserRoot,
 } from "./src/eligibility/leaves.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createPastUserRouter } from "./src/eligibility/router.js"
 import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
+import { createPastUserLinksRouter } from "./src/eligibility/links.js"
+import { PgPastUserLinkStore } from "./src/eligibility/PgPastUserLinkStore.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
@@ -81,11 +84,13 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/reservation",
   "/domain/golden-ticket",
   "/domain/eligibility/leaves",
+  "/domain/eligibility/links",
   "/domain/invite",
   "/domain/invite/attribute",
   "/domain/invite/status",
   "/domain/eligibility/claim",
   "/domain/eligibility/grant",
+  "/domain/eligibility/link",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -271,6 +276,10 @@ export async function createApp(
       )
     }
     app.use("/domain", createEligibilityLeavesRouter(pastUsers, extraPastUsers))
+    const listed = pastUserLookup(() => pastUserList(pastUsers, extraPastUsers))
+    const pastUserLinks =
+      config.pastUserLinkKey && new PgPastUserLinkStore(pool, config.pastUserLinkKey)
+    app.use("/domain", createPastUserLinksRouter(limiters.pastUserLinks, pastUserLinks))
     app.use(
       "/domain",
       createDomainRouter(
@@ -305,6 +314,9 @@ export async function createApp(
         mintGrant: (nameHash, nullifier) => service.mintEarnedGrant(nameHash, nullifier),
         assertGrantable: (nameHash) => service.assertGrantable(nameHash),
         revokeGrant: (nameHash, nullifier) => service.revokeEarnedGrant(nameHash, nullifier),
+        holdsGrant: (nameHash, nullifier) => service.holdsEarnedGrant(nameHash, nullifier),
+        listed,
+        links: pastUserLinks,
       }),
     )
   }

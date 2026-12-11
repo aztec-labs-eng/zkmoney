@@ -4,7 +4,7 @@ import { REQUEST_STORAGE_KEY } from "../../../src/core/storages/storage-constant
 import { createTransfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   FUNDING_SKEW_MS,
@@ -26,6 +26,9 @@ const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
 const REQ = "0x" + "0c".repeat(32)
 const SIPA = "0xabcdef0123456789abcdef0123456789abcdef01"
+const OTHER_SIPA = "0x1234567890abcdef1234567890abcdef12345678"
+/** One Ethereum transaction that swept two deposit addresses. */
+const BATCH = "0xbatch"
 
 const request = (over: Partial<StoredRequest> = {}): StoredRequest => ({
   id: REQ,
@@ -208,6 +211,66 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("changes only a pending outgoing split share for a payment made another way", () => {
+    const share = request({ split: { index: 0, share: 1 }, kind: "link", contactTag: "" })
+    const events: RequestEvent[] = [
+      { type: "paidOutside" },
+      { type: "claimPaid", method: 2, at: 9 },
+      { type: "depositAddress", sipaAddress: SIPA },
+    ]
+    for (const event of events) {
+      expect(requestTransition(share, event, "pending"), event.type).toBeDefined()
+      expect(requestTransition(share, event, "fulfilled"), event.type).toBeUndefined()
+      expect(
+        requestTransition({ ...share, direction: "incoming" }, event, "pending"),
+      ).toBeUndefined()
+    }
+    const claimed = requestTransition(share, events[1]!, "pending")!
+    expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(resolve([claimed])[REQ]?.status).toBe("pending")
+    expect(requestTransition(claimed, { type: "claimPaid", method: 3, at: 10 }, "pending")).toBe(
+      undefined,
+    )
+    const shown = requestTransition(share, events[2]!, "pending")!
+    expect(shown.sipaAddress).toBe(SIPA)
+    expect(
+      requestTransition(
+        shown,
+        { type: "depositAddress", sipaAddress: SIPA.toUpperCase() },
+        "pending",
+      ),
+    ).toBeUndefined()
+  })
+
+  it("reads a plain request the feed lists paid on its payer's claim, and gives a shown address only to a split share", () => {
+    const link = request({ kind: "link", contactTag: "" })
+    const confirm = { type: "paidOutside" } as const
+    const claim = { type: "claimPaid", method: 2, at: 9 } as const
+    for (const event of [confirm, claim]) {
+      expect(requestTransition(link, event, "pending"), event.type).toBeDefined()
+      expect(requestTransition(request(), event, "pending"), event.type).toBeDefined()
+      expect(requestTransition({ ...link, unlisted: true }, event, "pending")).toBeUndefined()
+      expect(requestTransition({ ...link, direction: "incoming" }, event, "pending")).toBe(
+        undefined,
+      )
+      expect(requestTransition(link, event, "fulfilled"), event.type).toBeUndefined()
+      expect(requestTransition({ ...link, status: "cancelled" }, event, "cancelled")).toBe(
+        undefined,
+      )
+    }
+    expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
+    const claimed = requestTransition(link, claim, "pending")!
+    expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(resolve([claimed])[REQ]).toMatchObject({
+      status: "fulfilled",
+      fulfillmentTxHash: undefined,
+    })
+    expect(requestTransition(claimed, claim, "pending")).toBeUndefined()
+    expect(
+      requestTransition(link, { type: "depositAddress", sipaAddress: SIPA }, "pending"),
+    ).toBeUndefined()
+  })
 })
 
 describe("a payment racing a cancel", () => {
@@ -344,6 +407,26 @@ describe("resolveRequests", () => {
     expect([none.a.status, none.b.status]).toEqual(["cancelled", "fulfilled"])
   })
 
+  it("reads a split share paid another way paid, and leaves its address's deposit to the next share", () => {
+    const share = (id: string, over: Partial<StoredRequest> = {}) =>
+      request({
+        id,
+        kind: "link",
+        contactTag: "",
+        sipaAddress: SIPA,
+        split: { index: 0, share: 0 },
+        ...over,
+      })
+    const read = resolve(
+      [share("confirmed", { paidOutside: true }), share("open")],
+      [],
+      [deposit()],
+    )
+    expect(read.confirmed).toMatchObject({ status: "fulfilled", fulfillmentTxHash: undefined })
+    expect(read.confirmed.paidByDeposit).toBeUndefined()
+    expect(read.open).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xclaim" })
+  })
+
   describe("a code edited at its address", () => {
     const link = (id: string, status: StoredRequest["status"], createdAt: number, amount = 1) =>
       request({
@@ -425,6 +508,30 @@ describe("resolveRequests", () => {
     )
     expect(paid.b.status).toBe("pending")
   })
+
+  it("pays each link from its own address when one transaction sweeps both", () => {
+    const links = [
+      request({ id: "a", kind: "link", contactTag: "", sipaAddress: SIPA }),
+      request({ id: "b", kind: "link", contactTag: "", sipaAddress: OTHER_SIPA }),
+    ]
+    const batch = [
+      deposit({ inboxIndex: "6", sweepTxHash: BATCH }),
+      deposit({ sipaAddress: OTHER_SIPA, inboxIndex: "7", sweepTxHash: BATCH }),
+    ]
+    for (const deposits of [batch, [...batch].reverse()]) {
+      const read = resolve(links, [], deposits)
+      expect(read.a).toMatchObject({
+        status: "fulfilled",
+        fulfillmentTxHash: BATCH,
+        paidByDeposit: { sipaAddress: SIPA, inboxIndex: "6" },
+      })
+      expect(read.b).toMatchObject({
+        status: "fulfilled",
+        fulfillmentTxHash: BATCH,
+        paidByDeposit: { sipaAddress: OTHER_SIPA, inboxIndex: "7" },
+      })
+    }
+  })
 })
 
 describe("a request paid before payments were read from the chain", () => {
@@ -498,6 +605,27 @@ describe("a request paid before payments were read from the chain", () => {
     expect(resolved.next).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xsweep2" })
     expect(resolved.later.status).toBe("cancelled")
   })
+
+  it("keeps the deposit at its own address when one transaction swept another link's too", async () => {
+    const link = (id: string, sipaAddress: string) =>
+      request({ id, kind: "link", contactTag: "", sipaAddress })
+    const stored = await migrated([
+      { ...link("a", SIPA), status: "fulfilled", fulfillmentTxHash: BATCH },
+      link("b", OTHER_SIPA),
+    ])
+    const batch = [
+      deposit({ inboxIndex: "6", sweepTxHash: BATCH }),
+      deposit({ sipaAddress: OTHER_SIPA, inboxIndex: "7", sweepTxHash: BATCH }),
+    ]
+    for (const deposits of [batch, [...batch].reverse()]) {
+      const resolved = resolve(stored, [], deposits)
+      expect(resolved.a.paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "6" })
+      expect(resolved.b).toMatchObject({
+        status: "fulfilled",
+        paidByDeposit: { sipaAddress: OTHER_SIPA, inboxIndex: "7" },
+      })
+    }
+  })
 })
 
 describe("payersToApprove", () => {
@@ -507,6 +635,18 @@ describe("payersToApprove", () => {
   it("names the sender of the receive that paid an outgoing request, per request", () => {
     expect(payers([request()], [receive()])).toEqual([{ requestId: REQ, payer: "0xalice" }])
     expect(payers([request({ status: "cancelled" })], [receive()])).toHaveLength(1)
+  })
+
+  it("names each request's own payer when one transaction paid two", () => {
+    const rows = [
+      receive({ id: TX, requestId: "a", senderL2Address: "0xalice" }),
+      receive({ id: `${TX}:1`, requestId: "b", senderL2Address: "0xbob", from: "bob" }),
+    ]
+    const requests = [request({ id: "a" }), request({ id: "b", contactTag: "bob" })]
+    expect(payers(requests, rows)).toEqual([
+      { requestId: "a", payer: "0xalice" },
+      { requestId: "b", payer: "0xbob" },
+    ])
   })
 
   it("names nobody for a recorded approval, an unpaid, incoming, or deposit-paid request", () => {

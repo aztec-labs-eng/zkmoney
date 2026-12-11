@@ -18,15 +18,16 @@ const MAIN = "0xMain"
 const SHARES = "0xShares"
 const ANCHOR = 50
 const HASH = `0x${"ab".repeat(32)}` as const
+/** A try whose hash is out. */
+const SENT = { operationId: "op-1", expiresAtMs: 99 }
 
 const chunk = (over: Partial<MoveChunkRecord> = {}): MoveChunkRecord => ({
   token: MAIN,
   amount: "100",
-  state: "planned",
   ...over,
 })
 const seen = (blockNumber: number, over: Partial<MoveChunkRecord> = {}) =>
-  chunk({ state: "included", txHash: HASH, inclusion: { blockNumber, blockHash: "0xb" }, ...over })
+  chunk({ ...SENT, inclusion: { blockNumber, blockHash: "0xb" }, ...over })
 const run = (chunks: MoveChunkRecord[], over: Partial<MoveRun> = {}): MoveRun => ({
   plannedAt: 1,
   m: chunks.length,
@@ -51,35 +52,27 @@ const owedOne = (chunks: MoveChunkRecord[], over: Partial<BackupRotationRecord> 
 describe("balanceToMove", () => {
   it.each([
     { name: "planned", c: chunk(), counts: true },
-    {
-      name: "claimed",
-      c: chunk({ state: "claimed", claim: { id: "c", session: "s" } }),
-      counts: true,
-    },
-    { name: "submitted", c: chunk({ state: "submitted", txHash: HASH }), counts: true },
+    { name: "claimed", c: chunk({ operationId: "op-1" }), counts: true },
+    { name: "submitted", c: chunk(SENT), counts: true },
     { name: "included above the anchor", c: seen(ANCHOR + 1), counts: true },
     { name: "included at the anchor", c: seen(ANCHOR), counts: false },
     { name: "included and reverted", c: seen(ANCHOR - 1, { effect: "reverted" }), counts: true },
-    { name: "mined above the anchor", c: seen(ANCHOR + 1, { state: "mined" }), counts: true },
-    { name: "mined below the anchor", c: seen(ANCHOR - 1, { state: "mined" }), counts: false },
-    {
-      name: "mined with no block saved",
-      c: chunk({ state: "mined", txHash: HASH }),
-      counts: false,
-    },
+    { name: "mined above the anchor", c: seen(ANCHOR + 1, { checkpointed: true }), counts: true },
+    { name: "mined below the anchor", c: seen(ANCHOR - 1, { checkpointed: true }), counts: false },
+    { name: "mined with no block saved", c: chunk({ ...SENT, checkpointed: true }), counts: false },
   ])("counts a chunk $name: $counts", ({ c, counts }) => {
     expect(owedOne([c, seen(1)])).toBe(counts ? 100n : 0n)
   })
 
   it("counts every chunk with a block while no balance read names one", () => {
-    const chunks = [seen(1), chunk({ state: "mined", txHash: HASH, amount: "7" })]
+    const chunks = [seen(1), chunk({ ...SENT, checkpointed: true, amount: "7" })]
     const moving = record({ move: { runs: [run(chunks)] } })
     expect(balanceToMove([moving], TWO_KEY, MAIN, undefined)).toBe(100n)
   })
 
   it("sums the latest run's chunks in the token asked for", () => {
     const chunks = [chunk(), chunk({ amount: "40" }), chunk({ token: SHARES, amount: "7" })]
-    const earlier = run([chunk({ amount: "999", state: "mined" })], { plannedAt: 0 })
+    const earlier = run([chunk({ amount: "999", ...SENT, checkpointed: true })], { plannedAt: 0 })
     const moving = record({ move: { runs: [earlier, run(chunks)] } })
     expect(owed([moving])).toBe(140n)
     expect(owed([moving], SHARES)).toBe(7n)

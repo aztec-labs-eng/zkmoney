@@ -3,11 +3,9 @@ import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, unchangedBridge } from '../bridge/bridge_receipt.js';
 import { oxideBridge, oxideDeployment } from '../bridge/bridges_file.js';
-import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
-import { featureModuleCallName } from '../feature/feature_seed.js';
+import { publishFees } from '../fees/fees.js';
 import { publishForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { address, cleanCommit, record, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
@@ -26,7 +24,7 @@ import { readRootState, requireRootResult, unitResult } from './root_result.js';
 // OUTPUT_DIR/record-refs.json. ROOT_INPUTS_JSON is the evidence of prepare_root_inputs, and ROOT_PLAN_JSON is the
 // plan that the run applied. OUTPUT_DIR has broadcaster.json of deploy_l2_broadcaster. Owner-call receipts come
 // from the completed root state. Each unit takes upstream references from the records this run published, in this
-// order: bridges, channel, accounts, forwarding tables, name-core, features. A bridge's record joins the bridge that
+// order: bridges, channel, accounts, fees, forwarding tables, name-core, features. A bridge's record joins the bridge that
 // Oxide's bridges file lists with the gadgets of the root. A rerun publishes no revision for a unit whose facts did
 // not change.
 export async function publishRootRecords(args: string[]): Promise<void> {
@@ -73,37 +71,25 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   const bridgeRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.bridgeIds)) {
     const bridge = evidence('bridges', key);
-    const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
-    const seedHash = stringField(bridge.seedSha256, 'seed hash');
     const inputs = {
       common,
       bridgesFile: { url: file.url, sha256: file.sha256 },
       oxide: { deployment: oxide, bridge: oxideBridge(oxide, id) },
       evidence: bridge,
-      txAmountCap: seed.txAmountCap,
       unit: unit('bridge', key),
       rpc,
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
-    // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.
+    // read again on the chain. The run verifies and publishes only a bridge that differs.
     const unchanged =
       bridge.previous !== null &&
-      unchangedBridge(
-        store,
-        id,
-        bridgeFacts({
-          ...inputs,
-          seed: bridgeSeedRef(id, selection.factoryId, seedHash),
-          proofOf: recordedDeploymentProof,
-        }),
-      );
+      unchangedBridge(store, id, bridgeFacts({ ...inputs, proofOf: recordedDeploymentProof }));
     if (unchanged) {
       bridgeRefs[key] = unchanged;
       continue;
     }
     const facts = bridgeFacts({
       ...inputs,
-      seed: publishBridgeSeed(id, selection.factoryId, bucket, seedHash),
       proofOf: (contract, name) => liveDeploymentProof(rpc, contract, name),
     });
     bridgeRefs[key] = publishBridgeFacts(store, id, facts);
@@ -121,6 +107,15 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     ? publishAccounts(bucket, environment, selection.accountsId, evidence('accounts'), unit('accounts', 'main'))
     : undefined;
 
+  const feesRef = publishFees({
+    bucket,
+    environment,
+    sourceCommit,
+    evidence: evidence('fees'),
+    rollup: common.rollup,
+    unit: unit('fees', 'main'),
+  });
+
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
     tableRefs[key] = await publishForwardingTable({
@@ -130,6 +125,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       evidence: evidence('forwardingTables', key),
       owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
       bridges: bridgeRefs,
+      fees: feesRef,
       unit: unit('forwardingTable', key),
     });
   }
@@ -162,10 +158,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       rollup: common.rollup,
       owner: common.owner,
       bridges: bridgeRefs,
-      unit: unit(
-        featureModuleCallName(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project')),
-        key,
-      ),
+      unit: unit(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project'), key),
     });
   }
 
@@ -175,6 +168,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     feature_refs: Object.keys(featureRefs).length > 0 ? featureRefs : undefined,
     channel_ref: channelRef,
     accounts_ref: accountsRef,
+    fees_ref: feesRef,
     name_core_ref: coreRef,
     forwarding_table_ref: coreTable,
   };

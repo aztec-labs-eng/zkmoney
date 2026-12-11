@@ -1,7 +1,5 @@
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
-import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import { BackupStandIn } from "../../BackupPasskeyPanel"
 import type {
   BackupRead,
   BackupScreenProps,
@@ -17,11 +15,9 @@ const RETRY_IDS: Record<BackupRead, string> = {
 
 /**
  * B3, a read that failed: what did not load, that nothing changed, and a retry. Only the add's own
- * read offers Close, which leaves the sheet. With the flag off, a key or record read keeps today's
- * line.
+ * read offers Close, which leaves the sheet.
  */
 export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreadable">) {
-  if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
   const { read } = screen
   const device = read === "records"
   return (

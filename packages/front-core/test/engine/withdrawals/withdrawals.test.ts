@@ -192,6 +192,32 @@ describe("withdrawals: reads and writes", () => {
     expect((await open().create(withdrawal({ networkId: "0xOther" }))).networkId).toBe("0xother")
   })
 
+  it("reads a backup funding's failed row saved under the fallback code, and one saved under its own", async () => {
+    const failed = (localId: string, failure: WithdrawalRecord["failure"]) =>
+      withdrawal({ localId, phase: "failed", endTime: 2_000, failure })
+    const before = failed("wdraw_a", {
+      code: "withdrawal.failed",
+      detail: "backup rotation: the funding's hash was not saved",
+    })
+    const after = failed("wdraw_b", {
+      code: "backupPasskey.fundingUnsaved",
+      detail: "the funding's hash was not saved",
+    })
+    const store = open(
+      memoryBackend(
+        new Map([
+          ["acct/withdrawals/wdraw_a", encodeRecord(before)],
+          ["acct/withdrawals/wdraw_b", encodeRecord(after)],
+        ]),
+      ),
+    )
+    const read = await store.all()
+    expect(read.map((r) => [r.localId, r.failure])).toEqual([
+      ["wdraw_a", before.failure],
+      ["wdraw_b", after.failure],
+    ])
+  })
+
   it("stamps endTime on a record created terminal", async () => {
     const store = open()
     expect((await store.create(withdrawal({ phase: "done" }))).endTime).toBeTypeOf("number")

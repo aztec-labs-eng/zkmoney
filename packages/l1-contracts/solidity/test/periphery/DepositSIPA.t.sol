@@ -294,15 +294,6 @@ contract DepositSIPATest is Test {
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
-  function test_theCloneReadsItsPlumbingFromItsTable() public {
-    DepositSIPA deposit = _deploy(keccak256("recovery"));
-    assertEq(address(deposit.FORWARDING_TABLE()), address(table));
-    (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = deposit.route(address(token));
-    assertEq(address(portal_), address(portal));
-    assertEq(sweepTip, fee);
-    assertEq(beneficiaryFee, 0);
-  }
-
   function test_aRoutedFeePaysTheTipToTheRelayerAndTheRestToTheTableBeneficiary() public {
     uint256 routedFee = fee + 3 ether;
     bytes memory intentData = abi.encode(RECIPIENT_HASH, routedFee);

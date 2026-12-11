@@ -3,9 +3,8 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, Page, PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
-  AmbiguousPasskeyError,
   bytesToBase64Url,
   currentDevicePosture,
   passkeysSupported,
@@ -14,16 +13,12 @@ import {
   inAppBrowserRefusal,
   isBlockedPromptError,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   isPhysicalOnly,
-  LaptopPasskeyRefusedError,
   mayStartLaptopCeremony,
-  NoPrfError,
-  NoWalletForPasskeyError,
   isNoCredentialError,
   passkeyExtensionFor,
   passkeyWritten,
-  PhoneUnreachableError,
+  phoneUnreachable,
   providerNameFor,
   routeForChoice,
   signInKeyChoices,
@@ -32,36 +27,19 @@ import {
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
-import {
-  backupPasskeySettingsEnabled,
-  e2ePaylinkGraceSeconds,
-  zkMoneyLinkHostEnabled,
-} from "../config/features"
+import { e2ePaylinkGraceSeconds, zkMoneyLinkHostEnabled } from "../config/features"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { errorMessage } from "../errors/catalog"
-import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
-import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
-import {
-  backupRefusal,
-  sameManagerRefused,
-  securityKeyWithoutPrf,
-} from "../platform/auth/backupCreation"
-import { SessionChangedError } from "../platform/auth/sessionErrors"
-import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-  isDesktopL1SubmitActive,
-  submitViaDesktopBridge,
-} from "../platform/desktopBridge"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
@@ -80,7 +58,6 @@ import { servesAnotherAccount, stopSession, type CurrentSession } from "../sessi
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
@@ -92,30 +69,22 @@ import { WalletError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
+  report: PlatformErrors["report"],
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
       mayStartLaptopCeremony,
-      phoneUnreachable: () => new PhoneUnreachableError(),
+      phoneUnreachable: () => phoneUnreachable(),
       routeForChoice,
       // Only the ticket sheet's pick is re-checked, and a pick never is the phone's link, whose
       // Continue starts nothing: a phone the gate finds out of reach must not pass as one.
-      sheetOptions: (input) =>
-        signUpSheetOptions({
-          ...input,
-          backupAddable: backupPasskeySettingsEnabled,
-          phoneLink: false,
-        }),
+      sheetOptions: (input) => signUpSheetOptions({ ...input, phoneLink: false }),
       isCancelled: (error) => isPasskeyCancelled(error),
-      isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => analytics.passkeys.tracker.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
-      backupRefusal: (error) => backupRefusal(error),
-      securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
-      sameManagerRefused: (error) => sameManagerRefused(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
       rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
@@ -126,12 +95,7 @@ export function browserHost(
       macCopyMayBeWrong: (answer) => currentMacCopyMayBeWrong(answer),
       inAppRefusal: (error) => inAppBrowserRefusal(error),
       blockedPrompt: (error) => isBlockedPromptError(error),
-      noPrfManager: (error) => (error instanceof NoPrfError ? error.manager : undefined),
-      appleRefusedHere: (error) =>
-        error instanceof LaptopPasskeyRefusedError && error.appleRefusedHere,
       keyChoices: (keys) => signInKeyChoices(keys),
-      ambiguousPasskey: () => new AmbiguousPasskeyError(),
-      noWalletForPasskey: () => new NoWalletForPasskeyError(),
       noCredential: (error) => isNoCredentialError(error),
       onPhone: () => currentDevicePosture() === "phone",
       supported: () => passkeysSupported(),
@@ -156,16 +120,24 @@ export function browserHost(
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
-        showReportableError(error, "identity:logout", {
-          message: logoutCopy.failed,
-          ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
-        }),
-      sessionChanged: () => new SessionChangedError(),
-      passkeyMismatch: () => new PasskeyMismatchError(),
-      report: (error, context, options) => showReportableError(error, context, options),
-      notice: (notice) => showErrorModal(notice),
-      send: (report) =>
-        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
+        report(
+          new WalletError("identity.logoutFailed", toFailure(error).detail, { cause: error }),
+          "identity:logout",
+          retry ? { retry: { label: logoutCopy.retry, run: retry } } : {},
+        ),
+      passkeyMismatch: () => new WalletError("passkey.claimMismatch"),
+      report,
+      send: ({ passkeyError, ...report }) =>
+        sendErrorReport(
+          {
+            ...report,
+            env: reportEnv(analytics.passkeys.tracker),
+            ...(passkeyError !== undefined && {
+              diagnostics: analytics.passkeys.tracker.diagnostics(passkeyError),
+            }),
+          },
+          analytics,
+        ),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },
@@ -231,10 +203,5 @@ export function browserL1Exits(
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
     helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
-    isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
-    isTransferRefused: (error): error is Error =>
-      error instanceof DesktopRecheckTimeoutError ||
-      error instanceof DesktopBridgeUpdateRequiredError ||
-      error instanceof DesktopSendOpenError,
   }
 }

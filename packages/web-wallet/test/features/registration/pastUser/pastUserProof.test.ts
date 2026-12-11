@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
 import { hexToBytes, numberToHex, type Hex } from "viem"
 import initACVM from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
@@ -9,12 +9,11 @@ import initABI from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, BarretenbergSync, UltraHonkVerifierBackend } from "@aztec-foundation/bb.js"
 import { ELIGIBILITY_SIGN_MESSAGE, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
 import circuit from "../../../../../contracts/src/artifacts/target/eligibility/eligibility.json"
-import { initNoirWasm, proveNoirCircuit } from "../../../../src/platform/noirProver"
-import {
-  isPastUserAddress,
-  NotPastUserError,
-  pastUserInputs,
-} from "../../../../src/platform/pastUser/pastUserProof"
+import { initNoirWasm, proveNoirCircuit } from "@obsidion/front-core/noir"
+import { proverBackend } from "../../../../src/platform/barretenberg"
+import { isPastUserAddress, pastUserInputs } from "../../../../src/platform/pastUser/pastUserProof"
+import type { PastUserProofRequest } from "../../../../src/platform/pastUser/pastUserProof.worker"
+import { IPHONE_BB_SETTINGS } from "../../../support/macUserAgent"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
@@ -30,6 +29,11 @@ const field = (value: bigint | Hex) => numberToHex(BigInt(value), { size: 32 })
 describe("past-user proof", () => {
   // The served leaf file: past-user leaf hashes, sorted, 32 bytes each.
   let leaves: Uint8Array
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
 
   beforeAll(async () => {
     await Promise.all([
@@ -51,6 +55,7 @@ describe("past-user proof", () => {
     const laps: [string, number][] = []
     const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
       wasm: initNoirWasm,
+      backend: () => proverBackend(),
       now: () => performance.now(),
       onLap: (lap, ms) => laps.push([lap, ms]),
     })
@@ -67,12 +72,30 @@ describe("past-user proof", () => {
     await api.destroy()
   }, 300_000)
 
+  it("starts the worker's bb.js on the settings its page sent", async () => {
+    const posted: unknown[] = []
+    const worker: {
+      postMessage(reply: unknown): void
+      onmessage?: (event: { data: PastUserProofRequest }) => Promise<void>
+    } = { postMessage: (reply) => posted.push(reply) }
+    vi.stubGlobal("self", worker)
+    vi.stubGlobal("fetch", async () => new Response(leaves))
+    const stopped = new Error("bb.js start stopped")
+    const start = vi.spyOn(Barretenberg, "initSingleton").mockRejectedValue(stopped)
+    await import("../../../../src/platform/pastUser/pastUserProof.worker")
+    const signature = await pastUser.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
+    const request = { signature, owner: OWNER, leavesUrl: "https://leaves.test/" }
+    await worker.onmessage!({ data: { kind: "prove", ...request, ios: IPHONE_BB_SETTINGS } })
+    expect(posted).toEqual([{ ok: false, notPastUser: false, error: stopped.message }])
+    expect(start).toHaveBeenCalledWith(expect.objectContaining(IPHONE_BB_SETTINGS))
+  })
+
   it("refuses a wallet that is not on the list", async () => {
     const stranger = privateKeyToAccount(`0x${"22".repeat(32)}`)
     const signature = await stranger.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
-    await expect(pastUserInputs({ signature, owner: OWNER, leaves })).rejects.toBeInstanceOf(
-      NotPastUserError,
-    )
+    await expect(pastUserInputs({ signature, owner: OWNER, leaves })).rejects.toMatchObject({
+      code: "pastUser.notListed",
+    })
   })
 
   it("finds a listed address without a signature", async () => {

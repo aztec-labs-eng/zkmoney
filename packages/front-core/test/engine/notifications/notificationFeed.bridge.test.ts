@@ -45,7 +45,8 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgrades: { items: [], recipients: new Set(), loaded: true },
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  requests: [],
+  operations: { ended: [], running: [], records: [] },
   moves: [],
   loaded: true,
   ...over,
@@ -69,6 +70,36 @@ describe("bridge entries", () => {
     expect(ids(sources({ withdrawals: hydrated([burn({ phase: "bridging" })]) }))).toEqual([
       "bridge:withdrawal:w1:inflight",
     ])
+  })
+
+  // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
+  it.each<[string, Partial<WithdrawalRecord>, string[]]>([
+    ["before the tracker's first pass", { phase: "l2_mined" }, []],
+    ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
+    [
+      "releasing, isSpent read false",
+      { phase: "finalizing_l1", unspentAt: NOW - 1_000 },
+      ["inflight"],
+    ],
+    [
+      "releasing for a minute, isSpent read true and the release lookup failed",
+      { phase: "finalizing_l1", phaseEnteredAt: NOW - 60_000 },
+      [],
+    ],
+    [
+      "awaiting its proof, burned over a day ago",
+      { phase: "awaiting_proven", startTime: NOW - 25 * HOUR },
+      [],
+    ],
+    [
+      "awaiting its proof, with no block time read",
+      { phase: "awaiting_proven", startTimeEstimated: true },
+      [],
+    ],
+  ])("the live rows of a rebuilt withdrawal %s", (_, over, live) => {
+    const rebuilt = burn({ rebuilt: true, startTime: NOW - HOUR, endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal:w1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([rebuilt]) }))).toEqual(expected)
   })
 
   const hash = `0x${"B1".repeat(32)}` as const

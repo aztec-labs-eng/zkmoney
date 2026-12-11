@@ -12,7 +12,7 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 const f = await import("@obsidion/wallet-features/flows/migration/useMigrationFunnel")
 
 const A = "0xabc"
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 const P = {
   telemetry: { event: analytics.fireEvent, firstInTab: analytics.firstInTab },
   storage: platformStorage,

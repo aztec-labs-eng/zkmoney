@@ -39,7 +39,6 @@ export default {
     recoverAction: "Recover registration deposit",
     check: "Check registration status",
   },
-  limitInfo: "About the deposit limit",
   sweepStage: {
     signing: "Waiting for your wallet…",
     browser: "Finish in your browser…",

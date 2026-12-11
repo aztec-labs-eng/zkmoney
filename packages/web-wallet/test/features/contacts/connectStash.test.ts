@@ -6,7 +6,6 @@ import {
   hasConnectStash,
   stashInboundConnect,
   takeConnectStash,
-  type ConnectStash,
 } from "@obsidion/wallet-features/connectStash"
 import {
   confirmConnect,
@@ -43,7 +42,11 @@ const loc = (over: object = {}) => ({
 
 const previewDeps = (over: object = {}) => ({
   decodeInline,
-  verifyTag: async () => ({ l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
+  verifyTag: async () => ({
+    status: "resolved" as const,
+    l2Address: PEER_L2,
+    xmtpAddress: PEER_XMTP,
+  }),
   ownTag: "bob",
   ownL2Address: OWN_L2,
   ...over,
@@ -76,17 +79,6 @@ describe("connect stash (AE6)", () => {
     expect(captureConnectStash(loc({ hash: "" }), store)).toBe(false)
     expect(captureConnectStash(loc({ pathname: "/contacts" }), store)).toBe(false)
     expect(store.get(CONNECT_STASH_KEY)).toBeNull()
-  })
-
-  it("stashes only the fragment — no host label can be mistaken for the sharer's tag", () => {
-    const store = fakeTabStash()
-    captureConnectStash(loc(), store)
-    expect(takeConnectStash(store)).toEqual({ hash: `#${packet()}` })
-  })
-
-  it("rebuilds a scan payload the shared parser re-validates", () => {
-    const stash: ConnectStash = { hash: "#pkt" }
-    expect(stashToPayload(stash)).toBe("https://zk.money/connect#pkt")
   })
 })
 
@@ -127,23 +119,26 @@ describe("previewConnect", () => {
   it("rejects a registry mismatch as unsafe", async () => {
     const result = await previewConnect(payload(), {
       ...previewDeps(),
-      verifyTag: async () => ({ l2Address: "0x" + "9".repeat(64) }),
+      verifyTag: async () => ({ status: "resolved" as const, l2Address: "0x" + "9".repeat(64) }),
     })
     expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
   })
 
   it("an unregistered tag proceeds unverified", async () => {
-    const preview = await previewOf(payload(), { verifyTag: async () => null })
+    const preview = await previewOf(payload(), {
+      verifyTag: async () => ({ status: "notFound" as const }),
+    })
     expect(preview.verified).toBe(false)
   })
 
-  it("a transient registry failure fails open (unverified)", async () => {
-    const preview = await previewOf(payload(), {
+  it("refuses when the registry read fails, so the user can try again", async () => {
+    const result = await previewConnect(payload(), {
+      ...previewDeps(),
       verifyTag: async () => {
         throw new Error("network")
       },
     })
-    expect(preview.verified).toBe(false)
+    expect(result).toMatchObject({ kind: "error", code: "connect.unchecked" })
   })
 
   it("a tag-less packet stays unverified with no tag", async () => {
@@ -179,7 +174,7 @@ describe("previewConnect", () => {
   it("a packet with no L2 address anywhere previews as pending-handshake", async () => {
     const preview = await previewOf(
       stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
-      { verifyTag: async () => null },
+      { verifyTag: async () => ({ status: "notFound" as const }) },
     )
     expect(preview.pending).toBe(true)
     expect(preview.contact.addressKind).toBe("pending-handshake")
@@ -209,18 +204,6 @@ describe("confirmConnect", () => {
     },
     connectBackVersion: 1,
     ...over,
-  })
-
-  it("dismissal writes no contact and sends no connect-back (AE10)", async () => {
-    // The full pre-confirm flow: stash → take → preview. Dismiss = simply never confirming.
-    const store = fakeTabStash()
-    captureConnectStash(loc(), store)
-    const stash = takeConnectStash(store)!
-    await previewOf(stashToPayload(stash))
-
-    expect(contacts).toEqual([])
-    expect(sent).toEqual([])
-    expect(takeConnectStash(store)).toBeNull() // stash gone — a re-render can't replay it
   })
 
   it("confirm writes the contact and sends the connect-back", async () => {
@@ -269,28 +252,36 @@ describe("confirmConnect", () => {
   })
 
   it.each([
-    ["an undeliverable", async () => ({ ok: false, reason: "recipient-not-reachable" })],
+    [
+      "an undeliverable",
+      async () => ({ ok: false, reason: "recipient-not-reachable" }),
+      /connect-?back undeliverable/i,
+    ],
     [
       "a throwing",
       async () => {
         throw new Error("network down")
       },
+      /^\[messaging\.failed\]$/,
     ],
-  ])("%s send still reports the contact as added, and is logged", async (_, sendConnectBack) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
-    const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
-    await settle()
-    expect(result.kind).toBe("added")
-    expect(contacts).toHaveLength(1)
-    expect(warn.mock.calls.some(([msg]) => /connect-?back/i.test(String(msg)))).toBe(true)
-    warn.mockRestore()
-  })
+  ])(
+    "%s send still reports the contact as added, and is logged",
+    async (_, sendConnectBack, logged) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+      const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
+      await settle()
+      expect(result.kind).toBe("added")
+      expect(contacts).toHaveLength(1)
+      expect(warn.mock.calls.some(([msg]) => logged.test(String(msg)))).toBe(true)
+      warn.mockRestore()
+    },
+  )
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(
       stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
-      { verifyTag: async () => null },
+      { verifyTag: async () => ({ status: "notFound" as const }) },
     )
     const result = await confirmConnect(preview, confirmDeps())
     expect(result).toMatchObject({ kind: "added", pending: true, navigateId: "alice" })

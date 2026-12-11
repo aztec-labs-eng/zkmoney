@@ -16,13 +16,11 @@ import {
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { deriveRecoveryAddress, deriveRecoveryPrivateKey } from "@obsidion/sdk"
 import {
   buildRecoverErc20Digest,
-  buildRecoverEthDigest,
-  deriveRecoveryAddress,
-  deriveRecoveryPrivateKey,
   signSipaRecovery,
-} from "../../../../src/core/services/deposits/sipa"
+} from "../../../../src/core/services/deposits/sipa/recoverySignature"
 
 const SIPA = EthAddress.fromString("0x1111111111111111111111111111111111111111")
 const TARGET = EthAddress.fromString("0x2222222222222222222222222222222222222222")
@@ -56,31 +54,17 @@ describe("recovery digests", () => {
     ).toBe(expected)
   })
 
-  it("recoverETH digest matches keccak256(abi.encode(sipa, chainId, target, nonce))", () => {
-    const expected = viemKeccak256(
-      encodeAbiParameters(parseAbiParameters("address, uint256, address, bytes32"), [
-        SIPA.toString() as `0x${string}`,
-        CHAIN_ID,
-        TARGET.toString() as `0x${string}`,
-        hex(NONCE),
-      ]),
-    )
-    expect(
-      hex(
-        buildRecoverEthDigest({ contract: SIPA, chainId: CHAIN_ID, target: TARGET, nonce: NONCE }),
-      ),
-    ).toBe(expected)
-  })
-
   it("rejects a nonce that is not 32 bytes", () => {
-    expect(() =>
-      buildRecoverErc20Digest({
-        contract: SIPA,
-        chainId: CHAIN_ID,
-        target: TARGET,
-        token: TOKEN,
-        nonce: Buffer.from("abcd", "hex"),
-      }),
+    expect(
+      () =>
+        buildRecoverErc20Digest({
+          contract: SIPA,
+          chainId: CHAIN_ID,
+          target: TARGET,
+          token: TOKEN,
+          nonce: Buffer.from("abcd", "hex"),
+        }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).toThrow(/32 bytes/)
   })
 })
@@ -117,10 +101,11 @@ describe("signSipaRecovery", () => {
   })
 
   it("emits low-s signatures with v in {27, 28} (OpenZeppelin ECDSA constraints)", () => {
-    const digest = buildRecoverEthDigest({
+    const digest = buildRecoverErc20Digest({
       contract: SIPA,
       chainId: CHAIN_ID,
       target: TARGET,
+      token: TOKEN,
       nonce: NONCE,
     })
     const signature = signSipaRecovery(digest, recoveryKey)

@@ -2,6 +2,7 @@
  * Guards the move sheet decides: no move past the balance, the fee or the limit, MAX leaves no
  * dust, and no move in before its quote and terms.
  */
+import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
 import type { Root } from "react-dom/client"
@@ -98,9 +99,7 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-const reported = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-import { MoveFundsSheet, sharesFor } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
@@ -213,7 +212,7 @@ beforeEach(() => {
   limits.dollars = 10n ** 30n
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
-  reported.mockReset()
+  vi.mocked(testErrors().report).mockClear()
   host = document.createElement("div")
   document.body.append(host)
   root = pageRoot(host)
@@ -758,16 +757,6 @@ describe("vaultSwapSheetQuote", () => {
   })
 })
 
-describe("sharesFor", () => {
-  it("prices dollars in shares at the position's rate, capping at every share", () => {
-    const position = { shares: 100n, value: 105n }
-    expect(sharesFor(position, 21n)).toBe(20n)
-    expect(sharesFor(position, 105n)).toBe(100n)
-    expect(sharesFor(position, 200n)).toBe(100n)
-    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
-  })
-})
-
 describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -807,29 +796,6 @@ describe("MoveFundsSheet, notes", () => {
     await settle()
     expect(button("Review").disabled).toBe(false)
     expect(note()).toBeNull()
-  })
-})
-
-describe("MoveFundsSheet, move in", () => {
-  it("notes nothing under a quoted fee, small move or large, on a vault not yet held", async () => {
-    const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: ONE, rate: 55n * 10n ** 15n }
-    line.set({
-      lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
-      hydrated: true,
-      sharesReadAt: NO_READS,
-    })
-    const notes = () =>
-      host.querySelectorAll(
-        ".ww-fund__fields .ww-withdraw__warning, .ww-fund__fields .ww-sheet__note",
-      )
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    // A $2 fee on $10 at 5.5% takes years to earn back; the sheet no longer says how long.
-    for (const figure of ["10", "45"]) {
-      type(figure)
-      await settle()
-      expect(button("Review").disabled).toBe(false)
-      expect(notes()).toHaveLength(0)
-    }
   })
 })
 
@@ -878,7 +844,7 @@ describe("MoveFundsSheet, confirm step", () => {
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
     expect(button("Confirm move")).toBeTruthy()
-    expect(reported).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
   })
 
   it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
@@ -890,7 +856,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
-    expect(reported).toHaveBeenCalledTimes(1)
+    expect(testErrors().report).toHaveBeenCalledTimes(1)
   })
 
   it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
@@ -922,7 +888,7 @@ describe("MoveFundsSheet, confirm step", () => {
     }))
     await act(async () => button("Confirm move").click())
     await settle()
-    expect(reported).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
     expect(button("Confirm move")).toBeTruthy()
     expect(host.textContent).toContain(usdAtomic(3n * ONE))
     expect(host.textContent).not.toContain(usdAtomic(2n * ONE))

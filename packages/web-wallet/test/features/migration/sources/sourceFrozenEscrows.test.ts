@@ -5,11 +5,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SessionChangedError } from "../../../../src/platform/auth/sessionErrors"
+import {
+  markRefundedSourceLinks,
+  sourceLinkRows,
+} from "@obsidion/wallet-features/flows/migration/sourceFrozenEscrows"
 import { stillCommitted } from "../../../../src/session/stillCommitted"
 
 const h = vi.hoisted(() => ({
-  discover: vi.fn(),
   rows: [] as unknown[],
   otherRows: [] as unknown[],
   storageId: "acct-a" as string | null,
@@ -20,18 +22,6 @@ const h = vi.hoisted(() => ({
   marked: [] as string[],
   locked: 0,
 }))
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  createTransferEventSource: () => ({}),
-  discoverFrozenEscrows: h.discover,
-  PaylinkService: class {},
-  TokenService: { create: async () => ({}) },
-}))
-
-const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
-  "@obsidion/wallet-features/flows/migration/sourceFrozenEscrows"
-)
 
 const linkRows = {
   // A database stands for its own rows here, links folded in.
@@ -70,7 +60,6 @@ const own = {
     config: { l1ChainId: 31337 },
     platform: {
       session: { stillCommitted },
-      errors: { sessionChanged: () => new SessionChangedError() },
       storage: {
         account: {
           readOtherDatabases: async <T>(read: (db: unknown[]) => T) => {
@@ -111,7 +100,7 @@ describe("sourceLinkRows", () => {
     h.onOtherRead = () => {
       h.storageId = "acct-b"
     }
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.decodes).toBe(0)
   })
 
@@ -120,35 +109,13 @@ describe("sourceLinkRows", () => {
     h.onDecode = () => {
       h.storageId = "acct-b"
     }
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
   })
 
   it("reads nothing for another account", async () => {
     h.storageId = "acct-b"
-    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.reads).toBe(0)
-  })
-})
-
-describe("sourceFrozenEscrows", () => {
-  beforeEach(() => {
-    h.discover.mockReset()
-    h.discover.mockResolvedValue([])
-  })
-
-  it("hints the links of the rows it is given", async () => {
-    await sourceFrozenEscrows({
-      chain: { wallet: {} as never, account: { getAddress: () => "0xacc" } as never },
-      contractService: {} as never,
-      tuple,
-      masterSecret: {} as never,
-      rows: [row("a"), row("b")] as never,
-      linkRows,
-    })
-    expect(h.discover.mock.calls[0]![0].hints.map((l: { name: string }) => l.name)).toEqual([
-      "a",
-      "b",
-    ])
   })
 })
 
@@ -197,7 +164,7 @@ describe("markRefundedSourceLinks", () => {
       h.storageId = "acct-b"
       return ["0xa"]
     })
-    await expect(mark()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(mark()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.marked).toEqual([])
   })
 })

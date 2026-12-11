@@ -57,14 +57,30 @@ describe("legacyRecords", () => {
     const store = legacyRecords({
       list: () => [1],
       load: () => Promise.reject(new Error("locked")),
+      isLoaded: () => false,
       onListChanged: (l) => ((listener = l), () => {}),
     })
-    expect(store.get()).toEqual({ records: [1], hydrated: false })
+    expect(store.get()).toEqual({ records: [1], hydrated: false, failed: false })
     listener([1, 2])
     expect(store.get().records).toEqual([1, 2])
     await Promise.resolve()
     await Promise.resolve()
-    expect(store.get()).toEqual({ records: [1], hydrated: true })
+    expect(store.get()).toEqual({ records: [1], hydrated: true, failed: true })
+  })
+
+  it("reads failed while the source can't read, and clears it once a later load lists the records", async () => {
+    let listener: (records: number[]) => void = () => {}
+    let loaded = false
+    const store = legacyRecords({
+      list: () => [],
+      load: async () => {},
+      isLoaded: () => loaded,
+      onListChanged: (l) => ((listener = l), () => {}),
+    })
+    await vi.waitFor(() => expect(store.get()).toMatchObject({ hydrated: true, failed: true }))
+    loaded = true
+    listener([1])
+    expect(store.get()).toEqual({ records: [1], hydrated: true, failed: false })
   })
 })
 

@@ -101,6 +101,7 @@ export interface ChainPassDeps {
   endpointScope(): string | undefined
   /** A rebuilt link's URL: each front serves links from its own origin. */
   linkFor: PaylinkRescanDeps["linkFor"]
+  now: () => number
 }
 
 /** The pass over the account's own funding transfers and the paylink contracts. */
@@ -132,6 +133,7 @@ export const chainPass =
           store: deps.transfers,
           links: deps.paylinks,
           db: deps.db,
+          now: deps.now,
           token: { address: info.address, symbol: info.symbol, decimals: info.decimals },
         })
         return complete
@@ -143,6 +145,7 @@ export const chainPass =
             links: deps.paylinks,
             operations: deps.operations,
             transfers: deps.transfers,
+            now: deps.now,
           },
           wallet.networkId,
           signal,

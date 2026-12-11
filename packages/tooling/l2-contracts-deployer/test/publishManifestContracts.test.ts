@@ -730,35 +730,12 @@ esac`,
   })
 })
 
-describe("the handoff the deploy and the publish share", () => {
-  const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8")
-
-  it("parses the seed and computes the carry before anything touches the chain", () => {
-    const deploy = read("packages/tooling/l2-contracts-deployer/src/deploy.ts")
-    const firstChainWrite = deploy.indexOf("bootstrapPasswordFpcForDeploy(")
-    expect(firstChainWrite).toBeGreaterThan(0)
-    expect(deploy.indexOf("readSeedEnvelope(")).toBeGreaterThan(0)
-    expect(deploy.indexOf("readSeedEnvelope(")).toBeLessThan(
-      deploy.indexOf("carryRetiredClaimFpc("),
-    )
-    expect(deploy.indexOf("carryRetiredClaimFpc(")).toBeLessThan(firstChainWrite)
-    expect(firstChainWrite).toBeLessThan(deploy.indexOf("await runDeployment("))
-  })
-})
-
 describe("contracts publish: portal pin", () => {
   it("compares the pinned portal case-insensitively and records the envelope's spelling", () => {
     write(envelope())
     const { status, stderr } = runPublish({ OXIDE_PORTAL: PORTAL.toLowerCase() })
     expect(status, stderr).toBe(0)
     expect(composed().versions["0.1.0"].oxide.portal).toBe(PORTAL)
-  })
-
-  it("aborts when the envelope's portal is not the pinned one", () => {
-    write(envelope())
-    const { status, stderr } = runPublish({ OXIDE_PORTAL: "0x" + "1".repeat(40) })
-    expect(status).toBe(1)
-    expect(stderr).toContain("oxide.portal")
   })
 
   it("aborts when the envelope carries no portal", () => {

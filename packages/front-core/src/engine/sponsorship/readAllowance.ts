@@ -6,6 +6,7 @@
  * the account's registration is pending no instance is picked yet, so the current one answers.
  */
 import {
+  RAIL_REGISTERED,
   readClaimFpcAllowance,
   type ClaimSponsorContext,
   type ContractService,
@@ -17,7 +18,6 @@ import type { AccountService } from "../account/account"
 import type { Service } from "../runtime/service"
 import { signerKitOf } from "../session/session"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { RAIL_REGISTERED } from "./rails"
 
 /** The services an account session's allowance reads over. */
 interface SignerServices {

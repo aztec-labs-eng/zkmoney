@@ -26,6 +26,9 @@ export function upgradeApprovals(
   return total > 0 ? { approved, total } : undefined
 }
 
+/** The page's pace and clock, which each source's run waits on. */
+type RunPage = Parameters<typeof runMetadataMigration>[1]["page"]
+
 /** Runs one step that sends one transaction, as the operation it names to the step. */
 export type MigrationQueueSend = <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
 
@@ -45,6 +48,7 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
     signal: AbortSignal
     /** Runs one source: front-core's `runMetadataMigration`. */
     runMetadata: typeof runMetadataMigration
+    page: RunPage
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     onPrepared(): void
@@ -74,6 +78,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
   options: {
     signal: AbortSignal
     runMetadata: typeof runMetadataMigration
+    page: RunPage
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     beforeApproval?: (approved: number, total: number) => Promise<void>
@@ -85,6 +90,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
       try {
         const record = await options.runMetadata(job.controller, {
           signal: options.signal,
+          page: options.page,
           prepareOnly: true,
           approvalsOnly,
           summary: job.summary,
@@ -112,6 +118,7 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
   options: {
     signal: AbortSignal
     runMetadata: typeof runMetadataMigration
+    page: RunPage
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     onArriving(job: T): void
@@ -124,6 +131,7 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
     try {
       const record = await options.runMetadata(job.controller, {
         signal: options.signal,
+        page: options.page,
         retry: true,
         prompts: false,
         untilArriving: true,

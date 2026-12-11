@@ -81,6 +81,7 @@
     },
     "allowAccountsAdoption": true,
     "sharedSeeds": false,
+    "globalMetricsEnabled": true,
     "bridgeSite": "https://v6-prod.oxide.zk.money/v6/v6-prod/"
   }
 }

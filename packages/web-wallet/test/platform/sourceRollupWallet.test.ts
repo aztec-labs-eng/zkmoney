@@ -3,8 +3,9 @@
  * session signing with another key re-signs it, a failed re-sign keeps the account as it was, and
  * an account that is not the session's opens nothing.
  */
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { sandboxConfig } from "../support/seedBootConfig"
+import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
@@ -26,7 +27,6 @@ vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()
 
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
-const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
 
 const A = "a1".repeat(64)
 const signerOf = (key: string) => ({
@@ -91,11 +91,38 @@ describe("the source rollup wallet", () => {
   it("opens nothing for an account that is not the session's", async () => {
     const alice = session()
     const node = setup(alice)
-    await expect(open(node, accountOn({}))).rejects.toThrow(SessionChangedError)
+    await expect(open(node, accountOn({}))).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
     const first = await open(node, accountOn(alice.authProvider))
     // A stale account handed in later is refused too, and the session's account stays.
-    await expect(open(node, accountOn({}))).rejects.toThrow(SessionChangedError)
+    await expect(open(node, accountOn({}))).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("the source rollup wallet's bb.js start", () => {
+  afterEach(offMacUserAgent)
+
+  /** The options the source rollup's PXE prover starts bb.js on. */
+  async function proverOptions() {
+    const alice = session()
+    await open(setup(alice), accountOn(alice.authProvider))
+    return h.create.mock.calls[0]![2].proverOrOptions as object
+  }
+
+  it("gives a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    expect(await proverOptions()).toMatchObject(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a Mac none of them", async () => {
+    onMacUserAgent(0)
+    const options = await proverOptions()
+    expect(options).not.toHaveProperty("memory")
+    expect(options).not.toHaveProperty("srsSize")
   })
 })

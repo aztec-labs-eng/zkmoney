@@ -1,6 +1,7 @@
 import type { PaymentRequest } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -108,6 +109,7 @@ export function RequestDetailModal({
     openRequestDetailFlow(requestDetailFlowDeps(session, requestId, initialStep), latest),
   )
   const { row, failure, step, busy } = useStore(flow.state)
+  const today = useStore(session.page.wallClock, localDay)
 
   if (!row) {
     if (!failure) return null
@@ -161,7 +163,10 @@ export function RequestDetailModal({
             value={usdBalance(String(row.amount))}
           />
           {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
-          <ConfirmationSheetDetailRow label={copy.rows.date} value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label={copy.rows.date}
+            value={rowTimestamp(row.createdAt, today)}
+          />
           <ConfirmationSheetDetailRow
             label={copy.rows.hash}
             value={

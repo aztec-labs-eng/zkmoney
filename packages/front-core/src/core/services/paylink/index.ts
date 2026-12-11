@@ -31,28 +31,13 @@ export {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   isPaylinkWindowNotOpenRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "./refundRevert"
 export {
   checkSpentViaPaylinkService,
-  demotePaylinkClaim,
   markPaylinkMigrated,
   sweepLinks,
 } from "./PaylinkClaimReconciler"
 export type { CheckSpent, LinkSweepDeps, SpendCheckInput } from "./PaylinkClaimReconciler"
-export {
-  PendingPaylinkMigrationStore,
-  PENDING_PAYLINK_MIGRATION_STORAGE_KEY,
-} from "./PendingPaylinkMigrationStore"
-export type {
-  PendingPaylinkMigrationRecord,
-  PendingPaylinkMigrationStatus,
-} from "./PendingPaylinkMigrationStore"
-export {
-  PendingPaylinkMigrationService,
-  paylinkReclaimableNotificationId,
-} from "./PendingPaylinkMigrationService"
-export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"
 export { paylinkIdentity } from "./paylinkIdentity"
 export { rebuildPaylinks } from "./paylinkRescan"
 export type { PaylinkRescanDeps, PaylinkRescanResult } from "./paylinkRescan"

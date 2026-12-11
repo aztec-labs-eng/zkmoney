@@ -12,22 +12,14 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  getContractInstanceFromInstantiationParams,
-  type ContractInstanceWithAddress,
-} from "@aztec-labs/stdlib/contract"
-import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
-import { SiloedTag } from "@aztec-labs/stdlib/logs"
-import {
-  type ContractService,
-  DEFAULT_CONTRACTS,
-  getHardcodedArtifact,
-  registerContractInPXE,
-} from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
-import { escrowInstancesForClasses } from "../escrow/paylinkEscrow.js"
+import {
+  bundledClasses,
+  classOnlyInstance,
+  type ContractClasses,
+} from "../../helpers/contractClasses.js"
+import { classSiloedTags } from "../../noticeboard/classSiloedTags.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -35,7 +27,14 @@ export const LINK_SEED_BYTES = 16
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
+  /** An account's ways to get paid outside zk.money; a request or split names its seed. */
+  PayDetails = 3,
+  /** A split bill: its shares and which of them are paid, republished as they change. */
+  Split = 4,
 }
+
+/** The kinds a short link's fragment opens. A pay-details record is only ever named by another. */
+const FRAGMENT_KINDS: ReadonlySet<number> = new Set([LinkKind.Paylink, LinkKind.Request, LinkKind.Split])
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345
@@ -58,11 +57,8 @@ const SIGNATURE_BYTES = 64
 const DATA_OFFSET = LENGTH_BYTES + PUBLIC_KEY_BYTES + SIGNATURE_BYTES
 export const MAX_LINK_PAYLOAD_BYTES = ENVELOPE_BYTES - NONCE_BYTES - DATA_OFFSET
 
-/** The locator's classes here and their artifacts. */
-export type LinkLocatorClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
-
-/** Those, plus the class the deployment announces under. */
-export type LinkAnnouncer = LinkLocatorClasses & Pick<ContractService, "getConfiguredClassId">
+/** The locator's classes, plus the class the deployment announces under. */
+export type LinkAnnouncer = ContractClasses & Pick<ContractService, "getConfiguredClassId">
 
 /** A link's Ed25519 signing key, and the seed it gives. */
 export interface LinkKey {
@@ -181,26 +177,13 @@ export function decodeLinkFragment(
   if (!/^[A-Za-z0-9_-]+$/.test(fragment)) return undefined
   const bytes = base64UrlToBytes(fragment)
   if (bytes.length !== LINK_SEED_BYTES + 1) return undefined
-  const kind = bytes[0]
-  if (kind !== LinkKind.Paylink && kind !== LinkKind.Request) return undefined
-  return { kind, seed: new Uint8Array(bytes.subarray(1)) }
-}
-
-/** Salt 0, no initializer, no keys: the locator's address is a function of its class. */
-function locatorInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
-  return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+  const kind = bytes[0]!
+  if (!FRAGMENT_KINDS.has(kind)) return undefined
+  return { kind: kind as LinkKind, seed: new Uint8Array(bytes.subarray(1)) }
 }
 
 /** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
-export const bundledLinkLocator: LinkLocatorClasses = {
-  getArtifactForClass: () => getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
-  getKnownClassIds: async () => {
-    const instance = await locatorInstance(
-      await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
-    )
-    return [instance.currentContractClassId.toString().toLowerCase()]
-  },
-}
+export const bundledLinkLocator = bundledClasses(DEFAULT_CONTRACTS.linkLocator)
 
 /**
  * The class new links announce under: the deployment's, or the bundled one outside profile mode.
@@ -221,19 +204,6 @@ export async function shortLinksEnabled(contractService: LinkAnnouncer): Promise
   return (await announceClassId(contractService)) !== undefined
 }
 
-/** The locator's address under every class it has had here, the bundled one first. */
-export async function linkLocatorAddresses(
-  contractService: LinkLocatorClasses,
-): Promise<AztecAddress[]> {
-  const classIds = await contractService.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator)
-  const bundled = await contractService.getArtifactForClass(
-    classIds[0]!,
-    DEFAULT_CONTRACTS.linkLocator,
-  )
-  const instances = await escrowInstancesForClasses(await locatorInstance(bundled), classIds)
-  return instances.map((instance) => instance.address)
-}
-
 export interface LocatedLink {
   bytes: Uint8Array
   txHash: string
@@ -248,16 +218,12 @@ export interface LocatedLink {
  */
 export async function findLinkPayloads(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   kind: LinkKind,
   seed: Uint8Array,
 ): Promise<LocatedLink[]> {
   const tag = await linkTag(await linkSecret(kind, seed))
-  const tags = await Promise.all(
-    (
-      await linkLocatorAddresses(contractService)
-    ).map(async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag))),
-  )
+  const tags = await classSiloedTags(contractService, DEFAULT_CONTRACTS.linkLocator, tag)
   const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
   const found: LocatedLink[] = []
   for (const log of results.flat()) {
@@ -281,13 +247,24 @@ export async function linkAnnounceInteraction(
   key: LinkKey,
   bytes: Uint8Array,
 ): Promise<ContractFunctionInteraction> {
+  const [announce] = await linkAnnounceInteractions(wallet, contractService, kind, key, [bytes])
+  return announce!
+}
+
+/** One `announce` call per payload, all under the link's tag, for a record that spans several logs. */
+export async function linkAnnounceInteractions(
+  wallet: ObsidionWallet,
+  contractService: LinkAnnouncer,
+  kind: LinkKind,
+  key: LinkKey,
+  payloads: readonly Uint8Array[],
+): Promise<ContractFunctionInteraction[]> {
   const classId = await announceClassId(contractService)
   if (!classId) throw new Error("This deployment states no link locator")
   const artifact = await contractService.getArtifactForClass(classId, DEFAULT_CONTRACTS.linkLocator)
-  const instance = await locatorInstance(artifact)
+  const instance = await classOnlyInstance(artifact)
   await registerContractInPXE(wallet.pxe, instance, artifact)
-  return Contract.at(instance.address, artifact, wallet).methods.announce!(
-    await linkTag(await linkSecret(kind, key.seed)),
-    sealLinkPayload(kind, key, bytes),
-  )
+  const locator = Contract.at(instance.address, artifact, wallet)
+  const tag = await linkTag(await linkSecret(kind, key.seed))
+  return payloads.map((bytes) => locator.methods.announce!(tag, sealLinkPayload(kind, key, bytes)))
 }

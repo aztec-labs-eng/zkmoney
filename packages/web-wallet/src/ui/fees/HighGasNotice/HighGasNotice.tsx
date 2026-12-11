@@ -1,4 +1,4 @@
-import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
+import type { QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { formatGwei, parseGwei } from "viem"
 import { fmt } from "../../../lib/fmt"
@@ -12,12 +12,15 @@ const answer = <T,>(s: QueryState<T>) => (s.status === "ready" ? s.value : undef
 
 /** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
-  const gasPrice = useStore(useSession().page.highFees.gasPrice, answer)
+  const session = useSession()
+  const gasPrice = useStore(session.page.highFees.gasPrice, answer)
+  // Under the unavailable banner, sit 20px below it instead of a full section gap.
+  const belowL2Notice = useStore(session.page.highFees.aboveCap, answer) === true
   if (gasPrice === undefined || gasPrice <= HIGH_GAS) return null
   return (
     <Warning
       title={fmt(copy.gas.title, { gwei: Number(formatGwei(gasPrice)).toFixed(1) })}
-      style={{ marginTop: -16, marginBottom: -16 }}
+      style={{ marginTop: belowL2Notice ? -44 : -16, marginBottom: -16 }}
     >
       {copy.gas.body}
     </Warning>
@@ -26,9 +29,7 @@ export function HighGasNotice() {
 
 /** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
-  const { page, wallet } = useSession()
-  const built = useStore(wallet, serviceStatus) === "ready"
-  const above = useStore(built ? page.highFees.aboveCap : UNREAD, answer)
+  const above = useStore(useSession().page.highFees.aboveCap, answer)
   if (!above) return null
   return (
     <Warning tone="error" title={copy.l2Fees.title} style={{ marginTop: -16, marginBottom: 24 }}>

@@ -203,7 +203,6 @@ describe("evaluateCapacityEligibility", () => {
           status: "unavailable",
           key: KEY,
           error: new Error("x"),
-          failedAt: NOW,
           lastSnapshot: last,
           lastFetchedAt: NOW - 1,
         },

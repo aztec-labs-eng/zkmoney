@@ -1,11 +1,12 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import {
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  PhoneRequiredError,
+  laptopRefused,
   markPasskeyWritten,
+  noPrf,
+  phoneRequired,
   recordRequestHeld,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
@@ -22,7 +23,7 @@ import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionSt
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 }
 
@@ -81,20 +82,25 @@ describe("a refusal card", () => {
     else delete (navigator as { credentials?: unknown }).credentials
   })
   const noKey = (manager: "1password" | "gpm") =>
-    markPasskeyWritten(new NoPrfError({ localManagers: ["gpm", "1password"], manager }))
+    markPasskeyWritten(noPrf({ localManagers: ["gpm", "1password"], manager }))
 
   it("leads with the phone for an Apple answer refused here, with what the sheet attempted", () => {
-    const err = markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"]))
+    const err = markPasskeyWritten(laptopRefused("apple", ["gpm"]))
     const { failure } = classify(err, onComputer)
     expect(failure).toMatchObject({
       kind: "refusal",
       toCreate: false,
-      refusal: { appleRefusedHere: true, choice: "computer", leftover: true },
+      refusal: {
+        code: "passkey.laptopRefused",
+        data: { kind: "apple" },
+        choice: "computer",
+        leftover: true,
+      },
     })
   })
 
   it("advises Chrome only where the sheet said Chrome could keep the passkey", () => {
-    const err = new PhoneRequiredError({ providerName: "Windows Hello", ceremony: "create" })
+    const err = phoneRequired({ providerName: "Windows Hello", ceremony: "create" })
     const tip = { ...onComputer, creation: { ...WINDOWS, chromeTip: "gpm" as const } }
     expect(classify(err, tip).failure).toMatchObject({ refusal: { chromeAdvice: true } })
     expect(classify(err, onComputer).failure).not.toMatchObject({ refusal: { chromeAdvice: true } })
@@ -136,7 +142,7 @@ describe("a refusal card", () => {
 
 describe("the picker a refusal opens again", () => {
   const deviceBound = {
-    name: "DeviceBoundPasskeyError",
+    name: "passkey.deviceBound",
     message: "this computer's manager can't back the passkey up",
     choice: "computer",
     route: "this-device",

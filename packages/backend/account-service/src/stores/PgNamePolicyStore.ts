@@ -1,6 +1,6 @@
 /**
  * PgNamePolicyStore — the global name-availability gate `/domain/sign` checks before issuing a
- * NameClaim (registration-fee.md Campaign), plus the signed-registration-terms ledger.
+ * NameClaim, plus the signed-registration-terms ledger.
  *
  * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
  * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
@@ -346,6 +346,17 @@ export class PgNamePolicyStore {
       )
       return (result.rowCount ?? 0) > 0
     })
+  }
+
+  /** Whether `earnedBy` holds an unspent earned grant on the name, the one `revokeEarnedGrant` voids. */
+  async holdsEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM name_grants
+        WHERE name_hash = $1 AND kind = 'earned' AND earned_by = $2
+          AND used_at IS NULL AND revoked_at IS NULL`,
+      [hexToBuf(nameHash), earnedBy],
+    )
+    return (result.rowCount ?? 0) > 0
   }
 
   /** Voids the name's unspent earned grant that `earnedBy` minted; false when it holds none. */

@@ -440,6 +440,7 @@ export function sandboxDepositRail(
   // The two tasks' passes, one after the other.
   const pass = async () => {
     await scanSipaDeposits({
+      now: () => Date.now(),
       publicClient: publicClient as never,
       wallet: o.wallet as never,
       node: o.wallet.node as never,
@@ -462,6 +463,7 @@ export function sandboxDepositRail(
       l1ChainId: foundry.id,
     })
     await claimSipaDeposits({
+      now: () => Date.now(),
       store,
       node: o.wallet.node as never,
       recipient: o.recipient,

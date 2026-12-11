@@ -4,8 +4,10 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { TxInFlightError } from "@obsidion/core/errors"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
@@ -68,6 +70,8 @@ export const FEED = "0x000000000000000000000000000000000000feed" as Address
 const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
 export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
 const CHAIN_ID = 31337
+/** The chain's canonical ETH/USD feed, which the escrow tips price with. */
+const CHAIN_FEED = priceFeedForChainId(BigInt(CHAIN_ID)).toString()
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
@@ -591,6 +595,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
     /** Tx hashes whose effects the L2 node has not indexed. */
     unread: new Set<string>(),
+    /** Tx hashes of burns sent and not yet on L2, which the node lists as nothing. */
+    pending: new Set<string>(),
     /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
     unproven: new Set<string>(),
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
@@ -811,6 +817,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
   ])
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const isFeed = (address: string) => same(address, FEED) || same(address, CHAIN_FEED)
   const block = ({ number, timeMs }: { number: bigint; timeMs: number }) => ({
     number,
     hash: stub(0xb1, Number(number), 32),
@@ -846,8 +853,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (l1.subsidies.has(address.toLowerCase())) return FEED
         break
       case "latestRoundData":
-        if (same(address, FEED))
-          return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
+        if (isFeed(address)) return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
       case "getCurrentBlockTimestamp":
         return block(chain.head()).timestamp
@@ -870,7 +876,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return readSpent(l1, address, args[0] as Hex)
       case "symbol":
       case "decimals":
-        if (functionName === "decimals" && same(address, FEED)) return 8
+        if (functionName === "decimals" && isFeed(address)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
@@ -1146,7 +1152,7 @@ export const releaseArgsOf = (burn: {
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
  * them once. A burn into an escrow, or to the multi-step executor, is read back as its move once its
- * hash leaves `l1.unread`, and has release arguments once it leaves `l1.unproven`.
+ * hash leaves `l1.pending` and `l1.unread`, and has release arguments once it leaves `l1.unproven`.
  */
 export function fakeAccount(
   l1: FakeL1,
@@ -1249,7 +1255,9 @@ export function fakeAccount(
       credit(b, deposit.amount)
     },
     moveBurns: async (b, rail) => {
-      const ours = burns.filter((r) => r.portal === key(b) && r.burn.rail === rail)
+      const ours = burns.filter(
+        (r) => r.portal === key(b) && r.burn.rail === rail && !l1.pending.has(r.burn.txHash),
+      )
       const indexed = ours.filter((r) => !l1.unread.has(r.burn.txHash))
       return { burns: indexed.map((r) => r.burn), unread: indexed.length < ours.length }
     },
@@ -1265,17 +1273,21 @@ export function fakeAccount(
   }
 }
 
+/** How long the fake front's burn left in flight lasts before it can no longer land. */
+export const IN_FLIGHT_LIFE_MS = 60 * 60_000
+
 /**
  * `account` as a front composes it: its burn seeds the withdrawal record under the move's key, saves
  * the hash on it, and marks it mined with the withdrawal id the burn reads back, as the burn
  * sequence and the tracker do. A `refused` burn throws before the seed; a `failed` one keeps its
- * seed as failed.
+ * seed as failed. An `inFlight` one goes out but is left submitting, as a node that answered it
+ * dropped leaves it.
  */
 export function frontAccount(
   account: MovesAccount,
   withdrawals: Pick<Withdrawals, "create" | "apply">,
   now: () => number,
-  burns: "sent" | "refused" | "failed" = "sent",
+  burns: "sent" | "refused" | "failed" | "inFlight" = "sent",
 ): MovesAccount {
   return {
     ...account,
@@ -1284,6 +1296,9 @@ export function frontAccount(
       // A cancel leaves no seed.
       signal?.throwIfAborted()
       const { withdrawalLocalId: localId, source } = request
+      // Marked as the move's burn, as the front seeds it.
+      const { escrow, multiStep } = request.withdrawal
+      const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
       await withdrawals.create({
         localId,
         operationId: request.operationId,
@@ -1295,6 +1310,19 @@ export function frontAccount(
         tokenDecimals: 18,
         phase: "submitting",
         startTime: now(),
+        ...(sky
+          ? {
+              skyMove: {
+                direction: request.direction,
+                factory: sky.factory,
+                recipientCommitment: sky.recipientCommitment,
+                recoveryCommitment: sky.recoveryCommitment,
+                relayerTip: sky.relayerTip.toString(),
+                nonce: sky.nonce,
+              },
+            }
+          : {}),
+        ...(multiStep ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } } : {}),
       })
       if (burns === "failed") {
         const fields = { phase: "failed" as const, failure: { code: "withdrawal.failed" as const } }
@@ -1302,6 +1330,15 @@ export function frontAccount(
         throw new Error("the burn failed")
       }
       const result = await account.burn(request, signal)
+      if (burns === "inFlight") {
+        // Sent and not yet mined, as the front leaves a move's burn a node answered dropped. Its
+        // hash is cut to a field element, as a real burn's is.
+        const l2TxHash = `0x00${result.txHash.slice(4)}` as const
+        const expiresAtMs = now() + IN_FLIGHT_LIFE_MS
+        const fields = { phase: "submitting" as const, l2TxHash, expiresAtMs }
+        await withdrawals.apply(localId, { type: "patch", fields })
+        throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
+      }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
       const rail = request.withdrawal.multiStep ? "executor" : "skyEscrow"

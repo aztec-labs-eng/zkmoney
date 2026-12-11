@@ -89,6 +89,7 @@ describe("rebuildWithdrawals", () => {
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = syncCatchUp.begin()
     const rebuild = rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -104,6 +105,7 @@ describe("rebuildWithdrawals", () => {
 
     // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store: await newStore(),
@@ -174,6 +176,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -212,6 +215,7 @@ describe("rebuildWithdrawals", () => {
 
     expect(
       await rebuildWithdrawals({
+        now: () => Date.now(),
         networkId: "0xnet",
         source,
         store,
@@ -258,6 +262,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -315,6 +320,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -333,6 +339,7 @@ describe("rebuildWithdrawals", () => {
       bridgeOut: {
         provider: "across",
         chainId: 56,
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
         chainName: "BNB Chain",
         minReceived: bridge.minReceived.toString(),
         acrossFee: "300000",
@@ -366,6 +373,7 @@ describe("rebuildWithdrawals", () => {
     const report = vi.fn()
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -390,6 +398,7 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store,
@@ -412,6 +421,7 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds only the burns it keeps", async () => {
     const store = await newStore()
     const created = await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store,

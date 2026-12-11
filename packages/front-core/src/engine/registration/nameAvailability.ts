@@ -75,7 +75,7 @@ export async function probeNameAvailability(
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
   try {
-    // The client's read retries would stretch the per-request timeout to several seconds.
+    // The tuple read counts against the same deadline as the request.
     const { status, blocked, grantValid, grantBound } = await within(
       readAvailability(page, handle, grantToken),
       "name availability",

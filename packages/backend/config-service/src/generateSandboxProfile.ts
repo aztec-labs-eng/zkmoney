@@ -67,6 +67,7 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   paylinkEmail: { instance: false, boot: true },
   obsidionAccountAlpha: { instance: false, boot: true },
   linkLocator: { instance: false, boot: false },
+  noticeboard: { instance: false, boot: false },
 }
 
 /** Envelope entries the profile deliberately never carries. */

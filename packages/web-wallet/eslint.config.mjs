@@ -1,5 +1,7 @@
 import { migrated } from "@obsidion/lint-config"
 
+const LOCAL_STORAGE = "Read and write localStorage through rollupStorage."
+
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
@@ -15,8 +17,8 @@ const lint = migrated({
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
-  pageTime: ["src/platform/**", "src/dev/**"],
-  timerFree: ["src/platform/**", "src/dev/**"],
+  pageTime: ["src/**"],
+  timerFree: ["src/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
@@ -40,37 +42,6 @@ const lint = migrated({
     "src/ui/onboarding/steps/WelcomeStep.tsx",
     "src/ui/savings/EarningsCalculator.tsx",
     "src/ui/backupPasskey/PasskeysModal.tsx",
-    // ZKM-1945
-    "src/BootGate.tsx",
-    "src/desktopSettings/DesktopSettingsScreen.tsx",
-    "src/dev/PreviewDraftRecovery.tsx",
-    "src/errors/ErrorModalHost.tsx",
-    "src/ui/limits/AboutLimitsSheet.tsx",
-    "src/main.tsx",
-    "src/ui/shell/BootErrorScreen.tsx",
-    "src/ui/parts/BrandLockup.tsx",
-    "src/ui/shell/ConfigNotice.tsx",
-    "src/ui/parts/DepositArt.tsx",
-    "src/ui/parts/EndpointsModal.tsx",
-    "src/ui/parts/FeedbackModals.tsx",
-    "src/ui/parts/L1AddressLabel.tsx",
-    "src/ui/parts/LogoutBlockedModal.tsx",
-    "src/ui/parts/LogoutModal.tsx",
-    "src/ui/parts/OnboardingLayout.tsx",
-    "src/ui/shell/ResetScreen.tsx",
-    "src/ui/shell/UnsupportedBrowser.tsx",
-    "src/ui/parts/Warning.tsx",
-    "src/ui/parts/detailRows.tsx",
-    "src/ui/parts/endpointsEditor.tsx",
-    "src/ui/parts/screening.tsx",
-    "src/ui/parts/ActionWaitScreen.tsx",
-    "src/ui/withdraw/FreshWithdrawalDetailModal.tsx",
-    "src/ui/shell/NameRequiredScreen.tsx",
-    "src/ui/shell/NotFoundScreen.tsx",
-    "src/ui/settings/SettingsScreen.tsx",
-    "src/ui/migration/UpgradeBatchDetailModal.tsx",
-    "src/ui/migration/UpgradeRunDetailModal.tsx",
-    "src/ui/withdraw/WithdrawalDetailModal.tsx",
     // ZKM-1988
     "src/ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx",
     "src/ui/parts/DepositDetailModal/DepositDetailModal.tsx",
@@ -94,7 +65,6 @@ const lint = migrated({
     "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
     "test/features/paylink/claim/claimFlow.test.ts",
-    "test/features/onboarding/registration/registrationPayFlow.test.ts",
     "test/features/paylink/claim/ticketClaim.test.ts",
     "test/features/backupPasskey/openLink.test.ts",
     "test/features/backupPasskey/backupFailure.test.ts",
@@ -183,8 +153,8 @@ export default [
   // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
   // its quiet window and its cap stay timers. The file says why beside them.
   { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
-  // The browser platform is where the Page's clock comes from, so it hands `Date.now` to the page.
-  { files: ["src/platform/browserPlatform.ts"], rules: { "local/wall-clock": "off" } },
+  // The Page's clock, and the boot's before the Page exists, come from here.
+  { files: ["src/platform/wallClock.ts"], rules: { "local/wall-clock": "off" } },
   // The past-user proof worker runs in its own realm, with no Page to read the time from.
   {
     files: ["src/platform/pastUser/pastUserProof.worker.ts"],
@@ -193,4 +163,29 @@ export default [
   // noEventWait waits for what the wallet cannot wait on, such as kv-store's OPFS pool, whose lock
   // name kv-store keeps private, so its wait stays a timer. Every caller says what it waits for.
   { files: ["src/platform/noEventWait.ts"], rules: { "local/timer-in-view": "off" } },
+  // A page exit waits for the wallet database's queued writes. ResetScreen runs before boot with no
+  // wallet store, and moduleDownload reloads when the boot chunk, which loads the store, fails.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/platform/storage/pageExit.ts",
+      "src/ui/shell/ResetScreen.tsx",
+      "src/platform/moduleDownload.ts",
+    ],
+    rules: { "local/page-exit": "error" },
+  },
+  // Platform storage and dev code reach localStorage only through rollupStorage, the site reset or
+  // a storage migration, on any receiver.
+  {
+    files: ["src/platform/storage/**", "src/dev/**"],
+    ignores: [
+      "src/platform/storage/rollupStorage.ts",
+      "src/platform/storage/clearSiteData.ts",
+      "src/platform/storage/storageMigrations/**",
+    ],
+    rules: {
+      "no-restricted-globals": ["error", { name: "localStorage", message: LOCAL_STORAGE }],
+      "no-restricted-properties": ["error", { property: "localStorage", message: LOCAL_STORAGE }],
+    },
+  },
 ]

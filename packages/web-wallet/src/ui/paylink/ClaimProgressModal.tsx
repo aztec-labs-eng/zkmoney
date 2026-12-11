@@ -32,9 +32,12 @@ export function hasClaimReceipt(record: Pick<WithdrawalRecord, "phase">): boolea
 export function ClaimProgressModal({
   record,
   memo,
+  now,
   onClose,
 }: {
   record: WithdrawalRecord
+  /** Which day reads as today. */
+  now: number
   /** The creator's note, off the link — the record does not carry it. */
   memo?: string
   onClose: () => void
@@ -122,7 +125,7 @@ export function ClaimProgressModal({
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.date}</span>
-            <b>{whenLabel(record.endTime ?? record.startTime)}</b>
+            <b>{whenLabel(record.endTime ?? record.startTime, now)}</b>
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.txHash}</span>

@@ -16,7 +16,6 @@ export default {
       windowLabel: "Cancellable until",
     },
   },
-  alreadySpentTitle: "Already claimed",
   close: "Close",
   amount: "Amount",
   linkCreated: "Link created",

@@ -6,12 +6,7 @@ import { operationRows, type PaylinkTransaction, type Session } from "@obsidion/
 import { activeNamespace } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import {
-  captureDemo,
-  captureOn,
-  fixtureState,
-  operation,
-} from "../../scripts/ui-capture/fixtures/control"
+import { captureDemo, captureOn, operation } from "../../scripts/ui-capture/fixtures/control"
 import {
   capturePaylinkRows,
   claimSponsoredLink,
@@ -22,7 +17,6 @@ import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixture
 import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
-import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
 const demo = { enabled: true }
 
@@ -277,7 +271,7 @@ describe("capture service boundary contracts", () => {
     )
     await vi.runAllTimersAsync()
     const { error } = await sent
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
     expect(calls).toEqual([
       "preflight",
       "awaiting-browser",
@@ -286,16 +280,8 @@ describe("capture service boundary contracts", () => {
     ])
   })
 
-  it("requires demo plus an explicit fixture, rejects unknown controls, and clears the latch", async () => {
-    expect(fixtureState()).toBe("success")
-    state("off")
-    expect(fixtureState()).toBeNull()
-    vi.stubGlobal("location", new URL("http://localhost/?demo=activity"))
-    expect(fixtureState()).toBeNull()
-    state("unknown")
-    expect(() => fixtureState()).toThrow("Unknown flow fixture")
+  it("refuses to read paylink rows without an active flow fixture", async () => {
     demo.enabled = false
-    expect(fixtureState()).toBeNull()
     await expect(capturePaylinkRows()).rejects.toThrow("requires an active flow fixture")
   })
 

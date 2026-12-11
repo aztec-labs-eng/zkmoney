@@ -332,8 +332,7 @@ export function sandboxDeployment(
       plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
       ...stablecoinContracts(bridge),
       ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),
-      // The relayer's manifest reader requires the key; a deployment without a root has no FPCFunder.
-      fpcFunder: bridge.fpcFunder ?? ZERO_L1,
+      ...optional("fpcFunder", bridge.fpcFunder),
       fpcBeneficiary: meta.fpcBeneficiary,
       fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
     })),

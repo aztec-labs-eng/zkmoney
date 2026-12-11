@@ -42,10 +42,10 @@ export const fulfillFromWorld = (route: Route): Promise<void> =>
 /** Answers `route` with the world's reply to its request sent to `url`. */
 async function fulfillAt(route: Route, url: string): Promise<void> {
   if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS })
-  const response = await worldResponse(route, url)
-  if (!response) return route.abort("namenotresolved")
-  const body = Buffer.from(await response.arrayBuffer())
   try {
+    const response = await worldResponse(route, url)
+    if (!response) return await route.abort("namenotresolved")
+    const body = Buffer.from(await response.arrayBuffer())
     await route.fulfill({
       status: response.status,
       headers: { ...Object.fromEntries(response.headers), ...CORS },

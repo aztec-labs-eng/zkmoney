@@ -108,6 +108,7 @@ describe("converting the retired moves the base build carried", () => {
     const { byId } = await converted()
     expect(byId.has(caseOf("damaged").withdrawalLocalId)).toBe(false)
     expect(new Set(byId.keys())).toEqual(RETIRED_IDS)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     expect(warn.mock.calls.flat().join(" ")).toMatch(/skipped 1 saved move\(s\): damaged/)
   })
 
@@ -246,6 +247,7 @@ describe("converting what a retired move's records cannot place", () => {
       const { byId, backend } = await converted(entries)
       expect(byId.has(caseOf(name).withdrawalLocalId)).toBe(false)
       expect(byId.size).toBe(RETIRED.length - 1)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       expect(warn.mock.calls.flat().join(" ")).toMatch(/skipped 1 saved move\(s\): malformed/)
       // As for a damaged move: its old keys stay, and the store's version is saved.
       const kept = Object.fromEntries(Object.keys(entries).map((k) => [k, backend.entries.get(k)]))
@@ -261,7 +263,10 @@ describe("converting what a retired move's records cannot place", () => {
     const id = caseOf("retiredOpen").withdrawalLocalId
     const named = warn.mock.calls.filter((call) => call.some((arg) => String(arg).includes(id)))
     expect(named).toHaveLength(1)
-    expect(named[0]?.some((arg) => arg instanceof SyntaxError)).toBe(true)
+    expect(named[0]).toEqual([
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: id, cause: expect.any(SyntaxError) }),
+    ])
   })
 
   it("logs the malformed moves once, with their count", async () => {
@@ -274,6 +279,7 @@ describe("converting what a retired move's records cannot place", () => {
       .map((call) => call.join(" "))
       .filter((l) => /: malformed/.test(l))
     expect(logged).toHaveLength(1)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     expect(logged[0]).toMatch(/skipped 2 saved move\(s\)/)
   })
 

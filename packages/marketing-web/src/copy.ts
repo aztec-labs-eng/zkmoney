@@ -1,3 +1,5 @@
+import pastUsers from "./pastUsers/pastUsers.copy"
+
 export const copy = {
   meta: {
     title: "zk.money: private self-custodial wallet on Aztec",
@@ -133,7 +135,7 @@ export const copy = {
     },
     points: {
       providers:
-        "Use your favorite password manager or a security key. iCloud Keychain, Google Password Manager and 1Password are supported, and so are YubiKey 5, Trezor and Ledger security keys, with more coming.",
+        "Use your favorite password manager or a security key. Apple Passwords, Google Password Manager, 1Password and Proton Pass are supported, and so are YubiKey 5, Trezor and Ledger security keys, with more coming.",
       phishing: "No more spoofing attacks. Your passkey only works on zk.money.",
       noCopy: "zk.money never has access to your passkey by design.",
     },
@@ -168,7 +170,7 @@ export const copy = {
     },
     lostPasskey: {
       q: "What if I lose my passkey?",
-      a: "You lose the wallet. zk.money keeps no copy and there is no recovery. A passkey saved in iCloud Keychain, Google Password Manager or 1Password syncs to your other devices, and that sync is your backup. A security key holds the only copy.",
+      a: "You lose the wallet. zk.money keeps no copy and there is no recovery. A passkey saved in Apple Passwords, Google Password Manager or 1Password syncs to your other devices, and that sync is your backup. A security key holds the only copy.",
     },
     start: {
       q: "Do I need crypto to get started?",
@@ -227,4 +229,5 @@ export const copy = {
     label: "The zk.money film",
     close: "Close",
   },
+  pastUsers,
 } as const

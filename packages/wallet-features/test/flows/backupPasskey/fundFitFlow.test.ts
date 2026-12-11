@@ -38,12 +38,18 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 describe("the Fund step's fit read", () => {
   let balances: Store<BalanceView>
   let ended: AbortController
-  const moveMain = (atomic: bigint) => balances.set({ ...balances.get(), main: { atomic } })
+  /** Moves Main's figure, and lets the read it starts reach the deps. */
+  const moveMain = async (atomic: bigint) => {
+    balances.set({ ...balances.get(), main: { atomic } })
+    await settle()
+  }
 
-  const started = () => {
+  /** The step's read over deps that are built, once its first read reached them. */
+  const started = async () => {
     const held = heldReads()
-    const flow = openFundFitFlow({ deps: held, balances: balances.readonly })
+    const flow = openFundFitFlow({ deps: { ready: async () => held }, balances: balances.readonly })
     flow.start(ended.signal)
+    await settle()
     return { ...held, state: flow.state }
   }
 
@@ -58,7 +64,7 @@ describe("the Fund step's fit read", () => {
   })
 
   it("reads the fit once it starts", async () => {
-    const { reads, state } = started()
+    const { reads, state } = await started()
     expect(state.get()).toEqual({ done: false })
     const fits = upTo(5n)
     reads[0]!.answer(fits)
@@ -67,11 +73,11 @@ describe("the Fund step's fit read", () => {
   })
 
   it("reads again when Main's balance moves, keeping the last fit until the new one answers", async () => {
-    const { reads, state } = started()
+    const { reads, state } = await started()
     const before = upTo(2n)
     reads[0]!.answer(before)
     await settle()
-    moveMain(4n)
+    await moveMain(4n)
     expect(reads).toHaveLength(2)
     expect(state.get().fits).toBe(before)
     const after = upTo(4n)
@@ -81,15 +87,15 @@ describe("the Fund step's fit read", () => {
   })
 
   it("reads nothing when the balance changes but Main's figure does not", async () => {
-    const { reads } = started()
+    const { reads } = await started()
     balances.set({ ...balances.get(), syncing: true })
-    moveMain(3n)
+    await moveMain(3n)
     expect(reads).toHaveLength(1)
   })
 
   it("drops a read's answer once a newer read began", async () => {
-    const { reads, state } = started()
-    moveMain(4n)
+    const { reads, state } = await started()
+    await moveMain(4n)
     reads[0]!.answer(upTo(2n))
     await settle()
     expect(state.get()).toEqual({ done: false })
@@ -100,26 +106,26 @@ describe("the Fund step's fit read", () => {
   })
 
   it("ends a failed read done with no fit, the earlier fit dropped", async () => {
-    const { reads, state } = started()
+    const { reads, state } = await started()
     reads[0]!.fail()
     await settle()
     expect(state.get()).toEqual({ done: true })
-    moveMain(4n)
+    await moveMain(4n)
     reads[1]!.answer(upTo(4n))
     await settle()
-    moveMain(5n)
+    await moveMain(5n)
     reads[2]!.fail()
     await settle()
     expect(state.get()).toEqual({ done: true })
   })
 
   it("takes no answer and reads nothing more once the step ends", async () => {
-    const { reads, state } = started()
+    const { reads, state } = await started()
     ended.abort()
     reads[0]!.answer(upTo(5n))
     await settle()
     expect(state.get()).toEqual({ done: false })
-    moveMain(4n)
+    await moveMain(4n)
     expect(reads).toHaveLength(1)
   })
 })

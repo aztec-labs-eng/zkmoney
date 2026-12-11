@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The Settings recovery's check: what it found or why it failed, once at a time, and nothing after the modal closed. */
 import { describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
+import { ContractFunctionZeroDataError, HttpRequestError, type Address } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type SipaDeposit } from "@obsidion/front-core/headless"
 import { openStrandedRecoveryFlow } from "../../../src/flows/deposit/strandedRecoveryFlow"
@@ -70,5 +70,40 @@ describe("the stranded token check", () => {
     reads[0]!.resolve(FOUND)
     await checked
     expect(flow.state.get().found).toBeUndefined()
+  })
+})
+
+describe("the stranded token's balance read", () => {
+  /** A session holding the address's record, over an L1 whose balance read fails with `failure`. */
+  function check(failure: Error) {
+    const session = {
+      identity: memoryStore({ value: null, loaded: true, failed: false }).readonly,
+      sipaDeposits: {
+        get: async () => ({ sipaAddress: SIPA, l1ChainId: 1, messageSecret: "0x01" }),
+      },
+      sipaKeys: null,
+      sipaAddresses: null,
+      page: {
+        config: { l1ChainId: 1 },
+        chain: { l1Client: () => ({ readContract: () => Promise.reject(failure) }) },
+      },
+    } as unknown as StrandedSession
+    const flow = openStrandedRecoveryFlow({
+      session,
+      networkId: memoryStore<string | undefined>("sepolia").readonly,
+      previousVersion: () => async () => undefined as never,
+    })
+    flow.start(new AbortController().signal)
+    return flow.check(ASKED).then(() => flow.state.get().failure)
+  }
+
+  it("fails with recovery.tokenUnread when the node doesn't answer", async () => {
+    const failure = await check(new HttpRequestError({ url: "http://rpc.test" }))
+    expect(failure).toMatchObject({ code: "recovery.tokenUnread" })
+  })
+
+  it("fails with recovery.notErc20 when the address answers without a balance", async () => {
+    const failure = await check(new ContractFunctionZeroDataError({ functionName: "balanceOf" }))
+    expect(failure).toMatchObject({ code: "recovery.notErc20" })
   })
 })

@@ -12,7 +12,6 @@ import {
   normalizeTag,
   peekTicketSignup,
   pendingRecordState,
-  registrationAddressPublished,
   reservedUntil,
   selectPendingEntry,
   ticketSignupFunding,
@@ -44,7 +43,7 @@ import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   boundTicketSignup,
-  claimPublishesAddress,
+  ticketTagWaived,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
@@ -54,27 +53,30 @@ import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/us
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import {
+  isTicketLinkSpent,
+  type SignupStage,
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
-import { backupPasskeySignupEnabled } from "../../../config/features"
+import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { selectDepositEntry } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { InvitationChrome } from "../InvitationChrome"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
-import { OnboardingSpinnerBody } from "../OnboardingCard"
-import {
-  onboardingErrors,
-  REGISTRATIONS_PAUSED_NOTICE,
-} from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
+import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import {
   formatDepositDue,
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
-import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/RegistrationSheet"
+import { RegistrationSheet } from "../RegistrationSheet/RegistrationSheet"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -87,6 +89,7 @@ import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickS
 import { PasskeyReadyStep } from "../steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
+import type { TicketVariant } from "../../parts/GoldenTicket/GoldenTicket"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
@@ -100,12 +103,12 @@ import {
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { pastUserPickFree } from "@obsidion/wallet-features/registration/pastUser"
-import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
+import { askedTotal, askRules } from "../../../app/askRules"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+import enterCopy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./OnboardingScreen.module.css"
 import {
   reopenChoiceFor,
@@ -121,6 +124,7 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { useAnalytics } from "../../../lib/analytics"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
@@ -135,6 +139,7 @@ function depositChainLabel(config: WebWalletConfig): string {
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+const claimName = claimChosenName(askRules)
 /** The sheets' order: a card slides in forward from a shallower step, back from a deeper one. */
 const STEP_DEPTH: Record<Step, number> = {
   invite: 0,
@@ -179,7 +184,7 @@ function inviteNoticeOf(
 }
 
 const NOTE_TEXT = {
-  mismatch: copy.passkeyMismatch,
+  mismatch: codeCopy({ code: "passkey.claimMismatch" }),
   notOffered: copy.passkeyNotOffered,
   ticketPaused: copy.ticketPaused,
   ticketRefused: PAYLINK_TICKET_REFUSED_MESSAGE,
@@ -323,6 +328,21 @@ export function OnboardingScreen({
    */
   const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(rendered, record)
+  // An owed record that needs no check goes to Home's deposit sheet: the step holds a loader until
+  // it does, and while the record's stage loads. Deposits that can't be read leave the stage
+  // unknown for good, and an entry that failed stops the hand-off, so the step shows instead, with
+  // its actions.
+  const entered = identityView.value !== null
+  const toDeposit =
+    useStore(rendered.owedRegistration, (owed) => selectDepositEntry(owed, record, entered)) &&
+    !fromPaylink &&
+    !s.entryFailed
+  const depositsFailed = useStore(rendered.sipaDeposits.view, (view) => view.failed)
+  const pendingHeld =
+    !mock && record !== null && ((stage === undefined && !depositsFailed) || toDeposit)
+  // With no key here, the hand-off is a sign-in that opens the sheet.
+  const heldLabel =
+    toDeposit && !entered && !s.keys ? enterCopy.signingIn : copy.busyLabel.preparing
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
@@ -341,6 +361,13 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(tabStash, terms)
   const paylinkStashed = ticketStash !== null
+  // The tag is free on a ticket, or on the past-user grant the signed terms waive.
+  const ticketWaived = ticketStash !== null && ticketTagWaived(ticketStash, terms)
+  const ticketVariant: TicketVariant = !ticketStash?.paid
+    ? "golden"
+    : ticketStash.pastUser && ticketWaived
+    ? "welcomeBack"
+    : "paid"
   const pendingUrgent =
     openPending &&
     record !== null &&
@@ -426,7 +453,7 @@ export function OnboardingScreen({
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
-          ticket: !ticketStash.paid,
+          ticket: ticketWaived,
         }
       : undefined
   const paylinkQuote =
@@ -456,7 +483,6 @@ export function OnboardingScreen({
     quoteMismatch,
     replaceUnfunded,
     paylinkPending,
-    settles,
   } = selectPendingEntry({
     record,
     terms,
@@ -511,7 +537,6 @@ export function OnboardingScreen({
     if (replaceUnfunded) return copy.pendingBody.replaceUnfunded
     if (quoteMismatch) return copy.pendingBody.quoteMismatch
     if (quoteExpired) return fmt(copy.pendingBody.expired, tag)
-    if (registrationsPaused) return fmt(copy.pendingBody.paused, tag)
     if (linkBurnOut && !paylinkStashed) return fmt(copy.pendingBody.sweeping, tag)
     if (awaitingDeposit && paylinkStashed) return fmt(copy.pendingBody.paylink, tag)
     if (awaitingDeposit) return fmt(copy.pendingBody.awaiting, tag)
@@ -565,25 +590,11 @@ export function OnboardingScreen({
       </>
     )
   })()
-  // The sheet's pill: the step's forced tick, and the watcher's read for the balance line.
-  const check: RegistrationCheck | undefined =
-    record === null
-      ? undefined
-      : {
-          lastCheckedAt: s.checkedAt,
-          busy: busy || s.reading,
-          onCheck: () => {
-            checkStatus()
-            flow.reading(true)
-            void watchedDeposit.read().finally(() => flow.reading(false))
-          },
-          action: retryButton("ww-deposit-sheet__check"),
-        }
   // Once reserved, the deposit gate is dismissible only with a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
-  const gateDismissible = expectedEarned || feeWaived || Boolean(mock?.free)
+  const gateDismissible = expectedEarned || feeWaived
   // The terms frame quotes the stored expectation; the claim after the passkey is what decides.
-  const termsFree = expectedEarned || Boolean(mock?.free)
+  const termsFree = expectedEarned
   const termsBusy = step === "create" && s.modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
@@ -645,7 +656,7 @@ export function OnboardingScreen({
       )}
       {step === "terms" && registrationsPaused && (
         <p className={styles.feedback} data-testid="registrations-paused">
-          {REGISTRATIONS_PAUSED_NOTICE}
+          {pausedCopy.notice}
         </p>
       )}
       {fromPaylink &&
@@ -803,6 +814,7 @@ export function OnboardingScreen({
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           senderTag={ticketStash?.senderTag}
+          variant={ticketVariant}
         />
       )}
       {ticketRows}
@@ -909,18 +921,6 @@ export function OnboardingScreen({
       </div>
     )
 
-  // One "scan this code" at a time: the deposit address steps aside for the phone steps. A stashed
-  // paylink funds the SIPA — never offer an L1 send beside it.
-  // The address shows where the `registrationEntry` task owes its broadcast.
-  const entrySettles = mock
-    ? settles
-    : record !== null &&
-      pendingEntry(admissionRules, rendered, record, nowMs, (r) =>
-        claimPublishesAddress(tabStash, r),
-      ).settles
-  const pendingAddressShown =
-    step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
-
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =
     fromPaylink || (step !== "terms" && step !== "create")
@@ -960,6 +960,7 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
+            now={nowMs}
             // The passkey prompt carries its own heading.
             title={
               (termsBusy && gateState.kind === "awaiting-action") || draftBusy || mockSheet
@@ -988,7 +989,6 @@ export function OnboardingScreen({
                     total: termsQuote.total,
                     fee: termsQuote.fee,
                     sweepFee: relayerFee,
-                    floor: termsQuote.floor,
                     scheduleUnavailable,
                     kind: termsKind,
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
@@ -1007,7 +1007,7 @@ export function OnboardingScreen({
             tokenDecimals: tokenDecimalsForNetwork(config.network),
             tokenSymbol: WALLET_TOKEN_SYMBOL,
             senderTag: ticketStash?.senderTag,
-            paid: ticketStash?.paid,
+            variant: ticketVariant,
           }}
           tagField={tagField}
           onType={flow.typeTag}
@@ -1030,6 +1030,14 @@ export function OnboardingScreen({
           busy={s.modalBusy}
           continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}
+          {...(flow.restarted && {
+            onUseExisting: flow.useExistingBackup,
+            existingBusy: s.backupBusy === true,
+            error:
+              (s.backupRefusal &&
+                ("code" in s.backupRefusal ? codeCopy(s.backupRefusal) : s.backupRefusal.words)) ??
+              modalError,
+          })}
           onContinue={flow.readyContinue}
           // A held passkey can be given up for another; a saved account's cannot.
           onBack={s.keys ? undefined : flow.backFromReady}
@@ -1068,11 +1076,23 @@ export function OnboardingScreen({
           onClaim={() => void flow.claimTagStep()}
           onCancel={() => flow.cancelModalOp(gateState.kind !== "idle")}
           onClose={flow.closeToInvite}
+          // The link was claimed or refunded: its page shows which, and a retry can't pass.
+          {...(onExit &&
+            s.modalError?.kind === "claim" &&
+            isTicketLinkSpent(s.modalError.error) && {
+              instead: { title: copy.viewPaylink, onClick: onExit },
+            })}
         />
       )}
-      {step === "pending" && (
+      {step === "pending" && pendingHeld && (
+        <OnboardingCard>
+          <OnboardingSpinnerBody label={heldLabel} />
+        </OnboardingCard>
+      )}
+      {step === "pending" && !pendingHeld && (
         <RegistrationSheet
           tag={pendingTag}
+          now={nowMs}
           title={pendingTitle}
           reservedUntil={reservedUntil(s.freshClaim ? claimTerms(s.freshClaim) : terms, nowMs)}
           note={pendingBody}
@@ -1081,35 +1101,6 @@ export function OnboardingScreen({
               ? flow.intoWallet
               : gateDismissible || paylinkStashed
               ? flow.closeToInvite
-              : undefined
-          }
-          payment={
-            pendingAddressShown && record
-              ? {
-                  address: record.sipaAddress as Address,
-                  publishing: !registrationAddressPublished(record),
-                  token: record.depositToken as Address,
-                  chainId: record.l1ChainId,
-                  chainLabel,
-                  total: pendingQuote.total,
-                  fee: pendingQuote.fee,
-                  sweepFee: relayerFee,
-                  floor: pendingQuote.floor,
-                  scheduleUnavailable,
-                  kind: quotedKind,
-                  tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
-                  swapAssets: swapAssetsLabel(registrationTokens),
-                  tokenDecimals: tokenDecimalsForNetwork(config.network),
-                  received: depositSeenAny ? depositSeen : undefined,
-                  receivedToken: !depositSeenAny
-                    ? undefined
-                    : mock
-                    ? registrationTokens?.options.find((t) => t.symbol === mock.tokenSymbol)
-                        ?.address ?? (record.depositToken as Address)
-                    : watchedDeposit.token,
-                  funded: custodyHeld,
-                  check,
-                }
               : undefined
           }
           settlement={
@@ -1126,21 +1117,11 @@ export function OnboardingScreen({
           }
           notices={
             <>
-              {registrationsPaused && (
-                <>
-                  <p className={styles.feedback} data-testid="registrations-paused">
-                    {REGISTRATIONS_PAUSED_NOTICE}
-                  </p>
-                  <p className={styles.feedback}>{checkNote}</p>
-                </>
-              )}
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onPick={flow.warn} onCancel={flow.cancelPendingGate} />
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) && record && (
                 <section aria-label={copy.existing.label}>
-                  <p>{copy.existing.address}</p>
-                  <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
                   {depositSeenAny && (
                     <p>
                       {copy.existing.detected}{" "}
@@ -1180,6 +1161,14 @@ export function OnboardingScreen({
                 </section>
               )}
               {paylinkPending && !ticketBlocked && <p className={styles.feedback}>{checkNote}</p>}
+              {record &&
+                !quoteMismatch &&
+                !replaceUnfunded &&
+                !depositAdmitted &&
+                !needsRefund &&
+                !(paylinkPending && !ticketBlocked) && (
+                  <p className={styles.feedback}>{checkNote}</p>
+                )}
               {s.pendingRefusal && (
                 <PasskeyRefusal
                   error={s.pendingRefusal}
@@ -1290,6 +1279,11 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard />
         </>
       )}
+      {/* A link to the check reaches a visitor before any tag: a pass goes on to its link's
+          signup, or with no link picks a tag. */}
+      {!draftTag && !routeHandle && verifying && (
+        <VerifyPastUserModal claim={claimName} onChoose={() => flow.picking(true)} />
+      )}
       {s.pickingName && !verifying && (
         <OwnTagSheet
           free={pastUserPickFree(pastUserVerified)}
@@ -1309,7 +1303,7 @@ export function OnboardingScreen({
           onChooseOwn={() => flow.picking(true)}
           onCreate={flow.createChosenAccount}
           onActivate={flow.activateAccount}
-          onAddBackup={backupPasskeySignupEnabled ? flow.backupFromHome : undefined}
+          onAddBackup={flow.backupFromHome}
           madePasskey={s.rootPasskey}
           madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}
