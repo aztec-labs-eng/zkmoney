@@ -14,6 +14,7 @@ import {
   CrossFade,
   Disc,
   Divider,
+  GlyphShimmer,
   Icon,
   Menu,
   MoreButton,
@@ -102,6 +103,7 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
+  const incomplete = !savings?.complete
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
@@ -117,13 +119,17 @@ export function SavingsScreen({
           </Text>
         </View>
         <View style={[styles.rule, { backgroundColor: color.divider }]} />
-        <View style={styles.rate} accessible>
+        <View style={styles.rate} accessible accessibilityState={{ busy: !!earned && incomplete }}>
           <Text variant="caption" tone="secondary">
             {copy.earned}
           </Text>
-          <Text variant="section" tone={earned?.gain && !hidden ? "good" : "primary"}>
-            {earned ? shown(earned.text) : copy.noValue}
-          </Text>
+          <View style={styles.hug}>
+            <GlyphShimmer active={!!earned && incomplete}>
+              <Text variant="section" tone={earned?.gain && !hidden ? "good" : "primary"}>
+                {earned ? shown(earned.text) : copy.noValue}
+              </Text>
+            </GlyphShimmer>
+          </View>
         </View>
       </Card>
       <View style={styles.section}>
@@ -142,7 +148,12 @@ export function SavingsScreen({
             {savings?.lines.map((line, index) => (
               <View key={line.id}>
                 {index > 0 && <Divider />}
-                <VaultLine line={line} hidden={hidden} onOpen={() => onVault(line.id)} />
+                <VaultLine
+                  line={line}
+                  hidden={hidden}
+                  incomplete={incomplete}
+                  onOpen={() => onVault(line.id)}
+                />
               </View>
             ))}
           </Card>
@@ -245,10 +256,21 @@ export function vaultWords(line: EngineSavingsLine, hidden: boolean, tag?: strin
   }
 }
 
-/** A vault's figure, or a shimmer until it is read. */
-export function VaultFigure({ figure }: { figure: string | undefined }) {
+/**
+ * A vault's figure, or a shimmer until it is read. While `incomplete`, the figure shown is the one an
+ * earlier session stored, and it shimmers as the Savings head does.
+ */
+export function VaultFigure({
+  figure,
+  incomplete = false,
+}: {
+  figure: string | undefined
+  incomplete?: boolean
+}) {
   return figure ? (
-    <Text variant="label">{figure}</Text>
+    <GlyphShimmer active={incomplete}>
+      <Text variant="label">{figure}</Text>
+    </GlyphShimmer>
   ) : (
     <Shimmer style={skeleton.amount}>
       <SkeletonBlock {...skeleton.amount} />
@@ -260,15 +282,18 @@ export function VaultFigure({ figure }: { figure: string | undefined }) {
  * A vault Savings lists: its coin, its name over its yearly rate, its figure and its terms. A press
  * opens its details. Terms opens its one document, or a menu of them when the provider has several,
  * such as Sky's Terms of Use and User Risks. The press lies under the row, so Terms keeps its own
- * press and VoiceOver and TalkBack reach it apart from the row.
+ * press and VoiceOver and TalkBack reach it apart from the row. The figure shimmers while Savings
+ * is incomplete, as its head does.
  */
 function VaultLine({
   line,
   hidden,
+  incomplete,
   onOpen,
 }: {
   line: EngineSavingsLine
   hidden: boolean
+  incomplete: boolean
   onOpen(): void
 }) {
   const [pressed, setPressed] = useState(false)
@@ -279,6 +304,7 @@ function VaultLine({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={spoken}
+        accessibilityState={{ busy: !!figure && incomplete }}
         onPress={onOpen}
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
@@ -296,7 +322,7 @@ function VaultLine({
         </View>
         <View style={styles.end} pointerEvents="box-none">
           <View pointerEvents="none" {...UNSPOKEN}>
-            <VaultFigure figure={figure} />
+            <VaultFigure figure={figure} incomplete={incomplete} />
           </View>
           {terms && more.length > 0 ? (
             <Menu
@@ -366,6 +392,7 @@ const styles = StyleSheet.create({
   action: { flex: 1 },
   rates: { flexDirection: "row", paddingVertical: space[16] },
   rate: { flex: 1, gap: space[4], paddingHorizontal: space[16] },
+  hug: { alignSelf: "flex-start" },
   rule: { width: StyleSheet.hairlineWidth },
   section: { gap: space[12] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

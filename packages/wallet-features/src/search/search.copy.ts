@@ -47,6 +47,8 @@ export default {
       title: "Add money",
       keywords: ["deposit", "top up", "add funds", "my address", "deposit address"],
     },
+    /** The page that sends to a wallet address, which withdraws to Ethereum. */
+    withdraw: { title: "Withdraw", keywords: ["withdrawal", "cash out", "exchange"] },
     /** Activity's open paylinks, where one can be taken back. */
     paylinks: { title: "Paylinks", keywords: ["paylink", "take back", "cancel paylink"] },
     /** Receive's QR code, link and tag. */

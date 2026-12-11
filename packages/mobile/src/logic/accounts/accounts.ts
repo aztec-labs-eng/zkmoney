@@ -6,7 +6,7 @@ import { copy } from "./accounts.copy.ts"
 
 /** Savings as Accounts lists it, under the Wallet: what it holds and what it earns. */
 export interface SavingsAccount {
-  /** What Savings holds, in dollars. Absent until every vault is read. */
+  /** What Savings holds, in dollars. Absent until every vault's shares and price are known. */
   value?: Figure
   /**
    * The line under its name, in the good color: "Earning 4.5% combined", or the best rate a move in
@@ -32,7 +32,7 @@ export function savingsAccount(account: WalletAccount | undefined): SavingsAccou
 /**
  * Total value on Accounts: each account's figure added up as it shows, floored to the cent, so the
  * total is the sum of the rows. Absent until the Wallet's balance is read, and still climbing while
- * Savings' figure is unread.
+ * Savings has no figure.
  */
 export function totalValue(
   wallet: Figure | undefined,

@@ -141,16 +141,26 @@ export function savingsFeedContext(
 const dollars = (atomic: bigint | undefined): EngineDollars | undefined =>
   atomic === undefined ? undefined : { atomic: atomic.toString(), decimals: DEFAULT_DECIMALS }
 
+/** Whether the balance store holds any line's shares, this session's or an earlier one's. */
+const sharesStored = ({ lines }: SavingsLine) => lines.some(({ shares }) => shares !== undefined)
+
+/** Whether every line's shares were read after `sessionStart`, not only stored before it. */
+const sharesReadSince = ({ lines, sharesReadAt }: SavingsLine, sessionStart: number) =>
+  lines.every(({ line }) => (sharesReadAt.get(line.id) ?? 0) > sessionStart)
+
 /**
- * The account's Savings as the web's Savings view reads it: shown once the first balance is in,
- * its figure as last read plus what is on its way in, the rates, and each vault in the profile's
- * words, as the web's Vault details shows them. `firstBalance` holds once the account's first
- * balance is read. `moveEta` is how long a move confirmed now takes, in the web's words.
+ * The account's Savings as the web's Savings view reads it: shown once a balance read is in, its
+ * figure as last read plus what is on its way in, the rates, and each vault in the profile's words,
+ * as the web's Vault details shows them. `firstBalance` holds once this session's first balance is
+ * read. Shares an earlier session stored show Savings before it, so Savings keeps its place while
+ * the app syncs on open, as the Wallet's stored balance does. It is complete once every line's
+ * shares are read after `sessionStart`, which the first balance read does not do: Savings' shares
+ * join the reads after it. `moveEta` is how long a move confirmed now takes, in the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
-  firstBalance: boolean,
+  read: { firstBalance: boolean; sessionStart: number },
   words: Readonly<Record<string, HoldingWords>>,
   moveEta?: string,
 ): EngineSavings {
@@ -161,8 +171,8 @@ export function selectSavingsView(
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
-    shown: selectSavingsShown(line, firstBalance),
-    complete: line.hydrated,
+    shown: selectSavingsShown(line, read.firstBalance || sharesStored(line)),
+    complete: line.hydrated && sharesReadSince(line, read.sessionStart),
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
@@ -206,8 +216,10 @@ function selectMoveEta(timing: QueryState<SavingsMoveTiming>, now: number): stri
 }
 
 /**
- * The Savings view's Store, which holds back `shown` until the account's first balance is read.
- * `moveTiming` and `clock` time a move confirmed now, which each vault's Move back names.
+ * The Savings view's Store. With no shares stored it holds back `shown` until the account's first
+ * balance is read, and it holds back `complete` until this session, from `sessionStart`, reads
+ * every line's shares. `moveTiming` and `clock` time a move confirmed now, which each vault's Move
+ * back names.
  */
 export function openSavings(
   milestones: Pick<Milestones, "after">,
@@ -216,6 +228,7 @@ export function openSavings(
   words: Readonly<Record<string, HoldingWords>>,
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>,
   clock: ReadonlyStore<number>,
+  sessionStart: number,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
@@ -226,7 +239,8 @@ export function openSavings(
   return {
     view: derived(
       [line, arriving, firstBalance.readonly, moveEta] as const,
-      (savings, coming, read, eta) => selectSavingsView(savings, coming, read, words, eta),
+      (savings, coming, read, eta) =>
+        selectSavingsView(savings, coming, { firstBalance: read, sessionStart }, words, eta),
     ),
     close: () => closed.abort(),
   }
