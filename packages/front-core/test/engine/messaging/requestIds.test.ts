@@ -19,9 +19,9 @@ import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
 import type { ScannedTransferEvent } from "../../../src/engine/transfers/transferEvents"
 import { RequestReceiver } from "../../../src/xmtp/RequestReceiver"
-import { incomingRequestToRow } from "../../../src/xmtp/incomingRequestRow"
 import type { Transaction } from "../../../src/types/transactions"
 import { ALICE, event, harness, ME, TOKEN } from "../transfers/transferEventsHarness"
+import { storeWrites } from "../../xmtp/requestStoreWrites"
 
 const CANONICAL = `0x0${"f".repeat(63)}`
 const CASE_ONLY = `0x0${"F".repeat(63)}`
@@ -56,16 +56,12 @@ async function installation(content: AztecPaymentRequestContent) {
     failed: false,
   })
   const requests = createRequests({
+    milestones: { reached: () => true },
     db: openDatabase(memoryBackend()),
     payments: payments.readonly,
   })
   await requests.ready
-  const receiver = new RequestReceiver({
-    addIncomingRequest: (input) => requests.addIfAbsent(incomingRequestToRow(input, 1)),
-    decline: (id) => requests.decline(id),
-    claimPaidAnotherWay: (id, method, at) => requests.claimPaidAnotherWay(id, method, at ?? 1),
-    setDepositAddress: (id, address) => requests.setDepositAddress(id, address),
-  })
+  const receiver = new RequestReceiver(storeWrites(requests))
   expect(await receiver.process({ content })).toEqual({ status: "accepted", kind: "request" })
   return async (rows: readonly Transaction[]) => {
     payments.set({ rows, deposits: [], loaded: true, failed: false })

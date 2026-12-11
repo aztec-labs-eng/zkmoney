@@ -90,6 +90,8 @@ export function botRequests(
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
+    // The bot saves its requests through `addIfAbsent`, so no budget ever drops one.
+    milestones: { reached: () => false },
   })
   return { requests, paying }
 }

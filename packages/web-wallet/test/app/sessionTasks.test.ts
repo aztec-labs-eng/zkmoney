@@ -145,6 +145,7 @@ describe("an account session's tasks", () => {
       "claimReversalReports",
       "backupAddEndingReports",
       "payerApprovals",
+      "incomingRequestTrim",
       "ensContactNames",
     ])
   })

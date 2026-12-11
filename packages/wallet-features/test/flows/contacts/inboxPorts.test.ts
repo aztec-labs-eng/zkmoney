@@ -41,6 +41,7 @@ const testContacts = () =>
 
 const memRequests = () =>
   createRequests({
+    milestones: { reached: () => true },
     db: openDatabase(memoryBackend()),
     payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
   })

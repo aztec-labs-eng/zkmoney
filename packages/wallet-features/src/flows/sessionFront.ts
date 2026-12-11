@@ -31,6 +31,7 @@ import {
   notificationStamps,
   recordReorgOutcome,
   oldVersionWithdrawalTask,
+  incomingRequestTrim,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
@@ -249,6 +250,7 @@ function views(
       }),
     ),
     legacy: session.deps.database,
+    milestones,
   })
   const base = feedBase(
     requests,
@@ -593,6 +595,7 @@ export function sessionFront(
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
               approve: (address) => contacts.approveAutoAdded(address),
             }),
+            incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),
           ]
         : [],
