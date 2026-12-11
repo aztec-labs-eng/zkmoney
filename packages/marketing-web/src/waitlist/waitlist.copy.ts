@@ -1,0 +1,54 @@
+/** The app waitlist page (/mobile-waitlist/). `copy.ts` serves it to the page's `{{waitlist.*}}`. */
+export default {
+  title: "Join the zk.money app waitlist",
+  description:
+    "The zk.money app for iPhone and Android is almost here. Join the waitlist and get an early invite.",
+  home: "zk.money home",
+  back: "Back to zk.money",
+  backShort: "Back",
+  badge: "Early access",
+  titleStart: "The zk.money app",
+  titleEnd: "is almost here.",
+  lede: "Private payments, right from your phone. Join the waitlist to get early access.",
+  form: {
+    label: "Email",
+    placeholder: "you@example.com",
+    join: "Join waitlist",
+    joining: "Joining…",
+    noScript: "Turn on JavaScript to join the waitlist.",
+    trap: "Leave this empty",
+    invalid: "Enter a full email address, like you@example.com.",
+    failed: "We couldn’t add you to the waitlist. Try again in a minute.",
+  },
+  joined: {
+    title: "You’re on the list.",
+    body: "We’ll email you when your invite is ready.",
+  },
+  points: {
+    eyebrow: "What’s new",
+    title: "Built for your phone",
+    lede: "Private payments from zk.money, rebuilt for iPhone and Android.",
+    soon: "Coming soon",
+    faster: "Faster",
+    easier: "Easier to use",
+    assets: "More assets",
+    limits: "Higher limits",
+    notifications: "Push notifications",
+  },
+  closing: {
+    title: "Be first in line.",
+    lede: "Limited availability.",
+  },
+  footer: {
+    label: "Legal",
+    privacyPolicy: "Privacy policy",
+    terms: "Terms",
+  },
+  /** Alt text for the three phone screens. */
+  phones: {
+    notifications:
+      "The Notifications screen: Moving to Savings, Withdrawal complete and Paylink claimed.",
+    accounts: "The Accounts screen: a total value of $17,226.95 across Wallet and Savings.",
+    receive: "The Receive screen: a QR code to scan and a button to copy the paylink.",
+  },
+} as const

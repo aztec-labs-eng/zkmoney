@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.title}}</title>
+    <meta name="description" content="{{waitlist.description}}" />
+    <link rel="canonical" href="https://zk.money/mobile-waitlist/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.title}}" />
+    <meta property="og:description" content="{{waitlist.description}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/mobile-waitlist/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.title}}" />
+    <meta name="twitter:description" content="{{waitlist.description}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body>
+    <header class="wl-top">
+      <a class="nav__brand" href="/" aria-label="{{waitlist.home}}">
+        <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" href="/">
+        <span class="wl-top__long">{{waitlist.back}}</span>
+        <span class="wl-top__short">{{waitlist.backShort}}</span>
+      </a>
+    </header>
+
+    <main>
+      <section class="wl-hero">
+        <div class="wrap wl-hero__intro" id="join">
+          <p class="wl-badge">{{waitlist.badge}}</p>
+          <h1 class="wl-hero__title">
+            {{waitlist.titleStart}} <br /><span class="gradient-text">{{waitlist.titleEnd}}</span>
+          </h1>
+          <p class="wl-hero__lede">{{waitlist.lede}}</p>
+
+          <form class="wl-form" data-join novalidate>
+            <fieldset disabled data-join-fields>
+              <label class="wl-form__label" for="wl-email">{{waitlist.form.label}}</label>
+              <div class="wl-form__row">
+                <input
+                  class="wl-form__input"
+                  id="wl-email"
+                  name="email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  maxlength="254"
+                  required
+                  placeholder="{{waitlist.form.placeholder}}"
+                  aria-describedby="wl-error"
+                />
+                <button
+                  class="btn btn--primary btn--lg wl-form__button"
+                  type="submit"
+                  data-join-button
+                >
+                  {{waitlist.form.join}}
+                </button>
+              </div>
+              <div class="wl-form__trap" aria-hidden="true">
+                <label
+                  >{{waitlist.form.trap}}
+                  <input name="website" type="text" tabindex="-1" autocomplete="off"
+                /></label>
+              </div>
+            </fieldset>
+            <p class="wl-form__error" id="wl-error" role="alert" data-join-error></p>
+            <noscript><p class="wl-form__error">{{waitlist.form.noScript}}</p></noscript>
+          </form>
+
+          <div class="wl-joined" data-joined tabindex="-1" hidden>
+            <p class="wl-joined__title">{{waitlist.joined.title}}</p>
+            <p class="wl-joined__body">{{waitlist.joined.body}}</p>
+          </div>
+        </div>
+
+        <div class="wrap wl-phones">
+          <figure class="wl-shot wl-shot--side">
+            <div class="phone">
+              <img
+                src="/media/app-notifications.webp"
+                width="402"
+                height="874"
+                alt="{{waitlist.phones.notifications}}"
+              />
+            </div>
+          </figure>
+          <figure class="wl-shot">
+            <div class="phone">
+              <img
+                src="/media/app-accounts.webp"
+                width="402"
+                height="979"
+                alt="{{waitlist.phones.accounts}}"
+              />
+            </div>
+          </figure>
+          <figure class="wl-shot wl-shot--side">
+            <div class="phone">
+              <img
+                src="/media/app-receive.webp"
+                width="402"
+                height="874"
+                alt="{{waitlist.phones.receive}}"
+              />
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="band wl-points">
+        <div class="wrap">
+          <div class="wl-points__head">
+            <span class="eyebrow">{{waitlist.points.eyebrow}}</span>
+            <h2 class="band__title">{{waitlist.points.title}}</h2>
+            <p class="band__lede">{{waitlist.points.lede}}</p>
+          </div>
+          <ul class="wl-points__grid">
+            <li class="card">
+              <h3>{{waitlist.points.faster}}</h3>
+            </li>
+            <li class="card">
+              <h3>{{waitlist.points.easier}}</h3>
+            </li>
+            <li class="card">
+              <span class="wl-soon">{{waitlist.points.soon}}</span>
+              <h3>{{waitlist.points.assets}}</h3>
+            </li>
+            <li class="card">
+              <span class="wl-soon">{{waitlist.points.soon}}</span>
+              <h3>{{waitlist.points.limits}}</h3>
+            </li>
+            <li class="card">
+              <span class="wl-soon">{{waitlist.points.soon}}</span>
+              <h3>{{waitlist.points.notifications}}</h3>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="band wl-closing" data-join-closing>
+        <div class="wrap wl-closing__inner">
+          <h2 class="band__title">{{waitlist.closing.title}}</h2>
+          <p class="band__lede">{{waitlist.closing.lede}}</p>
+          <a class="btn btn--primary btn--lg" href="#join">{{waitlist.form.join}}</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wl-footer">
+      <nav class="wrap wl-footer__inner" aria-label="{{waitlist.footer.label}}">
+        <a href="https://docs.zk.money/privacy-policy">{{waitlist.footer.privacyPolicy}}</a>
+        <a href="https://docs.zk.money/terms">{{waitlist.footer.terms}}</a>
+      </nav>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>
