@@ -419,9 +419,13 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
           claimSweptDeposit: async (p) => {
-            await token.methods
-              .store_deposit(new Fr(p.inboxIndex), p.amount, p.recipient, p.sharedSecretSalt)
-              .simulate({ from: p.recipient })
+            await wallet.atAnchor(
+              () =>
+                token.methods
+                  .store_deposit(new Fr(p.inboxIndex), p.amount, p.recipient, p.sharedSecretSalt)
+                  .simulate({ from: p.recipient }),
+              { fresh: true },
+            )
           },
         }
       },
