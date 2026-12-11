@@ -198,20 +198,31 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   ): Promise<T | undefined> {
     // Uncached: viem caches the head for a polling interval, and a lagging head misses the log of the
     // execution whose emptied balance the caller just read.
-    const toBlock = await this.client.getBlockNumber({ cacheTime: 0 })
-    const window = toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n
-    const fromBlock = after && after.blockNumber > window ? after.blockNumber : window
-    for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
-      const end =
-        start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
-      const hit = (await fetch(start, end))
-        .sort((a, b) => (loggedBefore(a, b) ? -1 : loggedBefore(b, a) ? 1 : 0))
-        .find((log) => !after || loggedBefore(after, log))
-      if (hit) return hit
+    const head = await this.client.getBlockNumber({ cacheTime: 0 })
+    const window = head > this.maxLookbackBlocks ? head - this.maxLookbackBlocks : 0n
+    // An anchor older than the window is read for a window's length after it first, since its first
+    // log most likely follows it closely, then the window before the head.
+    const spans: [bigint, bigint][] =
+      after && after.blockNumber < window
+        ? [
+            [after.blockNumber, min(after.blockNumber + this.maxLookbackBlocks, window - 1n)],
+            [window, head],
+          ]
+        : [[after && after.blockNumber > window ? after.blockNumber : window, head]]
+    for (const [fromBlock, toBlock] of spans) {
+      for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
+        const end = min(start + this.logRangeBlocks - 1n, toBlock)
+        const hit = (await fetch(start, end))
+          .sort((a, b) => (loggedBefore(a, b) ? -1 : loggedBefore(b, a) ? 1 : 0))
+          .find((log) => !after || loggedBefore(after, log))
+        if (hit) return hit
+      }
     }
     return undefined
   }
 }
+
+const min = (a: bigint, b: bigint) => (a < b ? a : b)
 
 interface MinedLog extends L1LogPosition {
   transactionHash: Hex
