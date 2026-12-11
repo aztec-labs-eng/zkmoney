@@ -823,6 +823,7 @@ export function Root({
         line={vaultLine}
         moveEta={account?.savings?.moveEta}
         hidden={hidden}
+        incomplete={!account?.savings?.complete}
         moves={
           account && {
             onAdd: () => openMove("in", undefined, vaultLine.id),

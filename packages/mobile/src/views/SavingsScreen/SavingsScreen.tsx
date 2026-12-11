@@ -257,8 +257,8 @@ export function vaultWords(line: EngineSavingsLine, hidden: boolean, tag?: strin
 }
 
 /**
- * A vault's figure, or a shimmer until it is read. While `incomplete`, the figure shown is the one an
- * earlier session stored, and it shimmers as the Savings head does.
+ * A vault's figure, or a shimmer until it is read. While `incomplete`, the figure may still change
+ * until this session reads every vault, so it shimmers as the Savings head does.
  */
 export function VaultFigure({
   figure,
@@ -282,8 +282,7 @@ export function VaultFigure({
  * A vault Savings lists: its coin, its name over its yearly rate, its figure and its terms. A press
  * opens its details. Terms opens its one document, or a menu of them when the provider has several,
  * such as Sky's Terms of Use and User Risks. The press lies under the row, so Terms keeps its own
- * press and VoiceOver and TalkBack reach it apart from the row. The figure shimmers while Savings
- * is incomplete, as its head does.
+ * press and VoiceOver and TalkBack reach it apart from the row.
  */
 function VaultLine({
   line,
@@ -361,7 +360,10 @@ const UNSPOKEN = {
   importantForAccessibility: "no-hide-descendants",
 } as const
 
-/** A vault's Terms, or one of them, in the action color with the mark of a page that opens outside the app. */
+/**
+ * A vault's Terms, or one of them, in the action color with the mark of a page that opens outside
+ * the app.
+ */
 export function TermsFace({
   label = copy.terms,
   variant = "captionMed",

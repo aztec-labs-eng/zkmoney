@@ -30,19 +30,21 @@ interface Props {
   moveEta?: string
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
+  /** Savings is still reading this session's figures, so the figure shimmers as its row does. */
+  incomplete: boolean
   /** Opens Add to Savings and Move to Wallet through this vault. Absent with no account open. */
   moves?: SavingsMoves
   onClose(): void
 }
 
 /**
- * A vault's details, the web's Vault details as Paper's P1 draws it: its coin, name, yearly rate and
- * figure, where its yield comes from, when money can move back, its risk and its terms, then Add to
- * Savings and Move to Wallet through it. Add hides on a vault that takes no money, and Move to
- * Wallet stays off while the vault holds nothing, as on the web. It holds no input, so it has no
- * close button.
+ * A vault's details, the web's Vault details as Paper's P1 draws it: its coin, name, yearly rate
+ * and figure, where its yield comes from, when money can move back, its risk and its terms, then
+ * Add to Savings and Move to Wallet through it. Add hides on a vault that takes no money, and Move
+ * to Wallet stays off while the vault holds nothing, as on the web. It holds no input, so it has
+ * no close button.
  */
-export function VaultDetailsSheet({ line, moveEta, hidden, moves, onClose }: Props) {
+export function VaultDetailsSheet({ line, moveEta, hidden, incomplete, moves, onClose }: Props) {
   const styles = useStyles()
   const { name, rate, figure, spoken } = vaultWords(line, hidden, line.isNew && copy.new)
   const facts = vaultFacts(line, moveEta)
@@ -62,7 +64,7 @@ export function VaultDetailsSheet({ line, moveEta, hidden, moves, onClose }: Pro
               </Text>
             )}
           </View>
-          <VaultFigure figure={figure} />
+          <VaultFigure figure={figure} incomplete={incomplete} />
         </ListRow>
         {facts.length > 0 && (
           <View style={styles.facts}>
