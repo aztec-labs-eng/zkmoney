@@ -12,17 +12,16 @@ export default {
     "split": "created",
     "split-update": "updated",
     "split-cancel": "cancelled",
+    "pay-details": "saved",
   } as Readonly<Record<string, string>>,
   untilSent: "sent",
-  /** A flow whose notice speaks of several things, so its own lines say "they're". */
-  plural: {
+  /** A flow whose notice names its own subject, and once done says it in one sentence. */
+  own: {
     "pay-details": {
-      doing: "Saving your other ways to pay",
-      keep: "Keep this {place} open until they're saved",
-      keepPhone: "Keep this {place} open and on screen until they're saved",
-      safe: "Your other ways to pay.",
+      doing: "Saving your payment method",
+      done: "Your payment method is saved.",
     },
-  } as Readonly<Record<string, { doing: string; keep: string; keepPhone: string; safe: string }>>,
+  } as Readonly<Record<string, { doing: string; done: string }>>,
   /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada." */
   safe: "{summary}.",
   /** The word for sent, by flow; `sent` for any flow not listed. */

@@ -45,19 +45,20 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     }
   }, [title])
 
-  const plural = copy.plural[flow]
+  const own = copy.own[flow]
   const subject = keep
-    ? plural?.doing ?? fmt(copy.doing, { live, summary }).trim()
+    ? own?.doing ?? fmt(copy.doing, { live, summary }).trim()
     : failed
     ? flowCopy(flow).failed
-    : copy.done[flow] ?? copy.sent
+    : own?.done ?? copy.done[flow] ?? copy.sent
   const until = copy.until[flow] ?? copy.untilSent
-  const keepLine = phone ? plural?.keepPhone ?? copy.keepPhone : plural?.keep ?? copy.keep
   const hint = keep
-    ? fmt(keepLine as typeof copy.keep, { place, until })
+    ? fmt(phone ? copy.keepPhone : copy.keep, { place, until })
     : failed
     ? copy.failed[flow] ?? ""
-    : plural?.safe ?? fmt(copy.safe, { summary })
+    : own
+    ? ""
+    : fmt(copy.safe, { summary })
   // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
   const inline = !!slot && !over
@@ -125,7 +126,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         popover={role === "tab" && over ? "manual" : undefined}
         data-testid={role === "tab" ? "keep-open-notice" : undefined}
         data-line={notice.line}
-        title={`${subject} · ${hint}`}
+        title={hint ? `${subject} · ${hint}` : subject}
         style={{
           ...(keep ? undefined : shown),
           ...(role === "tab" && pinned
@@ -137,7 +138,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         <span className={styles.buddy} />
         <span className={styles.text}>
           <strong>{subject}</strong>
-          <span className={styles.ask}>{hint}</span>
+          {hint && <span className={styles.ask}>{hint}</span>}
         </span>
         {keep && <span className={styles.progress} />}
       </div>
@@ -145,7 +146,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   return (
     <>
       <p className={styles.announce} aria-live="polite">
-        {notice && `${subject}. ${hint}`}
+        {notice && (hint ? `${subject}. ${hint}` : subject)}
       </p>
       {notice && inline && createPortal(tabOf(pinned ? "room" : "tab"), slot)}
       {notice && (!inline || pinned) && tabOf("tab")}

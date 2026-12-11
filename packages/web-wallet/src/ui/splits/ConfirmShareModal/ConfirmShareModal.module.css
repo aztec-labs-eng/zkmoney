@@ -20,7 +20,9 @@
 .text b {
   color: var(--text-primary);
 }
+/* With the body's gap, a sheet's 24px between its content and its actions. */
 .actions {
+  margin-top: var(--space-8);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;

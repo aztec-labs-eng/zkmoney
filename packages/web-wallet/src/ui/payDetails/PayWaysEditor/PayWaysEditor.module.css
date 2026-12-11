@@ -3,6 +3,11 @@
   flex-direction: column;
   gap: var(--space-20);
 }
+/* A 32px tile holds its label and description with no gap between them. */
+.editor :global(.zkm-settings-row--described) {
+  row-gap: 0;
+  align-content: center;
+}
 .section {
   display: flex;
   flex-direction: column;

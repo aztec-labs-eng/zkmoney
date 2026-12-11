@@ -65,7 +65,7 @@
   color: var(--text-primary);
 }
 /* A dot between the two messages on one line; stacked, they need none. */
-.tab strong::after {
+.tab strong:not(:last-child)::after {
   content: "·";
   margin-left: 6px;
   color: var(--text-secondary);

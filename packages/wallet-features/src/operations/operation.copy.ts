@@ -76,8 +76,8 @@ export default {
     // Saving is no news: the bell lists only a save that failed.
     "pay-details": {
       live: "Saving",
-      failed: "Other ways to pay not saved",
-      busy: "Waiting for your other ways to pay to save",
+      failed: "Payment method not saved",
+      busy: "Waiting for your payment method to save",
     },
     "split": {
       live: "Creating",
