@@ -201,17 +201,17 @@ export interface TransferScanResult {
 
 export interface TransferEvents {
   pass(ctx: TransferScanContext, opts?: TransferScanPass): Promise<TransferScanResult>
-  /**
-   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
-   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
-   */
-  readDueAt(): number | undefined
 }
 
 /** The account's own scan, which also writes its balances. */
 export interface AccountScanner extends TransferEvents {
   /** Reads the balances alone at a fresh anchor and writes them; whether Main's was stored. */
   readBalance(): Promise<boolean>
+  /**
+   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
+   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
+   */
+  readDueAt(): number | undefined
 }
 
 export function accountScanner(
@@ -266,7 +266,9 @@ async function writeBalances(
   return stored
 }
 
-export function transferEvents(deps: TransferEventsDeps): TransferEvents {
+export function transferEvents(
+  deps: TransferEventsDeps,
+): TransferEvents & Pick<AccountScanner, "readDueAt"> {
   const sourceTimeoutMs = deps.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
   const catchUpTimeoutMs = deps.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
   /** The anchor the last scan read up to; undefined lets the next pass read. */
