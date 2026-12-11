@@ -32,14 +32,17 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
 import { MAX_NONCE } from "@obsidion/core/constants"
 import {
+  createResolverPassReads,
   createResolverWindow,
   readResolverDeployments,
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
   RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
+  RESOLVER_READS_PER_PASS,
   RESOLVER_SEARCH_PASS,
   RESOLVER_SLOTS,
   searchResolverNonces,
+  type ResolverCandidate,
   type ResolverDeployment,
   type ResolverDeploymentSource,
   type ResolverSearchSpan,
@@ -217,6 +220,14 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * LOOKAHEAD)
   })
 
+  it("reads a quiet day's address past 15 unpaid lookups, as it reads the 15th", async () => {
+    const dai = deployment("DAI")
+
+    const candidates = addresses(await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], [], NOW))
+
+    expect(candidates).toEqual(expect.arrayContaining(await handedOut(dai, TODAY, [14, 15])))
+  })
+
   it("moves to the next day with the time it is given, and drops the oldest", async () => {
     const dai = deployment("DAI")
 
@@ -248,6 +259,44 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     )
 
     expect(addresses(candidates)).not.toContain(paid.address)
+  })
+})
+
+describe("createResolverPassReads", () => {
+  const candidate = (n: number) =>
+    ({ sipaAddress: `0x${n.toString(16).padStart(40, "0")}` }) as ResolverCandidate
+  const window = (from: number, to: number) => range(from, to).map(candidate)
+  const numbers = (picked: ResolverCandidate[]) => picked.map((c) => Number(c.sipaAddress))
+
+  it("reads a window over budget in turns, each address within ceil(size / budget) passes", () => {
+    const reads = createResolverPassReads(4)
+    const all = window(0, 10)
+
+    const passes = [reads(all), reads(all), reads(all), reads(all)].map(numbers)
+
+    expect(passes).toEqual([
+      [0, 1, 2, 3],
+      [4, 5, 6, 7],
+      [0, 1, 8, 9],
+      [2, 3, 4, 5],
+    ])
+  })
+
+  it("reads an address new to the window on the next pass, ahead of those read before", () => {
+    const reads = createResolverPassReads(4)
+    reads(window(0, 6))
+
+    const next = numbers(reads([candidate(100), ...window(0, 6)]))
+
+    expect(next).toEqual([100, 0, 4, 5])
+  })
+
+  it("reads a window within budget whole on every pass", () => {
+    const reads = createResolverPassReads()
+    const all = window(0, RESOLVER_READS_PER_PASS)
+
+    expect(numbers(reads(all))).toEqual(numbers(all))
+    expect(numbers(reads(all))).toEqual(numbers(all))
   })
 })
 

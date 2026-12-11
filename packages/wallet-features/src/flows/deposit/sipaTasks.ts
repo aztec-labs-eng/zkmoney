@@ -12,6 +12,7 @@ import {
   bestEffort,
   claimSipaDeposits,
   createTurn,
+  createResolverPassReads,
   createResolverWindow,
   derived,
   ensureDirectMigrationDepositRecords,
@@ -160,6 +161,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow(RESOLVER_SLOTS)
+  const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
   // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? deps.page.now()
@@ -219,13 +221,15 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     now: deps.page.now,
   })
 
-  /** The resolver's addresses with no record yet, read while the page is shown. */
+  /** The resolver's addresses with no record yet, read while the page is shown, a pass's share each. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
-    return window(
-      windowKeys(keys),
-      await deps.deployments(keys).read(signal),
-      await loadRecords(store.view),
-      chainNow(),
+    return passReads(
+      await window(
+        windowKeys(keys),
+        await deps.deployments(keys).read(signal),
+        await loadRecords(store.view),
+        chainNow(),
+      ),
     )
   }
 

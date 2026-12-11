@@ -56,6 +56,12 @@ export const RESOLVER_MAX_NONCES_PER_DAY = 60
 /** Chain days the window reads, today included. A payment older than that has no record. */
 export const RESOLVER_LOOKBACK_DAYS = 24
 
+/**
+ * Window addresses one scan pass reads the balances of, at most: one deployment's look-back at the
+ * per-day bound. It keeps each pass's balance reads fixed however many deployments the window spans.
+ */
+export const RESOLVER_READS_PER_PASS = RESOLVER_LOOKBACK_DAYS * RESOLVER_MAX_NONCES_PER_DAY
+
 /** The oxide gateway resolves every name to a resweepable address. */
 const RESOLVER_RESWEEPABLE = true
 
@@ -386,6 +392,30 @@ export function createResolverWindow<D extends SipaDeployment>(
       }
     }
     return out
+  }
+}
+
+/**
+ * Picks the window addresses each scan pass reads, at most `budget`: those never read first, then
+ * those read longest ago, each group in window order. A window over budget is read in turns, so each
+ * address is read within `ceil(size / budget)` passes.
+ */
+export function createResolverPassReads(
+  budget = RESOLVER_READS_PER_PASS,
+): (candidates: readonly ResolverCandidate[]) => ResolverCandidate[] {
+  const readAt = new Map<string, number>()
+  let pass = 0
+  return (candidates) => {
+    pass += 1
+    const keyed = candidates.map((c) => ({ c, key: c.sipaAddress.toLowerCase() }))
+    const live = new Set(keyed.map(({ key }) => key))
+    for (const key of readAt.keys()) if (!live.has(key)) readAt.delete(key)
+    const picked = keyed
+      .map((entry, i) => ({ ...entry, i, at: readAt.get(entry.key) ?? 0 }))
+      .sort((a, b) => a.at - b.at || a.i - b.i)
+      .slice(0, budget)
+    for (const { key } of picked) readAt.set(key, pass)
+    return picked.sort((a, b) => a.i - b.i).map(({ c }) => c)
   }
 }
 
