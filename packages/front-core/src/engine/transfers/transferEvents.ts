@@ -299,10 +299,13 @@ export function transferEvents(
       const read = await scan(ctx, opts, filed, () => {
         if (!signal?.aborted) endCatchUp ??= (deps.catchUp ?? syncCatchUp).begin()
       })
+      // A pass that reads short leaves the anchor step nothing to hold: its retry reads again.
+      if (read === "deferred" || read === false) lastScannedAnchor = undefined
       if (read === "deferred") return { complete: false, deferred: true, filed }
       return { complete: read !== false, atHead: read || undefined, filed }
     } catch (error) {
       if (signal?.aborted) return { complete: true, filed }
+      lastScannedAnchor = undefined
       return { complete: false, error, filed }
     } finally {
       signal?.removeEventListener("abort", release)

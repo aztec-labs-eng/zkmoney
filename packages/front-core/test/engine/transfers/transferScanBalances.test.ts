@@ -395,6 +395,28 @@ describe("the account's scan: balances and boot milestones", () => {
     expect(h.writes.map((w) => w.anchor)).toEqual([100, 102])
   })
 
+  it("keeps the 5 s cadence while a registry outage holds a row past a held-back read's due time", async () => {
+    let head = 100
+    const h = harness({ head: () => head, anchor: () => head })
+    await h.start()
+    await vi.advanceTimersByTimeAsync(40_000)
+    head = 101
+    h.listIncoming.mockResolvedValue([
+      {
+        txHash: "0x" + "01".repeat(32),
+        from: "0x" + "bb".repeat(32),
+        to: ME,
+        amount: "5",
+        blockNumber: 101,
+        senderTag: "alice",
+      },
+    ])
+    h.tags.resolveL2.mockRejectedValue(new Error("registry down"))
+    const before = h.source.readSnapshot.mock.calls.length
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.source.readSnapshot.mock.calls.length - before).toBeLessThanOrEqual(3)
+  })
+
   it("refreshBalance coalesces a burst into one read in flight plus one trailing", async () => {
     const h = harness({ balance: () => 4n })
     await h.start()

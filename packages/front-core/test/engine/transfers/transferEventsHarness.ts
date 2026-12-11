@@ -97,10 +97,11 @@ export function harness(opts: {
   const pass = (
     o: TransferScanPass = {},
     c: typeof ctx & { endpointScope?: string; ownAccount?: string } = ctx,
-  ) => scanner.pass(c, { full: true, ...o })
+  ) => scanner.pass(c, o)
   return {
     ctx,
     pass,
+    scanner,
     source,
     adds,
     payouts,

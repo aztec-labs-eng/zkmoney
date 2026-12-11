@@ -442,9 +442,20 @@ describe("transferEvents", () => {
     expect(await h.pass({ idleAt: 100 })).toEqual({ complete: true, filed: [] })
     expect(h.listIncoming.mock.calls.length).toBe(listed)
 
-    head = 101
-    expect((await h.pass({ idleAt: 100 })).atHead).toBe(101)
+    head = 100 + STEP
+    expect((await h.pass({ idleAt: 100 })).atHead).toBe(100 + STEP)
     expect(h.listIncoming.mock.calls.length).toBe(listed + 1)
+  })
+
+  it("reads on a wake while the anchor step holds back a routine pass", async () => {
+    let head = 100
+    const h = harness({ events: [], head: () => head })
+    await h.pass()
+    const listed = h.listIncoming.mock.calls.length
+    head = 101
+    expect(await h.pass()).toEqual({ complete: true, filed: [] })
+    expect(h.listIncoming.mock.calls.length).toBe(listed)
+    expect((await h.pass({ full: true })).atHead).toBe(101)
   })
 
   it("stamps rows with the scan context's networkId", async () => {
@@ -484,16 +495,28 @@ describe("transferEvents", () => {
   })
 
   it("syncs a snapshot pass on its first chunk only", async () => {
+    const h = harness({ head: 25_000, events: [] })
+    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
+    Object.assign(h.source, { readSnapshot })
+    await h.pass()
+    expect(readSnapshot.mock.calls).toEqual([
+      [1, 10_001, undefined],
+      [10_001, 20_001, { assumeSynced: true }],
+      [20_001, 25_001, { assumeSynced: true }],
+    ])
+    await h.pass()
+    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+  })
+
+  it("moves the anchor to the newest block on a wake's first chunk only", async () => {
     const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 25_000 }))
     const h = harness({ head: 25_000, events: [], readSnapshot })
-    await h.pass()
+    await h.pass({ full: true })
     expect(readSnapshot.mock.calls).toEqual([
       [1, 10_001, { fresh: true }],
       [10_001, 20_001, { assumeSynced: true }],
       [20_001, 25_001, { assumeSynced: true }],
     ])
-    await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toEqual({ fresh: true })
   })
 
   it.each([
@@ -508,12 +531,34 @@ describe("transferEvents", () => {
     const h = harness({ head: () => head, events: [], readSnapshot: read })
     await h.pass()
     head = idle
-    await h.pass({ full: false })
+    await h.pass()
     expect(read).toHaveBeenCalledTimes(1)
     vi.setSystemTime(Date.now() + waitMs)
     head = next
-    await h.pass({ full: false })
+    await h.pass()
     expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, undefined)
+  })
+
+  it("leaves no read due after a pass that deferred an event, so the Task retries on its cadence", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => vi.useRealTimers())
+    let head = 1_000
+    const read = vi.fn(async () => ({
+      events: head > 1_000 ? [event({ blockNumber: 1_001 })] : [],
+      balances: {},
+      anchorBlock: head,
+    }))
+    // The new block's time is not served yet, so its event defers.
+    const h = harness({
+      head: () => head,
+      readSnapshot: read,
+      blockTime: (b) => (b > 1_000 ? undefined : b * 1000),
+    })
+    await h.pass()
+    vi.setSystemTime(Date.now() + ANCHOR_STEP_MS)
+    head = 1_002
+    expect((await h.pass()).deferred).toBe(true)
+    expect(h.scanner.readDueAt()).toBeUndefined()
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {
