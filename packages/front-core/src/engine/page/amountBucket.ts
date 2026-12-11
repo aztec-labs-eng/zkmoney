@@ -23,9 +23,3 @@ export function amountBucket(amount: bigint, decimals: number): AmountRange {
 export function requestAmountBucket(amount: bigint, decimals: number): string {
   return amount > 0n ? amountBucket(amount, decimals) : "any"
 }
-
-/** Bucket for an amount as a form or link shows it, in whole tokens; 0 means any amount. */
-export function typedAmountBucket(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "any"
-  return amountBucket(BigInt(Math.floor(amount)), 0)
-}

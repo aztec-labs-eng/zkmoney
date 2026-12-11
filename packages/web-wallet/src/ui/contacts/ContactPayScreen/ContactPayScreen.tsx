@@ -72,7 +72,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
-  const flow = useScreenFlow({ amount, parsed, note, outcome, navigate }, (latest) =>
+  const flow = useScreenFlow({ amount, note, outcome, navigate }, (latest) =>
     openContactPayFlow(
       contactPayFlowDeps(
         session,

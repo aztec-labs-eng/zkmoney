@@ -209,7 +209,7 @@ export function openReceiveFlow(
       }
       session.page.platform.telemetry.event("request_created", {
         source: "contact",
-        amount_bucket: typedAmountBucket(parsed),
+        amount_bucket: typedAmountBucket(amount),
       })
       await bestEffort("unknown", clearAmount())
       if (!signal.aborted) latest().openRequests()

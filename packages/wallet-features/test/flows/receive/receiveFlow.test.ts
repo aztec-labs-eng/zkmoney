@@ -12,7 +12,6 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  typedAmountBucket,
   service,
   WalletError,
   type IdentityView,
@@ -228,7 +227,7 @@ it("shows a contact as sending at once while the Services build, and requests on
   expect(events).toEqual([
     {
       name: "request_created",
-      props: { source: "contact", amount_bucket: typedAmountBucket(5) },
+      props: { source: "contact", amount_bucket: "<10" },
     },
   ])
 })

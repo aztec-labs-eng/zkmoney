@@ -6,7 +6,6 @@
 import {
   accountContacts,
   accountKitOf,
-  amountBucket,
   bestEffort,
   clockPasses,
   lapTimer,
@@ -114,9 +113,8 @@ export function contactPayFlowDeps(
 
 /** What the flow reads from the latest render. */
 export interface ContactPayInputs {
-  /** The amount as typed, and as a number. */
+  /** The amount as typed. */
   amount: string
-  parsed: number
   note: string
   outcome: ProvingOutcome
   navigate: Navigate & ((delta: -1) => void)
@@ -197,7 +195,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         telemetry,
         requestSource,
         request.id,
-        typedAmountBucket(Number(request.amount)),
+        typedAmountBucket(request.amount),
         request.tag,
       )
     } else if (isSend) {
@@ -241,7 +239,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     },
 
     async submit() {
-      const { amount, parsed, note, outcome } = latest()
+      const { amount, note, outcome } = latest()
       const signal = shown
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
@@ -253,7 +251,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
         telemetry.event("send_submitted", {
           ...props,
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+          amount_bucket: typedAmountBucket(amount),
           // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
           // not send_contact_selected) while volume counts keep every send.
           fulfills_request: !!route.request,
@@ -293,7 +291,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           if (route.request) {
             telemetry.event("request_paid", {
               source: requestSource,
-              amount_bucket: typedAmountBucket(parsed),
+              amount_bucket: typedAmountBucket(amount),
             })
           }
         }
@@ -301,7 +299,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         if (isSend) return
         telemetry.event("request_created", {
           source: "contact",
-          amount_bucket: typedAmountBucket(parsed),
+          amount_bucket: typedAmountBucket(amount),
         })
         dispatch({ type: "sent" })
         // The screen going drops the beat.

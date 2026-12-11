@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  amountBucket,
-  requestAmountBucket,
-  typedAmountBucket,
-} from "../../../src/engine/page/amountBucket"
+import { amountBucket, requestAmountBucket } from "../../../src/engine/page/amountBucket"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")
@@ -35,14 +31,5 @@ describe("requestAmountBucket", () => {
   it("reports any-amount links as 'any' and buckets the rest", () => {
     expect(requestAmountBucket(0n, 18)).toBe("any")
     expect(requestAmountBucket(atomic("7", 6), 6)).toBe("<10")
-  })
-})
-
-describe("typedAmountBucket", () => {
-  it("reports a blank or unreadable typed amount as 'any' and buckets the rest", () => {
-    expect(typedAmountBucket(0)).toBe("any")
-    expect(typedAmountBucket(Number.NaN)).toBe("any")
-    expect(typedAmountBucket(3)).toBe("<5")
-    expect(typedAmountBucket(2000)).toBe(">=1k")
   })
 })
