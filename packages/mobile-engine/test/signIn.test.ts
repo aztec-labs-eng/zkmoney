@@ -164,6 +164,15 @@ describe("signIn of a new account whose @tag still registers", () => {
     })
   })
 
+  it("opens the account this phone holds with its phone key beside the passkey", async () => {
+    const key = signedUp()
+    const phoneKey = passkey().pubkey
+    const keys = [key.pubkey, phoneKey]
+    const l2Address = await chain().deriveAddress((await accountOf(key)).msk, keys)
+    const found = await signIn({ ...chain(undefined, [l2Address]), phoneKey }, key.assert())
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: key.pubkey, passkeys: keys })
+  })
+
   it("opens a registered account through the Registry, whatever the phone holds", async () => {
     const key = passkey()
     const account = await accountOf(key)

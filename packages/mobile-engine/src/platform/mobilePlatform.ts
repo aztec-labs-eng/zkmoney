@@ -13,7 +13,9 @@ import {
   type Usage,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
+import { secondKeyFor } from "./secondKey"
 
 const log = createLogger("mobile-engine:platform")
 
@@ -114,8 +116,8 @@ const identityMap: WalletPlatform["identityMap"] = {
   // The app keeps no record of its passkey, so a registration's recovery entries carry none of its facts.
   authenticatorFor: () => undefined,
   backupRecordFor: refuse("identityMap.backupRecordFor"),
-  // The app makes no backup passkey, so a registration installs the account's passkey alone.
-  accountBackupFor: () => undefined,
+  // A sign-up's phone key, which the registration installs beside the account's passkey.
+  accountBackupFor: (map, _rpId, l2Address) => secondKeyFor(map, l2Address),
   hasOpeningBreadcrumb: refuse("identityMap.hasOpeningBreadcrumb"),
   userHandleFor: refuse("identityMap.userHandleFor"),
   rememberUsertag: refuse("identityMap.rememberUsertag"),
@@ -150,6 +152,8 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     passkey: absent("passkey", {
       // The account's signer throws this when the person closes the passkey sheet.
       isCancelled: (error) => error instanceof WalletError && error.code === "aborted",
+      // How a sealed phone key's record keeps its empty user handle.
+      base64Url: bytesToBase64Url,
     }),
     session: absent("session", {
       // The page's Session is the account's: it holds the account's key.

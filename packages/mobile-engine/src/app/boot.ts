@@ -229,6 +229,7 @@ export async function bootWallet(
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
       created: accounts.created,
+      sealPhoneKey: accounts.sealPhoneKey,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

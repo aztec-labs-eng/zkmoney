@@ -36,6 +36,7 @@ export type * from "./protocol/links"
 export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/phoneKey"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
@@ -119,8 +120,11 @@ export type * from "./protocol/withdraw"
  * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
  * `moveEta`, how long a move confirmed now takes.
  * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
+ * Version 45 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
+ * makes the key. Version 44 was held by an open PR when it landed.
  */
-export type ProtocolVersion = 43
+export type ProtocolVersion = 45
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -245,6 +249,9 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
 
 /** The requests that ask the app to create a passkey. */
 export type CreatingMethod = "createPasskey" | "signUp"
+
+/** The requests that ask the app to make a phone key. */
+export type PhoneKeyMethod = "signUpAction"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

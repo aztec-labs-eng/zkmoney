@@ -2,9 +2,14 @@
 // TypeScript. `pnpm test:phone-key-parity` runs the same fixture through the Noir account, Oxide's
 // circuit and OxideAccount on L1.
 import { readFileSync } from "node:fs"
-import { toWebAuthnAuthArg } from "@obsidion/front-core"
-import { hexToBytes } from "@obsidion/passkey-web"
-import { verifyWebAuthnUserOpSignature } from "@obsidion/sdk"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { deriveBootstrapKey, openMasterKey, toWebAuthnAuthArg } from "@obsidion/front-core"
+import { bytesToBase64Url, hexToBytes } from "@obsidion/passkey-web"
+import {
+  BackupCredentialIdLengthError,
+  predictAccountAddressLocally,
+  verifyWebAuthnUserOpSignature,
+} from "@obsidion/sdk"
 // The page's `Buffer`: the npm package, which lacks encodings that Node's has.
 import { Buffer as PageBuffer } from "buffer/"
 import {
@@ -16,7 +21,7 @@ import {
   type Hex,
 } from "viem"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { phoneKeyAnswer } from "../src/app/phoneKey"
+import { phoneKeyAnswer, sealPhoneKey } from "../src/app/phoneKey"
 import { passkeySigner } from "../src/app/signer"
 
 /** Answers a software P-256 key made, as the app's phone key gives them: each signature is DER. */
@@ -174,5 +179,42 @@ describe("the account's signer over a phone key's answer", () => {
     expect(
       verifyWebAuthnUserOpSignature(userOpSignature(0, answer), key, bytesToHex(other)),
     ).toMatchObject({ valid: false })
+  })
+})
+
+describe("a sign-up's phone key", () => {
+  const FACTORY = "0x00000000000000000000000000000000000f4c70"
+  const page = {
+    chain: { oxideEnv: { read: () => Promise.resolve({ env: { factory: FACTORY } }) } },
+    platform: { passkey: { base64Url: bytesToBase64Url } },
+  } as never
+  const made = {
+    credentialId: bytesToBase64Url(new Uint8Array(16).fill(7)),
+    pubkey: fixture.pubkey,
+    secret: "5a".repeat(32),
+  }
+
+  it("seals the master key to the phone key's secret, for the account's L1 owner", async () => {
+    const msk = new Fr(0x1234n)
+    const second = await sealPhoneKey(page, msk, made, new AbortController().signal)
+    expect(second).toMatchObject({
+      pubkeyHex: fixture.pubkey,
+      credentialId: `0x${"07".repeat(16)}`,
+      pointer: expect.stringMatching(/^0x[0-9a-f]+$/) as string,
+    })
+    const opened = await openMasterKey({
+      envelope: hexToBytes(second.envelope.slice(2)),
+      prf: { first: hexToBytes(made.secret) },
+      account: predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address),
+      credentialId: made.credentialId,
+    })
+    expect(bytesToHex(opened)).toBe(msk.toString())
+  })
+
+  it("is refused with a credential id the registration could not install", async () => {
+    const long = { ...made, credentialId: bytesToBase64Url(new Uint8Array(1024)) }
+    await expect(
+      sealPhoneKey(page, new Fr(1n), long, new AbortController().signal),
+    ).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
   })
 })

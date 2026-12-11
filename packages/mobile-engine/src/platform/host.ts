@@ -1,5 +1,11 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { EngineState, KeptAccount, PasskeySignature } from "../protocol"
+import type {
+  EngineState,
+  KeptAccount,
+  MadePhoneKey,
+  PasskeySignature,
+  PhoneKeyState,
+} from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
 export interface WebKitScope {
@@ -96,6 +102,38 @@ export function nativeSign(scope: WebKitScope): NativeSign | undefined {
     const reply = await handler.postMessage({ kind: "sign", body })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     return (JSON.parse(String(reply)) as PasskeySignature | null) ?? undefined
+  }
+}
+
+/** The app's phone key (`protocol/phoneKey.ts`). */
+export interface PhoneKeyHost {
+  /** Deletes the key `make` made, while the person's choice that made it still runs. */
+  forget(): Promise<void>
+  /** The phone key this phone holds, read with no prompt. */
+  state(): Promise<PhoneKeyState>
+  /**
+   * Makes a phone key with one Face ID glance or fingerprint, or nothing when the person closed the
+   * prompt. It replaces only a key that signs no more, and the app makes one only while the
+   * person's choice runs.
+   */
+  make(): Promise<MadePhoneKey | undefined>
+}
+
+/** The app's phone key. A plain browser has none. */
+export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  // The app replies with JSON text, as it takes the page's: `null` for a closed prompt.
+  const ask = async <T>(kind: string, body?: string): Promise<T | undefined> =>
+    (JSON.parse(String(await handler.postMessage({ kind, body }))) as T | null) ?? undefined
+  return {
+    forget: async () => void (await ask("forgetPhoneKey")),
+    async state() {
+      const read = await ask<PhoneKeyState>("phoneKey")
+      if (!read) throw new WalletError("invariant", "the app read no phone key state")
+      return read
+    },
+    make: () => ask<MadePhoneKey>("makePhoneKey"),
   }
 }
 

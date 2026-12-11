@@ -1,0 +1,34 @@
+/**
+ * The phone key: a P-256 key in the Secure Enclave or Android's Keystore that Face ID or a
+ * fingerprint approves. The account lists it as a second key, as a backup passkey, and it signs
+ * payments on this phone with no passkey sheet. The page and the app's native module trade these;
+ * the app's JavaScript never holds the secret.
+ */
+
+/** The phone key this phone holds, read with no prompt. */
+export interface PhoneKeyState {
+  /**
+   * `invalidated` when the phone's Face ID or fingerprints changed since the key was made, so it
+   * can no longer sign. `unavailable` while Face ID can't approve it, such as when it is off for
+   * the app or locked out, though the key stays.
+   */
+  state: "none" | "ready" | "invalidated" | "unavailable"
+  /** Base64url, absent with `none`. */
+  credentialId?: string
+  /** 64 bytes x‖y hex, absent with `none`. */
+  pubkey?: string
+}
+
+/**
+ * A phone key the app has just made, with one Face ID glance or fingerprint. Its secret stands in
+ * for a passkey's PRF output: the page seals the account's master key to it, as it does to a
+ * backup passkey's.
+ */
+export interface MadePhoneKey {
+  /** 16 random bytes, base64url. */
+  credentialId: string
+  /** 64 bytes x‖y hex. */
+  pubkey: string
+  /** 32 random bytes hex, which the phone keeps under the same Face ID or fingerprint. */
+  secret: string
+}
