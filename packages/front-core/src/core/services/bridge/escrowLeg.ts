@@ -4,6 +4,7 @@
  * each factory's `Args` differ, and each kind's module owns them.
  */
 import type { SkyEscrowArgs } from "@obsidion/app-client/sky/sky_savings.js"
+import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import {
   buildEscrowRecoverCall,
   type L1LogPosition,
@@ -115,6 +116,13 @@ export function escrowHeldToken(
   dai: Address,
 ): Address {
   return leg.kind === "bridge" && isBridgeRefund(record) ? leg.args.acrossInputToken : dai
+}
+
+/** The decimals of the token a stuck escrow holds: the released DAI's, or a bridge refund's. */
+export function escrowHeldDecimals(
+  record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash" | "tokenDecimals">,
+): number {
+  return isBridgeRefund(record) ? ACROSS_INPUT_TOKEN_DECIMALS : record.tokenDecimals
 }
 
 /** `recoverERC20` of the leg's escrow, deploying the clone first when it has no code. */

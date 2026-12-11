@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * Which escrow run is the withdrawal's. Anyone can fund and run a swap or bridge-out escrow, even
- * before the release pays it, so the record follows the first run logged after its release.
+ * before the release pays it, so the record follows the first run logged after its release. DAI
+ * that reaches the escrow after that run is someone else's and never reopens it.
  */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -17,7 +18,12 @@ import {
   type SwapEscrowRecovery,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
-import { canRecoverSwap } from "../../../src/core/services/bridge/withdrawalPhases"
+import { escrowHeldToken, escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
+import {
+  canRecoverSwap,
+  canSelfExecuteSwap,
+  SWAP_STUCK_THRESHOLD_MS,
+} from "../../../src/core/services/bridge/withdrawalPhases"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -94,6 +100,14 @@ const EARLY_RUNS = [
 ] as const
 /** The relayer's run of what the release paid. */
 const RUN = logged("e2", 201n, 0)
+/** The user's recovery of `amount` of `token` in a block after the run. */
+const recovered = (token: Address, amount: bigint): SwapEscrowRecovery => ({
+  ...logged("ec", 202n, 0),
+  target: RECIPIENT,
+  token,
+  amount,
+})
+const REFUND_TOKEN = ACROSS_ARGS.acrossInputToken
 const ON_BOTH_DEVICES = [
   ["the device that made it", false],
   ["a fresh device", true],
@@ -121,6 +135,10 @@ function escrowReader(chain: EscrowChain): SwapEscrowReader {
       chain.recoveries.find(
         (log) => after(from)(log) && (!token || isAddressEqual(token, log.token)),
       ),
+    logsIn: async (txHash) => ({
+      executed: chain.runs.find((log) => log.txHash === txHash),
+      recovered: chain.recoveries.find((log) => log.txHash === txHash),
+    }),
   }
 }
 
@@ -172,6 +190,7 @@ async function released(
     deployment: { portal: `0x${"aa".repeat(20)}` as Hex, l2Token: `0x${"0b".repeat(32)}` },
     finalizationReader: finalization,
     swapEscrowReader: escrowReader(chain),
+    dai: DAI,
     bridgeOut: () => bridge,
     withdrawalIds: (async () => [
       { withdrawalId: { toString: () => WID } },
@@ -279,4 +298,147 @@ describe("the escrow run a withdrawal follows", () => {
       expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
     },
   )
+})
+
+describe("DAI that reaches an escrow after its run", () => {
+  it.each(ON_BOTH_DEVICES)(
+    "a swap on %s settles done on the relayer's run and offers no exit",
+    async (_, rebuilt) => {
+      const { get } = await released(
+        SWAP,
+        { dai: 1n, deployed: true, runs: [RUN], recoveries: [] },
+        undefined,
+        rebuilt,
+      )
+      const record = await get()
+      expect(record).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
+      expect(canSelfExecuteSwap(record, Date.now() + 10 * SWAP_STUCK_THRESHOLD_MS)).toBe(false)
+      expect(canRecoverSwap(record)).toBe(false)
+    },
+  )
+
+  it.each(ON_BOTH_DEVICES)(
+    "a recovery of that DAI on %s leaves the swap done on its run",
+    async (_, rebuilt) => {
+      const { get } = await released(
+        SWAP,
+        { dai: 0n, deployed: true, runs: [RUN], recoveries: [recovered(DAI, 1n)] },
+        undefined,
+        rebuilt,
+      )
+      expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
+    },
+  )
+
+  it("a swap escrow nobody ran that holds no more than its tip settles done", async () => {
+    const { get } = await released(SWAP, { dai: 5n, deployed: true, runs: [], recoveries: [] })
+    expect((await get()).phase).toBe("done")
+  })
+
+  it("a recovery before any run still settles the withdrawal recovered", async () => {
+    const recovery = { ...recovered(DAI, 20n * 10n ** 18n), blockNumber: 201n }
+    const { get } = await released(SWAP, {
+      dai: 1n,
+      deployed: true,
+      runs: [],
+      recoveries: [recovery],
+    })
+    expect(await get()).toMatchObject({ phase: "recovered", recoveryTxHash: recovery.txHash })
+  })
+
+  it("a recovery of another token leaves the release's DAI waiting", async () => {
+    // The recovery deployed the clone to take back USDC sent there by mistake.
+    const usdc = { ...recovered(REFUND_TOKEN, 3_000_000n), blockNumber: 201n }
+    const { get } = await released(SWAP, {
+      dai: 20n * 10n ** 18n,
+      deployed: true,
+      runs: [],
+      recoveries: [usdc],
+    })
+    const record = await get()
+    expect(record.phase).toBe("swapping")
+    expect(record.recoveryTxHash).toBeUndefined()
+  })
+
+  it("a bridge-out goes on bridging with its run", async () => {
+    const { get } = await released(BRIDGE, {
+      dai: 1n,
+      deployed: true,
+      runs: [RUN],
+      recoveries: [recovered(DAI, 1n)],
+    })
+    expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: RUN.txHash })
+  })
+
+  it("a stranger's run before a release whose place is unknown leaves the release's DAI waiting", async () => {
+    const [, early] = EARLY_RUNS[0]
+    const unplaced = { ...finalizationReader, releaseIn: async () => undefined }
+    const { get } = await released(
+      SWAP,
+      { dai: 20n * 10n ** 18n, deployed: true, runs: [early], recoveries: [] },
+      undefined,
+      false,
+      unplaced,
+    )
+    const record = await get()
+    expect(record.phase).toBe("swapping")
+    expect(record.swapExecuteTxHash).toBeUndefined()
+  })
+
+  it("an Across refund stays recoverable in its token until the user recovers it", async () => {
+    const chain: EscrowChain = {
+      dai: 1n,
+      refund: 19_000_000n,
+      deployed: true,
+      runs: [RUN],
+      recoveries: [],
+    }
+    const { pass, get } = await released(BRIDGE, chain, () => ({ status: "refunded" }))
+    await pass()
+    await pass()
+    const refunded = await get()
+    expect(refunded).toMatchObject({ phase: "recoverable", swapExecuteTxHash: RUN.txHash })
+    expect(canRecoverSwap(refunded)).toBe(true)
+    expect(escrowHeldToken(escrowLeg(refunded)!, refunded, DAI)).toBe(REFUND_TOKEN)
+
+    // DAI dust recovered is not the refund.
+    chain.recoveries.push(recovered(DAI, 1n))
+    await pass()
+    expect((await get()).phase).toBe("recoverable")
+
+    // Long after the run, which has left the reader's window.
+    const refund = { ...recovered(REFUND_TOKEN, 19_000_000n), ...logged("ed", 203n, 0) }
+    chain.runs = []
+    chain.recoveries.push(refund)
+    chain.refund = 1n
+    await pass()
+    expect(await get()).toMatchObject({ phase: "recovered", recoveryTxHash: refund.txHash })
+  })
+
+  it("a refunded bridge-out the wallet cannot rebuild settles recovered on its recovery", async () => {
+    const unbuildable = {
+      ...BRIDGE,
+      bridgeOut: { ...BRIDGE.bridgeOut!, recoveryCommitment: NONCE },
+    }
+    const chain: EscrowChain = { dai: 0n, deployed: true, runs: [RUN], recoveries: [] }
+    const { pass, get } = await released(unbuildable, chain, () => ({ status: "refunded" }))
+    await pass()
+    expect(await get()).toMatchObject({ phase: "recoverable", swapExecuteTxHash: RUN.txHash })
+    expect(escrowLeg(await get())).toBeUndefined()
+
+    chain.recoveries.push(recovered(REFUND_TOKEN, 19_000_000n))
+    await pass()
+    expect((await get()).phase).toBe("recovered")
+  })
+
+  it("a fresh device rebuilds a recovered Across refund as recovered", async () => {
+    const { pass, get } = await released(
+      BRIDGE,
+      { dai: 0n, deployed: true, runs: [RUN], recoveries: [recovered(REFUND_TOKEN, 19_000_000n)] },
+      () => ({ status: "refunded" }),
+      true,
+    )
+    await pass()
+    expect(await get()).toMatchObject({ phase: "recovered", swapExecuteTxHash: RUN.txHash })
+  })
 })
