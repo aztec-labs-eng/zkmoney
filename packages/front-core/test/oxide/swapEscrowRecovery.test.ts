@@ -82,6 +82,10 @@ const REFUNDED_BRIDGE = {
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 
+/** The release tx, which logged the portal's `WithdrawalOrRefund` at `RELEASED_IN`. */
+const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
+const WID = `0x${"ab".repeat(32)}` as Hex
+
 /** Where the record's release logged, and logs before and after it. */
 const RELEASED_IN = { blockNumber: "200", logIndex: 4 }
 const log = (byte: string, blockNumber: bigint) => ({
@@ -240,14 +244,14 @@ describe("runSwapEscrowExecute", () => {
     expect(kept?.swapExecuteTxHash).toBeUndefined()
   })
 
-  it("runs a record that does not know where its release logged, whatever the window holds", async () => {
+  it("without the release's place, refuses after any run in the window", async () => {
     const { deps: base } = await makeDeps()
     const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
-    const { deps, store, reader } = await makeDeps({ record })
+    const { deps, channel, reader } = await makeDeps({ record })
     reader.executedLog.mockResolvedValue(RELAYER_RUN)
-    await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
-    expect(reader.executedLog).not.toHaveBeenCalled()
-    expect(await store.get(L2TX)).toMatchObject({ phase: "done", swapExecuteTxHash: HASH })
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, undefined)
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("writes nothing when its transaction logged no run", async () => {
@@ -376,6 +380,28 @@ describe("runSwapEscrowRecovery", () => {
     reader.executedLog.mockResolvedValue(RELAYER_RUN)
     await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({
       code: "withdraw.escrowRan",
+    })
+    expect(signAccount).not.toHaveBeenCalled()
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("reads where the release logged from its tx when the record does not keep it yet", async () => {
+    // The relayer ran the escrow moments ago and the tracker has not passed since.
+    const { deps: base } = await makeDeps()
+    const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
+    const releaseIn = vi.fn(async () => ({ blockNumber: 200n, logIndex: 4 }))
+    const { deps, channel, reader, signAccount } = await makeDeps({
+      record: { ...record, l1TxHash: RELEASE_TX, withdrawalId: WID },
+      finalization: { releaseIn },
+    })
+    reader.executedLog.mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({
+      code: "withdraw.escrowRan",
+    })
+    expect(releaseIn).toHaveBeenCalledWith(RELEASE_TX, WID)
+    expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, {
+      blockNumber: 200n,
+      logIndex: 4,
     })
     expect(signAccount).not.toHaveBeenCalled()
     expect(channel.sendTransaction).not.toHaveBeenCalled()

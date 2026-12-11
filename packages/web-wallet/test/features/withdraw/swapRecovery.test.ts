@@ -56,6 +56,9 @@ const h = vi.hoisted(() => ({
   connected: { current: "" as string },
   sendTransaction: vi.fn(),
   bridgeActive: { current: false },
+  executedLog: vi.fn(),
+  releaseIn: vi.fn(),
+  finalizationPortal: { current: undefined as unknown },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -68,11 +71,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     async isDeployed() {
       return true
     }
-    async executedLog() {
-      return undefined
+    async executedLog(...args: unknown[]) {
+      return h.executedLog(...args)
     }
     async logsIn() {
       return { executed: LOGGED, recovered: RECOVERED }
+    }
+  },
+  L1WithdrawalFinalizationReader: class {
+    constructor(_client: unknown, config: { portal: unknown }) {
+      h.finalizationPortal.current = config.portal
+    }
+    async releaseIn(...args: unknown[]) {
+      return h.releaseIn(...args)
     }
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
@@ -189,6 +200,9 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
+  h.executedLog.mockReset().mockResolvedValue(undefined)
+  h.releaseIn.mockReset().mockResolvedValue(undefined)
+  h.finalizationPortal.current = undefined
   session = switchSession(
     activeNamespace(testCore().device),
     pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111, features: {} } as never, PRIMED)),
@@ -241,6 +255,25 @@ describe("recoverSwapWithdrawal", () => {
       phase: "recovered",
       recoveryTarget: RECIPIENT,
     })
+  })
+
+  it("reads where the release logged on the portal the withdrawal burned on, and refuses an escrow that ran after it", async () => {
+    // The relayer ran the escrow moments ago, before the tracker kept the release's place.
+    const portal = `0x${"90".repeat(20)}` as Address
+    const l1TxHash = `0x${"7e".repeat(32)}` as Hex
+    const withdrawalId = `0x${"1d".repeat(32)}` as Hex
+    const release = { blockNumber: 200n, logIndex: 4 }
+    h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
+    h.releaseIn.mockResolvedValue(release)
+    h.executedLog.mockImplementation(async (_f, _e, after) => (after ? LOGGED : undefined))
+    const ran = record({ l1TxHash, withdrawalId, deployment: { portal, l2Token: "0x01" } })
+    await expect(
+      recoverSwapWithdrawal(ran, { session, from: WALLET }, RAILS),
+    ).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(h.finalizationPortal.current).toBe(portal)
+    expect(h.releaseIn).toHaveBeenCalledWith(l1TxHash, withdrawalId)
+    expect(h.executedLog).toHaveBeenCalledWith(FACTORY, PLAN.escrow, release)
+    expect(h.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("refuses an account still on its bootstrap key before any transaction", async () => {

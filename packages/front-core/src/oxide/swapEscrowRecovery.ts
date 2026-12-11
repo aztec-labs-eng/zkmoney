@@ -23,6 +23,7 @@ import {
   type SwapEscrowReader,
   type SwapEscrowRecovery,
   type SwapRecovery,
+  type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
@@ -53,6 +54,8 @@ export interface SwapEscrowExitDeps {
   record: WithdrawalRecord
   channel: SwapEscrowExitChannel
   reader: Pick<SwapEscrowReader, "tokenBalance" | "isDeployed" | "executedLog" | "logsIn">
+  /** Reads where the release logged when the record does not keep it yet. */
+  finalization?: Pick<WithdrawalFinalizationReader, "releaseIn">
   store: Pick<Withdrawals, "apply">
 }
 
@@ -97,21 +100,26 @@ export async function requireFunded(
 
 /**
  * The first run after the record's release, which took what the release paid: what came later is
- * someone else's. Undefined when the record does not know where its release logged, since a run in
- * the window may then predate it.
+ * someone else's. The release's place is the record's, else read from its release tx. Without it,
+ * the first run in the window counts, so an exit refuses rather than write over a run.
  */
 async function releasedRun(
-  deps: Pick<SwapEscrowExitDeps, "reader">,
+  deps: Pick<SwapEscrowExitDeps, "reader" | "finalization">,
   leg: EscrowLeg,
   record: WithdrawalRecord,
 ) {
-  const release = escrowRelease(record)
-  return release && deps.reader.executedLog(leg.factory, leg.escrow, release)
+  const { l1TxHash, withdrawalId } = record
+  const release =
+    escrowRelease(record) ??
+    (l1TxHash && withdrawalId
+      ? await deps.finalization?.releaseIn?.(l1TxHash, withdrawalId)
+      : undefined)
+  return deps.reader.executedLog(leg.factory, leg.escrow, release)
 }
 
 /** Refuses an escrow that ran after the record's release, before any wallet prompt. */
 async function requireUnrun(
-  deps: Pick<SwapEscrowExitDeps, "reader">,
+  deps: Pick<SwapEscrowExitDeps, "reader" | "finalization">,
   leg: EscrowLeg,
   record: WithdrawalRecord,
 ): Promise<void> {

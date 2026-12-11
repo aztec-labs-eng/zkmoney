@@ -13,6 +13,7 @@ import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
   L1SwapEscrowReader,
+  L1WithdrawalFinalizationReader,
   type SwapEscrowRecovery,
   type WithdrawArgs,
 } from "@obsidion/sdk"
@@ -27,6 +28,7 @@ import {
   runSwapEscrowRecovery,
   oxideAccountPasskey,
   requireTupleField,
+  resolveWithdrawalWiring,
   signAccountDigestWithPasskey,
   WalletError,
   type WithdrawalRecord,
@@ -97,11 +99,17 @@ async function swapExitChannel(
   })
 }
 
-async function escrowReader(
-  page: Pick<ExitPage, "chain">,
-): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
-  const dai = requireTupleField(await page.chain.oxideTuple.read(), "token") as Address
-  return { reader: new L1SwapEscrowReader(page.chain.l1Client(), { dai }), dai }
+/** The escrow's reader, and the reader of where `record`'s release logged, on the portal it burned on. */
+async function escrowReaders(record: WithdrawalRecord, page: Pick<ExitPage, "chain">) {
+  const tuple = await page.chain.oxideTuple.read()
+  const dai = requireTupleField(tuple, "token") as Address
+  const l1 = page.chain.l1Client()
+  const portal = record.deployment?.portal ?? resolveWithdrawalWiring(tuple)?.portal
+  return {
+    reader: new L1SwapEscrowReader(l1, { dai }),
+    finalization: portal && new L1WithdrawalFinalizationReader(l1, { portal }),
+    dai,
+  }
 }
 
 /** Run `record`'s swap yourself. Resolves to the L1 tx hash. */
@@ -110,7 +118,7 @@ export async function executeSwapWithdrawal(
   opts: SwapExitOptions,
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
-  const { reader, dai } = await escrowReader(opts.session.page)
+  const { reader, finalization, dai } = await escrowReaders(record, opts.session.page)
   const channel = await swapExitChannel(
     record,
     { label: "Recipient", address: record.recipient },
@@ -121,6 +129,7 @@ export async function executeSwapWithdrawal(
     record,
     channel,
     reader,
+    finalization,
     dai,
     store: opts.session.withdrawals,
   })
@@ -146,7 +155,7 @@ export async function recoverSwapWithdrawal(
   const { account, secret, signAccount } = opts.linkFragment
     ? bearerRecoverer(record, opts.linkFragment, opts)
     : await walletRecoverer(opts.session, l1, rails)
-  const { reader, dai } = await escrowReader(opts.session.page)
+  const { reader, finalization, dai } = await escrowReaders(record, opts.session.page)
   const channel = await swapExitChannel(
     record,
     { label: "Recovered to", address: target },
@@ -157,6 +166,7 @@ export async function recoverSwapWithdrawal(
     record,
     channel,
     reader,
+    finalization,
     store: opts.session.withdrawals,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     signAccount,
