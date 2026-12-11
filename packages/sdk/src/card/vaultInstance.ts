@@ -14,7 +14,7 @@ let artifact: Promise<ContractArtifact> | undefined
  * pin: the Card System commit it was built from.
  */
 export function loadVaultArtifact(): Promise<ContractArtifact> {
-  artifact ??= import("./artifact/vault-Vault.json").then((json) =>
+  artifact ??= import("./artifact/vault-Vault.json", { with: { type: "json" } }).then((json) =>
     loadContractArtifact(json.default as unknown as Parameters<typeof loadContractArtifact>[0]),
   )
   artifact.catch(() => {
