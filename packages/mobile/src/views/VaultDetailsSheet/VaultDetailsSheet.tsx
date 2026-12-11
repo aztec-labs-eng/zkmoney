@@ -39,7 +39,8 @@ interface Props {
  * A vault's details, the web's Vault details as Paper's P1 draws it: its coin, name, yearly rate and
  * figure, where its yield comes from, when money can move back, its risk and its terms, then Add to
  * Savings and Move to Wallet through it. Add hides on a vault that takes no money, and Move to
- * Wallet stays off while the vault holds nothing, as on the web.
+ * Wallet stays off while the vault holds nothing, as on the web. It holds no input, so it has no
+ * close button.
  */
 export function VaultDetailsSheet({ line, moveEta, hidden, moves, onClose }: Props) {
   const styles = useStyles()
@@ -47,7 +48,7 @@ export function VaultDetailsSheet({ line, moveEta, hidden, moves, onClose }: Pro
   const facts = vaultFacts(line, moveEta)
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onClose={onClose} />
+      <SheetHead title={copy.title} />
       <View style={styles.body}>
         <ListRow leading={<VaultMark line={line} />} accessibilityLabel={spoken}>
           <View style={styles.text}>
