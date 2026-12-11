@@ -52,6 +52,9 @@ class WalletEngineModule : Module() {
 
     internal fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
+
+    /** TEST ONLY: whether the app's own page is open in this process (BackgroundSync.kt). */
+    internal fun hostRunning() = host != null
   }
 
   private val context: Context
@@ -337,6 +340,8 @@ class WalletEngineModule : Module() {
         "WalletEngineWebViewOutdated",
         "This phone's Android System WebView is too old to host the wallet. Update it from Google Play.")
     }
+    // TEST ONLY: the background job's page holds the same data, so it goes first.
+    BackgroundSync.stop()
     return EngineHost(activity).also { host = it }
   }
 }

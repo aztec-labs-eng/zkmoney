@@ -25,6 +25,8 @@ dependencies {
   implementation "androidx.biometric:biometric:1.1.0"
   // When the app leaves and returns to the foreground. The version the app already resolves.
   implementation "androidx.lifecycle:lifecycle-process:2.6.2"
+  // TEST ONLY: the background sync job (BackgroundSync.kt).
+  implementation "androidx.work:work-runtime-ktx:2.10.5"
   // The launch screen, held until the app's first content, on Android 12's splash screen and before it.
   implementation "androidx.core:core-splashscreen:1.2.0"
   // React Native's marker for a root view's first content, which ends the launch screen's hold.
