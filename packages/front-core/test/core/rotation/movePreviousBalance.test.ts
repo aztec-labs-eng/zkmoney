@@ -6,6 +6,8 @@ import { txOutcome, type TxOutcome } from "../../../src/core/rotation/backupRota
 import {
   chunkSettled,
   movePreviousBalance,
+  takeBackPreviousLinks,
+  type PreviousLinksDeps,
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -499,5 +501,62 @@ describe("a saved chunk that does not read", () => {
     const { deps, controller } = harness({ shape: notes(1n * DAI) }, backend)
     await expect(movePreviousBalance(deps, controller.signal)).rejects.toBeInstanceOf(WalletError)
     expect(deps.send).not.toHaveBeenCalled()
+  })
+})
+
+describe("takeBackPreviousLinks", () => {
+  type Answer = Awaited<ReturnType<PreviousLinksDeps["refundable"]>>
+  /** Links by the chain's answer for each; `refuse` fails a link's refund before it leaves. */
+  const takeBack = async (
+    answers: Record<string, Answer>,
+    { refuse = {}, settles = true }: { refuse?: Record<string, Error>; settles?: boolean } = {},
+  ) => {
+    const log: string[] = []
+    let sent = 0
+    const deps: PreviousLinksDeps = {
+      links: async () => Object.keys(answers),
+      refundable: async (link) => answers[link]!,
+      refund: async (link, _operationId, onTxHash) => {
+        if (refuse[link]) throw refuse[link]
+        await onTxHash(hash(++sent), { expiresAtMs: START + 60_000 })
+        log.push(`refund:${link}`)
+      },
+      settled: async (txHash) => {
+        log.push(`settled:${txHash}`)
+        return settles ? MINED : undefined
+      },
+      now: () => START,
+    }
+    return { result: await takeBackPreviousLinks(deps, new AbortController().signal), log }
+  }
+
+  it("refunds each link the chain lets go now, each settled before the next", async () => {
+    const { result, log } = await takeBack({
+      a: "now",
+      b: "later",
+      c: "spent",
+      d: "spending",
+      e: "now",
+    })
+    expect(result).toEqual(DONE)
+    expect(log).toEqual(["refund:a", `settled:${hash(1)}`, "refund:e", `settled:${hash(2)}`])
+  })
+
+  it("leaves a link whose refund the escrow refuses before it leaves, and fails on any other error", async () => {
+    const refuse = {
+      a: new WalletError("paylink.alreadySpent"),
+      b: new WalletError("paylink.windowClosed"),
+    }
+    const { result, log } = await takeBack({ a: "now", b: "now", c: "now" }, { refuse })
+    expect(result).toEqual(DONE)
+    expect(log).toEqual(["refund:c", `settled:${hash(1)}`])
+    const down = new Error("prover down")
+    await expect(takeBack({ a: "now" }, { refuse: { a: down } })).rejects.toBe(down)
+  })
+
+  it("stops while a refund it sent has yet to settle, sending no other", async () => {
+    const { result, log } = await takeBack({ a: "now", b: "now" }, { settles: false })
+    expect(result).toEqual(STOPPED)
+    expect(log).toEqual(["refund:a", `settled:${hash(1)}`])
   })
 })

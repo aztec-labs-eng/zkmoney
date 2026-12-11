@@ -23,6 +23,7 @@ import {
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { usePreviousCreator } from "@obsidion/wallet-features/flows/backupPasskey/usePreviousCreator"
 import { useSession } from "../../session/session"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 
@@ -95,6 +96,7 @@ export function useFeed({
     session.page.demo.active(),
   )
   const previousAccount = useStore(session.savedPreviousAccount.address)
+  const previousCreator = usePreviousCreator(session)
   const activeNetworkId = useStore(session.page.networkId)
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
@@ -113,6 +115,7 @@ export function useFeed({
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
+      previousCreator,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
   }, [
@@ -137,6 +140,7 @@ export function useFeed({
     account,
     address,
     previousAccount,
+    previousCreator,
   ])
   const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])
   return { feed: useStore(sources, select), registrations: records, handle }

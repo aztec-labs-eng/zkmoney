@@ -6,14 +6,10 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
-  backupLinks,
   deriveBootstrapKey,
   deriveStealthKey,
-  FUNDING_STATUS,
   fundingFits,
-  loadRecords,
   observeSipas,
-  operationIndex,
   payApprovals,
   planPreauthorizedMoves,
   preauthorizedTransfers,
@@ -22,7 +18,6 @@ import {
   signatureOf,
   stampWithdrawal,
   unreadDeposits,
-  withOperation,
   type BackupRotationRecord,
   type ChainReads,
   type KeyedSession,
@@ -92,6 +87,7 @@ import {
   type StrandedSession,
 } from "../deposit/strandedToken"
 import { markCreatedHere } from "../migration/upgradeLock"
+import { linkFragmentOf } from "../shortLinks"
 import { moveSendFailure } from "./moveSendFailure"
 import { runOperation, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
@@ -105,7 +101,6 @@ import {
   type LinkPage,
   type PaylinkSession,
 } from "../paylink/sponsoredPaylink"
-import { l2TokenService } from "../../token/l2TokenService"
 import {
   currentDeployment,
   noteSponsoredMine,
@@ -123,6 +118,7 @@ import {
   type MoveReads,
 } from "./backupMoveTokens"
 import { savingsState } from "./backupPasskeyFacts"
+import { linkPayer, openLinksOf } from "./oneKeyLinks"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
 import { fundingSummary, moveSummary } from "./fundingFigures"
 import { runMoveSend } from "./moveSendOperation"
@@ -251,8 +247,6 @@ export interface BackupFlowDeps extends RotationFlowDeps {
 export interface BackupFlowFront {
   /** Whether the user closed the passkey prompt or let it time out. */
   declined(error: unknown): boolean
-  /** The reconstruction fragment of a stored claim URL; null when the URL carries none. */
-  linkFragmentOf(paylink: string): string | null
   /** The bytes of a backup passkey's base64url credential id; throws on a malformed one. */
   credentialIdBytes(credentialId: string): Uint8Array
 }
@@ -558,39 +552,17 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     accountFactory: await ownerFactory(),
   })
   /** The paylinks `account` made that the add takes back, from this device's links. */
-  const linksOf = async (account: string) => {
-    const { paylinks, operations } = session
-    const [links, ops] = await Promise.all([
-      loadRecords(paylinks.view),
-      loadRecords(operations.view),
-    ])
-    const index = operationIndex(ops)
-    return backupLinks(links, (link) => FUNDING_STATUS[withOperation(link, index).funding], {
-      account,
-      network: wallet.networkId,
-      token: l2Token,
-      nowSec: Math.floor(session.page.now() / 1000),
-    })
-  }
-  const fragmentOf = (link: PaylinkRecord) =>
-    link.paylink ? front.linkFragmentOf(link.paylink) : null
+  const linksOf = (account: string) =>
+    openLinksOf(session, { account, network: wallet.networkId, token: l2Token })
+  const fragmentOf = (link: PaylinkRecord) => (link.paylink ? linkFragmentOf(link.paylink) : null)
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> =>
     linkDepsOf(await oneKeyAccount((await signedChange()).source))
-  const linkDepsOf = async (account: ObsidionAccount): Promise<SponsoredPaylinkDeps> => {
-    const [tokenService, teeSigner] = await Promise.all([
-      l2TokenService(session.page, account, l2Token),
-      chain.teeSignerOfToken(l2Token),
-    ])
-    tokenService.setTeeSigner(teeSigner)
-    return {
-      account,
-      tokenService,
-      teeSigner,
-      rollupAddress: wallet.networkId,
-      session,
-    }
-  }
+  const linkDepsOf = async (account: ObsidionAccount): Promise<SponsoredPaylinkDeps> => ({
+    ...(await linkPayer(session.page, account, l2Token)),
+    rollupAddress: wallet.networkId,
+    session,
+  })
   /**
    * The moves the pay of `amount` leaves to make, read off the balances and open links: the links'
    * refunds, then the balances' transfers.

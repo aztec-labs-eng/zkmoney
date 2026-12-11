@@ -16,6 +16,9 @@ export default {
       windowLabel: "Cancellable until",
     },
   },
+  // Proposed: a paylink the earlier address made, refunded there.
+  previous:
+    "You made this paylink before you added your backup passkey, so the money goes back to your earlier address. Move it from Account history in Settings.",
   close: "Close",
   amount: "Amount",
   linkCreated: "Link created",

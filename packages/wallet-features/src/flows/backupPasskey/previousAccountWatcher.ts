@@ -17,8 +17,13 @@ import {
   previousRootKey,
   resolveOxideIdentity,
   singleKeyAccount,
+  takeBackPreviousLinks,
   txOutcome,
   unreadDeposits,
+  withNotes,
+  type BackupLinkHold,
+  type PaylinkRecord,
+  type PreviousLinksDeps,
   type PreviousMoveDeps,
   type PreviousMoveResult,
   type SavedPreviousAccount,
@@ -45,17 +50,29 @@ import {
 import { usdAtomicFloor } from "../../format"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { l2TokenService } from "../../token/l2TokenService"
+import {
+  linkRefundable,
+  recoverSponsoredLink,
+  type CheckpointedTipPage,
+  type SponsoredPaylinkDeps,
+  type ViewLinkDeps,
+} from "../paylink/sponsoredPaylink"
+import { linkFragmentOf } from "../shortLinks"
 import { backupMoveTokens, moveCap, type MoveReads } from "./backupMoveTokens"
 import { moveSummary } from "./fundingFigures"
 import { runMoveSend } from "./moveSendOperation"
+import { linkPayer, openLinksOf, type LinkPayer } from "./oneKeyLinks"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
 
 /**
- * What the watcher reads of the page beside a sponsored send's: the tokens it moves, its clock, and
- * the prover and the passkey each chunk's Operation runs through.
+ * What the watcher reads of the page beside a sponsored send's: the tokens it moves, its clock, the
+ * prover and the passkey each chunk's Operation runs through, and a link's refund window.
  */
 type WatcherPage = SponsoredSendPage &
-  Pick<Page, "oxideGenerations" | "query" | "now" | "prover" | "platform"> & { chain: MoveReads }
+  Pick<Page, "oxideGenerations" | "query" | "now" | "prover" | "platform"> & {
+    chain: MoveReads
+  } & ViewLinkDeps["session"]["page"] &
+  CheckpointedTipPage
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
@@ -63,7 +80,8 @@ export interface PreviousAccountParts {
    * The session these parts are of: its keys sign, its record names the account, and its Operations
    * hold each chunk.
    */
-  session: SponsorParts & Pick<Session, "contractService" | "operations"> & { page: WatcherPage }
+  session: SponsorParts &
+    Pick<Session, "contractService" | "operations" | "paylinks"> & { page: WatcherPage }
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -100,12 +118,20 @@ export interface PreviousHolding {
   value?: bigint
 }
 
-/** One balance of a move run. */
-export interface MoveRunRow {
-  kind: PreviousHolding["kind"]
-  /** The token's l2 address. */
-  token: string
-  /** Transfers of this run that moved funds. */
+/** One step of a move run: the paylinks it takes back, or a balance it moves. */
+export type MoveRunRow = (
+  | {
+      kind: PreviousHolding["kind"]
+      /** The token's l2 address. */
+      token: string
+    }
+  | {
+      kind: "links"
+      /** The links the run takes back. */
+      count: number
+    }
+) & {
+  /** Transfers of this run that moved funds, refunds included. */
   moved: number
   /** `preparing` from a transfer's start, `confirming` once it is out; absent between transfers. */
   phase?: "preparing" | "confirming"
@@ -113,8 +139,11 @@ export interface MoveRunRow {
   done?: boolean
 }
 
+/** The paylink calls of a move's refunds: the session's rollup, and the session they run in. */
+export type MoveLinkKit = Pick<SponsoredPaylinkDeps, "rollupAddress" | "session">
+
 export interface MoveRun {
-  /** The balances the run moves, in order. */
+  /** The steps the run takes, in order. */
   rows: readonly MoveRunRow[]
   /** Transfers the run started, each asking for one approval. */
   approvals: number
@@ -144,10 +173,11 @@ const movedFunds = (outcome: TxOutcome) =>
  * after the run, show only dust left of it, though its pass stopped before saying so.
  */
 const atRest = ({ rows, approvals }: MoveRun, holdings?: readonly PreviousHolding[]): MoveRun => ({
-  rows: rows.map(({ kind, token, moved, done }) => {
-    const left = holdings?.find((holding) => sameToken(holding.token, token))
-    const emptied = moved > 0 && left !== undefined && isDust(left.amount, left.dust)
-    return { kind, token, moved, ...((done || emptied) && { done: true }) }
+  rows: rows.map(({ phase, ...row }) => {
+    const token = row.kind === "links" ? undefined : row.token
+    const left = token && holdings?.find((holding) => sameToken(holding.token, token))
+    const emptied = row.moved > 0 && !!left && isDust(left.amount, left.dust)
+    return emptied ? { ...row, done: true } : row
   }),
   approvals,
 })
@@ -170,6 +200,10 @@ export interface PreviousAccountState {
   holdings?: readonly PreviousHolding[]
   /** The last check's claims pass fell short, so deposits may still wait there unclaimed. */
   claimsIncomplete?: boolean
+  /** The open paylinks it made, as the last read found them, which a move takes back first. */
+  links?: number
+  /** Why a move leaves one of its open paylinks, as a backup add's entry says it. */
+  linkHold?: BackupLinkHold
   checking: boolean
   /** The last check threw before it finished. */
   checkFailed?: boolean
@@ -245,9 +279,19 @@ export interface PreviousAccountReads {
   resolveOxideIdentity: typeof resolveOxideIdentity
   /** A token's Oxide contract, which a spend shape is read over. */
   getOxideToken: typeof getOxideToken
+  /** Whether the chain lets a link's creator take it back now. */
+  linkRefundable: typeof linkRefundable
+  /** A creator's refund of its link. */
+  recoverSponsoredLink: typeof recoverSponsoredLink
 }
 
-const READS: PreviousAccountReads = { resolveOxideIdentity, getOxideToken }
+const READS: PreviousAccountReads = {
+  resolveOxideIdentity,
+  getOxideToken,
+  // Looked up at the call, not as this module loads.
+  linkRefundable: ((...a) => linkRefundable(...a)) as typeof linkRefundable,
+  recoverSponsoredLink: ((...a) => recoverSponsoredLink(...a)) as typeof recoverSponsoredLink,
+}
 
 export class PreviousAccountWatcher {
   constructor(
@@ -330,9 +374,10 @@ export class PreviousAccountWatcher {
    * Moves what the previous account holds to the session's account, Main's token first. A move
    * already running is joined, so a second call never starts another; one an earlier signer
    * started is waited out, then this one starts. `signal` stops it before its next prompt. After a
-   * spend refusal each chunk stays under the state's `cap`.
+   * spend refusal each chunk stays under the state's `cap`. The account's open paylinks are taken
+   * back first, through `links`.
    */
-  move(opts: { signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
+  move(opts: { signal?: AbortSignal; links?: MoveLinkKit } = {}): Promise<PreviousMoveOutcome> {
     if (this.running) {
       if (this.running !== this.stale) return this.running
       const again = () => this.move(opts)
@@ -342,7 +387,12 @@ export class PreviousAccountWatcher {
     if (opts.signal?.aborted) controller.abort()
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true })
     const { cap } = this.state.get()
-    const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
+    const run: Promise<PreviousMoveOutcome> = this.runMove(
+      this.life,
+      cap,
+      controller.signal,
+      opts.links,
+    )
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then(async (outcome) => {
         // The holdings are read before the move shows as over, so the sheet never offers the
@@ -380,6 +430,17 @@ export class PreviousAccountWatcher {
     this.forecasts++
     this.patch({ moving: true, moved: false, run: undefined })
     return run
+  }
+
+  /**
+   * The previous account as the payer of a refund of a paylink it made. Only a session opened with
+   * the sign-up passkey signs for it.
+   */
+  async linkPayer(wallet: ObsidionWallet): Promise<LinkPayer> {
+    const previous = await (await this.current(wallet)).found
+    if (!previous) throw new WalletError("invariant", "no previous account made the link")
+    if (!previous.signs) throw new WalletError("invariant", "a backup session cannot sign for it")
+    return payerOf(previous, await this.registered(previous))
   }
 
   /** The check's claims pass, then its read. A wallet with no previous account has nothing to read. */
@@ -462,8 +523,18 @@ export class PreviousAccountWatcher {
     await this.parts.saved.save(key)
     if (life === this.life) {
       const state = this.state.get()
-      const { holdings, claimsIncomplete, refusals, cap } = state.address === key ? state : NONE
-      this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs, refusals, cap })
+      const { holdings, claimsIncomplete, links, linkHold, refusals, cap } =
+        state.address === key ? state : NONE
+      this.patch({
+        holdings,
+        claimsIncomplete,
+        links,
+        linkHold,
+        address: key,
+        signs: previous.signs,
+        refusals,
+        cap,
+      })
     }
     return previous
   }
@@ -491,7 +562,7 @@ export class PreviousAccountWatcher {
     )
   }
 
-  /** What the account holds of each token, which syncs its notes. */
+  /** What the account holds of each token, which syncs its notes, and its open paylinks. */
   private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<void> {
     const holdings = await Promise.all(
       (
@@ -515,7 +586,8 @@ export class PreviousAccountWatcher {
         }
       }),
     )
-    if (life === this.life) this.patch({ holdings })
+    const { open, hold } = await linksOf(previous)
+    if (life === this.life) this.patch({ holdings, links: open.length, linkHold: hold })
   }
 
   /** Reads the holdings again once a move ends. */
@@ -536,6 +608,7 @@ export class PreviousAccountWatcher {
     life: Life | undefined,
     cap: bigint | undefined,
     signal: AbortSignal,
+    kit: MoveLinkKit | undefined,
   ): Promise<PreviousMoveResult> {
     if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const previous = await life.found
@@ -543,9 +616,16 @@ export class PreviousAccountWatcher {
     if (!previous) throw new WalletError("invariant", "no previous account to move from")
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
-    const tokens = tokensToMove(await tokensOf(previous), this.state.get().holdings)
+    const { open } = await linksOf(previous)
+    const { holdings } = this.state.get()
+    // The refunds land in Main's token, so after any Main moves whatever the check found there.
+    const held = open.length > 0 ? holdings?.filter(({ kind }) => kind !== "main") : holdings
+    const tokens = tokensToMove(await tokensOf(previous), held)
     let run: MoveRun = {
-      rows: tokens.map(({ kind, l2Token }) => ({ kind, token: l2Token, moved: 0 })),
+      rows: [
+        ...(open.length > 0 ? [{ kind: "links" as const, count: open.length, moved: 0 }] : []),
+        ...tokens.map(({ kind, l2Token }) => ({ kind, token: l2Token, moved: 0 })),
+      ],
       approvals: 0,
     }
     const publish = (next: MoveRun) => {
@@ -556,10 +636,11 @@ export class PreviousAccountWatcher {
     /** The hashes this run sent, and the ones whose end it has counted. */
     const ours = new Set<string>()
     const counted = new Set<string>()
-    for (const token of tokens) {
+    /** What the sends of the row `match` picks report, and its end. */
+    const watchOf = (match: (row: MoveRunRow) => boolean) => {
       const rows = (change: (row: MoveRunRow) => MoveRunRow) =>
-        run.rows.map((row) => (row.token === token.l2Token ? change(row) : row))
-      const phase = () => run.rows.find((row) => row.token === token.l2Token)?.phase
+        run.rows.map((row) => (match(row) ? change(row) : row))
+      const phase = () => run.rows.find(match)?.phase
       const watch: MoveWatch = {
         sending: () =>
           publish({
@@ -584,17 +665,28 @@ export class PreviousAccountWatcher {
           const more = movedFunds(outcome) ? 1 : 0
           publish({
             ...run,
-            rows: rows(({ kind, token, moved }) => ({ kind, token, moved: moved + more })),
+            rows: rows(({ phase, ...row }) => ({ ...row, moved: row.moved + more })),
           })
         },
       }
+      const done = () =>
+        publish({ ...run, rows: rows(({ phase, ...row }) => ({ ...row, done: true })) })
+      return { watch, done }
+    }
+    if (open.length > 0) {
+      if (!kit) throw new WalletError("wallet.notReady", "no paylink calls to take the links back")
+      const { watch, done } = watchOf((row) => row.kind === "links")
+      const deps = linkDeps(this.reads, kit, previous, account, open, watch)
+      const result = await takeBackPreviousLinks(deps, signal)
+      if (result.kind !== "done") return result
+      done()
+    }
+    for (const token of tokens) {
+      const { watch, done } = watchOf((row) => row.kind !== "links" && row.token === token.l2Token)
       const deps = await moveDeps(this.reads, this.parts, previous, account, token, cap, watch)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
-      publish({
-        ...run,
-        rows: rows(({ kind, token, moved }) => ({ kind, token, moved, done: true })),
-      })
+      done()
     }
     return { kind: "done" }
   }
@@ -621,22 +713,26 @@ export class PreviousAccountWatcher {
     if (!life || !previous || !previous.signs || this.running) return undefined
     if (await this.parts.saved.move(previous.address.toString())) return undefined
     const { holdings, cap } = this.state.get()
+    const refunds = (await linksOf(previous)).open.map((link) => link.amountAtomic)
     const worth = (holdings ?? []).filter(({ amount, dust }) => !isDust(amount, dust))
-    const tokens = (await tokensOf(previous)).filter(({ l2Token }) =>
-      worth.some((h) => sameToken(h.token, l2Token)),
+    const tokens = (await tokensOf(previous)).filter(
+      ({ kind, l2Token }) =>
+        (kind === "main" && refunds.length > 0) || worth.some((h) => sameToken(h.token, l2Token)),
     )
     if (tokens.length === 0) return undefined
     const account = await this.registered(previous)
     const contractService = await previous.session.contractService.ready()
     const plans = await Promise.all(
       tokens.map(async (token) => {
-        const [shape, most, dust] = await Promise.all([
+        const [read, most, dust] = await Promise.all([
           this.reads
             .getOxideToken(previous.wallet, contractService, token.l2Token)
             .then((oxide) => readSpendShape(previous.wallet, oxide, account.getAddress())),
           cap ?? moveCap(previous.session.page.chain, token.l2Token),
           dustOf(previous, account, token),
         ])
+        // Main's shape once the links' refunds land in it, one note each.
+        const shape = token.kind === "main" ? withNotes(read, refunds) : read
         const plan = planMove(shape, most, unreadDeposits(shape))
         // The move stops once what is left is dust, so a last chunk of dust asks for nothing.
         let left = shape.balance
@@ -650,7 +746,7 @@ export class PreviousAccountWatcher {
       }),
     )
     return {
-      approvals: plans.reduce((n, plan) => n + plan.sends, 0),
+      approvals: refunds.length + plans.reduce((n, plan) => n + plan.sends, 0),
       upper: plans.some((plan) => plan.upper),
     }
   }
@@ -679,6 +775,29 @@ function tokensOf(previous: Previous): Promise<HeldToken[]> {
     },
   )
   return previous.tokens
+}
+
+/**
+ * The open paylinks the account made, from this device's links, and why a move leaves one. A link
+ * whose refund is out is not open: its refund is never sent twice.
+ */
+async function linksOf(
+  previous: Previous,
+): Promise<{ open: PaylinkRecord[]; hold?: BackupLinkHold }> {
+  const [main] = await tokensOf(previous)
+  const { open, hold } = await openLinksOf(previous.session, {
+    account: previous.address.toString(),
+    network: previous.wallet.networkId,
+    token: main!.l2Token,
+  })
+  const unsent = open.filter((link) => !link.refundTxHash)
+  return hold ? { open: unsent, hold } : { open: unsent }
+}
+
+/** The account as the payer of a paylink call, in Main's token, which its links escrow. */
+async function payerOf(previous: Previous, account: ObsidionAccount): Promise<LinkPayer> {
+  const [main] = await tokensOf(previous)
+  return linkPayer(previous.session.page, account, main!.l2Token)
 }
 
 /** `token`'s dust floor, read once per account. */
@@ -798,6 +917,58 @@ async function moveDeps(
       return named
     },
     now: () => page.now(),
+  }
+}
+
+/**
+ * Taking back the account's open links `open`: one refund each, as the user's Operation, signed as
+ * the account, waited on like a chunk.
+ */
+function linkDeps(
+  reads: PreviousAccountReads,
+  kit: MoveLinkKit,
+  previous: Previous,
+  account: ObsidionAccount,
+  open: readonly PaylinkRecord[],
+  watch: MoveWatch,
+): PreviousLinksDeps {
+  const { wallet, session } = previous
+  const rows = new Map(
+    open.flatMap((row) => {
+      const link = row.paylink && linkFragmentOf(row.paylink)
+      return link ? [[link, row] as const] : []
+    }),
+  )
+  return {
+    links: async () => [...rows.keys()],
+    refundable: async (link) =>
+      reads.linkRefundable(
+        { session, wallet, contractService: await session.contractService.ready() },
+        rows.get(link) ?? null,
+        link,
+      ),
+    refund: async (link, operationId, onTxHash) => {
+      const payer = await payerOf(previous, account)
+      watch.sending()
+      await reads.recoverSponsoredLink(
+        { ...kit, ...payer },
+        link,
+        undefined,
+        async (txHash, meta) => {
+          watch.sent(txHash)
+          await onTxHash(txHash, meta)
+        },
+        undefined,
+        { operationId, background: false, begun: async () => undefined },
+      )
+    },
+    settled: async (txHash, expiresAtMs, signal) => {
+      watch.asked(txHash)
+      const outcome = await settledOutcome(previous.outcomes(txHash, expiresAtMs), signal)
+      if (outcome) watch.settled(txHash, outcome)
+      return outcome
+    },
+    now: () => session.page.now(),
   }
 }
 
