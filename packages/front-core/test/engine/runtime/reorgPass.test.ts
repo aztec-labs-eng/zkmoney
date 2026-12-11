@@ -35,7 +35,6 @@ const sampleToken = (): TokenInTxService => ({
   logo: "https://example.com/eth.png",
   symbol: "ETH",
   address: "0xtoken",
-  amount: 1,
   hasUnknownAmount: false,
 })
 
