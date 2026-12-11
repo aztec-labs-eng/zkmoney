@@ -44,7 +44,7 @@ import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { unreadCount } from "../../logic/notifications/notifications"
 import type { LogOutStops } from "../../logic/signOut/signOut"
-import type { BarTab, Page, Tab } from "../../logic/stack/stack"
+import { BAR_TABS, type BarTab, type Page, type Tab } from "../../logic/stack/stack"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
@@ -83,8 +83,6 @@ interface Props {
    * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
   account?: WalletAccount
-  /** The tab bar's tabs, in order. */
-  tabs: readonly BarTab[]
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
@@ -150,7 +148,6 @@ interface Props {
 export function Shell({
   engine,
   account,
-  tabs,
   pages,
   onTab,
   onOpen,
@@ -282,7 +279,7 @@ export function Shell({
         onNotifications={onNotifications}
         onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
-        savings={tabs.includes("savings")}
+        savings={!!account?.savings?.shown}
       />
       <RoundButton
         big
@@ -320,7 +317,7 @@ export function Shell({
   return (
     <View style={styles.screen}>
       <TabBar<BarTab>
-        tabs={tabs.map((tab) => TABS[tab])}
+        tabs={BAR_TABS.map((tab) => TABS[tab])}
         activeTab={open}
         onTabChange={onTab}
         hidden={bare(top)}

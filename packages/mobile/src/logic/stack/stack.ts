@@ -18,7 +18,7 @@ export type Tab =
 
 /**
  * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
- * Activity included, opens over the tab it was opened from. Savings shows while the page says so.
+ * Activity included, opens over the tab it was opened from.
  */
 export type BarTab = "accounts" | "wallet" | "savings"
 
@@ -26,9 +26,12 @@ export type BarTab = "accounts" | "wallet" | "savings"
 export const isBarTab = (tab: Tab): tab is BarTab =>
   tab === "accounts" || tab === "wallet" || tab === "savings"
 
-/** The tab bar's tabs in its order: Savings last, while it shows. */
-export const barTabs = (savings: boolean): readonly BarTab[] =>
-  savings ? ["accounts", "wallet", "savings"] : ["accounts", "wallet"]
+/**
+ * The tab bar's tabs in its order, the same from the shell's first frame, so no tab joins or
+ * leaves the platform's bar, which Android's draws blank for a tab added later. Savings' page
+ * loads like the others while the page reads it.
+ */
+export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings"]
 
 /**
  * The tab the app opens on: Accounts, or Wallet while the way in, which draws on Wallet, still

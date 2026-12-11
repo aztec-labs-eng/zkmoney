@@ -12,6 +12,7 @@ import {
   CrossFade,
   Disc,
   Divider,
+  EmptyState,
   Icon,
   Menu,
   MoreButton,
@@ -90,19 +91,27 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
+  // The vaults are read: until then a move has nothing to price.
+  const read = !!savings?.lines.length
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
         {moves && (
           <View style={styles.actions}>
             <View style={styles.action}>
-              <Button icon="arrow-down-left-bold" title={copy.add} onPress={moves.onAdd} />
+              <Button
+                icon="arrow-down-left-bold"
+                title={copy.add}
+                isDisabled={!read}
+                onPress={moves.onAdd}
+              />
             </View>
             <View style={styles.action}>
               <Button
                 buttonStyle="secondary"
                 icon="arrow-up-right-bold"
                 title={copy.moveOut}
+                isDisabled={!read}
                 onPress={moves.onMoveOut}
               />
             </View>
@@ -133,7 +142,7 @@ export function SavingsScreen({
           {copy.vaults}
         </Text>
         <CrossFade
-          ready={!!savings?.lines.length}
+          ready={read || !!savings?.complete}
           placeholder={
             <Card>
               <ActivityRowSkeleton rows={2} />
@@ -141,12 +150,16 @@ export function SavingsScreen({
           }
         >
           <Card>
-            {savings?.lines.map((line, index) => (
-              <View key={line.id}>
-                {index > 0 && <Divider />}
-                <VaultLine line={line} hidden={hidden} />
-              </View>
-            ))}
+            {read ? (
+              savings?.lines.map((line, index) => (
+                <View key={line.id}>
+                  {index > 0 && <Divider />}
+                  <VaultLine line={line} hidden={hidden} />
+                </View>
+              ))
+            ) : (
+              <EmptyState icon="bank" title={copy.empty.title} body={copy.empty.body} />
+            )}
           </Card>
         </CrossFade>
       </View>

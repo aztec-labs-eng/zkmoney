@@ -339,4 +339,19 @@ describe("selectSavingsView", () => {
     expect(view).toMatchObject({ complete: false, lines: [] })
     expect(view).not.toHaveProperty("balance")
   })
+
+  it("reads as $0 once the holdings are read and the wallet lists no vault and the account holds none", () => {
+    const none = line([], false)
+    expect(selectSavingsView(none, NOTHING_ON_ITS_WAY, true, WORDS, false)).toMatchObject({
+      shown: false,
+      complete: true,
+      balance: { atomic: "0" },
+      lines: [],
+    })
+    for (const listed of [undefined, true]) {
+      const view = selectSavingsView(none, NOTHING_ON_ITS_WAY, true, WORDS, listed)
+      expect(view.complete).toBe(false)
+      expect(view).not.toHaveProperty("balance")
+    }
+  })
 })

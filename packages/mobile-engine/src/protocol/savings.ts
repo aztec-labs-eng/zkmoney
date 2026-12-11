@@ -35,11 +35,14 @@ export interface EngineSavingsLine {
 export interface EngineSavings {
   /** Savings shows: the first balance is in, and the profile lists a vault or the account holds one. */
   shown: boolean
-  /** Every line's shares are read and the first price read has answered. */
+  /**
+   * Every line's shares are read and the first price read has answered, or the deployment's
+   * holdings are read, the wallet lists no vault and the account holds none.
+   */
   complete: boolean
   /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never
-   * drops while a move lands. Absent until every line is read.
+   * drops while a move lands. Absent until every line is read, and $0 with no vault listed or held.
    */
   balance?: EngineDollars
   /** The money on its way into Savings, which `balance` already counts. Absent while none is. */

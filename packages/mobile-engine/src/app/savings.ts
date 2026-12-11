@@ -16,6 +16,7 @@ import {
   selectHoldingRows,
   selectOfferedRate,
   selectSavingsEstimate,
+  selectSavingsListed,
   selectSavingsRate,
   selectSavingsTokens,
   settleMoves,
@@ -140,26 +141,40 @@ export function savingsFeedContext(
 const dollars = (atomic: bigint | undefined): EngineDollars | undefined =>
   atomic === undefined ? undefined : { atomic: atomic.toString(), decimals: DEFAULT_DECIMALS }
 
+/** Whether the wallet lists a vault: undefined until the deployment's holdings are read. */
+export const vaultsListed = (
+  holdings: ReadonlyStore<Parameters<typeof selectSavingsListed>[0]>,
+  listed: readonly string[] | undefined,
+): ReadonlyStore<boolean | undefined> =>
+  derived([holdings], (read) =>
+    read.status === "ready" ? selectSavingsListed(read, listed) : undefined,
+  )
+
 /**
  * The account's Savings as the web's Savings view reads it: shown once the first balance is in,
  * its figure as last read plus what is on its way in, the rates, and each vault in the profile's
- * words. `firstBalance` holds once the account's first balance is read.
+ * words. `firstBalance` holds once the account's first balance is read. `listed`: whether the
+ * wallet lists a vault, once the deployment's holdings are read. With none listed or held,
+ * Savings is complete at $0, so the app shows it empty instead of loading.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
   firstBalance: boolean,
   words: Readonly<Record<string, HoldingWords>>,
+  listed?: boolean,
 ): EngineSavings {
   const { value, earned } = selectSavingsEstimate(line, false, 0)
   const rate = selectSavingsRate(line, arriving.savingsInto)
   const offered = selectOfferedRate(line)
-  const balance = dollars(value === undefined ? undefined : value + arriving.savings)
+  const vaultless = listed === false && line.lines.length === 0
+  const total = value ?? (vaultless ? 0n : undefined)
+  const balance = dollars(total === undefined ? undefined : total + arriving.savings)
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
     shown: selectSavingsShown(line, firstBalance),
-    complete: line.hydrated,
+    complete: line.hydrated || vaultless,
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
@@ -184,12 +199,16 @@ export function selectSavingsView(
   }
 }
 
-/** The Savings view's Store, which holds back `shown` until the account's first balance is read. */
+/**
+ * The Savings view's Store, which holds back `shown` until the account's first balance is read.
+ * `listed` is {@link vaultsListed}.
+ */
 export function openSavings(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<SavingsLine>,
   arriving: ReadonlyStore<Arriving>,
   words: Readonly<Record<string, HoldingWords>>,
+  listed: ReadonlyStore<boolean | undefined>,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
@@ -197,8 +216,9 @@ export function openSavings(
     if (read) firstBalance.set(true)
   })
   return {
-    view: derived([line, arriving, firstBalance.readonly] as const, (savings, coming, read) =>
-      selectSavingsView(savings, coming, read, words),
+    view: derived(
+      [line, arriving, firstBalance.readonly, listed] as const,
+      (savings, coming, read, vaults) => selectSavingsView(savings, coming, read, words, vaults),
     ),
     close: () => closed.abort(),
   }
