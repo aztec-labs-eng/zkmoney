@@ -1,5 +1,7 @@
 locals {
-  # The mobile app's staging build, signed with the team's staging key.
+  # The mobile app's staging build: its iOS app ID, and its Android package signed with the team's
+  # staging key.
+  mobile_staging_ios = "YL5MS3Z639.money.zk.mobile.staging"
   mobile_staging_android = {
     package_name             = "money.zk.mobile.staging"
     sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"]
@@ -16,7 +18,11 @@ module "apex_tier" {
   hosts       = var.environment == "prod" ? [local.domain, "www.${local.domain}"] : [local.domain]
   zone_id     = data.aws_route53_zone.apex.zone_id
   wallet_host = "wallet.${local.domain}"
-  comment     = var.environment == "prod" ? "zk.money + www: short links and the site" : "${local.domain}: short links and the site"
+  comment = {
+    dev     = "dev.zk.money: short links and the app association files"
+    staging = "staging.zk.money: short links and the site"
+    prod    = "zk.money + www: short links and the site"
+  }[var.environment]
   # The tier's *.<zone> certificate (iac/zkmoney-app) publishes the apex's validation record.
   skip_validation_names = [local.domain]
   # Android apps that may use the tier's passkeys (Digital Asset Links on the RP apex). On staging:
@@ -41,11 +47,11 @@ module "apex_tier" {
     "YL5MS3Z639.keyboard-app.proto.zk.money.keyboard",
     "YL5MS3Z639.money.zk.mobile-proto",
     "YL5MS3Z639.money.zk.mobile",
-    "YL5MS3Z639.money.zk.mobile.staging",
-  ] : var.environment == "dev" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
+    local.mobile_staging_ios,
+  ] : var.environment == "dev" ? [local.mobile_staging_ios] : []
   # The mobile app build that opens the tier's short links: the store build on prod, the staging
   # build on dev and staging.
-  ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : "YL5MS3Z639.money.zk.mobile.staging"]
+  ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : local.mobile_staging_ios]
   # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
   # the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and
   # later check; never the upload key), the team's staging key for the staging build. The keyboard
