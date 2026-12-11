@@ -1,13 +1,13 @@
 {
-  "rollupVersion": "679261766",
+  "rollupVersion": "2070860440",
   "claimFpc": {
     "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x006c32c41b8b3e1bf4311145abea369c12ad719c39caab6d83d139f46a552764",
-    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
+    "salt": "0x0090ca4ecfcbc1bd04639f6a6831e4ffbbee8105952e8699e3567452d621cc29",
+    "passwordHash": "0x1ebf86f058b4ea01e3b6c7daf4dca9dfae08e962ff215d3fbf057976a7c6fa96"
   },
   "feeAsset": {
-    "address": "0x762c132040fda6183066fa3b14d985ee55aa3c18",
-    "codeHash": "0x0c5e7ba8cc1b85665b72c1843e9546936973f870a7951c29722018f3f9dcee88"
+    "address": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
+    "codeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f"
   },
   "pool": {
     "minFundableBalance": "1000000000000000000000",
@@ -20,8 +20,8 @@
   "converter": {
     "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
     "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",
-    "ethUsdFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
-    "ethUsdFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "ethUsdFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "ethUsdFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
     "targetUsd": "50000000000000000000"
   }
 }

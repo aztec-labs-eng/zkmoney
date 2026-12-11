@@ -10,6 +10,7 @@
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
+import { normalizeTag } from "../utils/normalizeTag.js"
 import { hasAddress } from "./tagForwardResolver.js"
 import type {
   RequestReceiveInput,
@@ -80,16 +81,19 @@ export class RequestReceiver {
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
     switch (content.kind) {
       case "request": {
-        if (!(await this.admits(content.requesterTag))) {
+        // The tag is checked, bound and stored in the one form every reader compares.
+        const requesterTag = normalizeTag(content.requesterTag)
+        if (!requesterTag) return { status: "ignored", reason: "invalid-requester-tag" }
+        if (!(await this.admits(requesterTag))) {
           return { status: "ignored", reason: "sender-not-admitted" }
         }
         if (this.binding) {
-          const gate = await this.bindingGate(content.requesterTag, senderXmtpAddresses)
+          const gate = await this.bindingGate(requesterTag, senderXmtpAddresses)
           if (gate) return gate
         }
-        const { inserted } = await this.store.addIncomingRequest({
+        const { inserted, overBudget } = await this.store.addIncomingRequest({
           requestId: content.requestId,
-          requesterTag: content.requesterTag,
+          requesterTag,
           amountAtomic: content.amountAtomic,
           decimals: content.decimals,
           tokenAddress: content.token,
@@ -100,10 +104,10 @@ export class RequestReceiver {
           splitShare: content.splitShare,
           sentAt,
         })
+        if (overBudget) return { status: "ignored", reason: "over-budget" }
         if (inserted) return { status: "accepted", kind: "request" }
         // Remind sends the same request again, so a later copy is a reminder.
-        if (sentAt !== undefined)
-          await this.store.remind(content.requestId, content.requesterTag, sentAt)
+        if (sentAt !== undefined) await this.store.remind(content.requestId, requesterTag, sentAt)
         return { status: "duplicate" }
       }
       case "request-declined": {

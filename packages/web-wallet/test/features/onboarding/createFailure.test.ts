@@ -1,7 +1,7 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
 import { testErrors } from "../../support/errors"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   laptopRefused,
   markPasskeyWritten,
@@ -21,6 +21,7 @@ import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { testAnalytics } from "../../support/analytics"
+import { pageWithPlatformAuthenticator } from "../../support/platformAuthenticator"
 
 const platform = {
   ...browserHost(currentSession(), testAnalytics(), testErrors().report),
@@ -137,6 +138,47 @@ describe("a refusal card", () => {
     })
     expect(portable.failure).toMatchObject({ kind: "refusal", toCreate: true })
     expect(classify(err, onComputer).failure).toMatchObject({ kind: "error" })
+  })
+})
+
+describe("a create refused before any prompt, where the platform-authenticator check said no", () => {
+  const IPHONE_SAFARI =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
+  const MAC_SAFARI =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  const pageIn = async (userAgent: string, answer: boolean) => ({
+    ...(await pageWithPlatformAuthenticator(userAgent, answer)),
+    now: Date.now,
+  })
+  const fresh = (page: typeof platform, err: unknown, attempted: CreateAttempt) =>
+    classifyCreateFailure(page, err, { attempted, portable: true, fastRefusals: 0 })
+  const onPhone: CreateAttempt = { reach: "unknown" }
+
+  it.each([
+    [
+      "shows an iPhone the card that says how to get a passkey, where it was silent",
+      false,
+      refusedAtOnce,
+      { kind: "refusal", toCreate: true, refusal: { name: "NoPlatformAuthenticator" } },
+    ],
+    ["leaves an iPhone whose prompt opened on its button", false, closed, { kind: "silent" }],
+    [
+      "leaves an iPhone whose check said yes on its button",
+      true,
+      refusedAtOnce,
+      { kind: "silent" },
+    ],
+  ] as const)("%s", async (_, answer, err, expected) => {
+    const page = await pageIn(IPHONE_SAFARI, answer)
+    expect(fresh(page, err(), onPhone).failure).toMatchObject(expected)
+  })
+
+  it("re-opens a fresh signup's laptop sheet on the blocked line, as before", async () => {
+    const { failure } = fresh(await pageIn(MAC_SAFARI, false), refusedAtOnce(), onComputer)
+    expect(failure).toMatchObject({ kind: "reopen", openOn: "computer", reopened: "blocked" })
   })
 })
 

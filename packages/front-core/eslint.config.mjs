@@ -28,8 +28,6 @@ const lint = migrated({
     "src/core/services/holdings/*.ts",
     "src/core/services/moves/**/*.ts",
     "src/core/sponsorship/allowanceStore.ts",
-    "src/core/services/transactions/TransferEventScanner.ts",
-    "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
     "src/core/services/paylink/PaylinkClaimReconciler.ts",
     "src/core/services/bridge/withdrawalPhases.ts",

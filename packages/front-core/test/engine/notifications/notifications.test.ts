@@ -5,7 +5,7 @@ import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransiti
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   backupAddEndingReports,
   claimReversalReports,

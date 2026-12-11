@@ -5,7 +5,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { RAIL_REGISTERED, type LazySyncTarget } from "@obsidion/sdk"
 import {
-  WalletSyncCoordinator,
+  accountScanner,
   balanceScope,
   createTagForwardResolver,
   claimSponsorRail,
@@ -15,8 +15,8 @@ import {
   type FeeSponsor,
   type SessionCore,
   type SessionFeatures,
+  type TransferEventsDeps,
   type TransferScan,
-  type WalletSyncCoordinatorOptions,
 } from "@obsidion/front-core/headless"
 import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
 import {
@@ -41,9 +41,7 @@ export interface AccountReads
   /** What a tag names, read from a fresh manifest: the contact cache never vouches for a sender. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contacts, by the L2 address a sender pays from. */
-  contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
-  /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
-  transactions(): WalletSyncCoordinatorOptions["transactions"]
+  contactsByL2(): TransferEventsDeps["contacts"]
   /** The ClaimFPC instance and payer an account's sponsored batches last used, if any yet. */
   lastFeeSponsor(acting: AztecAddress): FeeSponsor | undefined
 }
@@ -106,7 +104,7 @@ export function sessionTasks(page: SessionPage, front: SessionFront) {
 }
 
 function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
-  const { deps, db, transfers, withdrawals, operations, milestones, wake } = core
+  const { deps, db, transfers, operations, milestones, wake } = core
   const { wallet, contractService } = deps
   const { account, token } = reads
   const scan = transferScan({
@@ -118,7 +116,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     tag: () => core.identity.get().value?.handle,
     endpointScope: reads.endpointScope,
     visible: deps.visible,
-    coordinator: ({ wallet, account, token, contractService }, readBalances) => {
+    scanner: ({ wallet, account, token, contractService }, readBalances) => {
       const warmContracts = paymentWarmTargets({
         account: account.getAddress(),
         token: AztecAddress.fromStringUnsafe(token.metadata.address),
@@ -126,7 +124,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
         railFpc: async () =>
           (await claimSponsorRail({ wallet, contractService }, RAIL_REGISTERED)).sponsor.fpcAddress,
       })
-      return new WalletSyncCoordinator({
+      return accountScanner({
         source: createWalletSyncSource({
           readBalances,
           prepareToken: async () => void (await token.getTokenContract()),
@@ -148,8 +146,6 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
           scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
           tokenAddress: token.metadata.address,
         },
-        transactions: reads.transactions(),
-        withdrawals: withdrawals.list,
         milestones,
       })
     },

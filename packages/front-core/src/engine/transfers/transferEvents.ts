@@ -1,5 +1,5 @@
 /**
- * TransferEventScanner — the chain-native source of the account's L2 transfer history.
+ * The chain-native source of the account's L2 transfer history, one pass at a time.
  *
  * Reads the wallet's own private `Transfer` events from a persisted block cursor and writes a
  * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
@@ -22,37 +22,35 @@
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass stops at
  * the anchor; the wallet moves it once head is `ANCHOR_STEP_BLOCKS` past it, or once it has
- * trailed head for 30 seconds. An anchor
- * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
- * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A
- * registry outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS`
- * failures the registry lookup — the only shed-able dependency — is dropped and the row is written
- * with the raw sender address, because PXE already validated the event itself: it must be recorded,
- * never skipped. Each pass rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash
- * dedup makes that free).
+ * trailed head for 30 seconds. An anchor below the cursor means PXE was rebuilt (store wipe,
+ * generation change) — the cursor rewinds to it so the re-decrypted blocks are rescanned, just like
+ * a head that regressed below the cursor. An
+ * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's
+ * cursor, so the pass reads short and the Task reads the range again. Each pass rescans
+ * `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes that free).
  *
  * Every await that leaves the device is bounded by a timeout and ends when the pass is aborted, so
  * no hung RPC or registry fetch can wedge a pass or outlive it. A catch-up read gets a longer
  * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
  * abandoned read keeps running in PXE's queue ahead of its retry.
- * Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, a scheduled pass skips the scan —
- * `headBlock` is a plain node read, and the wallet keeps its anchor until then, so a read finds
- * nothing new — unless head is past that anchor and the last read is `ANCHOR_STEP_MS` old, when the
- * wallet moves its anchor. That age is a clock no new block signals, so `readDueAt` names when the
- * read falls due, for whoever runs the passes. A periodic full pass catches a rebuild that did not
- * advance head.
- * A `full` pass (a wake: resume, pull-to-refresh) never skips.
+ * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
+ * but `listIncoming` drags a full PXE sync behind it. Until head is `ANCHOR_STEP_BLOCKS` past the
+ * anchor the last scan read, a pass that is not `full` skips the scan too: the wallet keeps its
+ * anchor until then, so a read finds nothing new, unless the last read is `ANCHOR_STEP_MS` old,
+ * when the wallet moves its anchor. That age is a clock no new block signals, so `readDueAt` names
+ * when the read falls due, for the Task that runs the passes. A `full` pass (a wake: resume,
+ * pull-to-refresh) never skips, and its first read moves the anchor to the newest block.
  *
- * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
- * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
- * A throwing hook fails the pass and forces a full rescan next pass. The `transferScan` runtime
- * task schedules the account's passes, and `previousAccountScan` a rotated wallet's previous
- * account's.
+ * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
+ * target, each chunk writes its snapshot's balances before event attribution and persistence, so
+ * their failures cannot withhold a balance. The `transferScan` Task runs the account's passes, and
+ * `previousAccountScan` a rotated wallet's previous account's.
  */
 
-import type { TokenInTxService } from "../../../types/tokens"
-import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../../types/transactions"
-import type { OnNetwork } from "../../../types/networkStamp"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { TokenInTxService } from "../../types/tokens"
+import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
+import type { OnNetwork } from "../../types/networkStamp"
 import type {
   ScannedTransferEvent,
   TransferEventSource,
@@ -65,21 +63,23 @@ import type {
   NewIncomingTokenTx,
   NewPaylinkPayoutTx,
   TransactionStoreWrites,
-} from "../../../xmtp/receiverTypes"
-import { syncCatchUp, type CatchUp } from "../../../engine/store/catchUp"
-import { bestEffort, WalletError } from "../../../engine/errors"
-import type { Database, Write } from "../../../engine/store/database"
-import type { Operations } from "../../../engine/operations/operations"
-import { within } from "../../../engine/runtime/runtime"
-import { holdsTransfer, transferRowId } from "../../../engine/transfers/transfers"
-import { logger } from "../../../utils/logger"
-import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
+} from "../../xmtp/receiverTypes"
+import { syncCatchUp, type CatchUp } from "../store/catchUp"
+import { bestEffort, WalletError } from "../errors"
+import type { Database, Write } from "../store/database"
+import type { Operations } from "../operations/operations"
+import type { BalanceStore } from "../balances/balances"
+import type { Milestones } from "../runtime/milestones"
+import { within } from "../runtime/runtime"
+import { holdsTransfer, transferRowId } from "./transfers"
+import { logger } from "../../utils/logger"
+import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 import { ANCHOR_STEP_BLOCKS, ANCHOR_STEP_MS } from "@obsidion/sdk"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
-const LOG_PREFIX = "[TransferEventScanner]"
+const LOG_PREFIX = "[transferEvents]"
 export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
 export const TRANSFER_SCAN_REORG_MARGIN = 64
 export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
@@ -88,10 +88,6 @@ export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const CURSOR_PREFIX = "acct/transferScanCursor/"
-/** Failed ingests for one txHash before attribution degrades to the raw sender address. */
-const MAX_INGEST_ATTEMPTS = 3
-/** Skipped passes before a full one, so a reorg that rebuilt without advancing head lands. */
-const IDLE_TICKS_PER_FULL_PASS = 12
 
 /** A cursor's key: its prefix, then `<network>[/<endpoint scope>]/<account>`. */
 function cursorKey(ctx: TransferScanContext): string {
@@ -145,7 +141,15 @@ export interface TransferScanContext {
   ownAccount?: string
 }
 
-export interface TransferEventScannerOptions {
+/** Where the account's own scan writes the balances each snapshot read. */
+export interface BalanceTarget {
+  store: Pick<BalanceStore, "write">
+  scope: string
+  /** Main's token: the balance every snapshot must carry, and the one boot waits for. */
+  tokenAddress: string
+}
+
+export interface TransferEventsDeps {
   /** The page's wall time, ms epoch. */
   now: () => number
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
@@ -157,15 +161,13 @@ export interface TransferEventScannerOptions {
    * settles it and files no row.
    */
   operations?: Pick<Operations, "view" | "apply">
-  /** The rows a chunk filed, once saved. */
-  onFiled?: (rows: readonly Transaction[]) => void
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
-  /** Publishes each chunk's validated snapshot before event attribution or persistence. */
-  onSynced?: (anchorBlock: number, read?: Partial<WalletBalanceRead>) => Promise<void>
-  /** Each pass that read every chunk up to head. */
-  onCaughtUp?: () => void
+  /** The account's own scan: each chunk's snapshot balances, written before its events. */
+  balance?: BalanceTarget
+  /** Passed at the first balance written and at each pass that reads up to head. */
+  milestones?: Pick<Milestones, "mark">
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
   /** Where a pass that rebuilds history holds the activity skeleton. */
@@ -173,36 +175,119 @@ export interface TransferEventScannerOptions {
 }
 
 export interface TransferScanPass {
-  /** Skips nothing: a wake, never the cadence. */
-  full?: boolean
   /** Ends the pass at once, letting go of its holds; not a failure. */
   signal?: AbortSignal
+  /** The head the last full pass reached: while head is still there, the pass reads no events. */
+  idleAt?: number
+  /**
+   * A wake: the anchor step never skips it, and its first read moves the anchor to the newest
+   * block.
+   */
+  full?: boolean
 }
 
-export class TransferEventScanner {
-  private readonly opts: TransferEventScannerOptions
-  private readonly sourceTimeoutMs: number
-  private readonly catchUpTimeoutMs: number
-  /** Failed ingest attempts per row id; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
-  private readonly ingestAttempts = new Map<string, number>()
-  /** The anchor the last scan read up to; undefined forces the next pass to scan. */
-  private lastScannedAnchor: number | undefined
-  /** When the last scan read, by the page's `now`. */
-  private lastReadAt = 0
-  /** The head the last pass saw. */
-  private lastHead: number | undefined
-  private idleTicks = 0
+export interface TransferScanResult {
+  /** False when a chunk could not complete: its cursor holds for the next pass. */
+  complete: boolean
+  /** Set when only events whose rows cannot be read yet held the cursor: every read landed. */
+  deferred?: true
+  /** What stopped the pass when a read or write threw. */
+  error?: unknown
+  /** The head the pass read every chunk up to; absent when it skipped, stopped or PXE trailed. */
+  atHead?: number
+  /** The rows the pass filed. */
+  filed: readonly Transaction[]
+}
 
-  constructor(options: TransferEventScannerOptions) {
-    this.opts = options
-    this.sourceTimeoutMs = options.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
-    this.catchUpTimeoutMs = options.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
+export interface TransferEvents {
+  pass(ctx: TransferScanContext, opts?: TransferScanPass): Promise<TransferScanResult>
+}
+
+/** The account's own scan, which also writes its balances. */
+export interface AccountScanner extends TransferEvents {
+  /** Reads the balances alone at a fresh anchor and writes them; whether Main's was stored. */
+  readBalance(): Promise<boolean>
+  /**
+   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
+   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
+   */
+  readDueAt(): number | undefined
+}
+
+export function accountScanner(
+  deps: TransferEventsDeps & { source: WalletSyncSource; balance: BalanceTarget },
+): AccountScanner {
+  const events = transferEvents(deps)
+  let passesRunning = 0
+  return {
+    ...events,
+    /** One pass, then a warm-up of the payment's contracts at the anchor it leaves. */
+    async pass(ctx, opts = {}) {
+      passesRunning++
+      try {
+        return await events.pass(ctx, opts)
+      } finally {
+        // Once per anchor in the wallet, so an idle pass's call costs one header read.
+        if (--passesRunning === 0 && !opts.signal?.aborted) deps.source.warm?.()
+      }
+    },
+    async readBalance() {
+      const { anchorBlock, ...read } = await deps.source.readBalanceSnapshot()
+      const stored = await writeBalances(deps.balance, read, anchorBlock)
+      // A running pass warms when it ends; a warm-up now would queue ahead of its reads.
+      if (passesRunning === 0) deps.source.warm?.()
+      return stored
+    },
   }
+}
 
-  /** One pass. False when a chunk could not complete: its cursor holds for the next pass. */
-  async pass(ctx: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
+/** Writes each token a read holds; whether Main's was stored, not passed over for a newer read. */
+async function writeBalances(
+  { store, scope, tokenAddress }: BalanceTarget,
+  { balances, readAt }: Partial<WalletBalanceRead>,
+  anchor: number,
+): Promise<boolean> {
+  if (balances?.[tokenAddress] === undefined)
+    throw new WalletError("balance.unread", "wallet snapshot omitted its balance")
+  let stored = false
+  for (const [token, value] of Object.entries(balances)) {
+    const main = token === tokenAddress
+    const wrote = await store.write(
+      scope,
+      token,
+      value,
+      anchor,
+      readAt?.[token],
+      // Named, Main's cached read shows on the next boot before the token builds.
+      main ? WALLET_TOKEN_SYMBOL : undefined,
+    )
+    if (main) stored = wrote
+  }
+  return stored
+}
+
+export function transferEvents(
+  deps: TransferEventsDeps,
+): TransferEvents & Pick<AccountScanner, "readDueAt"> {
+  const sourceTimeoutMs = deps.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
+  const catchUpTimeoutMs = deps.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
+  /** The anchor the last scan read up to; undefined lets the next pass read. */
+  let lastScannedAnchor: number | undefined
+  /** When the last scan read, by the page's `now`. */
+  let lastReadAt = 0
+  /** The head the last pass saw. */
+  let lastHead: number | undefined
+
+  /**
+   * One pass. Incomplete when a chunk could not complete: its cursor holds for the next pass. A
+   * pass that throws still returns the rows its earlier chunks filed.
+   */
+  async function pass(
+    ctx: TransferScanContext,
+    opts: TransferScanPass = {},
+  ): Promise<TransferScanResult> {
     const { signal } = opts
-    if (opts.full) this.idleTicks = IDLE_TICKS_PER_FULL_PASS
+    const filed: Transaction[] = []
     // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
     let endCatchUp: (() => void) | undefined
     const release = () => {
@@ -211,12 +296,17 @@ export class TransferEventScanner {
     }
     signal?.addEventListener("abort", release)
     try {
-      return await this.scan(ctx, opts, () => {
-        if (!signal?.aborted) endCatchUp ??= (this.opts.catchUp ?? syncCatchUp).begin()
+      const read = await scan(ctx, opts, filed, () => {
+        if (!signal?.aborted) endCatchUp ??= (deps.catchUp ?? syncCatchUp).begin()
       })
-    } catch (err) {
-      if (signal?.aborted) return true
-      throw err
+      // A pass that reads short leaves the anchor step nothing to hold: its retry reads again.
+      if (read === "deferred" || read === false) lastScannedAnchor = undefined
+      if (read === "deferred") return { complete: false, deferred: true, filed }
+      return { complete: read !== false, atHead: read || undefined, filed }
+    } catch (error) {
+      if (signal?.aborted) return { complete: true, filed }
+      lastScannedAnchor = undefined
+      return { complete: false, error, filed }
     } finally {
       signal?.removeEventListener("abort", release)
       release()
@@ -224,69 +314,64 @@ export class TransferEventScanner {
   }
 
   /**
-   * Returns true when every chunk up to head completed (cursor at head). `catchUp` holds the
-   * activity skeleton for the pass: no cursor, or one more than `TRANSFER_SCAN_CATCH_UP_BLOCKS`
-   * behind head.
+   * The head when every chunk up to it completed (cursor at head), `deferred` when only events
+   * that cannot be read yet held a chunk, false when its balance did not write, and undefined
+   * when the pass ended early. `catchUp` holds the activity skeleton for
+   * the pass: no cursor, or one more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head.
    */
-  private async scan(
+  async function scan(
     ctx: TransferScanContext,
-    { signal, full }: TransferScanPass,
+    { signal, idleAt, full }: TransferScanPass,
+    filed: Transaction[],
     catchUp: () => void,
-  ): Promise<boolean> {
-    const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
-    this.lastHead = head
-    let cursor = await this.loadCursor(ctx)
+  ): Promise<number | "deferred" | false | undefined> {
+    const head = await bounded(deps.source.headBlock(), "headBlock", signal)
+    lastHead = head
+    let cursor = await loadCursor(ctx)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
     // a transfer re-included on the new chain is lost for good.
     if (cursor !== undefined && head < cursor) {
       logger.warn(`${LOG_PREFIX} head ${head} regressed below cursor ${cursor}; rewinding`)
-      await this.saveCursor(ctx, head)
+      await saveCursor(ctx, head)
       cursor = head
     }
 
-    let anchor = await this.readAnchor(head, signal)
+    let anchor = await readAnchor(head, signal)
     // PXE rebuilt below the cursor: rewind so its re-decrypted blocks are rescanned.
     if (cursor !== undefined && anchor < cursor) {
       logger.warn(`${LOG_PREFIX} anchor ${anchor} below cursor ${cursor}; rewinding`)
-      await this.saveCursor(ctx, anchor)
+      await saveCursor(ctx, anchor)
       cursor = anchor
     }
 
     let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
-    if (head < from) return true
-
+    if (head < from) return undefined
+    // Head static since the last full pass: nothing new to decrypt, so skip the PXE sync.
+    if (head === idleAt) return undefined
     // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet mostly keeps
     // that anchor, so a read finds nothing new. It moves an anchor that has trailed head for
     // `ANCHOR_STEP_MS`, so a pass behind head reads again once the last read is that old.
-    const last = this.lastScannedAnchor
-    const behind = last === undefined ? -1 : head - last
-    const anchorUnmoved =
-      behind === 0 ||
-      (behind > 0 &&
-        behind < ANCHOR_STEP_BLOCKS &&
-        this.opts.now() - this.lastReadAt < ANCHOR_STEP_MS)
-    if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
-      this.idleTicks++
-      return true
-    }
-    this.idleTicks = 0
+    const behind = lastScannedAnchor === undefined ? 0 : head - lastScannedAnchor
+    const stepHeld =
+      behind > 0 && behind < ANCHOR_STEP_BLOCKS && deps.now() - lastReadAt < ANCHOR_STEP_MS
+    if (!full && stepHeld) return undefined
 
     // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
-    let readTimeoutMs = this.sourceTimeoutMs
+    let readTimeoutMs = sourceTimeoutMs
     if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
       catchUp()
-      readTimeoutMs = this.catchUpTimeoutMs
+      readTimeoutMs = catchUpTimeoutMs
     }
     let synced = false
     while (from <= head) {
       // A pass stopped mid-way ends without counting as a failure.
-      if (signal?.aborted) return true
+      if (signal?.aborted) return undefined
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
-      const snapshot = this.opts.source.readSnapshot
-        ? await this.bounded(
-            this.opts.source.readSnapshot(
+      const snapshot = deps.source.readSnapshot
+        ? await bounded(
+            deps.source.readSnapshot(
               from,
               chunkEnd + 1,
               // A wake reads at the newest block; other passes let the wallet step its anchor.
@@ -298,9 +383,9 @@ export class TransferEventScanner {
           )
         : {
             // Sampled before the list, so it never claims blocks the list did not see.
-            anchorBlock: await this.readAnchor(head, signal),
-            events: await this.bounded(
-              this.opts.source.listIncoming(from, chunkEnd + 1),
+            anchorBlock: await readAnchor(head, signal),
+            events: await bounded(
+              deps.source.listIncoming(from, chunkEnd + 1),
               "listIncoming",
               signal,
               readTimeoutMs,
@@ -308,72 +393,70 @@ export class TransferEventScanner {
             balances: undefined,
           }
       synced = true
-      if (signal?.aborted) return true
+      if (signal?.aborted) return undefined
       anchor = snapshot.anchorBlock
-      // Publish the balance before attribution or persistence can defer an event. The bounded
-      // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(anchor, snapshot, signal)
-      const ingested = await this.ingestEvents(ctx, snapshot.events, signal)
-      if (signal?.aborted) return true
+      // Write the balance before attribution or persistence can defer an event. The bounded
+      // snapshot has no side effects: a late result after timeout/stop can never write here.
+      const balanceComplete = await writeSnapshotBalances(anchor, snapshot, signal)
+      const ingested = await ingestEvents(ctx, snapshot.events, signal)
+      if (signal?.aborted) return undefined
       const scannedTo = Math.min(chunkEnd, anchor)
       const covered = ingested.complete && balanceComplete && scannedTo >= from
-      await this.save(ctx, ingested.writes, covered ? scannedTo : undefined)
-      if (!ingested.complete || !balanceComplete) return false
+      filed.push(...(await save(ctx, ingested.writes, covered ? scannedTo : undefined)))
+      if (!balanceComplete) return false
+      if (!ingested.complete) return "deferred"
       if (anchor < chunkEnd) {
-        this.lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
-        this.lastReadAt = this.opts.now()
-        return true
+        lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
+        lastReadAt = deps.now()
+        return undefined
       }
       from = chunkEnd + 1
     }
-    this.lastScannedAnchor = anchor
-    this.lastReadAt = this.opts.now()
-    this.opts.onCaughtUp?.()
-    return true
+    lastScannedAnchor = anchor
+    lastReadAt = deps.now()
+    deps.milestones?.mark("historyAtHead")
+    return head
   }
 
-  /**
-   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
-   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
-   */
-  readDueAt(): number | undefined {
-    const last = this.lastScannedAnchor
-    if (last === undefined || this.lastHead === undefined || this.lastHead <= last) return undefined
-    return this.lastReadAt + ANCHOR_STEP_MS
+  function readDueAt(): number | undefined {
+    const last = lastScannedAnchor
+    if (last === undefined || lastHead === undefined || lastHead <= last) return undefined
+    return lastReadAt + ANCHOR_STEP_MS
   }
 
-  /** Runs the post-sync hook; a failure fails the pass and forces a full pass next time. */
-  private async synced(
+  /** Writes the snapshot's balances and passes `firstBalance`; a failure fails the pass. */
+  async function writeSnapshotBalances(
     anchor: number,
     read: Partial<WalletBalanceRead>,
     signal: AbortSignal | undefined,
   ): Promise<boolean> {
-    if (!this.opts.onSynced || signal?.aborted) return true
-    const ok = await bestEffort(
-      "balance.unread",
-      this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal).then(() => true),
-    )
-    if (ok || signal?.aborted) return true
-    this.lastScannedAnchor = undefined
-    return false
+    const { balance, milestones } = deps
+    if (!balance || signal?.aborted) return true
+    const write = async () => {
+      await writeBalances(balance, read, anchor)
+      milestones?.mark("firstBalance")
+      return true
+    }
+    const ok = await bestEffort("balance.unread", bounded(write(), "writeBalances", signal))
+    return ok === true || signal?.aborted === true
   }
 
-  private readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
-    if (!this.opts.source.anchorBlock) return Promise.resolve(head)
-    return this.bounded(this.opts.source.anchorBlock(), "anchorBlock", signal)
+  function readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
+    if (!deps.source.anchorBlock) return Promise.resolve(head)
+    return bounded(deps.source.anchorBlock(), "anchorBlock", signal)
   }
 
   /**
    * Saves a chunk's rows, with the cursor once they are all in, as one transaction: a cursor saved
    * without its rows would skip them for good.
    */
-  private async save(
+  async function save(
     ctx: TransferScanContext,
     writes: readonly Filing[],
     cursor: number | undefined,
-  ): Promise<void> {
-    if (writes.length === 0 && cursor === undefined) return
-    const filed = await this.opts.db.write(async (w) => {
+  ): Promise<Transaction[]> {
+    if (writes.length === 0 && cursor === undefined) return []
+    return deps.db.write(async (w) => {
       const rows: Transaction[] = []
       for (const write of writes) {
         const row = await write(w)
@@ -382,7 +465,6 @@ export class TransferEventScanner {
       if (cursor !== undefined) w.put(cursorKey(ctx), String(cursor))
       return rows
     })
-    if (filed.length > 0) this.opts.onFiled?.(filed)
   }
 
   /**
@@ -391,13 +473,13 @@ export class TransferEventScanner {
    * transfer it read first under the bare hash, so the transfer that row records takes the first
    * place. A transaction whose rows do not read gets no places.
    */
-  private async placesOf(
+  async function placesOf(
     ctx: TransferScanContext,
     events: readonly ScannedTransferEvent[],
   ): Promise<Map<ScannedTransferEvent, number>> {
     const byTx = new Map<string, ScannedTransferEvent[]>()
     for (const event of events) {
-      if (!this.direction(event, ctx)) continue
+      if (!direction(event, ctx)) continue
       const hash = event.txHash.toLowerCase()
       byTx.set(hash, [...(byTx.get(hash) ?? []), event])
     }
@@ -405,7 +487,7 @@ export class TransferEventScanner {
     for (const [hash, transfers] of byTx) {
       const rows =
         transfers.length > 1
-          ? await bestEffort("scan.incomplete", this.opts.transactionStore.allByHash(hash))
+          ? await bestEffort("scan.incomplete", deps.transactionStore.allByHash(hash))
           : []
       if (!rows) continue
       const keyed = rows.find((row) => row.id === hash)
@@ -418,17 +500,17 @@ export class TransferEventScanner {
   }
 
   /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */
-  private async ingestEvents(
+  async function ingestEvents(
     ctx: TransferScanContext,
     events: ScannedTransferEvent[],
     signal: AbortSignal | undefined,
   ): Promise<{ complete: boolean; writes: Filing[] }> {
     let complete = true
     const writes: Filing[] = []
-    const places = await this.placesOf(ctx, events)
+    const places = await placesOf(ctx, events)
     for (const event of events) {
       if (signal?.aborted) return { complete: false, writes: [] }
-      const action = this.direction(event, ctx)
+      const action = direction(event, ctx)
       if (!action) continue
       const place = places.get(event)
       // Its transaction's rows did not read: hold the cursor and place it next pass.
@@ -436,12 +518,9 @@ export class TransferEventScanner {
         complete = false
         continue
       }
-      const id = transferRowId(event.txHash, place)
-      const attempts = this.ingestAttempts.get(id) ?? 0
-      const degraded = attempts >= MAX_INGEST_ATTEMPTS
       const ingested = await bestEffort(
         "scan.incomplete",
-        this.ingest(event, place, ctx, action, degraded, signal)
+        ingest(event, place, ctx, action, signal)
           .then((write) => ({ write }))
           .catch((error: unknown) => {
             throw new WalletError("scan.incomplete", event.txHash, { cause: error })
@@ -449,22 +528,20 @@ export class TransferEventScanner {
       )
       if (!ingested) {
         if (signal?.aborted) return { complete: false, writes: [] }
-        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
-        this.ingestAttempts.set(id, attempts + 1)
+        // Hold the cursor: the next pass reads the event again.
         complete = false
         continue
       }
       if (ingested.write) writes.push(ingested.write)
-      this.ingestAttempts.delete(id)
     }
     return { complete, writes }
   }
 
-  private bounded<T>(
+  function bounded<T>(
     promise: Promise<T>,
     label: string,
     signal: AbortSignal | undefined,
-    ms: number = this.sourceTimeoutMs,
+    ms: number = sourceTimeoutMs,
   ): Promise<T> {
     return within(promise, label, { ms, signal })
   }
@@ -473,8 +550,8 @@ export class TransferEventScanner {
    * The operation holding this hash. Operations that have not loaded could hold it, so the chunk
    * waits for them.
    */
-  private operationOf(txHash: string): string | undefined {
-    const view = this.opts.operations?.view.get()
+  function operationOf(txHash: string): string | undefined {
+    const view = deps.operations?.view.get()
     if (!view) return undefined
     if (!view.loaded || view.failed)
       throw new WalletError("scan.incomplete", "operations not loaded")
@@ -483,7 +560,7 @@ export class TransferEventScanner {
   }
 
   /** Self-transfers, moves with `ownAccount` and other accounts' events are neither. */
-  private direction(
+  function direction(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
   ): "send" | "receive" | undefined {
@@ -501,21 +578,20 @@ export class TransferEventScanner {
    * Reads what the event's row needs and returns its write. `place` is the event's place among its
    * transaction's transfers: each files its own row, under `transferRowId`.
    */
-  private async ingest(
+  async function ingest(
     event: ScannedTransferEvent,
     place: number,
     ctx: TransferScanContext,
     action: "send" | "receive",
-    degraded: boolean,
     signal: AbortSignal | undefined,
   ): Promise<Filing | undefined> {
-    const store = this.opts.transactionStore
-    const op = this.operationOf(event.txHash)
+    const store = deps.transactionStore
+    const op = operationOf(event.txHash)
     if (op) {
-      const { operations } = this.opts
+      const { operations } = deps
       const { memo } = event
       return async (w) => {
-        await operations?.apply(op, { type: "settled", at: this.opts.now() }, w)
+        await operations?.apply(op, { type: "settled", at: deps.now() }, w)
         if (memo) await operations?.apply(op, { type: "noted", memo }, w)
         return undefined
       }
@@ -525,13 +601,13 @@ export class TransferEventScanner {
     // on any other row, so a claim row is never duplicated.
     if (action === "receive" && event.paylinkPayout) {
       const { flavor } = event.paylinkPayout
-      const timestamp = await this.timestampOf(event, signal)
+      const timestamp = await timestampOf(event, signal)
       if (signal?.aborted) return undefined
       const row = payoutRow({
         action: PaylinkActionEnum.CLAIM,
         txHash: event.txHash,
         flavor,
-        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
         amountAtomic: BigInt(event.amount),
         timestamp,
         blockNumber: event.blockNumber,
@@ -566,16 +642,12 @@ export class TransferEventScanner {
 
     const counterparty =
       action === "receive"
-        ? await this.bounded(
-            this.attributeSender(event, ctx, degraded),
-            "attributeCounterparty",
-            signal,
-          )
+        ? await bounded(attributeSender(event, ctx), "attributeCounterparty", signal)
         : event.to
     if (action === "send") {
-      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient", signal)
+      await bounded(adoptRecipient(event, ctx), "adoptRecipient", signal)
     }
-    const timestamp = await this.timestampOf(event, signal)
+    const timestamp = await timestampOf(event, signal)
     // The awaits above can outlive a stop; never write once the pass is stopped.
     if (signal?.aborted) return undefined
     const row = scannedRow({
@@ -585,7 +657,7 @@ export class TransferEventScanner {
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
       recipientL2Address: event.to,
-      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+      token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
       timestamp,
       memo: event.memo,
       blockNumber: event.blockNumber,
@@ -605,12 +677,12 @@ export class TransferEventScanner {
    * PXE decrypted this block, so the node has it; a missing header is transient. The row's date is
    * permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
    */
-  private async timestampOf(
+  async function timestampOf(
     event: ScannedTransferEvent,
     signal: AbortSignal | undefined,
   ): Promise<number> {
-    const timestamp = await this.bounded(
-      this.opts.source.blockTimestampMs(event.blockNumber),
+    const timestamp = await bounded(
+      deps.source.blockTimestampMs(event.blockNumber),
       "blockTimestampMs",
       signal,
     )
@@ -623,18 +695,16 @@ export class TransferEventScanner {
    * Display attribution: a saved contact's tag wins, when the Registry vouched for it; else the
    * claimed tag, only when the registry resolves it to the on-chain sender (then auto-added as a
    * contact); else the raw address.
-   * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
-   * registry entirely and settles for the raw address after repeated deferrals.
+   * A resolver transport failure throws so the caller defers.
    */
-  private async attributeSender(
+  async function attributeSender(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
-    degraded: boolean,
   ): Promise<string> {
-    const contact = await bestEffort("unknown", this.opts.contacts.findByL2Address(event.from))
+    const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.from))
     if (contact?.tag) return contact.tag
-    if (!event.senderTag || degraded) return event.from
-    const adopted = await this.adoptTag(event.senderTag, event.from, ctx)
+    if (!event.senderTag) return event.from
+    const adopted = await adoptTag(event.senderTag, event.from, ctx)
     return adopted ? event.senderTag : event.from
   }
 
@@ -643,41 +713,42 @@ export class TransferEventScanner {
    * becomes a contact once the registry resolves it to the on-chain `to`. The row keeps the raw
    * address either way; contact history resolves the display name from it.
    */
-  private async adoptRecipient(
+  async function adoptRecipient(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
-    degraded: boolean,
   ): Promise<void> {
-    if (!event.recipientTag || degraded) return
-    const contact = await bestEffort("unknown", this.opts.contacts.findByL2Address(event.to))
+    if (!event.recipientTag) return
+    const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.to))
     if (contact?.tag) return
-    await this.adoptTag(event.recipientTag, event.to, ctx)
+    await adoptTag(event.recipientTag, event.to, ctx)
   }
 
   /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
-  private async adoptTag(
+  async function adoptTag(
     tag: string,
     l2Address: string,
     ctx: TransferScanContext,
   ): Promise<boolean> {
-    const resolved = await this.opts.tags.resolveL2(tag, ctx.networkId)
+    const resolved = await deps.tags.resolveL2(tag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
       return false
     }
-    const added = this.opts.contacts.registerL2?.({ tag, l2Address })
+    const added = deps.contacts.registerL2?.({ tag, l2Address })
     if (added) await bestEffort("contact.unsaved", added)
     return true
   }
 
-  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    return block(await this.opts.db.get(cursorKey(ctx)))
+  async function loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    return block(await deps.db.get(cursorKey(ctx)))
   }
 
   /** A rewind covers no rows, so it saves alone. */
-  private saveCursor(ctx: TransferScanContext, block: number): Promise<void> {
-    return this.opts.db.write(async (w) => w.put(cursorKey(ctx), String(block)))
+  function saveCursor(ctx: TransferScanContext, block: number): Promise<void> {
+    return deps.db.write(async (w) => w.put(cursorKey(ctx), String(block)))
   }
+
+  return { pass, readDueAt }
 }
 
 /** One row's write in a chunk's transaction; the row when it was filed. */

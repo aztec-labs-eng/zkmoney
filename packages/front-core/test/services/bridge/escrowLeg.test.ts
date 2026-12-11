@@ -8,6 +8,7 @@ import {
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { AcrossBridgeEscrowFactoryAbi } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import {
+  escrowHeldDecimals,
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,
@@ -189,5 +190,13 @@ describe("escrowRecoverCall", () => {
       ACROSS_ARGS.acrossInputToken,
     )
     expect(escrowHeldToken(escrowLeg(SWAP)!, { ...SWAP, swapExecuteTxHash: NONCE }, DAI)).toBe(DAI)
+  })
+
+  it("counts a refund in the bridge's input token's decimals, not the destination token's", () => {
+    // Across's USDC on BNB has 18 decimals; the refund comes back in mainnet USDC's 6.
+    const refunded = { ...BRIDGE, swapOutputDecimals: 18, swapExecuteTxHash: NONCE }
+    expect(escrowHeldDecimals(refunded)).toBe(6)
+    expect(escrowHeldDecimals(BRIDGE)).toBe(18)
+    expect(escrowHeldDecimals({ ...SWAP, swapExecuteTxHash: NONCE })).toBe(18)
   })
 })

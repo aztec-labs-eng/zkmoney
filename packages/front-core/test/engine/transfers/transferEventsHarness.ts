@@ -2,11 +2,11 @@ import { vi } from "vitest"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 import type { Transaction } from "../../../src/types/transactions"
 import {
-  TransferEventScanner,
+  transferEvents,
   type ScannedTransferEvent,
-  type TransferEventScannerOptions,
+  type TransferEventsDeps,
   type TransferScanPass,
-} from "../../../src/core/services/transactions/TransferEventScanner"
+} from "../../../src/engine/transfers/transferEvents"
 import { seededActivity } from "../../utils/transferFixture"
 
 export const ME = "0x" + "aa".repeat(32)
@@ -41,12 +41,11 @@ export function harness(opts: {
   otherRowHashes?: string[]
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
-  onSynced?: (anchor: number) => Promise<void>
   /** Block time read; defaults to `block * 1000`. Undefined means the node could not serve it. */
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
   /** Snapshot reads: events and balances at one anchor, as the wallet's sync source serves them. */
-  readSnapshot?: TransferEventScannerOptions["source"]["readSnapshot"]
+  readSnapshot?: TransferEventsDeps["source"]["readSnapshot"]
 }) {
   const transfers = seededActivity(
     (opts.otherRowHashes ?? []).map((txHash) => ({
@@ -70,7 +69,7 @@ export function harness(opts: {
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
   )
-  const source: TransferEventScannerOptions["source"] = {
+  const source: TransferEventsDeps["source"] = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
     blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
@@ -79,7 +78,7 @@ export function harness(opts: {
   }
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
   const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
-  const scanner = new TransferEventScanner({
+  const scanner = transferEvents({
     now: () => Date.now(),
     source,
     db: transfers.db,
@@ -92,14 +91,24 @@ export function harness(opts: {
       registerL2: async (args) => void registered.push(args),
     },
     token: TOKEN,
-    onSynced: opts.onSynced,
     sourceTimeoutMs: opts.sourceTimeoutMs,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
   const pass = (
     o: TransferScanPass = {},
     c: typeof ctx & { endpointScope?: string; ownAccount?: string } = ctx,
-  ) => scanner.pass(c, { full: true, ...o })
-  return { scanner, ctx, pass, adds, payouts, transfers, registered, listIncoming, cursor, backend }
+  ) => scanner.pass(c, o)
+  return {
+    ctx,
+    pass,
+    scanner,
+    source,
+    adds,
+    payouts,
+    transfers,
+    registered,
+    listIncoming,
+    cursor,
+    backend,
+  }
 }
