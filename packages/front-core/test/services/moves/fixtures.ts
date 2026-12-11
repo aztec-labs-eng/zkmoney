@@ -1149,15 +1149,29 @@ export const releaseArgsOf = (burn: {
   teeSignature: "0x",
 })
 
+/** The fake account's address unless a test names another. */
+export const ACCOUNT_ADDRESS = AztecAddress.fromBigIntUnsafe(0xacn)
+
+/**
+ * The one-key account a backup passkey add moved the wallet from: `account`, which shares its
+ * master secret, so its salts, and which the PXE holds once `registered` is.
+ */
+export interface MovedFrom {
+  account: MovesAccount
+  registered: boolean
+}
+
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
  * them once. A burn into an escrow, or to the multi-step executor, is read back as its move once its
  * hash leaves `l1.pending` and `l1.unread`, and has release arguments once it leaves `l1.unproven`.
+ * `movedFrom`'s account takes the claims for its own address once registered.
  */
 export function fakeAccount(
   l1: FakeL1,
   balances: Record<Address, bigint> = { [DAI_PORTAL]: 1_000n },
   now: () => number = () => 1_000,
+  { address = ACCOUNT_ADDRESS, movedFrom }: { address?: AztecAddress; movedFrom?: MovedFrom } = {},
 ): MovesAccount {
   const held = new Map(Object.entries(balances).map(([portal, n]) => [portal.toLowerCase(), n]))
   const claimed = new Set<string>()
@@ -1165,7 +1179,7 @@ export function fakeAccount(
   const burns: { portal: string; executor: Address; burn: MoveBurn }[] = []
   let sent = 0
   const salts = new Map<string, { recipient: Fr; recovery: Fr }>()
-  const address = AztecAddress.fromBigIntUnsafe(0xacn)
+  const previous = () => (movedFrom?.registered ? movedFrom.account : undefined)
   const key = (b: OxideBridge) => b.portal.toLowerCase()
   const credit = (b: OxideBridge, amount: bigint) =>
     void held.set(key(b), (held.get(key(b)) ?? 0n) + amount)
@@ -1178,6 +1192,7 @@ export function fakeAccount(
     },
     runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
     salts: (nonce, rail) => {
+      if (movedFrom) return movedFrom.account.salts(nonce, rail)
       const saltKey = `${nonce}:${rail}`
       const known = salts.get(saltKey)
       if (known) return known
@@ -1239,9 +1254,13 @@ export function fakeAccount(
       }
       return { txHash, blockNumber: n }
     },
+    previousAccount: async () => previous()?.address,
     messageReady: async (messageKey) => !l1.inTransit.has(messageKey),
     claim: async (b, deposit, signal) => {
+      const other = previous()
+      if (other?.address.equals(deposit.recipient)) return other.claim(b, deposit, signal)
       signal?.throwIfAborted()
+      if (!deposit.recipient.equals(address)) throw new Error("the fake PXE holds no such account")
       const made = l1.depositAt(b.portal as Address, deposit.inboxIndex)
       const matches =
         made?.deposit.amount === deposit.amount &&

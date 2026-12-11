@@ -202,6 +202,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         : deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge: OxideBridge) => (await tokenService(bridge)).getBalance(),
     burn,
+    // No backup passkey add moves the CLI's account.
+    previousAccount: async () => undefined,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
     async claim(bridge, deposit, signal) {
       signal?.throwIfAborted()
@@ -210,7 +212,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       ).ensureSweptDeposit({
         inboxIndex: deposit.inboxIndex,
         amount: deposit.amount,
-        recipient: account.getAddress(),
+        recipient: deposit.recipient,
         sharedSecretSalt: deposit.secret,
       })
     },
