@@ -41,6 +41,7 @@ import {
   creatorLinkAction,
   isOtherRollupLink,
   type CreatorLinkAction,
+  type PreviousCreator,
 } from "../../core/services/paylink/creatorLinkAction"
 import { paylinkRowView, type PaylinkRowView } from "../../core/services/paylink/paylinkRowView"
 import { paylinkStatusFor, type PaylinkStatusKind } from "../../core/services/paylink/paylinkStatus"
@@ -193,6 +194,8 @@ export interface FeedContext {
    * waiting there, which the Passkeys panel's check finds.
    */
   previousAccount?: string
+  /** The previous account as its links' creator: they offer their recovery while the session signs for it. */
+  previousCreator?: PreviousCreator
 }
 
 interface Base {
@@ -475,7 +478,7 @@ function linkItems(
   ops: OperationIndex,
   statusByHash: ReadonlyMap<string, TransactionStatus>,
   sources: Pick<FeedSources, "now">,
-  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
+  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account" | "previousCreator">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
   const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
@@ -494,6 +497,7 @@ function linkItems(
               nowSec: chainNowSec,
               liveStatus: linkStatus,
               account: ctx.account,
+              previous: ctx.previousCreator,
             })
           : null,
       refundStatus,

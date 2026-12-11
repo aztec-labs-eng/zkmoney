@@ -17,9 +17,12 @@ export {
   isOpenCreatorLink,
   isOtherRollupLink,
   linkMadeBy,
+  madeByPrevious,
   paylinkStatusIsUnspent,
+  signUpLinkAction,
   type BackupLinkHold,
   type CreatorLinkAction,
+  type PreviousCreator,
 } from "./creatorLinkAction"
 export type {
   PaylinkRecovery,

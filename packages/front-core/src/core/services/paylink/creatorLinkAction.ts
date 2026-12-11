@@ -56,6 +56,25 @@ export function linkMadeBy(
 }
 
 /**
+ * A rotated wallet's previous account as a link's creator. The session takes back the links it
+ * made as that account, which only the sign-up passkey signs for.
+ */
+export interface PreviousCreator {
+  address: string
+  /** The session's passkey is the sign-up passkey. */
+  signs: boolean
+}
+
+/** Whether `previous`, and not the session's `account`, made the link. */
+export function madeByPrevious(
+  row: Pick<LinkFacts, "obsidionAccountAddress">,
+  account: string | undefined,
+  previous: string | undefined,
+): boolean {
+  return !!account && !!previous && !linkMadeBy(row, account) && linkMadeBy(row, previous)
+}
+
+/**
  * A link `account` made on `network` whose escrow it can still take back, now or after expiry. Only
  * the creator can, so a backup passkey add takes such a link back before it moves the wallet off
  * `account`. A create still in flight counts, since its escrow may land.
@@ -161,16 +180,40 @@ export function creatorLinkAction(
     liveStatus: PaylinkStatusKind
     /** The account this session acts as, or undefined before it is known. */
     account?: string
+    /** The previous account, whose links the session takes back as it while it signs for it. */
+    previous?: PreviousCreator
   },
 ): CreatorLinkAction | null {
   if (!paylinkStatusIsUnspent(opts.liveStatus)) return null
-  // A known account that isn't the row's creator can't authorize the escrow's spend. An unknown one
-  // can't contradict the row's own stamp, and these rows are this device's.
-  if (opts.account && !linkMadeBy(row, opts.account)) return null
+  // A known account that isn't the row's creator can't authorize the escrow's spend, unless the
+  // previous account made it and the session signs as that one. An unknown one can't contradict
+  // the row's own stamp, and these rows are this device's.
+  const { account, previous } = opts
+  if (
+    account &&
+    !linkMadeBy(row, account) &&
+    !(previous?.signs && linkMadeBy(row, previous.address))
+  )
+    return null
   if (row.flavor !== "email" && row.flavor !== "direct") return null
   if (!linkRefundEligibility(row, status, opts.nowSec).eligible) return null
   if (isPaylinkInRefundWindow(row, opts.nowSec)) {
     return canCancelAt(row.refundableUntil!, opts.nowSec) ? "cancel" : null
   }
   return "reclaim"
+}
+
+/**
+ * The recovery a link the previous account made would offer to a session that can't sign for that
+ * account: a session opened with a backup passkey says why in its place.
+ */
+export function signUpLinkAction(
+  row: LinkFacts,
+  status: TransactionStatus,
+  opts: Parameters<typeof creatorLinkAction>[2],
+): CreatorLinkAction | null {
+  const { previous } = opts
+  if (!previous || previous.signs || !madeByPrevious(row, opts.account, previous.address))
+    return null
+  return creatorLinkAction(row, status, { ...opts, previous: { ...previous, signs: true } })
 }

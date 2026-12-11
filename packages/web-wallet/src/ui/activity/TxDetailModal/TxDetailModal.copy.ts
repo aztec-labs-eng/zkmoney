@@ -32,5 +32,10 @@ export default {
   copyPaylink: "Copy paylink",
   reclaim: "Reclaim funds",
   cancelLink: "Cancel link",
+  // Proposed: a paylink the earlier address made, on a session opened with a backup passkey.
+  signUpOnly: {
+    cancel: "Sign in with your sign-up passkey to cancel this paylink.",
+    reclaim: "Sign in with your sign-up passkey to reclaim this paylink.",
+  },
   seeAll: "See all transactions",
 } as const
