@@ -29,7 +29,8 @@ const ACTIVE = "0xactive"
 const OLD = "0xold"
 const ACCOUNT = "0xacc"
 
-const token: TokenInTxService = {
+/** A token as older builds saved it, with its display copy. */
+const token: TokenInTxService & { amount: number; price: number } = {
   name: "USDC",
   decimals: 6,
   logo: "",
