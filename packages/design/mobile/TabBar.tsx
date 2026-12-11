@@ -30,6 +30,7 @@ export interface TabBarItem<K extends string> {
 /**
  * The phone shell's tab bar: the platform's own, iOS's tab bar (Liquid Glass from iOS 26) and Android's Material 3
  * navigation bar, in the brand's colors. It holds a page for each tab.
+ * On Android a change to the set of tabs mounts a new bar, so every tab's page mounts again.
  */
 export function TabBar<K extends string>({
   tabs,
@@ -73,6 +74,9 @@ export function TabBar<K extends string>({
     )
   return (
     <Tabs.Host
+      // react-native-screens' Android bar adds its tabs' pages once, as it mounts, so a tab added
+      // later would draw no page, and before 4.31 a removed tab would stay in the bar.
+      key={Platform.OS === "android" ? tabs.map((tab) => tab.name).join() : undefined}
       navStateRequest={{ selectedScreenKey: activeTab, baseProvenance: provenance }}
       onTabSelected={({ nativeEvent }) => {
         setProvenance(nativeEvent.provenance)
