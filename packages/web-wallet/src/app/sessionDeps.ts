@@ -79,7 +79,12 @@ import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
-import { accountsOfSession, currentSession, type CurrentSession } from "../session/currentSession"
+import {
+  accountsOfSession,
+  currentSession,
+  stopSession,
+  type CurrentSession,
+} from "../session/currentSession"
 import {
   followSavedSession,
   switchSession,
@@ -94,6 +99,7 @@ import { deviceState, type Device, type DeviceState } from "../platform/storage/
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
+import { beforePageExit } from "../platform/storage/pageExit"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import {
@@ -511,7 +517,14 @@ export function openPage(
     ...dev,
   }
   const sessions = pageSessionDeps(page)
+  beforePageExit(() => stopPageWork(page))
   return page
+}
+
+/** Stops the session's tasks, then the page PXE they call, before it leaves: both write OPFS. */
+export async function stopPageWork(page: Pick<Page, "current" | "stopWallet">): Promise<void> {
+  stopSession(page.current)
+  await page.stopWallet()
 }
 
 export const pageSessionDeps = (page: Page): PageSessionDeps => ({

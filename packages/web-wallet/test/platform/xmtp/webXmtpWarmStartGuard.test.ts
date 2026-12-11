@@ -118,8 +118,13 @@ function inboxWith(list: ReturnType<typeof installations>) {
 const pageNow = () => Date.now() - 60 * 60_000
 const clock = { now: pageNow, seconds: createClock(1_000, pageNow) }
 
-async function createWith(inbox: XmtpInbox, msk: FieldLike = MSK, signal?: AbortSignal) {
-  return WebXmtpClient.create({
+async function createWith(
+  inbox: XmtpInbox,
+  msk: FieldLike = MSK,
+  signal?: AbortSignal,
+  Client: typeof WebXmtpClient = WebXmtpClient,
+) {
+  return Client.create({
     msk,
     dbEncryptionKey: new Uint8Array(32),
     env: "local",
@@ -296,6 +301,15 @@ describe("WebXmtpClient cold-start registration failure", () => {
     })
     create.mockResolvedValue(failed)
     await expect(createWith(memoryInbox())).rejects.toBe(err)
+  })
+
+  it("closes the client when its inbox record fails to save", async () => {
+    const err = new Error("disk full")
+    const fresh = fakeClient()
+    create.mockResolvedValue(fresh)
+    const inbox = Object.assign(memoryInbox(), { markBuilt: async () => Promise.reject(err) })
+    await expect(createWith(inbox)).rejects.toBe(err)
+    expect(fresh.close).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -632,5 +646,31 @@ describe("WebXmtpClient abandoned cold start", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("WebXmtpClient page exit", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("holds a page exit while it builds, until the abandoned build has closed", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+    const fresh = fakeClient()
+    let built!: () => void
+    create.mockReturnValue(new Promise((resolve) => (built = () => resolve(fresh))))
+    // A fresh page, whose exit no client from an earlier test holds.
+    vi.resetModules()
+    const { leavePage } = await import("../../../src/platform/storage/pageExit")
+    const { WebXmtpClient: Fresh } = await import("../../../src/platform/xmtp/WebXmtpClient")
+    const abandon = new AbortController()
+    const building = createWith(memoryInbox(), MSK, abandon.signal, Fresh)
+    const leaving = leavePage("/claim")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(assign).not.toHaveBeenCalled()
+    abandon.abort()
+    built()
+    await expect(building).rejects.toThrow("abandoned")
+    await leaving
+    expect(fresh.close.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0])
   })
 })

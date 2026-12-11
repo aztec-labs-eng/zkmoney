@@ -45,6 +45,7 @@ import {
   type XmtpInbox,
 } from "@obsidion/front-core"
 import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
+import { beforePageExit } from "../storage/pageExit"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 export type WebXmtpEnv = "local" | "dev" | "production"
@@ -288,7 +289,21 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     readonly isFirstInstallation: boolean,
   ) {}
 
+  /**
+   * A page exit waits for a build in flight: its worker writes OPFS until the session's stop, an
+   * earlier exit step, abandons the build and the build closes what it built.
+   */
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
+    const building = WebXmtpClient.start(options)
+    const offExit = beforePageExit(async () => void (await Promise.allSettled([building])))
+    try {
+      return await building
+    } finally {
+      offExit()
+    }
+  }
+
+  private static async start(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
     if (options.dbEncryptionKey.length !== 32) {
       throw new WalletError(
         "invariant",
@@ -322,7 +337,12 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
         options.signal,
       ))
     const isFirstInstallation = !warm
-    if (client.inboxId) await options.inbox.markBuilt(bootstrap.address, client.inboxId)
+    try {
+      if (client.inboxId) await options.inbox.markBuilt(bootstrap.address, client.inboxId)
+    } catch (err) {
+      closeQuietly(client)
+      throw err
+    }
     // The installation is registered and cached either way; an abandoned attempt just lets it go.
     if (options.signal?.aborted) {
       closeQuietly(client)
