@@ -1,0 +1,23 @@
+[package]
+name = "transfer-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+acir_field = "1.0.0"
+aes = "0.8"
+ark-bn254 = "0.6"
+ark-ec = "0.6"
+ark-ff = "0.6"
+ark-grumpkin = "0.6"
+bn254_blackbox_solver = "1.0.0"
+cbc = "0.1"
+hex = "0.4.3"
+serde_json = "1.0.157"
+ureq = "2"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
