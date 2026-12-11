@@ -30,8 +30,8 @@ export const chooseCopy = {
 
 /** Figma 388:30582 / 409:33997. */
 export const moveFundsCopy = {
-  title: "Move your money",
-  body: "Use your passkey to move your money to your upgraded wallet. This takes about 5 minutes.",
+  title: "Move your funds",
+  body: "Use your passkey to move your funds to your upgraded wallet. This takes about 5 minutes.",
   moving: "Moving",
   next: "What happens next?",
   nextEyebrow: "WHAT HAPPENS NEXT",
@@ -75,7 +75,7 @@ export const upgradingCopy = {
   title: "Upgrading…",
   /** Behind the ring's info mark (Figma 409:34205). */
   tip: "This usually takes 5 minutes, up to 10 depending on your device.",
-  body: "Moving your money to your upgraded wallet",
+  body: "Moving your funds to your upgraded wallet",
   moving: "Moving",
   steps: ["Update your account", "Withdraw from old wallet", "Deposit to new wallet"],
   updating: "Updating",
@@ -259,7 +259,7 @@ export const withdrawingCopy = {
   longerBody: "Ethereum is busy right now",
   longer: {
     title: "Taking longer than expected",
-    body: "Your money is safe and no action is needed. We keep trying.",
+    body: "Your funds are safe and no action is needed. We keep trying.",
   },
   waiting: {
     title: "Waiting for you",
