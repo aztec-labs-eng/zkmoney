@@ -54,8 +54,6 @@ import {
   backAction,
   BAR_TABS,
   isBarTab,
-  landed,
-  openingTab,
   stackOf,
   type BarTab,
   type Opener,
@@ -102,6 +100,7 @@ import { Shell } from "../Shell/Shell"
 import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
@@ -143,7 +142,7 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
  * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
  * request to a contact, a contact's or saved wallet's rename, an open request's from
  * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
- * the account, or a move to or from Savings with the figure it opens with.
+ * the account, a move to or from Savings with the figure it opens with, or a Savings vault's details.
  */
 type PageSheet =
   | { kind: "send" }
@@ -154,6 +153,7 @@ type PageSheet =
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
+  | { kind: "vault"; id: string }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -163,7 +163,7 @@ const logOutFailureCopy = {
 /**
  * Starts the wallet page and shows the screen its state calls for. A phone nobody is signed in on
  * opens on the welcome, which holds until the passkey or Face ID answers: a launch that remembers an
- * account asks for its passkey at once, while the wallet boots. Wallet then draws, and its notice
+ * account asks for its passkey at once, while the wallet boots. Accounts then draws, and its notice
  * fills in as the account opens.
  */
 export function Root({
@@ -207,21 +207,9 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
-  /**
-   * The tab the bar shows. The way in draws on Wallet once the passkey answers, so the app opens
-   * there until it ends, then on Accounts, or on Wallet while it carries a payment that has not
-   * ended. The demo's account is open from the start, so it opens on Accounts.
-   */
-  const [bar, setBar] = useState<BarTab>(() =>
-    openingTab(wayIn(state, signIn, Date.now()), payment),
-  )
+  /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
+  const [bar, setBar] = useState<BarTab>("accounts")
   const [tab, setTab] = useState<Tab>(bar)
-  /**
-   * The account still lands on Accounts once the way in ends, or on Wallet while it carries a
-   * payment that has not ended. Opening a tab or a page before then keeps the person where they
-   * went.
-   */
-  const [landing, setLanding] = useState(bar === "wallet")
   /** The contact or saved wallet page open over the tab, if any. */
   const [over, setOver] = useState<Over>()
   const person = over?.kind === "person" ? over.person : undefined
@@ -243,6 +231,7 @@ export function Root({
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
+  const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
@@ -294,16 +283,6 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
-  if (landing && way.stage === "done") {
-    setLanding(false)
-    const to = landed(
-      { bar, tab, contactsFrom, person: !!over },
-      { sheet: !!pageSheet || scanning, signingOut: signOut.leaving },
-      payment,
-    )
-    setBar(to.bar)
-    setTab(to.tab)
-  }
   // The menu closes once Log out is picked, and the welcome stays as it was after Remove, so a
   // sign-out that could not start says why here.
   useEffect(() => {
@@ -340,13 +319,12 @@ export function Root({
   }, [engine, offered, paged])
 
   /**
-   * Once the passkey answers, a sign-in or a sign-up shows the rest of its way in on Wallet, and its
-   * account lands on Accounts. A passkey that carries no @tag first asks for it over the welcome.
+   * Once the passkey answers, a sign-in or a sign-up shows the rest of its way in on Accounts,
+   * where its account lands. A passkey that carries no @tag first asks for it over the welcome.
    */
-  const toWallet = () => {
-    setBar("wallet")
-    setTab("wallet")
-    setLanding(true)
+  const toAccounts = () => {
+    setBar("accounts")
+    setTab("accounts")
     setOver(undefined)
     if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
     setScanning(false)
@@ -365,7 +343,7 @@ export function Root({
     setMayAskEarly(false)
     const asked = asking(Date.now(), credentialId)
     setSignIn(asked)
-    toWallet()
+    toAccounts()
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
@@ -414,10 +392,10 @@ export function Root({
 
   /**
    * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
-   * opens the account and claims the tag. The welcome holds until the passkey is saved, then Wallet
-   * says the account is being created. The new account lands on Accounts, whose setup card
-   * offers Add money for the first deposit, which registers the tag, and so does Receive. A try that
-   * failed goes on from where it stopped.
+   * opens the account and claims the tag. The welcome holds until the passkey is saved, then
+   * Accounts says the account is being created, and its setup card then offers Add money for the
+   * first deposit, which registers the tag, and so does Receive. A try that failed goes on from
+   * where it stopped.
    */
   const onSignUp = async () => {
     const from = signUp ?? OFFERED
@@ -427,7 +405,7 @@ export function Root({
     setKeptTurn("over")
     setMissed(undefined)
     setSignIn(IDLE)
-    toWallet()
+    toAccounts()
     setSignUp(trying(from))
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
@@ -507,11 +485,10 @@ export function Root({
     const out = afterSignOut(await engine.request("signOut", null))
     if (lost && out.leaving) engine.forgetRemembered(lost)
     setSignOut(out)
-    // The welcome comes back, then the way in draws on Wallet, whichever tab the account left from.
+    // The welcome comes back, then the way in draws on Accounts, whichever tab the account left.
     if (out.leaving) {
-      setBar("wallet")
-      setTab("wallet")
-      setLanding(true)
+      setBar("accounts")
+      setTab("accounts")
       setOver(undefined)
     }
     return out
@@ -573,7 +550,6 @@ export function Root({
   const open = (next: Tab) => {
     if (isBarTab(next)) setBar(next)
     setTab(next)
-    setLanding(false)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
     setActivityFilter("All")
@@ -624,6 +600,8 @@ export function Root({
   const askedLine =
     asked &&
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
+  // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
+  const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
@@ -645,7 +623,13 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          sheet: !!((pageSheet?.kind === "request" ? askedLine?.request : pageSheet) || scanning),
+          sheet: !!(
+            (pageSheet?.kind === "request"
+              ? askedLine?.request
+              : pageSheet?.kind === "vault"
+              ? vaultLine
+              : pageSheet) || scanning
+          ),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -804,6 +788,19 @@ export function Root({
         onOpenInBrowser={openedLinks.openInBrowser}
         onClose={openedLinks.done}
       />
+    ) : vaultLine ? (
+      <VaultDetailsSheet
+        key={opens}
+        line={vaultLine}
+        moveEta={account?.savings?.moveEta}
+        hidden={hidden}
+        incomplete={!account?.savings?.complete}
+        moves={{
+          onAdd: () => openMove("in", undefined, vaultLine.id),
+          onMoveOut: () => openMove("out", undefined, vaultLine.id),
+        }}
+        onClose={() => closeSheet(vaultSheet)}
+      />
     ) : opened ? (
       <TxDetailSheet
         key={opens}
@@ -907,7 +904,7 @@ export function Root({
     slide,
     heads: BAR_TABS.map((name) => heads[name]),
   }
-  // The sheet outlives the switch from the welcome to Wallet, which iOS needs to dismiss it.
+  // The sheet outlives the switch from the welcome to the shell, which iOS needs to dismiss it.
   const sheets = <Sheet.Presence>{sheet}</Sheet.Presence>
   // A pay or move sheet keeps the shell under it, after a lost page too.
   if (page.welcome && !holding) {
@@ -1028,7 +1025,9 @@ export function Root({
                   hidden={hidden}
                   onHide={onHide}
                   notice={
-                    tag && !page.notice ? (
+                    page.notice ? (
+                      <WayInNotice notice={page.notice} reports={engine.reports} />
+                    ) : tag ? (
                       <>
                         {unfunded(state?.account) && (
                           <SetupCard
@@ -1104,6 +1103,7 @@ export function Root({
                   onHide={onHide}
                   pager={pager}
                   onOpen={openDetail}
+                  onVault={(id) => openSheet({ kind: "vault", id })}
                   onViewAll={() => open("activity")}
                   moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
                 />

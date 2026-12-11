@@ -2,6 +2,7 @@ import type { EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
 import { View } from "react-native"
 import { Disc, GroupLabel, ListRow, Menu, space, Text, themedStyles } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
+import { VaultMark } from "../SavingsScreen/SavingsScreen"
 import { copy as savingsCopy } from "../SavingsScreen/SavingsScreen.copy"
 import { copy } from "./VaultPicker.copy"
 
@@ -24,7 +25,7 @@ export function VaultPicker({
   return (
     <View style={styles.picker}>
       <GroupLabel>{copy.vault}</GroupLabel>
-      <ListRow leading={<Disc icon="bank" size={DISC} shape="tile" tone="control" />}>
+      <ListRow leading={<VaultMark line={vault} size={DISC} />}>
         <VaultWords vaults={vaults} vault={vault} />
         <View style={styles.change}>
           <Menu
