@@ -29,6 +29,36 @@ export interface PastUserState {
   error?: ErrorCode
 }
 
+/** How a check ended, as its `past_user_check` event reports it. */
+export type PastUserOutcome =
+  | "passed"
+  | "linked"
+  | "claimed"
+  | "none"
+  | "not_found"
+  | "blocked"
+  | "unsigned"
+  | "failed"
+
+/**
+ * The outcome of a check that ended in `state`. `none`: a registered account's check that earned
+ * nothing to show.
+ */
+export function pastUserOutcome(state: PastUserState): PastUserOutcome {
+  if (state.error) return state.error === "pastUser.unsigned" ? "unsigned" : "failed"
+  switch (state.step) {
+    case "confirmed":
+      return "passed"
+    case "linked":
+    case "claimed":
+    case "not_found":
+    case "blocked":
+      return state.step
+    default:
+      return "none"
+  }
+}
+
 export type PastUserEvent =
   | { type: "connected"; account: Hex }
   | { type: "signed" }
