@@ -131,7 +131,7 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and a past user's paylink keeps it rather than becoming `ticket`. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and it lasts the attribution hour: the website link, paylink or ticket the signup passes through does not replace it. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |

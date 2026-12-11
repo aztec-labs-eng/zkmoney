@@ -15,13 +15,11 @@ import {
   queries,
   service as realService,
   stashPastUserLink,
-  stashTicketSignup,
   type ChainTime,
   type GoldenTicketOffer,
 } from "@obsidion/front-core/headless"
 import type { LinkPageState } from "../../../src/flows/paylink/linkPageTransition"
 import { linkIdentity } from "../../../src/flows/paylink/linkIdentity"
-import { NAME_SCHEDULE } from "../../../src/flows/paylink/ticketContinuation"
 import {
   openVisitorFlow,
   type VisitorInputs,
@@ -101,9 +99,7 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     statusSettled: false,
     noteMissed: false,
   })
-  const analytics = { markLink: vi.fn(), ticketStarted: vi.fn(), chose: vi.fn() }
-  /** Each channel the page filed the visit under. */
-  const marked = () => new Set(analytics.markLink.mock.calls.map(([channel]) => channel))
+  const analytics = { markTicket: vi.fn(), ticketStarted: vi.fn(), chose: vi.fn() }
   const inputs: VisitorInputs = {
     session: session as unknown as VisitorInputs["session"],
     sentHere: false,
@@ -138,7 +134,7 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     chainClock.set({ seconds } as ChainTime)
     await vi.advanceTimersByTimeAsync(0)
   }
-  return { session, inputs, analytics, marked, reads, open, settle, up, answer, tick }
+  return { session, inputs, analytics, reads, open, settle, up, answer, tick }
 }
 
 beforeEach(() => {
@@ -246,33 +242,8 @@ it.each([
   expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
   expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, ...marker })
   expect(peekTicketSignup(tabStash)?.feeWaived).toBe("feeWaived" in marker || undefined)
-  // A past user's link keeps the channel the visit arrived on.
-  expect(w.marked()).toEqual(new Set([verified ? "welcome_back" : "ticket"]))
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", false)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
-})
-
-it.each([
-  ["a ticket's link files the visit under the ticket", false, "ticket"],
-  ["the past-user check's link keeps the welcome_back channel", true, "welcome_back"],
-] as const)("back in a signup after the passkey's reload, %s", async (_, pastUser, channel) => {
-  const w = world(TICKET)
-  if (pastUser) stashPastUserLink(tabStash, PAYLINK_FRAGMENT)
-  stashTicketSignup(tabStash, { fragment: PAYLINK_FRAGMENT, paid: true, schedule: NAME_SCHEDULE })
-  w.session.registrations = registrations([
-    {
-      phase: "awaiting_deposit",
-      startTime: 1,
-      l2Address: "0x01",
-      terms: { paylinkId: linkIdentity(PAYLINK_FRAGMENT) },
-    },
-  ])
-  const { flow } = w.open()
-  await w.up()
-  await w.settle()
-  await w.answer(1)
-  expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
-  expect(w.marked()).toEqual(new Set([channel]))
 })
 
 it("drops an uncommitted ticket intent on Back and on leaving, and keeps one the ticket paid for", async () => {

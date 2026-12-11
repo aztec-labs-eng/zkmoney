@@ -67,6 +67,9 @@ function referrerSource(host: string | undefined): TrafficSource {
 }
 
 function channelOf(url: URL): Channel {
+  const via = url.searchParams.get("via")
+  // The wallet's own hand-off names a welcome-back visit, whatever link it carries.
+  if (via === "welcome_back") return via
   const path = url.pathname.replace(/\/+$/, "")
   if (path === "/link" || path === "/p") return "paylink"
   if (path === "/request" || path === "/r") return "request_link"
@@ -74,8 +77,7 @@ function channelOf(url: URL): Channel {
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
   if (url.searchParams.has(PAST_USER_PARAM)) return "welcome_back"
-  const via = url.searchParams.get("via")
-  if (via === "site" || via === "welcome_back") return via
+  if (via === "site") return "site"
   return "none"
 }
 
@@ -135,20 +137,24 @@ export interface Landing {
   withSource(url: string): string
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
-  /** A payment link turned out to pay for the account: a ticket's, or the past-user check's. */
-  markLink(channel: "ticket" | "welcome_back", now: number): void
+  /** A payment link turned out to pay for the account. A welcome-back visit keeps its channel. */
+  markTicket(now: number): void
 }
 
 /**
  * Runs once before routing, which can drop the landing URL's query on a redirect. Each field this
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
- * stays attributed.
+ * stays attributed. A welcome-back visit keeps its channel for that hour: the paylink, website
+ * link or ticket its signup passes through is part of it.
  */
 export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
   let landing: Attribution = {
-    channel: current.channel !== "none" ? current.channel : stored.channel,
+    channel:
+      current.channel === "none" || stored.channel === "welcome_back"
+        ? stored.channel
+        : current.channel,
     source: current.source !== "direct" ? current.source : stored.source,
   }
   // Only a tagged visit restarts the hour; untagged visits read it without extending it.
@@ -165,7 +171,9 @@ export function captureLanding(now: number): Landing {
     const params = parsed.searchParams
     if (landing.source !== "direct" && !params.has("utm_source"))
       params.set("utm_source", landing.source)
-    if (via && !params.has("via")) params.set("via", landing.channel)
+    // A website link's `via=site` gives way to the welcome-back visit it started.
+    if (via && (!params.has("via") || landing.channel === "welcome_back"))
+      params.set("via", landing.channel)
     const href = parsed.toString()
     return href === new URL(url).toString() ? url : href
   }
@@ -179,8 +187,8 @@ export function captureLanding(now: number): Landing {
     attribution: () => landing,
     withSource,
     stamp,
-    markLink(channel, at) {
-      landing = { ...landing, channel }
+    markTicket(at) {
+      if (landing.channel !== "welcome_back") landing = { ...landing, channel: "ticket" }
       store(landing, at)
     },
   }
