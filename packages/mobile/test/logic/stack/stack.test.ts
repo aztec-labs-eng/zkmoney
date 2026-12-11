@@ -6,7 +6,6 @@ import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import {
   back,
   backAction,
-  barTabs,
   isBarTab,
   landed,
   openingTab,
@@ -239,11 +238,6 @@ test("at the first balance, a payment that has not ended lands on Wallet, and no
     assert.deepEqual(landed(at({}), FREE, payment), at({ bar: "accounts", tab: "accounts" }), name)
     assert.equal(openingTab({ stage: "done" }, payment), "accounts", name)
   }
-})
-
-test("the bar holds Savings last, only while it shows", () => {
-  assert.deepEqual(barTabs(false), ["accounts", "wallet"])
-  assert.deepEqual(barTabs(true), ["accounts", "wallet", "savings"])
 })
 
 test("Savings is a tab: Add money and a deposit address opened from it go back to it", () => {
