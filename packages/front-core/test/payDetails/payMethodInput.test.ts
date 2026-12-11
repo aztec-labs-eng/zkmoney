@@ -85,7 +85,7 @@ describe("parsePayMethod", () => {
     })
   })
 
-  it("takes a Revolut handle and a PayPal email, and refuses a handle with a space", () => {
+  it("takes any app handle as typed, trimmed, since apps change what they accept", () => {
     expect(parsePayMethod(2, { kind: "app", app: "revolut", handle: " @joeandrews " })).toEqual({
       method: { id: 2, kind: "app", app: "revolut", handle: "@joeandrews" },
     })
@@ -93,7 +93,7 @@ describe("parsePayMethod", () => {
       parsePayMethod(2, { kind: "app", app: "paypal", handle: "joe@example.com" }),
     ).toHaveProperty("method")
     expect(parsePayMethod(2, { kind: "app", app: "venmo", handle: "joe andrews" })).toEqual({
-      problems: { handle: "invalid" },
+      method: { id: 2, kind: "app", app: "venmo", handle: "joe andrews" },
     })
   })
 

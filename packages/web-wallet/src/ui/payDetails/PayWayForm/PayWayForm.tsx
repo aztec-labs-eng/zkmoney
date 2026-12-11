@@ -176,7 +176,9 @@ export function PayWayForm({
     return (
       <div className="ww-request-form">
         {!saved && <AppField value={draft.app} onChange={pickApp} />}
-        {field("handle", copy.handle, draft.handle, (handle) => onChange({ ...draft, handle }))}
+        {field("handle", copy.handles[draft.app], draft.handle, (handle) =>
+          onChange({ ...draft, handle }),
+        )}
         {unchecked}
       </div>
     )
