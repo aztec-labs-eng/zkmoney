@@ -11,6 +11,16 @@ android {
   defaultConfig {
     versionCode 1
     versionName '0.0.1'
+    // TEST ONLY: JNA and the transfer-check bindings, through R8 in a release build.
+    consumerProguardFiles 'transfer-check.pro'
+  }
+  // TEST ONLY: the transfer-check library and its Kotlin bindings, which
+  // experiments/transfer-check/build-android.sh writes here (git-ignored).
+  sourceSets {
+    main {
+      jniLibs.srcDirs += 'transfer-check/jniLibs'
+      java.srcDirs += 'transfer-check/kotlin'
+    }
   }
 }
 
@@ -27,6 +37,8 @@ dependencies {
   implementation "androidx.lifecycle:lifecycle-process:2.6.2"
   // TEST ONLY: the background sync job (BackgroundSync.kt).
   implementation "androidx.work:work-runtime-ktx:2.10.5"
+  // TEST ONLY: what the UniFFI Kotlin bindings of transfer-check call the Rust library through.
+  implementation "net.java.dev.jna:jna:5.19.1@aar"
   // The launch screen, held until the app's first content, on Android 12's splash screen and before it.
   implementation "androidx.core:core-splashscreen:1.2.0"
   // React Native's marker for a root view's first content, which ends the launch screen's hold.
