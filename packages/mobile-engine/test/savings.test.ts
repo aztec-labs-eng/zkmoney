@@ -463,6 +463,53 @@ describe("selectSavingsView", () => {
     expect(view).toMatchObject({ complete: false, lines: [] })
     expect(view).not.toHaveProperty("balance")
   })
+
+  describe("with no vault listed", () => {
+    const UNLISTED = [SKY, STEAK]
+    const readAt = (at: number): SavingsLine => ({
+      ...line([], false),
+      sharesReadAt: new Map(UNLISTED.map((id) => [id, at] as const)),
+    })
+
+    it("reads as $0 once this session reads the account's shares of each vault and it holds none", () => {
+      const view = selectSavingsView(
+        readAt(OPENED + 1),
+        NOTHING_ON_ITS_WAY,
+        SYNCED,
+        WORDS,
+        undefined,
+        UNLISTED,
+      )
+      expect(view).toMatchObject({
+        shown: false,
+        complete: true,
+        balance: { atomic: "0" },
+        lines: [],
+      })
+    })
+
+    it.each([
+      ["the holdings are unread, or a vault is listed", readAt(OPENED + 1), undefined],
+      ["this session has not read the shares", line([], false), UNLISTED],
+      ["only an earlier session read the shares", readAt(OPENED), UNLISTED],
+      [
+        "this session read one vault's shares only",
+        { ...readAt(OPENED), sharesReadAt: new Map([[SKY, OPENED + 1]]) },
+        UNLISTED,
+      ],
+    ])("keeps loading while %s", (_, savings, unlisted) => {
+      const view = selectSavingsView(
+        savings,
+        NOTHING_ON_ITS_WAY,
+        SYNCED,
+        WORDS,
+        undefined,
+        unlisted,
+      )
+      expect(view.complete).toBe(false)
+      expect(view).not.toHaveProperty("balance")
+    })
+  })
 })
 
 describe("openSavings", () => {
@@ -488,6 +535,7 @@ describe("openSavings", () => {
       timing.readonly,
       clock.readonly,
       OPENED,
+      memoryStore<readonly string[] | undefined>(undefined).readonly,
     )
     expect(view.get()).not.toHaveProperty("moveEta")
     timing.set({ status: "ready", value: TIMING, refreshing: false })

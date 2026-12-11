@@ -52,7 +52,7 @@ import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
-  barTabs,
+  BAR_TABS,
   isBarTab,
   landed,
   openingTab,
@@ -614,10 +614,8 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
-  // Savings' tab stays while it is open, so the page reading Savings again keeps it in place.
-  const tabs = barTabs(!!account?.savings?.shown || bar === "savings")
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
-  const slide = usePageSlide(tabs.indexOf(bar))
+  const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
   const openAsked = (request: OpenedRequest) => {
     const { id } = request
@@ -929,11 +927,11 @@ export function Root({
     savings: savingsHead(account?.savings, hidden),
   }
   const pager: BalancePager = {
-    pages: tabs.map((name) => shellCopy.nav[name]),
-    at: tabs.indexOf(bar),
-    onPage: (index: number) => open(tabs[index]!),
+    pages: BAR_TABS.map((name) => shellCopy.nav[name]),
+    at: BAR_TABS.indexOf(bar),
+    onPage: (index: number) => open(BAR_TABS[index]!),
     slide,
-    heads: tabs.map((name) => heads[name]),
+    heads: BAR_TABS.map((name) => heads[name]),
   }
   // The sheet outlives the switch from the welcome to Wallet, which iOS needs to dismiss it.
   const sheets = <Sheet.Presence>{sheet}</Sheet.Presence>
@@ -968,7 +966,6 @@ export function Root({
       <Shell
         engine={engine}
         account={account}
-        tabs={tabs}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
@@ -1135,11 +1132,7 @@ export function Root({
                   onOpen={openDetail}
                   onVault={(id) => openSheet({ kind: "vault", id })}
                   onViewAll={() => open("activity")}
-                  moves={
-                    account
-                      ? { onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }
-                      : undefined
-                  }
+                  moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
                 />
               )}
               {holds === "activity" && (

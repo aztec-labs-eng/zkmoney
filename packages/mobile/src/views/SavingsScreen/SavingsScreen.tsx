@@ -14,6 +14,7 @@ import {
   CrossFade,
   Disc,
   Divider,
+  EmptyState,
   GlyphShimmer,
   Icon,
   Menu,
@@ -33,6 +34,7 @@ import { fill } from "../../logic/fill/fill"
 import {
   earnedFigure,
   savingsFigure,
+  savingsMovable,
   savingsMoves,
   type SavingsMove,
 } from "../../logic/savings/savings"
@@ -55,8 +57,8 @@ interface Props {
   onVault(id: string): void
   /** Opens Activity. */
   onViewAll(): void
-  /** Opens Add to Savings and Move to Wallet. Absent with no account open: the buttons hide. */
-  moves?: SavingsMoves
+  /** Opens Add to Savings and Move to Wallet, which stay off until a move can be priced. */
+  moves: SavingsMoves
 }
 
 /** Opens Add to Savings and Move to Wallet. */
@@ -104,10 +106,11 @@ export function SavingsScreen({
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
   const incomplete = !savings?.complete
+  const movable = savingsMovable(savings)
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
-        {moves && <MoveButtons moves={moves} />}
+        <MoveButtons moves={moves} disabled={!movable} />
       </BalanceHead>
       <Card style={styles.rates}>
         <View style={styles.rate} accessible>
@@ -137,7 +140,7 @@ export function SavingsScreen({
           {copy.vaults}
         </Text>
         <CrossFade
-          ready={!!savings?.lines.length}
+          ready={!!savings?.lines.length || !incomplete}
           placeholder={
             <Card>
               <ActivityRowSkeleton rows={2} />
@@ -145,17 +148,21 @@ export function SavingsScreen({
           }
         >
           <Card>
-            {savings?.lines.map((line, index) => (
-              <View key={line.id}>
-                {index > 0 && <Divider />}
-                <VaultLine
-                  line={line}
-                  hidden={hidden}
-                  incomplete={incomplete}
-                  onOpen={() => onVault(line.id)}
-                />
-              </View>
-            ))}
+            {savings?.lines.length ? (
+              savings.lines.map((line, index) => (
+                <View key={line.id}>
+                  {index > 0 && <Divider />}
+                  <VaultLine
+                    line={line}
+                    hidden={hidden}
+                    incomplete={incomplete}
+                    onOpen={() => onVault(line.id)}
+                  />
+                </View>
+              ))
+            ) : (
+              <EmptyState icon="bank" title={copy.empty.title} body={copy.empty.body} />
+            )}
           </Card>
         </CrossFade>
       </View>
@@ -192,22 +199,29 @@ export function SavingsScreen({
 
 /**
  * Add to Savings and Move to Wallet side by side, as Paper's S1 and P1 draw them. Without `add`,
- * Move to Wallet stands alone; `outDisabled` turns it off.
+ * Move to Wallet stands alone; `outDisabled` turns it off, and `disabled` turns both off.
  */
 export function MoveButtons({
   moves,
   add = true,
   outDisabled,
+  disabled,
 }: {
   moves: SavingsMoves
   add?: boolean
   outDisabled?: boolean
+  disabled?: boolean
 }) {
   return (
     <View style={styles.actions}>
       {add && (
         <View style={styles.action}>
-          <Button icon="arrow-down-left-bold" title={copy.add} onPress={moves.onAdd} />
+          <Button
+            icon="arrow-down-left-bold"
+            title={copy.add}
+            isDisabled={disabled}
+            onPress={moves.onAdd}
+          />
         </View>
       )}
       <View style={styles.action}>
@@ -215,7 +229,7 @@ export function MoveButtons({
           buttonStyle="secondary"
           icon="arrow-up-right-bold"
           title={copy.moveOut}
-          isDisabled={outDisabled}
+          isDisabled={disabled || outDisabled}
           onPress={moves.onMoveOut}
         />
       </View>

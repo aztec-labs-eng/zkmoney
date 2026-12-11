@@ -24,6 +24,12 @@ test("the demo account is open and read at once, on the app's protocol, with no 
   assert.equal(account.balance?.complete, true)
   assert.equal(account.activity?.complete, true)
   assert.equal(contacts.complete, true)
+  assert.deepEqual(account.savings, {
+    shown: false,
+    complete: true,
+    balance: { atomic: "0", decimals: 18 },
+    lines: [],
+  })
 })
 
 test("its activity draws every state a row has, newest first, and lists no deposit", () => {

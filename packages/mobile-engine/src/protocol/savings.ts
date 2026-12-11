@@ -50,11 +50,15 @@ export interface EngineSavings {
    * from an earlier session, and the profile lists a vault or the account holds one.
    */
   shown: boolean
-  /** This session read every line's shares, not only an earlier one, and a price read answered. */
+  /**
+   * This session read every line's shares, not only an earlier one, and a price read answered. Also
+   * when the wallet lists no vault and this session read that the account holds none.
+   */
   complete: boolean
   /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never
-   * drops while a move lands. Absent until every line's shares are stored or read, and priced.
+   * drops while a move lands. Absent until every line's shares are stored or read, and priced. $0
+   * once this session reads that the account holds none of the vaults, with none listed.
    */
   balance?: EngineDollars
   /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
