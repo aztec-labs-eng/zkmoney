@@ -16,11 +16,11 @@
  *               provider (1 byte, 1 = Across), 0x0c destination chain id, 0x0d bridge output token (1 byte,
  *               1 = USDC, 2 = USDT), 0x0e bridge fee, 0x0f bridge min received, 0x10 vault move nonce
  *               (32 bytes), 0x11 stablecoin payout nonce (32 bytes), 0x12 executor bridge-out nonce (32
- *               bytes). An escrow bridge-out's recipient is 0x02. Amounts and the chain id are uint256 in
+ *               bytes), 0x13 executor ETH swap nonce (32 bytes). An escrow bridge-out's recipient is 0x02. Amounts and the chain id are uint256 in
  *               their fewest big-endian bytes; the gas entries are written only when nonzero.
  *
  * Decoding is total: any input yields a (possibly empty) memo, never a throw. A memo is reported only when its kind
- * entry (0x01, 0x09, 0x0b, 0x10, 0x11 or 0x12) is the only one and every entry it needs is present and well-formed.
+ * entry (0x01, 0x09, 0x0b, 0x10, 0x11, 0x12 or 0x13) is the only one and every entry it needs is present and well-formed.
  * The values are what the wallet asserted at burn time; `withdrawEventSource.ts` checks an escrow's against the
  * escrow the burn paid, and `moveBurns.ts` a vault move's against the route the burn ran, before a reader trusts them.
  */
@@ -58,6 +58,7 @@ const TYPE_BRIDGE_MIN_RECEIVED = 0x0f
 const TYPE_VAULT_MOVE_NONCE = 0x10
 const TYPE_STABLECOIN_NONCE = 0x11
 const TYPE_EXECUTOR_BRIDGE_NONCE = 0x12
+const TYPE_EXECUTOR_SWAP_NONCE = 0x13
 
 /** Every entry's type byte, as the format above lists them. */
 export const WITHDRAWAL_MEMO_TAGS = {
@@ -79,6 +80,7 @@ export const WITHDRAWAL_MEMO_TAGS = {
   vaultMoveNonce: TYPE_VAULT_MOVE_NONCE,
   stablecoinNonce: TYPE_STABLECOIN_NONCE,
   executorBridgeNonce: TYPE_EXECUTOR_BRIDGE_NONCE,
+  executorSwapNonce: TYPE_EXECUTOR_SWAP_NONCE,
 } as const
 
 const BRIDGE_PROVIDERS = { across: 1 } as const satisfies Record<BridgeOutProviderId, number>
@@ -158,14 +160,23 @@ export interface ExecutorBridgeWithdrawalMemo {
   nonce: Hex
 }
 
-/** What a burn's memo names: one escrow, one vault move, one stablecoin payout or one executor bridge-out. */
+/** A withdrawal as ETH on the `MultiStepExecutor`: its recovery salt derives from `nonce`. */
+export interface ExecutorSwapWithdrawalMemo {
+  nonce: Hex
+}
+
+/**
+ * What a burn's memo names: one escrow, one vault move, one stablecoin payout, or one executor
+ * bridge-out or ETH swap.
+ */
 export type BurnMemo =
   | EscrowMemo
   | { vaultMove: VaultMoveWithdrawalMemo }
   | { stablecoin: StablecoinWithdrawalMemo }
   | { executorBridge: ExecutorBridgeWithdrawalMemo }
+  | { executorSwap: ExecutorSwapWithdrawalMemo }
 
-/** A decoded memo: at most one escrow, vault move, stablecoin payout or executor bridge-out. */
+/** A decoded memo: at most one escrow, vault move, stablecoin payout, or executor bridge-out or swap. */
 export interface WithdrawalMemo {
   swap?: SwapWithdrawalMemo
   sky?: SkyWithdrawalMemo
@@ -173,6 +184,7 @@ export interface WithdrawalMemo {
   vaultMove?: VaultMoveWithdrawalMemo
   stablecoin?: StablecoinWithdrawalMemo
   executorBridge?: ExecutorBridgeWithdrawalMemo
+  executorSwap?: ExecutorSwapWithdrawalMemo
 }
 
 export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
@@ -233,6 +245,12 @@ export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
       hexBytes(memo.executorBridge.nonce, WORD_LEN, "executor bridge-out nonce"),
     )
   }
+  if ("executorSwap" in memo) {
+    put(
+      TYPE_EXECUTOR_SWAP_NONCE,
+      hexBytes(memo.executorSwap.nonce, WORD_LEN, "executor swap nonce"),
+    )
+  }
   return Buffer.concat([Buffer.from([VERSION]), ...entries])
 }
 
@@ -241,6 +259,7 @@ const NONCE_KINDS = {
   [TYPE_VAULT_MOVE_NONCE]: "vaultMove",
   [TYPE_STABLECOIN_NONCE]: "stablecoin",
   [TYPE_EXECUTOR_BRIDGE_NONCE]: "executorBridge",
+  [TYPE_EXECUTOR_SWAP_NONCE]: "executorSwap",
 } as const
 
 /** The kind entries of an escrow's memo. */
@@ -250,8 +269,8 @@ const ESCROW_KIND_TYPES = [TYPE_SWAP_ROUTE, TYPE_SKY_ROUTE, TYPE_BRIDGE_PROVIDER
  * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A swap missing
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
  * swap. A Sky move and a bridge-out likewise, and two kind entries decode as nothing. A vault move nonce, a
- * stablecoin payout nonce or an executor bridge-out nonce decodes only as 32 bytes with no other kind entry, well
- * formed or not.
+ * stablecoin payout nonce, or an executor bridge-out or swap nonce decodes only as 32 bytes with no other kind
+ * entry, well formed or not.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}

@@ -49,9 +49,12 @@ export interface WithdrawalFinalizationReader {
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
   /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
   receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
-  /** ETH the stablecoin withdrawal `executor` bought for a gas share in release tx `txHash`, wei: 0 when it skipped the
-   *  share. Propagates RPC errors: the answer decides what the screens say arrived. */
-  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint>
+  /**
+   * ETH that `unwrapper` unwrapped from WETH in release tx `txHash`, wei: a stablecoin executor's
+   * gas share, or what an executor swap's WETH adapter paid. 0 when it unwrapped none. Propagates
+   * RPC errors: the answer decides what the screens say arrived.
+   */
+  ethUnwrappedIn?(txHash: Hex, unwrapper: Address): Promise<bigint>
   /**
    * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
    * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
@@ -214,13 +217,13 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
   }
 
-  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint> {
+  async ethUnwrappedIn(txHash: Hex, unwrapper: Address): Promise<bigint> {
     const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
     return parseEventLogs({
       abi: WETH_WITHDRAWAL_ABI,
       eventName: "Withdrawal",
       logs,
-      args: { src: executor },
+      args: { src: unwrapper },
     })
       .filter((log) => isAddressEqual(log.address, MAINNET_WETH.toString()))
       .reduce((sum, log) => sum + log.args.wad, 0n)
