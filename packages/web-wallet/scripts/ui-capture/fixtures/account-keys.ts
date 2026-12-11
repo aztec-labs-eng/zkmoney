@@ -15,8 +15,15 @@ const unread = new Proxy(
   },
 )
 
-const built = <T>(service: Service<T>): Service<T> =>
-  Object.assign(Object.create(service) as Service<T>, { ready: async () => unread as T })
+/** The service as built: its value resolves, and its state reads ready, which a Query waits for. */
+const built = <T>(service: Service<T>): Service<T> => {
+  const state = { status: "ready", value: unread as T } as const
+  return Object.assign(Object.create(service) as Service<T>, {
+    ready: async () => unread as T,
+    get: () => state,
+    subscribe: () => () => {},
+  })
+}
 
 /** A raw credential id for the sign-up key; oxide's envelope prefix for a backup. */
 const metadataOf = (key: FixtureKey): Hex =>
