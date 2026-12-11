@@ -127,7 +127,7 @@ describe("requests store", () => {
     expect((await again.get("other"))?.unlisted).toBeUndefined()
   })
 
-  it("keeps a version 3 store's amounts in base units only, scaling a row's dollar figure where it must", async () => {
+  it("keeps a version 3 store's amounts in base units only, recovering or scaling where it must", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/requests", "4")
     const { amountAtomic: _, tokenDecimals: __, ...bare } = request()
@@ -136,6 +136,7 @@ describe("requests store", () => {
       dollars: { ...bare, id: "dollars", amount: 12.5 },
       decimals: { ...bare, id: "decimals", amount: 12.5, tokenDecimals: 6 },
       unscaled: { ...bare, id: "unscaled", amount: 12.5, amountAtomic: "12500000" },
+      unmatched: { ...bare, id: "unmatched", amount: 1, amountAtomic: "7" },
       tiny: { ...bare, id: "tiny", amount: 1e-7 },
     }
     for (const [id, row] of Object.entries(saved))
@@ -151,10 +152,13 @@ describe("requests store", () => {
     expect(await requests.get("decimals")).toEqual(
       request({ id: "decimals", amountAtomic: "12500000", tokenDecimals: 6 }),
     )
-    expect(await requests.get("unscaled")).toEqual({
+    expect(await requests.get("unscaled")).toEqual(
+      request({ id: "unscaled", amountAtomic: "12500000", tokenDecimals: 6 }),
+    )
+    expect(await requests.get("unmatched")).toEqual({
       ...bare,
-      id: "unscaled",
-      amountAtomic: "12500000000000000000",
+      id: "unmatched",
+      amountAtomic: "7",
       tokenDecimals: 18,
     })
     expect((await requests.get("tiny"))?.amountAtomic).toBe("100000000000")

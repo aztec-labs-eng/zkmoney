@@ -1,6 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
+import { rescale } from "../../../utils/rescale"
 
 /**
  * Gross / net / fee for a SIPA deposit, in exact base units plus 2dp-safe
@@ -10,7 +11,7 @@ import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
  *
  * `amountAtomic` is gross until a sweep is seen and net after, so gross comes
  * from the authoritative `netAmount + fee` once the sweep is known and from
- * `amountAtomic` only before it.
+ * `amountAtomic` only before it, rescaled from the funding token's decimals.
  */
 export interface DepositAmounts {
   grossAtomic: bigint
@@ -23,7 +24,7 @@ export interface DepositAmounts {
   feeDisplay: string
 }
 
-type DepositAmountFields = Pick<SipaDeposit, "amountAtomic" | "netAmount" | "fee">
+type DepositAmountFields = Pick<SipaDeposit, "amountAtomic" | "tokenDecimals" | "netAmount" | "fee">
 
 /** `decimals`: the row token's, which `netAmount` and `fee` are in; 18 where the caller cannot name the row. */
 export function depositAmounts(
@@ -34,7 +35,9 @@ export function depositAmounts(
   const feeAtomic = feeKnown ? BigInt(record.fee as string) : 0n
 
   const grossAtomic =
-    record.netAmount != null ? BigInt(record.netAmount) + feeAtomic : BigInt(record.amountAtomic)
+    record.netAmount != null
+      ? BigInt(record.netAmount) + feeAtomic
+      : rescale(BigInt(record.amountAtomic), record.tokenDecimals ?? decimals, decimals)
 
   const diff = grossAtomic - feeAtomic
   const netAtomic = record.netAmount != null ? BigInt(record.netAmount) : diff > 0n ? diff : 0n

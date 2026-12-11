@@ -241,20 +241,21 @@ export async function migrateSipaDeposits(
     }
   // A job the chain decides, sent or proving past its hash, is sent under an Operation that holds
   // the hash. A sent one with no hash is owed again. Any other hash is an ended attempt's.
-  for (const id of held) {
-    const record = await read(id)
-    const job = record?.broadcast as HashedJob | undefined
-    if (!record || !job) continue
-    const { txHash, ...kept } = job
-    if (txHash && (job.state === "sent" || job.state === "proving")) {
-      const operationId = await sentOperation(job, txHash, w)
-      save({ ...record, broadcast: { ...kept, state: "sent", operationId } })
-    } else if (job.state === "sent") {
-      save({ ...record, broadcast: { ...kept, state: "queued" } })
-    } else if (txHash !== undefined) {
-      save({ ...record, broadcast: kept })
+  if ((from ?? 0) < 5)
+    for (const id of held) {
+      const record = await read(id)
+      const job = record?.broadcast as HashedJob | undefined
+      if (!record || !job) continue
+      const { txHash, ...kept } = job
+      if (txHash && (job.state === "sent" || job.state === "proving")) {
+        const operationId = await sentOperation(job, txHash, w)
+        save({ ...record, broadcast: { ...kept, state: "sent", operationId } })
+      } else if (job.state === "sent") {
+        save({ ...record, broadcast: { ...kept, state: "queued" } })
+      } else if (txHash !== undefined) {
+        save({ ...record, broadcast: kept })
+      }
     }
-  }
   for (const id of held) {
     const record = await read(id)
     const next = record && sipaInBaseUnits(record)

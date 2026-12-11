@@ -67,14 +67,23 @@ function withUnlisted(
 type SavedRequest = Omit<StoredRequest, "amountAtomic" | "tokenDecimals"> &
   Partial<Pick<StoredRequest, "amountAtomic" | "tokenDecimals">> & { amount?: unknown }
 
+/** The decimals the wallet token had: 18, and 6 on mainnet before its 18-decimal token. */
+const WALLET_TOKEN_DECIMALS = [DEFAULT_DECIMALS, 6]
+
 /**
- * The row with its amount in base units only. A row that lacks either field is scaled from its
- * dollar figure at its decimals, else the wallet token's.
+ * The row with its amount in base units only. A row with base units but no decimals keeps them, at
+ * the wallet token's decimals that its dollar figure scales to. A row with no base units is scaled
+ * from its dollar figure at its decimals, else the wallet token's.
  */
 function inBaseUnits(row: SavedRequest): StoredRequest {
   const { amount, amountAtomic, tokenDecimals, ...kept } = row
-  if (amountAtomic !== undefined && tokenDecimals !== undefined)
-    return { ...kept, amountAtomic, tokenDecimals }
+  if (amountAtomic !== undefined) {
+    const decimals =
+      tokenDecimals ??
+      WALLET_TOKEN_DECIMALS.find((d) => floatToAtomic(amount, d).toString() === amountAtomic) ??
+      DEFAULT_DECIMALS
+    return { ...kept, amountAtomic, tokenDecimals: decimals }
+  }
   const decimals = tokenDecimals ?? DEFAULT_DECIMALS
   return {
     ...kept,
