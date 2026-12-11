@@ -13,14 +13,8 @@
   flex-direction: column;
   gap: var(--space-8);
 }
-/* A saved way's detail with its edit right after it. */
-.detail {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
 .detailText {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -44,7 +38,17 @@
 .actions > * {
   flex: 1;
 }
-:global(.zkm-btn-reset.zkm-text-link).delete {
-  align-self: center;
-  color: var(--accent-pink);
+/* A saved way's edit, then its check. */
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.trailing .edit {
+  height: 32px;
+  padding: 0 var(--space-4);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-muted);
 }

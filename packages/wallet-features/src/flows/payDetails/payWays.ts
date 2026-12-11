@@ -120,6 +120,8 @@ export type PayWayDraft =
       fields: Partial<Record<BankFieldKey, string>>
     }
   | { kind: "app"; app: PayApp; handle: string }
+  /** A way the account names itself: its name and what a payer needs. */
+  | { kind: "other"; label: string; details: string }
 
 export type BankDraft = Extract<PayWayDraft, { kind: "bank" }>
 
@@ -148,6 +150,8 @@ export function draftOf(method: PayMethod): PayWayDraft | undefined {
     return { kind: "bank", country, format, name, fields }
   }
   if (method.kind === "app") return { kind: "app", app: method.app, handle: method.handle }
+  if (method.kind === "other")
+    return { kind: "other", label: method.label, details: method.details }
   return undefined
 }
 
@@ -160,6 +164,8 @@ export function draftInCountry(draft: BankDraft, country: string): BankDraft {
 /** The first field the form still needs filled, in the order the form shows them; none once all are. */
 export function missingField(draft: PayWayDraft): PayMethodField | undefined {
   if (draft.kind === "app") return draft.handle.trim() ? undefined : "handle"
+  if (draft.kind === "other")
+    return !draft.label.trim() ? "label" : !draft.details.trim() ? "details" : undefined
   if (!draft.country) return "country"
   if (!draft.name.trim()) return "name"
   return BANK_FORMATS[draft.format].fields.find(
@@ -189,7 +195,9 @@ export function withPayWay(
   const input: PayMethodInput =
     draft.kind === "bank"
       ? { ...draft, fields: { ...draft.fields } }
-      : { kind: "app", app: draft.app, handle: draft.handle }
+      : draft.kind === "app"
+      ? { kind: "app", app: draft.app, handle: draft.handle }
+      : { kind: "other", label: draft.label, details: draft.details }
   const parsed = parsePayMethod(nextId, input)
   if ("problems" in parsed) return parsed
   const saved =

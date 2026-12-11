@@ -13,7 +13,10 @@ export default {
   /** Whether a saved way shows to anyone opening the link, for a screen reader. */
   showWay: "Show {name}",
   addBank: "Add a bank account",
-  addApp: "Add PayPal, Venmo, Wise…",
+  /** The row that opens the choice of a bank or something else, and that choice's title. */
+  addWay: "Add a way to pay",
+  bank: "Bank",
+  somethingElse: "Something else",
   /** The page title while a new app's form is open. */
   addAppTitle: "Add a way to pay",
   edit: "Edit",
@@ -48,9 +51,23 @@ export default {
   app: "App",
   searchApps: "Search apps",
   handle: "Username, phone or email",
-  save: "Save",
-  delete: "Delete",
+  /** A way the account names itself. */
+  method: "Method",
+  methodPlaceholder: "Name of the payment method",
+  details: "Payment details",
+  detailsPlaceholder: "Email, username, or account details",
+  unchecked: "We can't check these details. Make sure they're correct before you share them.",
+  add: "Add payment method",
+  saveChanges: "Save changes",
+  remove: "Remove method",
   cancel: "Cancel",
+  close: "Close",
+  removeTitle: "Remove payment method?",
+  removeBody: "New links won't offer it, and links you've already shared will stop showing it.",
+  /** Saving a change to a method: links already shared show the new details too. */
+  updateTitle: "Update this payment method?",
+  updateBody: "Links you've already shared will show the new details too.",
+  confirmUpdate: "Confirm and update",
   problems: {
     required: "Fill this in",
     tooLong: "That's too long",

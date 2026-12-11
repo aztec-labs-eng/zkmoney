@@ -1,13 +1,10 @@
 import { useState, type ReactNode } from "react"
 import {
   Checkbox,
-  ClearButton,
   IconCircle,
   LogoTile,
-  StepButton,
   PrimaryGradientButton,
   SettingsRow,
-  TextLink,
 } from "@obsidion/web-ds"
 import type { PayDetails, PayMethodField, PayMethodProblems } from "@obsidion/front-core"
 import {
@@ -36,6 +33,8 @@ import { useSession } from "../../../session/session"
 import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
+import { AddWayModal } from "../AddWayModal/AddWayModal"
+import { PayWayConfirmModal } from "../PayWayConfirmModal/PayWayConfirmModal"
 import { payWayLogo } from "../../parts/payAppLogos"
 import styles from "./PayWaysEditor.module.css"
 
@@ -86,12 +85,17 @@ export function PayWaysEditor({
   const [failure, setFailure] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [shake, setShake] = useState<PayMethodField>()
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const methods = details?.methods ?? []
 
   const setEditing = (next: Editing | null) => {
     setEditingState(next)
     setProblems({})
     setFailure(undefined)
+    setRemoving(false)
+    setUpdating(false)
   }
   const open = (draft: PayWayDraft, id?: number) =>
     setEditing({ ...(id !== undefined && { id }), draft, opened: draft })
@@ -120,10 +124,10 @@ export function PayWaysEditor({
       const result = withPayWay(details, editing.draft, editing.id)
       if ("full" in result) setFailure(copy.full)
       else if ("problems" in result) setProblems(result.problems)
+      else if (editing.id !== undefined) setUpdating(true)
       else void save((newest) => withPayWay(newest, editing.draft, editing.id))
     }
     const saved = methods.find((m) => m.id === editing.id)
-    const removable = editing.id !== undefined && !!details
     const title = saved
       ? payWayTitle(saved, countryName)
       : editing.draft.kind === "bank"
@@ -141,32 +145,62 @@ export function PayWaysEditor({
           onShaken={() => setShake(undefined)}
           saved={!!saved}
         />
-        {failure && <span className="ww-receive__error">{failure}</span>}
-        <div className={styles.actions}>
+        {failure && !removing && !updating && <span className="ww-receive__error">{failure}</span>}
+        {saved ? (
+          <div className={styles.actions}>
+            <PrimaryGradientButton
+              title={copy.remove}
+              buttonStyle="secondary"
+              isDisabled={busy}
+              onClick={() => {
+                setFailure(undefined)
+                setRemoving(true)
+              }}
+            />
+            <PrimaryGradientButton
+              title={copy.saveChanges}
+              isLoading={busy}
+              isDimmed={!!missing}
+              onClick={submit}
+            />
+          </div>
+        ) : (
           <PrimaryGradientButton
-            title={copy.cancel}
-            buttonStyle="secondary"
-            isDisabled={busy}
-            onClick={close}
-          />
-          <PrimaryGradientButton
-            title={copy.save}
+            title={copy.add}
             isLoading={busy}
             isDimmed={!!missing}
             onClick={submit}
           />
-        </div>
-        {removable && (
-          <TextLink
-            className={styles.delete}
-            leadingIcon="trash"
-            disabled={busy}
-            onClick={() =>
-              void save((newest) => ({ details: withoutPayWay(newest ?? details!, editing.id!) }))
+        )}
+        {removing && saved && (
+          <PayWayConfirmModal
+            title={copy.removeTitle}
+            body={copy.removeBody}
+            secondary={copy.cancel}
+            primary={copy.remove}
+            danger
+            busy={busy}
+            failure={failure}
+            onSecondary={() => setRemoving(false)}
+            onPrimary={() =>
+              void save((newest) => ({ details: withoutPayWay(newest ?? details!, saved.id) }))
             }
-          >
-            {copy.delete}
-          </TextLink>
+            onClose={() => setRemoving(false)}
+          />
+        )}
+        {updating && saved && (
+          <PayWayConfirmModal
+            title={copy.updateTitle}
+            body={copy.updateBody}
+            secondary={copy.cancel}
+            primary={copy.confirmUpdate}
+            stacked
+            busy={busy}
+            failure={failure}
+            onSecondary={() => setUpdating(false)}
+            onPrimary={() => void save((newest) => withPayWay(newest, editing.draft, saved.id))}
+            onClose={() => setUpdating(false)}
+          />
         )}
       </div>,
     )
@@ -218,45 +252,52 @@ export function PayWaysEditor({
                 }
                 label={name}
                 labelSize={15}
-                description={
-                  <span className={styles.detail}>
-                    <span className={styles.detailText}>{payWayDetail(method)}</span>
-                    {draft && (
-                      <ClearButton
-                        icon="edit-box-line"
-                        size={14}
-                        label={fmt(copy.editWay, { name })}
-                        onClick={() => open(draft, method.id)}
-                      />
-                    )}
-                  </span>
-                }
+                description={<span className={styles.detailText}>{payWayDetail(method)}</span>}
                 trailing={
-                  <Checkbox
-                    label={fmt(copy.showWay, { name })}
-                    checked={isShown(method.id)}
-                    onChange={(on) => setShown(method.id, on)}
-                  />
+                  <span className={styles.trailing}>
+                    {draft && (
+                      <button
+                        type="button"
+                        className={`zkm-btn-reset zkm-pressable ${styles.edit}`}
+                        aria-label={fmt(copy.editWay, { name })}
+                        onClick={() => open(draft, method.id)}
+                      >
+                        {copy.edit}
+                      </button>
+                    )}
+                    <Checkbox
+                      label={fmt(copy.showWay, { name })}
+                      checked={isShown(method.id)}
+                      onChange={(on) => setShown(method.id, on)}
+                    />
+                  </span>
                 }
               />
             )
           })}
           <SettingsRow
-            leading={<StepButton icon="plus" size="sm" />}
-            label={copy.addBank}
+            leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
+            label={copy.addWay}
             labelSize={15}
-            onClick={() => open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))}
-          />
-          <SettingsRow
-            leading={<StepButton icon="plus" size="sm" />}
-            label={copy.addApp}
-            labelSize={15}
-            onClick={() => open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })}
+            onClick={() => setAdding(true)}
           />
         </div>
         <span className="ww-receive__hint">{copy.note}</span>
       </section>
       {footer}
+      {adding && (
+        <AddWayModal
+          onBank={() => {
+            setAdding(false)
+            open(bankDraft(defaultBankCountry(navigator.languages) ?? ""))
+          }}
+          onOther={() => {
+            setAdding(false)
+            open({ kind: "app", app: DEFAULT_PAY_APP, handle: "" })
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </div>,
   )
 }

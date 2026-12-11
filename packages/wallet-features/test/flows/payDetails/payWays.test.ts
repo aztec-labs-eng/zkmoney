@@ -8,6 +8,7 @@ import {
   defaultBankCountry,
   draftInCountry,
   draftOf,
+  missingField,
   payWayAccount,
   payWayDetail,
   payWayName,
@@ -135,13 +136,27 @@ it("keeps a format the next country takes, else uses that country's first", () =
   expect(draftInCountry(bankDraft("CZ"), "US").format).toBe("us")
 })
 
-it("edits a bank or an app method, and no other kind", () => {
+it("edits a bank, an app or a named method, and no other kind", () => {
   expect(draftOf({ id: 1, kind: "crypto", network: "evm", address: "0x1" })).toBeUndefined()
   expect(draftOf({ id: 1, kind: "app", app: "wise", handle: "joe" })).toEqual({
     kind: "app",
     app: "wise",
     handle: "joe",
   })
+  expect(draftOf({ id: 1, kind: "other", label: "Venmo", details: "@joe" })).toEqual({
+    kind: "other",
+    label: "Venmo",
+    details: "@joe",
+  })
+})
+
+it("asks for a named method's name, then its details, and saves it once both are there", () => {
+  const venmo: PayWayDraft = { kind: "other", label: "", details: "" }
+  expect(missingField(venmo)).toBe("label")
+  expect(missingField({ ...venmo, label: "Venmo" })).toBe("details")
+  const done: PayWayDraft = { kind: "other", label: "Venmo", details: "@joe" }
+  expect(missingField(done)).toBeUndefined()
+  expect(draftOf(saved(withPayWay(undefined, done)).methods[0]!)).toEqual(done)
 })
 
 it("opens a saved account's numbers for editing as its row prints them, and saves them back", () => {
