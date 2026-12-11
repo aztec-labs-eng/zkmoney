@@ -32,17 +32,17 @@ import { seededActivity } from "../../utils/transferFixture"
 
 const HASH = `0x${"11".repeat(32)}`
 const DAY = 24 * 60 * 60 * 1000
-const token = { address: "0xt", name: "DAI", symbol: "DAI", decimals: 6, logo: "", price: 1 }
+const token = { address: "0xt", name: "DAI", symbol: "DAI", decimals: 6, logo: "" }
 const send: SendPayload = {
   networkId: "net",
-  token: { ...token, amount: 2 },
+  token,
   amountAtomic: "2000000",
   to: "0xbob",
   toTag: "bob",
 }
 const claim: PayoutPayload = {
   networkId: "net",
-  token: { ...token, amount: 5 },
+  token,
   amountAtomic: "5000000",
   flavor: "direct",
   linkId: "link-1",

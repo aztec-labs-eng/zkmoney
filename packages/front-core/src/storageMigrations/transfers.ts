@@ -11,6 +11,7 @@ import { WalletError, type Failure } from "../engine/errors"
 import { moveLinksOut } from "../engine/paylinks/paylinks"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { transferTransition } from "../engine/transfers/transferTransition"
+import { dropDisplayAmount } from "./displayAmounts"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
 /** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
@@ -67,7 +68,7 @@ function convert(legacy: LegacyRow, index: number): Transaction {
   const id = (
     operationId ?? (txHash ? txHash.toLowerCase() : `legacy-${row.timestamp}-${index}`)
   ).replaceAll("/", "_")
-  const token = (row as { token?: TokenInTxService }).token
+  const token = (row as { token?: TokenInTxService & { amount: number } }).token
   const atomic =
     amountAtomic !== undefined
       ? BigInt(amountAtomic)
@@ -82,7 +83,7 @@ function convert(legacy: LegacyRow, index: number): Transaction {
     amountAtomic: atomic,
     ...(error ? { failure: failureOf(error) } : {}),
   } as Transaction
-  return withFlavor(converted)
+  return dropDisplayAmount(withFlavor(converted))
 }
 
 function failureOf(error: string): Failure {
@@ -146,11 +147,14 @@ export async function migrateTransfers(
   w: Write,
   { db, prefix, now }: { db: Database; prefix: string; now: () => number },
 ): Promise<void> {
-  // Versions 6 and 7 add the `unfinalized` and `reorged` indexes, which the open rebuilds.
-  if (saved === 5 || saved === 6) {
+  // Versions 6 and 7 add the `unfinalized` and `reorged` indexes, which the open rebuilds, and
+  // version 8 drops the display copy of each amount.
+  if (saved === 5 || saved === 6 || saved === 7) {
     for (const [key, raw] of await db.range(`${prefix}/`)) {
-      const next = transferTransition(decodeRecord(raw) as Transaction, demoteSeen(now()))
-      if (next) w.put(key, encodeRecord(next))
+      const row = decodeRecord(raw) as Transaction
+      const seen = saved === 7 ? row : transferTransition(row, demoteSeen(now())) ?? row
+      const next = dropDisplayAmount(seen)
+      if (next !== row) w.put(key, encodeRecord(next))
     }
     return
   }
@@ -186,11 +190,12 @@ export async function migrateTransfers(
   rows.forEach((raw, i) => {
     const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
     if (!row) return
-    const next =
+    const settled =
       row.operationId && !row.txHash
         ? transferTransition(row, { type: "interrupted" })
         : transferTransition(row, demoteSeen(now()))
-    if (next) w.put(keys[i], encodeRecord(next))
+    const next = dropDisplayAmount(settled ?? row)
+    if (next !== row) w.put(keys[i], encodeRecord(next))
   })
 }
 

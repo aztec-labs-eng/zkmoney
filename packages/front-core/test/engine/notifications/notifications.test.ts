@@ -670,8 +670,6 @@ describe("notificationStamps and claimReversalReports", () => {
     symbol: "D",
     decimals: 6,
     logo: "",
-    amount: 1,
-    price: 1,
   }
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {

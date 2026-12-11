@@ -103,15 +103,13 @@ describe("reorg e2e (light node)", () => {
     return [...filed.keys()]
   }
 
-  const tokenInTx = (amount: number): TokenInTxService => ({
+  const tokenInTx: TokenInTxService = {
     address: "0xreorg-test-token",
     name: "Reorg Test",
     symbol: "RRG",
     decimals: 18,
     logo: "",
-    amount,
-    price: 0,
-  })
+  }
 
   /**
    * Submit a fresh Schnorr account deploy, the lightest tx there is. A rollback can leave the PXE anchored on a
@@ -186,7 +184,7 @@ describe("reorg e2e (light node)", () => {
         id: hash,
         networkId: rollupAddress,
         action: "send",
-        token: tokenInTx(25),
+        token: tokenInTx,
         amountAtomic: 25n,
         timestamp: Date.now(),
         status: "success",
@@ -201,7 +199,7 @@ describe("reorg e2e (light node)", () => {
           from: "reorg-sender",
           senderL2Address: adminAddress.toString(),
           to: adminAddress.toString(),
-          token: tokenInTx(25),
+          token: tokenInTx,
           timestamp: Date.now(),
           blockNumber,
           networkId: rollupAddress,

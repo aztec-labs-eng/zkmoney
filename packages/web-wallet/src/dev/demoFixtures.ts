@@ -117,10 +117,10 @@ const l1Recipient = (seed: string): Address => getAddress(address(seed))
 /** Base units at the flat 18 decimals, for the fields writers persist raw. */
 const atomic = (display: string): string => parseUnits(display, 18).toString()
 
-/** A fixture row before the activity store's key and raw amount, which `keyed` derive. */
+/** A fixture row before the activity store's key, which `keyed` derives. A row with no token moves nothing. */
 type DemoRow = Transaction extends infer T
   ? T extends Transaction
-    ? Omit<T, "id" | "amountAtomic">
+    ? Omit<T, "id" | "amountAtomic"> & { amountAtomic?: bigint }
     : never
   : never
 
@@ -128,18 +128,19 @@ const keyed = (row: DemoRow): Transaction =>
   ({
     ...row,
     id: row.operationId ?? row.txHash,
-    amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
+    amountAtomic: row.amountAtomic ?? 0n,
   } as Transaction)
 
-const daiToken = (amount: number) => ({
+const daiToken = {
   address: DEMO_L2_TOKEN,
   name: WALLET_TOKEN_SYMBOL,
   symbol: WALLET_TOKEN_SYMBOL,
   decimals: 18,
   logo: "",
-  amount,
-  price: 1,
-})
+}
+
+/** A row's token and amount, in whole DAI. */
+const dai = (amount: number) => ({ token: daiToken, amountAtomic: parseUnits(String(amount), 18) })
 
 /** The stealth keypair a demo session unlocks to — half of every recovery key below. */
 export function demoStealthKey() {
@@ -315,7 +316,7 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
  * `paylink`: `markLinkClaimed` / `markLinkRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
-function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAtomic">[] {
+function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id">[] {
   const sec = (ms: number) => Math.floor(ms / 1000)
   const base = {
     action: "Pay To Email" as const,
@@ -329,7 +330,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(30),
+      ...dai(30),
       timestamp: now - 6 * DAY,
       txHash: hash("66"),
       payToEmailSecret: `0x${"71".repeat(32)}`,
@@ -342,7 +343,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
       ...base,
       flavor: "email",
       to: "friend@example.com",
-      token: daiToken(12),
+      ...dai(12),
       timestamp: now - 40 * DAY,
       txHash: hash("67"),
       payToEmailSecret: `0x${"72".repeat(32)}`,
@@ -354,7 +355,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(20),
+      ...dai(20),
       timestamp: now - 30 * DAY,
       txHash: hash("6b"),
       payToEmailSecret: `0x${"75".repeat(32)}`,
@@ -366,7 +367,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(75),
+      ...dai(75),
       timestamp: now - 13 * DAY,
       txHash: hash("68"),
       payToEmailSecret: `0x${"73".repeat(32)}`,
@@ -381,7 +382,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
       ...base,
       flavor: "email",
       to: "nobody@example.com",
-      token: daiToken(9),
+      ...dai(9),
       timestamp: now - 45 * DAY,
       txHash: hash("69"),
       payToEmailSecret: `0x${"74".repeat(32)}`,
@@ -418,7 +419,7 @@ export function demoTransactions(now: number): Transaction[] {
     // running (spinner), a hash means it is in the mempool (one tick).
     {
       action: "send",
-      token: daiToken(18),
+      ...dai(18),
       to: ada,
       timestamp: provingSince(now - 2 * MINUTE),
       status: "pending",
@@ -429,7 +430,7 @@ export function demoTransactions(now: number): Transaction[] {
     // A pre-submit row a closed tab left behind: `recoverInterrupted` fails it on the next load.
     {
       action: "send",
-      token: daiToken(27),
+      ...dai(27),
       to: cleo,
       timestamp: now - 2 * HOUR,
       status: "pending",
@@ -438,7 +439,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(42),
+      ...dai(42),
       to: ada,
       timestamp: now - 25 * MINUTE,
       status: "pending",
@@ -446,7 +447,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "receive",
-      token: daiToken(120),
+      ...dai(120),
       from: "bo",
       senderL2Address: bo,
       to: DEMO_HANDLE,
@@ -457,7 +458,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(15.5),
+      ...dai(15.5),
       to: cleo,
       timestamp: now - 2 * DAY,
       status: "success",
@@ -465,7 +466,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(8),
+      ...dai(8),
       to: ada,
       timestamp: now - 3 * DAY,
       // The send path keeps the thrown message as detail; this is aztec.js's receipt wait giving up
@@ -479,7 +480,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "receive",
-      token: daiToken(64),
+      ...dai(64),
       from: "ada",
       senderL2Address: ada,
       to: DEMO_HANDLE,
@@ -493,7 +494,7 @@ export function demoTransactions(now: number): Transaction[] {
       action: "Claim With Email",
       emailPaymentAction: "Claim With Email",
       flavor: "direct",
-      token: daiToken(45),
+      ...dai(45),
       timestamp: now - 7 * DAY,
       status: "success",
       txHash: hash("77"),
@@ -502,14 +503,14 @@ export function demoTransactions(now: number): Transaction[] {
       action: "Claim Back",
       emailPaymentAction: "Claim Back",
       flavor: "direct",
-      token: daiToken(22),
+      ...dai(22),
       timestamp: now - 8 * DAY,
       status: "success",
       txHash: hash("88"),
     },
     {
       action: "receive",
-      token: daiToken(7.25),
+      ...dai(7.25),
       from: STRANGER_TAG,
       senderL2Address: STRANGER_ADDRESS,
       to: DEMO_HANDLE,
@@ -519,7 +520,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(19),
+      ...dai(19),
       to: STRANGER_ADDRESS,
       timestamp: now - 12 * DAY,
       status: "success",

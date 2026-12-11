@@ -29,7 +29,8 @@ const ACTIVE = "0xactive"
 const OLD = "0xold"
 const ACCOUNT = "0xacc"
 
-const token: TokenInTxService = {
+/** A token as older builds saved it, with its display copy. */
+const token: TokenInTxService & { amount: number; price: number } = {
   name: "USDC",
   decimals: 6,
   logo: "",
@@ -195,6 +196,17 @@ describe("importHistoricActivity", () => {
         .map((w) => [w.localId, w.networkId]),
     ).toEqual([["w1", OLD]])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toContain('"databases":["7"]')
+  })
+
+  it("imports a row's amount in base units only, without its token's display copy", async () => {
+    const { transactions, deps } = setup()
+
+    await importHistoricActivity(deps([database("7", { scanned: [OLD], rows: [row({})] })]))
+
+    const [imported] = (await transactions.all()) as TokenTransaction[]
+    expect(imported.amountAtomic).toBe(5_000_000n)
+    expect(imported.token).not.toHaveProperty("amount")
+    expect(imported.token).not.toHaveProperty("price")
   })
 
   it("runs once: a later call reads nothing", async () => {

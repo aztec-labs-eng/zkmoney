@@ -1,6 +1,6 @@
 /**
- * Storage migration: older builds' operations, from the page-wide blob or a version 1 or 2 store.
- * Remove when no supported build older than the one that writes `acct/operations` v3 remains.
+ * Storage migration: older builds' operations, from the page-wide blob or a version 1 to 3 store.
+ * Remove when no supported build older than the one that writes `acct/operations` v4 remains.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { Database, Write } from "../engine/store/database"
@@ -8,6 +8,7 @@ import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"
 import { paylinkWindowRevert } from "../engine/paylinks/claims"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import { dropDisplayAmount } from "./displayAmounts"
 
 /** A record as builds before version 3 saved it: a failure's message beside or instead of its code. */
 type SavedOperation = OperationRecord & { error?: string }
@@ -138,7 +139,8 @@ async function carried(
  * Version 1 carries the namespace's records out of the page-wide blob: the chain cannot say a
  * transaction this page started, nor whether the user read its ending. Version 2 carries the hashes
  * builds of version 1 saved only on a row or burn. Version 3 turns each failure's message into the
- * code the notifications panel read off it, and drops the message.
+ * code the notifications panel read off it, and drops the message. Version 4 drops the display
+ * copy of a send's or payout's amount.
  */
 export async function migrateOperations(
   from: number | undefined,
@@ -149,11 +151,12 @@ export async function migrateOperations(
     legacy,
   }: { db: Database; prefix: string; legacy?: { db: Pick<Database, "get">; scope: string | null } },
 ): Promise<void> {
-  if (from === 1 || from === 2) {
+  if (from === 1 || from === 2 || from === 3) {
     const saved = (await db.range(`${prefix}/`)).map(
       ([, raw]) => decodeRecord(raw) as SavedOperation,
     )
-    const next = (from === 1 ? await carried(db, w, saved) : saved).map(coded)
+    const read = from === 1 ? await carried(db, w, saved) : saved
+    const next = (from === 3 ? read : read.map(coded)).map(withoutDisplay)
     next.forEach((record, i) => {
       if (record !== saved[i]) w.put(`${prefix}/${record.operationId}`, encodeRecord(record))
     })
@@ -163,5 +166,12 @@ export async function migrateOperations(
   if (!legacy) return
   const raw = await legacy.db.get(OPERATIONS_STORAGE_KEY)
   for (const record of await carried(db, w, legacyOperations(raw, legacy.scope)))
-    w.put(`${prefix}/${record.operationId}`, encodeRecord(coded(record)))
+    w.put(`${prefix}/${record.operationId}`, encodeRecord(withoutDisplay(coded(record))))
+}
+
+/** A send's or payout's record without its token's display copy. */
+function withoutDisplay(record: OperationRecord): OperationRecord {
+  if (!record.kind) return record
+  const payload = dropDisplayAmount(record.payload)
+  return payload === record.payload ? record : ({ ...record, payload } as OperationRecord)
 }

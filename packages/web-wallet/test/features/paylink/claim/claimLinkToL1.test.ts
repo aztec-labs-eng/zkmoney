@@ -842,7 +842,7 @@ describe("a claim of a link whose note names its own token", () => {
       summary: "Paylink",
       state: "failed",
       failure: { code: "paylink.deploymentUnavailable" },
-      payload: { amountAtomic: "0", token: { amount: 0, hasUnknownAmount: true } },
+      payload: { amountAtomic: "0", token: { hasUnknownAmount: true } },
     })
   })
 

@@ -71,10 +71,9 @@ function receiveTx(overrides: Partial<TokenTransaction["token"]> = {}): TokenTra
       symbol: "DAI",
       decimals: 6,
       logo: "",
-      amount: 1,
-      price: 1,
       ...overrides,
     },
+    amountAtomic: 1_000_000n,
   }
 }
 
@@ -354,27 +353,22 @@ describe("RequestReceiver", () => {
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "0", tokenDecimals: 6 }, tx)).toBe(true)
     })
 
-    it("falls back to the display amount when atomic fields are absent", () => {
-      expect(fulfillmentSatisfiesRequest({ amount: 2 }, tx)).toBe(false)
-      expect(fulfillmentSatisfiesRequest({ amount: 1 }, tx)).toBe(true)
+    it.each([
+      ["above the payment", 2, 1_000_000n, false],
+      ["equal to the payment", 1, 1_000_000n, true],
+      ["within float drift of the payment", 1.0000000001, 1_000_000n, true],
+      ["one base unit above the payment", 1, 999_999n, false],
+    ])("compares a display-only request %s", (_, amount, paid, met) => {
+      expect(fulfillmentSatisfiesRequest({ amount }, { ...tx, amountAtomic: paid })).toBe(met)
     })
 
-    it("tolerates float drift just below the exact-amount boundary", () => {
-      expect(
-        fulfillmentSatisfiesRequest(
-          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: TOKEN },
-          receiveTx({ amount: 0.9999999999999999 }),
-        ),
-      ).toBe(true)
-    })
-
-    it("compares raw base units when both sides carry them — an inflated display cannot mask dust", () => {
-      // A payer asserting decimals:0 makes 1 base unit display as 1.0 whole token.
-      const dust: TokenTransaction = { ...receiveTx({ amount: 1, decimals: 0 }), amountAtomic: "1" }
+    it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {
+      // A payer asserting decimals:0 makes 1 base unit read as 1 whole token.
+      const dust: TokenTransaction = { ...receiveTx({ decimals: 0 }), amountAtomic: 1n }
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, dust)).toBe(
         false,
       )
-      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: "1000000" }
+      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }
       expect(
         fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
       ).toBe(true)

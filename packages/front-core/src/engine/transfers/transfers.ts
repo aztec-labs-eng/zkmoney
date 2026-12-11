@@ -245,7 +245,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 7,
+    version: 8,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX, now: deps.now }),
     indexes: INDEXES,

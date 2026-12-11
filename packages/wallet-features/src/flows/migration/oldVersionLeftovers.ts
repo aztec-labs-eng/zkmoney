@@ -26,6 +26,13 @@ export interface OldVersionLeftovers {
 
 const CENT = 10n ** 16n
 
+/** A link's funds in whole cents: the wallet token is USD-pegged. A link with no token holds none. */
+function cents(link: { amountAtomic: bigint; token?: { decimals: number } }): bigint {
+  if (!link.token) return 0n
+  const unit = 10n ** BigInt(link.token.decimals)
+  return (link.amountAtomic * 100n + unit / 2n) / unit
+}
+
 /**
  * `moves`: every Savings move; `items`: the feed's; `price`: a move's own holding's;
  * `network`: the wallet's.
@@ -56,9 +63,6 @@ export function oldVersionLeftovers(o: {
       ? [item.link]
       : [],
   )
-  const linkUsd = links.reduce((sum, link) => {
-    const token = link.token
-    return sum + BigInt(Math.round((token?.amount ?? 0) * (token?.price || 1) * 100)) * CENT
-  }, 0n)
+  const linkUsd = links.reduce((sum, link) => sum + cents(link) * CENT, 0n)
   return { savings, deposited, links: linkUsd, linkCount: links.length }
 }

@@ -34,8 +34,6 @@ const token = {
   symbol: "DAI",
   decimals: 18,
   logo: "",
-  amount: 5,
-  price: 1,
 }
 
 const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>

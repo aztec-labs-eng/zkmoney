@@ -9,7 +9,6 @@ import {
   openDatabase,
   startRuntime,
   TRANSACTIONS_STORAGE_KEY,
-  type Transaction,
 } from "@obsidion/front-core"
 import {
   historicImports,
@@ -35,24 +34,24 @@ const scoped = (id: string, key: string) => `${WEB_STORAGE_PREFIX}${id}.${key}`
 /** The active account, committed, as a booted wallet has it. */
 const activate = (id: string) => seedDeviceKeys({ storageId: id })
 
-const row = (txHash: string): Transaction =>
-  ({
-    action: "send",
-    token: {
-      name: "USDC",
-      decimals: 6,
-      logo: "",
-      price: 1,
-      symbol: "USDC",
-      address: "0xt",
-      amount: 1,
-    },
-    timestamp: 1,
-    status: "success",
-    txHash,
-    from: "0xacc",
-    to: "0xbob",
-  } as Transaction)
+/** A row as an older build kept it in the legacy blob, with the token's display copy. */
+const row = (txHash: string) => ({
+  action: "send",
+  token: {
+    name: "USDC",
+    decimals: 6,
+    logo: "",
+    price: 1,
+    symbol: "USDC",
+    address: "0xt",
+    amount: 1,
+  },
+  timestamp: 1,
+  status: "success",
+  txHash,
+  from: "0xacc",
+  to: "0xbob",
+})
 
 // The setup's store is in memory, which has no other databases; a persistent one does.
 beforeEach(async () => {

@@ -62,7 +62,7 @@ const set = <R>(records: R[], over: { loaded?: boolean; failed?: boolean } = {})
   ...over,
 })
 const H = `0x${"0a".repeat(32)}`
-const token = { address: "0xt", name: "D", symbol: "D", decimals: 6, logo: "", amount: 1, price: 1 }
+const token = { address: "0xt", name: "D", symbol: "D", decimals: 6, logo: "" }
 const link: PaylinkRecord = {
   id: "l",
   operationId: "op",

@@ -29,9 +29,9 @@ const token = {
   symbol: "USD",
   decimals: 6,
   logo: "",
-  amount: 1.5,
-  price: 1,
 }
+/** The token as older builds kept it on a row, with a display copy of the amount. */
+const legacyToken = { ...token, amount: 1.5, price: 1 }
 
 const pendingSend = (over: Partial<TokenTransaction> = {}): OnNetwork<TokenTransaction> => ({
   id: "op-1",
@@ -333,7 +333,7 @@ describe("activity: migration", () => {
   const legacy = [
     {
       action: "send",
-      token,
+      token: legacyToken,
       timestamp: 1,
       status: "failed",
       txHash: "",
@@ -342,7 +342,7 @@ describe("activity: migration", () => {
     },
     {
       action: "send",
-      token,
+      token: legacyToken,
       timestamp: 2,
       status: "failed",
       txHash: "",
@@ -351,7 +351,7 @@ describe("activity: migration", () => {
     },
     {
       action: "receive",
-      token,
+      token: legacyToken,
       timestamp: 3,
       status: "success",
       txHash: "0xC",
@@ -359,7 +359,7 @@ describe("activity: migration", () => {
     },
     {
       action: "send",
-      token: { ...token, amount: 0.1, decimals: 18 },
+      token: { ...legacyToken, amount: 0.1, decimals: 18 },
       timestamp: 4,
       status: "success",
       txHash: "0xD",
@@ -369,7 +369,7 @@ describe("activity: migration", () => {
     {
       action: PaylinkActionEnum.PAY,
       emailPaymentAction: PaylinkActionEnum.PAY,
-      token,
+      token: legacyToken,
       timestamp: 5,
       status: "pending",
       txHash: "",
@@ -409,7 +409,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/transfers")).toBe("7")
+    expect(backend.entries.get("acct/meta/transfers")).toBe("8")
     expect((await transfers.byHash("0xc"))?.id).toBe("0xc")
   })
 
@@ -450,7 +450,7 @@ describe("activity: migration", () => {
       expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
       const keys = [...backend.entries.keys()]
       expect(keys.filter((k) => k.includes("activity"))).toEqual([])
-      expect(backend.entries.get("acct/meta/transfers")).toBe("7")
+      expect(backend.entries.get("acct/meta/transfers")).toBe("8")
       const moved = new Map(backend.entries)
       await open(backend).ready
       expect(new Map(backend.entries)).toEqual(moved)
@@ -589,5 +589,28 @@ describe("activity: reorged rows", () => {
     expect((await transfers.byHash("0xa"))?.demotedAt).toBeUndefined()
     await transfers.apply("0xc", { type: "demoted", at: 2 })
     expect(await reorged()).toEqual(["0xa", "0xb", "0xc"])
+  })
+})
+
+describe("activity: the token's display copy", () => {
+  it("a version 7 store drops each row's display copy of its amount, and keeps the base units", async () => {
+    const backend = memoryBackend()
+    backend.entries.set("acct/meta/transfers", "7")
+    const copied = { ...legacyToken, amount: 2.5 }
+    const rows = [
+      { id: "0xa", token: copied, amountAtomic: 25n * 10n ** 17n },
+      { id: "0xb", token, amountAtomic: 3n },
+    ]
+    for (const row of rows) {
+      const saved = { action: "receive", txHash: row.id, timestamp: 1, status: "success", ...row }
+      backend.entries.set(`acct/transfers/${row.id}`, encodeRecord(saved))
+    }
+    const untouched = backend.entries.get("acct/transfers/0xb")
+    const transfers = open(backend)
+
+    const a = await transfers.byHash("0xa")
+    expect(a && "token" in a ? a.token : undefined).toEqual(token)
+    expect(a?.amountAtomic).toBe(25n * 10n ** 17n)
+    expect(backend.entries.get("acct/transfers/0xb")).toBe(untouched)
   })
 })
