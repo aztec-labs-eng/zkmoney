@@ -9,16 +9,13 @@ import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
   REORG_BACKLOG,
+  REORG_GRACE_MS,
   REORG_MARGIN_MS,
   reorgPass,
   type ReorgChain,
   type ReorgPassDeps,
 } from "../../../src/engine/runtime/reorgPass"
-import {
-  REORG_GRACE_MS,
-  reorgEvents,
-  reorgFailedId,
-} from "../../../src/engine/notifications/notificationFeed"
+import { reorgEvents, reorgFailedId } from "../../../src/engine/notifications/notificationFeed"
 import type { NotificationEvent } from "../../../src/engine/notifications/notifications"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
@@ -321,8 +318,13 @@ describe("reorgPass", () => {
     expect(row.status).toBe("pending")
     expect(row.reorgEpoch).toBe(1)
     expect(summary.demoted).toBe(1)
-    expect(await bell(row.demotedAt! + REORG_GRACE_MS - 1)).toEqual([])
-    expect(await bell(row.demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
+    const graceEnd = row.demotedAt! + REORG_GRACE_MS
+    expect(await bell(graceEnd)).toEqual([])
+    await runPass({ ...deps, now: () => graceEnd - 1 })
+    expect((await rowByHash(TX)).overdueAt).toBeUndefined()
+    await runPass({ ...deps, now: () => graceEnd })
+    expect((await rowByHash(TX)).overdueAt).toBe(graceEnd)
+    expect(await bell(graceEnd)).toEqual([failedAlert(TX, 1)])
   })
 
   it("confirmed row re-included at the same height with a new hash → demoted", async () => {
@@ -406,9 +408,9 @@ describe("reorgPass", () => {
     expect([...chain.calls].sort()).toEqual([TX, TX2, TX5].sort())
     expect((await rowByHash(TX)).status).toBe("failed")
     expect((await rowByHash(TX5)).status).toBe("pending")
-    expect(await bell(Date.now() + REORG_GRACE_MS)).toEqual(
-      expect.arrayContaining([failedAlert(TX, 1), failedAlert(TX5, 1)]),
-    )
+    const alerts = await bell()
+    expect(alerts).toHaveLength(2)
+    expect(alerts).toEqual(expect.arrayContaining([failedAlert(TX, 1), failedAlert(TX2, 1)]))
   })
 
   it("reads at most REORG_BACKLOG rows older than its margin a pass, oldest first", async () => {
@@ -623,34 +625,54 @@ describe("reorgPass", () => {
 
   it("grace expiry alerts once, then a late re-inclusion issues the corrective", async () => {
     const { chain, deps } = setup()
-    const reorg = passOver(deps)
+    let at = Date.now()
+    const reorg = passOver({ ...deps, now: () => at })
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
     await reorg.runPass()
+    at = (await rowByHash(TX)).demotedAt! + REORG_GRACE_MS
     await reorg.runPass()
-    const expiry = (await rowByHash(TX)).demotedAt! + REORG_GRACE_MS
-    expect(await bell(expiry, [reorgFailedId(TX, 1)])).toEqual([])
+    await reorg.runPass()
+    expect(await bell(at, [reorgFailedId(TX, 1)])).toEqual([])
     expect((await rowByHash(TX)).status).toBe("pending")
 
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
     await reorg.runPass()
     expect((await rowByHash(TX)).status).toBe("success")
-    expect(await bell(expiry, [reorgFailedId(TX, 1)])).toEqual([reconfirmedAlert(TX, 1)])
+    expect(await bell(at, [reorgFailedId(TX, 1)])).toEqual([reconfirmedAlert(TX, 1)])
   })
 
-  it("keeps a demoted row's grace window across a reload", async () => {
+  it("keeps a demoted row's grace window across a reload, and rings only once a pass reads it", async () => {
     const { chain, deps, db } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
     await runPass(deps)
     const { demotedAt } = await rowByHash(TX)
+    const graceEnd = demotedAt! + REORG_GRACE_MS
 
-    transfers = createTransfers({ db, now: () => Date.now() + 60_000 })
-    await runPass({ ...deps, transactionStorage: transfers })
+    transfers = createTransfers({ db, now: () => Date.now() })
+    expect(await bell(graceEnd)).toEqual([])
+    await runPass({ ...deps, transactionStorage: transfers, now: () => graceEnd })
 
     expect((await rowByHash(TX)).demotedAt).toBe(demotedAt)
-    expect(await bell(demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
+    expect(await bell(graceEnd)).toEqual([failedAlert(TX, 1)])
+  })
+
+  it("never rings for a payment that lands while the page is closed past its grace window", async () => {
+    const { chain, deps, db } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    chain.script(TX, { status: "pending" })
+    await runPass(deps)
+    const later = (await rowByHash(TX)).demotedAt! + 10 * REORG_GRACE_MS
+
+    chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
+    transfers = createTransfers({ db, now: () => later })
+    expect(await bell(later)).toEqual([])
+    await runPass({ ...deps, transactionStorage: transfers, now: () => later })
+
+    expect((await rowByHash(TX)).status).toBe("success")
+    expect(await bell(later)).toEqual([])
   })
 
   // An older build's own row: its send ended with that build's page, so a dropped reading is final.

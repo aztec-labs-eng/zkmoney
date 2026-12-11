@@ -11,8 +11,8 @@ import type { Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/engine/transfers/transferEvents"
-import { reorgPass } from "../../src/engine/runtime/reorgPass"
-import { REORG_GRACE_MS, reorgEvents } from "../../src/engine/notifications/notificationFeed"
+import { REORG_GRACE_MS, reorgPass } from "../../src/engine/runtime/reorgPass"
+import { reorgEvents } from "../../src/engine/notifications/notificationFeed"
 import type { NotificationEvent } from "../../src/engine/notifications/notifications"
 import { loadRecords } from "../../src/engine/store/persistentStore"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
@@ -26,9 +26,8 @@ import { PausableSerialTask } from "./PausableSerialTask"
  * with Aztec's own code and sets the rollup's tips on L1 back, so its receipts regress as a real
  * node's do; its sequencer pause holds the tx's re-inclusion. Four scenarios, one tx each:
  *   recover-before-grace (sender / recipient): rollback, demote, quiet re-confirm.
- *   recover-after-grace (sender / recipient): rollback, demote, read the bell at the grace
- *   window's end while re-inclusion is held, then resume and require the corrective
- *   re-confirmation.
+ *   recover-after-grace (sender / recipient): rollback, demote, let a pass read the held row past
+ *   its grace window, then resume and require the corrective re-confirmation.
  *
  * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
  * the watch set here exactly as the transfer scanner would insert them.
@@ -65,6 +64,8 @@ describe("reorg e2e (light node)", () => {
   /** The reorg events the bell holds, as its reports Task files them. */
   const filed = new Map<string, NotificationEvent>()
   const activePasses = new Set<PausableSerialTask>()
+  /** How far ahead of the wall clock the passes read the chain. */
+  let skew = 0
   /** The light node behind the test's node client: its sequencer pause and its unwind. */
   const chain = () => (lightWorld() as World).node
 
@@ -83,7 +84,7 @@ describe("reorg e2e (light node)", () => {
   }
   /** Passes every 400 ms, one at a time, against the chain the test drives. */
   const startPasses = (): PausableSerialTask => {
-    const pass = reorgPass({ now: () => Date.now(), transactionStorage: storage })
+    const pass = reorgPass({ now: () => Date.now() + skew, transactionStorage: storage })
     const passes = new PausableSerialTask(
       () => pass({ node: receiptNode, networkId: rollupAddress }).then(() => {}),
       400,
@@ -217,6 +218,7 @@ describe("reorg e2e (light node)", () => {
    */
   const includeAndReorg = async (kind: "send" | "receive") => {
     filed.clear()
+    skew = 0
     const passes = startPasses()
     const tx = await sendRealTx(`${kind} tx`)
     await seedRow(kind, tx.hash, tx.blockNumber)
@@ -286,8 +288,12 @@ describe("reorg e2e (light node)", () => {
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
     const { passes, tx, anchorHash, demotedAt } = await includeAndReorg(kind)
 
-    // The bell reads the row as the grace window ends, while re-inclusion is still held.
-    expect(await fileAt(demotedAt + REORG_GRACE_MS)).toEqual([`reorg:failed:${tx.hash}:1`])
+    // The passes read the row as if its grace window had ended, while re-inclusion is still held.
+    skew = demotedAt + REORG_GRACE_MS - Date.now()
+    await waitFor("a pass found the held row overdue", async () => {
+      return (await rowFor(tx.hash)).overdueAt !== undefined
+    })
+    expect(await fileAt(Date.now())).toEqual([`reorg:failed:${tx.hash}:1`])
     expect(await rowFor(tx.hash)).toMatchObject({ status: "pending", reorgEpoch: 1 })
 
     await reinclude()

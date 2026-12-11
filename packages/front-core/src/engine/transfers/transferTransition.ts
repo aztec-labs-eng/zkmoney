@@ -3,9 +3,10 @@ import type { Transaction, TransactionStatus } from "../../types/transactions"
 
 /**
  * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
- * `demoted` and `anchored`. The migrations write the rest on an older build's rows: `demoteSeen` on
- * one it demoted without `demotedAt`, and `interrupted` on its own row that never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
- * where every row starts.
+ * `demoted`, `overdue` and `anchored`. The migrations write the rest on an older build's rows:
+ * `demoteSeen` on one it demoted without `demotedAt`, and `interrupted` on its own row that never
+ * got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0, where
+ * every row starts.
  */
 export type TransferEvent =
   | { type: "interrupted" }
@@ -17,13 +18,14 @@ export type TransferEvent =
     }
   | { type: "demoted"; at: number; terminal?: "failed" }
   | { type: "demoteSeen"; at: number }
+  | { type: "overdue"; at: number; epoch?: number }
   | { type: "anchored"; tier: Transaction["tier"]; blockNumber?: number; blockHash?: string }
 
 /**
  * The one place a row's status and anchors change; `undefined` leaves it as it is.
  * - A cancelled row never changes.
- * - A `confirmed` from another epoch than the row's is ignored, so a write a reorg overtook never
- *   lands.
+ * - A `confirmed` or `overdue` from another epoch than the row's is ignored, so a write a reorg
+ *   overtook never lands.
  * - A row succeeds only with a hash.
  */
 export function transferTransition(
@@ -50,10 +52,17 @@ export function transferTransition(
         ...row,
         ...ended(event.status === QueueStatus.SUCCESS ? "success" : "failed", event.at),
         demotedAt: undefined,
+        overdueAt: undefined,
       }
     case "demoted":
       return event.terminal === "failed"
-        ? { ...row, ...ended("failed", event.at), reorgEpoch: epoch + 1, demotedAt: undefined }
+        ? {
+            ...row,
+            ...ended("failed", event.at),
+            reorgEpoch: epoch + 1,
+            demotedAt: undefined,
+            overdueAt: undefined,
+          }
         : {
             ...row,
             status: "pending",
@@ -61,10 +70,15 @@ export function transferTransition(
             endTime: undefined,
             reorgEpoch: epoch + 1,
             demotedAt: event.at,
+            overdueAt: undefined,
           }
     case "demoteSeen":
       if (row.status !== "pending" || epoch === 0 || row.demotedAt !== undefined) return undefined
       return { ...row, demotedAt: event.at }
+    case "overdue":
+      if (row.status !== "pending" || row.demotedAt === undefined || row.overdueAt !== undefined)
+        return undefined
+      return { ...row, overdueAt: event.at }
     case "anchored":
       return {
         ...row,
@@ -75,7 +89,7 @@ export function transferTransition(
   }
 }
 
-const FENCED: ReadonlySet<TransferEvent["type"]> = new Set(["confirmed"])
+const FENCED: ReadonlySet<TransferEvent["type"]> = new Set(["confirmed", "overdue"])
 
 /** The fields only `transferTransition` writes. */
 const OWNED = [
@@ -87,6 +101,7 @@ const OWNED = [
   "txHash",
   "reorgEpoch",
   "demotedAt",
+  "overdueAt",
   "tier",
   "blockNumber",
   "blockHash",

@@ -27,7 +27,7 @@ import { MAX_TX_LIFETIME } from "@aztec-labs/constants"
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
+  "where" | "apply" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -81,6 +81,9 @@ export const REORG_BACKLOG = 32
  * loads.
  */
 const DROPPED_SETTLE_MS = 5 * 60_000
+
+/** How long a demoted payment may wait to be included again before the bell reports it failed. */
+export const REORG_GRACE_MS = 90_000
 
 /**
  * Whether a failed transaction that reads dropped can no longer be included: the settle window has
@@ -283,10 +286,18 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
 
     if (status === TxStatus.PENDING) {
       // A confirmed row regressed to the mempool: demote, which starts its grace window. Failed
-      // and demoted rows wait for inclusion.
+      // and demoted rows wait for inclusion, and a demoted one still waiting once its grace
+      // window ends is overdue.
       if (row.status === "success") {
         await store.demoteByTxHash(txHash)
         summary.demoted++
+        return
+      }
+      for (const r of rows) {
+        const graceEnd = r.demotedAt === undefined ? undefined : r.demotedAt + REORG_GRACE_MS
+        if (!isDemoted(r) || r.overdueAt !== undefined || graceEnd === undefined) continue
+        if (now() >= graceEnd)
+          await store.apply(r.id, { type: "overdue", at: now(), epoch: r.reorgEpoch })
       }
       return
     }

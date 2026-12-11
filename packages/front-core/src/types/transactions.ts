@@ -46,6 +46,8 @@ export type BaseTransaction = {
    * failed once the grace window after it passes.
    */
   demotedAt?: number
+  /** When a pass first found the demoted row still out of the chain after its grace window. */
+  overdueAt?: number
 }
 
 // Token-related transaction.

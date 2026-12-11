@@ -117,3 +117,27 @@ describe("keepOwned", () => {
     expect(next).toMatchObject({ reorgEpoch: 2, status: "success", tier: "proposed", memo: "hi" })
   })
 })
+
+describe("activity transition: overdue", () => {
+  const demoted = { ...base, ...states.demoted, demotedAt: 2 } as Transaction
+  const overdue = (row: Transaction, epoch?: number) =>
+    transferTransition(row, { type: "overdue", at: 9, epoch })
+
+  it("marks a demoted row of its own epoch overdue once", () => {
+    const marked = overdue(demoted, 1)
+    expect(marked?.overdueAt).toBe(9)
+    expect(overdue(marked!, 1)).toBeUndefined()
+    expect(overdue(demoted, 0)).toBeUndefined()
+    expect(overdue({ ...demoted, demotedAt: undefined }, 1)).toBeUndefined()
+  })
+
+  it("clears the mark on a new episode, a confirm or a terminal failure", () => {
+    const marked = overdue(demoted, 1)!
+    for (const event of [
+      { type: "demoted", at: 11 },
+      { type: "demoted", at: 11, terminal: "failed" },
+      { type: "confirmed", at: 11, status: S, epoch: 1 },
+    ] as const)
+      expect(transferTransition(marked, event)?.overdueAt).toBeUndefined()
+  })
+})

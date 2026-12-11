@@ -668,9 +668,6 @@ export function selectNotifications(
   return entries.sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
-/** How long a demoted payment may wait to be included again before the bell reports it failed. */
-export const REORG_GRACE_MS = 90_000
-
 const reorgReconfirmedId = (txHash: string, epoch: number) =>
   `reorg:reconfirmed:${lower(txHash)}:${epoch}`
 
@@ -680,7 +677,7 @@ export type ReorgReport = { event: NotificationEvent; answers?: string }
 /**
  * The reorg events the bell does not hold yet, one per episode, from the records a reorg changed.
  * `rows` are the transfer rows a reorg demoted or failed. A payment fails once its row failed, or
- * once it stayed demoted past the grace window. It is reconfirmed once included again, if the bell
+ * once a pass found it overdue. It is reconfirmed once included again, if the bell
  * reported that failure: `answers` names it, and the bell may no longer hold it. A withdrawal's
  * failure is its record's to report, and its revival is reconfirmed. Only an event from the last
  * `NOTIFICATION_WINDOW_MS` is new: an older one never rings.
@@ -707,15 +704,8 @@ export function reorgEvents(
   for (const row of byHash.values()) {
     const { txHash } = row
     const epoch = row.reorgEpoch ?? 0
-    // A failed row rings at once, though it may end past `now`, which moves on the clock's tick.
     const failedAt =
-      row.status === "failed"
-        ? row.endTime
-        : row.status === "pending" &&
-          row.demotedAt !== undefined &&
-          row.demotedAt + REORG_GRACE_MS <= now
-        ? row.demotedAt + REORG_GRACE_MS
-        : undefined
+      row.status === "failed" ? row.endTime : row.status === "pending" ? row.overdueAt : undefined
     if (failedAt !== undefined && recent(failedAt)) {
       const incoming = "action" in row && row.action === TokenActionEnum.RECEIVE
       add({
@@ -738,11 +728,14 @@ export function reorgEvents(
     }
   }
   for (const record of withdrawals) {
-    if (record.revivedFrom === undefined || !record.l2TxHash) continue
+    // A revival moves the withdrawal back to `l2_mined`; once it moves on, the news is old.
+    const revivedAt = record.phase === "l2_mined" ? record.phaseEnteredAt : undefined
+    if (record.revivedFrom === undefined || !record.l2TxHash || revivedAt === undefined) continue
+    if (!recent(revivedAt)) continue
     const txHash = record.l2TxHash
     add({
       id: reorgReconfirmedId(txHash, record.revivedFrom),
-      at: now,
+      at: revivedAt,
       kind: "reorg",
       data: { outcome: "reconfirmed", txHash, withdrawal: true },
     })
