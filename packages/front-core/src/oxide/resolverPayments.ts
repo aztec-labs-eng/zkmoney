@@ -44,13 +44,10 @@ import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDepo
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /**
- * Unused nonces watched past the highest one in use. Every resolve takes a nonce, paid or not (a
- * sender's wallet can resolve the name several times before it sends), so the window has to reach
- * past a few unpaid ones.
+ * Nonces per day the window reads, every one of them whether or not a later one was paid. Every
+ * resolve takes a nonce, paid or not, and a lookup is free, so any number of unpaid ones can come
+ * before a payment. Settings recovery searches the nonces past it.
  */
-export const RESOLVER_NONCE_LOOKAHEAD = 15
-
-/** Nonces per day the window ever reaches; bounds derivation and the call size. */
 export const RESOLVER_MAX_NONCES_PER_DAY = 60
 
 /** Chain days the window reads, today included. A payment older than that has no record. */
@@ -233,13 +230,16 @@ export interface SipaSlots<D extends SipaDeployment> {
   perDay: number
 }
 
-/** The resolver's: an ECDH salt, nonces counting up from 0. */
+/**
+ * The resolver's: an ECDH salt, nonces counting up from 0. Lookups spend nonces unpaid, so a day's
+ * window is every nonce up to the bound, not a few past the last one paid.
+ */
 export const RESOLVER_SLOTS: SipaSlots<ResolverDeployment> = {
   salt: (d, keys, day, nonce) =>
     deriveSharedSecret(d.resolverPublicKey, keys.stealthScalar, day, nonce),
   nonce: (slot) => slot,
   resweepable: RESOLVER_RESWEEPABLE,
-  lookahead: RESOLVER_NONCE_LOOKAHEAD,
+  lookahead: RESOLVER_MAX_NONCES_PER_DAY,
   perDay: RESOLVER_MAX_NONCES_PER_DAY,
 }
 

@@ -37,7 +37,6 @@ import {
   readResolverDeployments,
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
-  RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
   RESOLVER_READS_PER_PASS,
   RESOLVER_SEARCH_PASS,
   RESOLVER_SLOTS,
@@ -153,22 +152,28 @@ beforeEach(() => {
   mocks.readAccountResolution.mockReset()
 })
 
-// Each case derives hundreds of real addresses.
-describe("createResolverWindow", { timeout: 30_000 }, () => {
+// Each case derives thousands of real addresses.
+describe("createResolverWindow", { timeout: 60_000 }, () => {
+  const PER_DAY = RESOLVER_MAX_NONCES_PER_DAY
   /** The window's days, today first. */
   const days = (today: number) => range(0, RESOLVER_LOOKBACK_DAYS).map((i) => today - i)
-  const daysOf = async (d: ResolverDeployment, today: number) =>
-    (await Promise.all(days(today).map((day) => handedOut(d, day, range(0, LOOKAHEAD))))).flat()
+  /** Every day and nonce the window reads of one deployment, in its order. */
+  const everySlot = (today: number) =>
+    days(today).flatMap((day) => range(0, PER_DAY).map((n) => [day, n]))
+  const slots = (candidates: ResolverCandidate[]) => candidates.map((c) => [c.day, c.nonce])
+  const on = (candidates: ResolverCandidate[], day: number) =>
+    candidates.filter((c) => c.day === day)
 
-  it("names the addresses each deployment's resolver hands out over the look-back days", async () => {
+  it("reads every nonce up to the per-day bound of each deployment's look-back days, paid or not", async () => {
     const window = createResolverWindow(RESOLVER_SLOTS)
     const [dai, susds] = [deployment("DAI"), deployment("sUSDS")]
 
     const candidates = await window(KEYS, [dai, susds], [], NOW)
 
-    expect(addresses(candidates)).toEqual([
-      ...(await daysOf(dai, TODAY)),
-      ...(await daysOf(susds, TODAY)),
+    expect(slots(candidates)).toEqual([...everySlot(TODAY), ...everySlot(TODAY)])
+    expect(addresses(on(candidates, TODAY))).toEqual([
+      ...(await handedOut(dai, TODAY, range(0, PER_DAY))),
+      ...(await handedOut(susds, TODAY, range(0, PER_DAY))),
     ])
     const paid = await resolverHandsOut(dai, TODAY, 2)
     expect(candidates.find((c) => c.sipaAddress.toLowerCase() === paid.address)).toMatchObject({
@@ -185,7 +190,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     })
   })
 
-  it("moves past each used nonce and leaves the recorded address out", async () => {
+  it("leaves the recorded address out and still reads the nonces around it", async () => {
     const dai = deployment("DAI")
     const used = await resolverHandsOut(dai, TODAY, 2)
 
@@ -196,19 +201,16 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
       NOW,
     )
 
-    // Nonces 0 and 1 were handed out before 2 and may still be paid; the look-ahead follows 2.
-    expect(addresses(candidates).slice(0, LOOKAHEAD + 2)).toEqual(
-      await handedOut(dai, TODAY, [0, 1, ...range(3, 3 + LOOKAHEAD)]),
+    expect(addresses(on(candidates, TODAY))).toEqual(
+      await handedOut(dai, TODAY, [0, 1, ...range(3, PER_DAY)]),
     )
-    expect(addresses(candidates).slice(LOOKAHEAD + 2, 2 * LOOKAHEAD + 2)).toEqual(
-      await handedOut(dai, TODAY - 1, range(0, LOOKAHEAD)),
-    )
+    expect(slots(on(candidates, TODAY - 1))).toEqual(range(0, PER_DAY).map((n) => [TODAY - 1, n]))
   })
 
   it("never derives past the per-day bound however far the used nonces reach", async () => {
     const dai = deployment("DAI")
     const records = await Promise.all(
-      range(0, RESOLVER_MAX_NONCES_PER_DAY + 10).map(async (nonce) => {
+      range(0, PER_DAY + 10).map(async (nonce) => {
         const { address, salt } = await resolverHandsOut(dai, TODAY, nonce)
         return held(address, salt)
       }),
@@ -216,16 +218,8 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
 
     const candidates = await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], records, NOW)
 
-    expect(candidates.filter((c) => c.day === TODAY)).toEqual([])
-    expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * LOOKAHEAD)
-  })
-
-  it("reads a quiet day's address past 15 unpaid lookups, as it reads the 15th", async () => {
-    const dai = deployment("DAI")
-
-    const candidates = addresses(await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], [], NOW))
-
-    expect(candidates).toEqual(expect.arrayContaining(await handedOut(dai, TODAY, [14, 15])))
+    expect(on(candidates, TODAY)).toEqual([])
+    expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * PER_DAY)
   })
 
   it("moves to the next day with the time it is given, and drops the oldest", async () => {
@@ -233,7 +227,10 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
 
     const candidates = await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], [], NOW + DAY_MS)
 
-    expect(addresses(candidates)).toEqual(await daysOf(dai, TODAY + 1))
+    expect(slots(candidates)).toEqual(everySlot(TODAY + 1))
+    expect(addresses(on(candidates, TODAY + 1))).toEqual(
+      await handedOut(dai, TODAY + 1, range(0, PER_DAY)),
+    )
   })
 
   it("derives new addresses when a refreshed deployment changes an input", async () => {
@@ -244,7 +241,9 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
 
     const candidates = await window(KEYS, [changed], [], NOW)
 
-    expect(addresses(candidates)).toEqual(await daysOf(changed, TODAY))
+    expect(addresses(on(candidates, TODAY))).toEqual(
+      await handedOut(changed, TODAY, range(0, PER_DAY)),
+    )
   })
 
   it("leaves out an address discovery already holds under the same salt", async () => {
@@ -264,7 +263,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
 
 describe("createResolverPassReads", () => {
   const candidate = (n: number) =>
-    ({ sipaAddress: `0x${n.toString(16).padStart(40, "0")}` }) as ResolverCandidate
+    ({ sipaAddress: `0x${n.toString(16).padStart(40, "0")}` } as ResolverCandidate)
   const window = (from: number, to: number) => range(from, to).map(candidate)
   const numbers = (picked: ResolverCandidate[]) => picked.map((c) => Number(c.sipaAddress))
 

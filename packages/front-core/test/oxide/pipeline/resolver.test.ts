@@ -50,7 +50,8 @@ async function candidates(w: PipelineWorld) {
   )
 }
 
-describe("resolver payments", () => {
+// Each case derives the whole resolver window of a deployment: 1,440 real addresses.
+describe("resolver payments", { timeout: 60_000 }, () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
     // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
