@@ -22,6 +22,7 @@ import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import type { OriginalFlowKind } from "@obsidion/core/types"
+import { bestEffort } from "@obsidion/core/errors"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./tee/teeOperation.js"
 
@@ -249,8 +250,9 @@ export class ServiceBase extends EventEmitter {
             { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
             this.wallet.pace,
           )
-          // The tx's effects are readable once `txPromise` resolves.
-          await this.wallet.advance()
+          // The tx's effects are readable once `txPromise` resolves. A failed sync leaves the next
+          // read to catch up: the tx landed either way.
+          await bestEffort("unknown", this.wallet.advance())
           if (!options?.silent) this.emitSuccess(init.txHash)
           const { interaction, sendOpts, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<

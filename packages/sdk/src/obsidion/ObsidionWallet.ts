@@ -119,6 +119,7 @@ import {
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
 import { createPace, type Pace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import { serialTurns, type SendProgress, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
@@ -1255,8 +1256,9 @@ export class ObsidionWallet extends BaseWallet {
       this.pace,
     )
     this.submitted = undefined
-    // The tx's effects are readable once the send returns.
-    await this.advance()
+    // The tx's effects are readable once the send returns. A failed sync leaves the next read to
+    // catch up: the tx landed either way.
+    await bestEffort("unknown", this.advance())
 
     if (receipt.isMined() && receipt.debugLogs?.length) {
       await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))

@@ -82,18 +82,22 @@ describe("ObsidionWallet send turns", () => {
 /**
  * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
  * it is proven. The node holds every tx pending until the test sets `chain.mined`, and fails the
- * next `chain.failedReads` receipt reads; the pace moves the clock by each wait. `waits` records
+ * next `chain.failedReads` receipt reads and the next `chain.failedSyncs` syncs; the pace moves the clock by each wait. `waits` records
  * what the sends report of their wait for the last tx. Each sync moves the PXE one block, and
  * `proved` records the block each proof ran at. A proof finishes once `proving` resolves.
  */
 function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.resolve()) {
-  const chain = { mined: false, failedReads: 0 }
+  const chain = { mined: false, failedReads: 0, failedSyncs: 0 }
   const sent: string[] = []
   const syncs: { mined: boolean; at: number }[] = []
   const proved: number[] = []
   let block = 0
   const pxe = {
     sync: async () => {
+      if (chain.failedSyncs > 0) {
+        chain.failedSyncs--
+        throw new Error("node unreachable")
+      }
       block++
       syncs.push({ mined: chain.mined, at: Date.now() })
     },
@@ -257,6 +261,22 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     await send(NO_WAIT)
     expect(syncs).toHaveLength(3)
     expect(waits).toEqual([])
+  })
+
+  it("returns the receipt of a send that landed when the sync after it fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const proving = deferred()
+    const { chain, sent, syncs, send } = sendsOverFakeChain(0, proving.promise)
+    chain.mined = true
+
+    const landed = send()
+    await flush()
+    expect(syncs).toHaveLength(1)
+    chain.failedSyncs = 1
+    proving.resolve()
+    await expect(landed).resolves.toMatchObject({ receipt: { status: TxStatus.PROPOSED } })
+    expect(sent).toHaveLength(1)
   })
 })
 
