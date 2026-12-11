@@ -1,17 +1,22 @@
-//! transfer-check: finds and decrypts a recipient's incoming oxide-token `Transfer` events with no
-//! PXE. It reads a check bundle the recipient's PXE exported (see ../demo.sandbox.ts), finds the
-//! senders who handshaked since, and reads only blocks from the bundle's `fromBlock`.
+//! transfer-check: with no PXE, finds what changed for a recipient since the app last ran: incoming
+//! oxide-token `Transfer` events, SIPA deposits swept into the portal, and the progress of pending
+//! withdrawals. It reads a check bundle the recipient's PXE exported (see ../demo.sandbox.ts), finds
+//! the senders who handshaked since, and reads only blocks after the bundle's start blocks.
 //!
 //! Derivations mirror aztec-nr v6 and stdlib `logs/`; README.md lists them.
 
 mod bundle;
 mod decrypt;
+mod event;
 mod field;
 mod handshake;
+mod l1;
 mod node;
 mod poseidon2;
+mod sipa;
 mod tags;
 mod transfer;
+mod withdrawal;
 
 use std::time::Instant;
 
@@ -19,7 +24,9 @@ use serde_json::json;
 
 use bundle::Bundle;
 use field::fr_to_hex;
+use l1::L1;
 use node::Node;
+use sipa::Sipa;
 use transfer::Transfer;
 
 fn main() {
@@ -75,6 +82,7 @@ fn main() {
 
     let tag_list: Vec<String> = tags.iter().map(|(t, _, _)| t.clone()).collect();
     let mut events = Vec::new();
+    let mut sipas = Vec::new();
     let (mut logs_seen, mut others) = (0, 0);
     for ((tag, index, source), logs) in tags.iter().zip(node.logs_by_tags(&tag_list, from, head)) {
         for log in logs {
@@ -89,6 +97,15 @@ fn main() {
                 eprintln!("tag {tag}: could not decrypt");
                 continue;
             };
+            if let Some(sipa) = Sipa::decode(&msg, bundle.sipa_selector) {
+                sipas.push(json!({
+                    "salt": fr_to_hex(&sipa.salt),
+                    "resweepable": sipa.resweepable,
+                    "txHash": log.tx_hash,
+                    "blockNumber": log.block,
+                }));
+                continue;
+            }
             let Some(transfer) = Transfer::decode(&msg, bundle.transfer_selector) else {
                 others += 1; // a note, or another event
                 continue;
@@ -105,15 +122,60 @@ fn main() {
         }
     }
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&json!({ "checkedUpTo": head, "events": events })).unwrap()
+    // L1: deposits swept for the SIPAs the app knows and the ones just announced, then pending
+    // withdrawals. Both read L1 blocks [l1_from, l1_head].
+    let l1 = L1 {
+        url: &bundle.l1_url,
+    };
+    let l1_from = bundle.l1_from_block;
+    let l1_head = l1.block_number();
+    let mut commitments = bundle.sipa_commitments.clone();
+    for s in &sipas {
+        let salt = field::fr_hex(s["salt"].as_str().unwrap());
+        commitments.push(fr_to_hex(&sipa::commitment(salt, bundle.recipient)));
+    }
+    let mut deposits = sipa::deposits(&l1, &bundle.portals, &commitments, l1_from, l1_head);
+    for d in &mut deposits {
+        d["ready"] = json!(node.message_ready(d["messageKey"].as_str().unwrap()));
+    }
+    let messages: Vec<_> = bundle
+        .pending_messages
+        .iter()
+        .map(|key| json!({ "messageKey": key, "ready": node.message_ready(key) }))
+        .collect();
+    let proven = if bundle.withdrawals.is_empty() {
+        0
+    } else {
+        node.proven_block()
+    };
+    let withdrawals = withdrawal::check(
+        &l1,
+        &bundle.portals,
+        &bundle.withdrawals,
+        proven,
+        l1_from,
+        l1_head,
     );
+
+    let out = json!({
+        "checkedUpTo": head,
+        "l1CheckedUpTo": l1_head,
+        "events": events,
+        "sipas": sipas,
+        "deposits": deposits,
+        "pendingMessages": messages,
+        "withdrawals": withdrawals,
+    });
+    println!("{}", serde_json::to_string_pretty(&out).unwrap());
     eprintln!(
-        "transfer-check: blocks {from}..={head}, {handshakes} new handshakes, {} tags, \
-         {logs_seen} logs, {others} non-Transfer messages dropped, {} Transfer events, {:?}",
+        "transfer-check: blocks {from}..={head}, L1 blocks {l1_from}..={l1_head}, \
+         {handshakes} new handshakes, {} tags, {logs_seen} logs, {others} other messages dropped, \
+         {} Transfer events, {} SIPA events, {} deposits, {} withdrawals, {:?}",
         tags.len(),
         events.len(),
+        sipas.len(),
+        deposits.len(),
+        withdrawals.len(),
         started.elapsed()
     );
 }

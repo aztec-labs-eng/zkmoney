@@ -39,22 +39,55 @@ impl Node<'_> {
             .collect()
     }
 
+    /// The last proven L2 block.
+    pub fn proven_block(&self) -> u64 {
+        let tips = self.rpc("node_getChainTips", json!([]));
+        as_u64(&tips["proven"]["block"]["number"])
+    }
+
+    /// Whether the L1→L2 message `key` is in the message tree of the latest block, so a claim
+    /// can consume it. Mirrors aztec.js `isL1ToL2MessageReady`.
+    pub fn message_ready(&self, key: &str) -> bool {
+        let index = self.rpc("node_getL1ToL2MessageIndex", json!([key]));
+        if index.is_null() {
+            return false;
+        }
+        let block = self.rpc("node_getBlockData", json!(["latest"]));
+        let tree = &block["header"]["state"]["l1ToL2MessageTree"];
+        as_u64(&index) < as_u64(&tree["nextAvailableLeafIndex"])
+    }
+
     /// The block that holds `tx_hash`.
     pub fn tx_block(&self, tx_hash: &str) -> Value {
         self.rpc("node_getTxEffect", json!([tx_hash]))["l2BlockNumber"].clone()
     }
 
     fn rpc(&self, method: &str, params: Value) -> Value {
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let resp = ureq::post(self.url)
-            .set("content-type", "application/json")
-            .send_string(&body.to_string())
-            .expect("rpc");
-        let resp: Value = serde_json::from_str(&resp.into_string().unwrap()).expect("json");
-        if let Some(e) = resp.get("error") {
-            panic!("{method}: {e}");
-        }
-        resp["result"].clone()
+        rpc(self.url, method, params)
+    }
+}
+
+/// One JSON-RPC call. Panics on a transport error or an error reply: the check is all or nothing.
+pub fn rpc(url: &str, method: &str, params: Value) -> Value {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let resp = ureq::post(url)
+        .set("content-type", "application/json")
+        .send_string(&body.to_string())
+        .expect("rpc");
+    let resp: Value = serde_json::from_str(&resp.into_string().unwrap()).expect("json");
+    if let Some(e) = resp.get("error") {
+        panic!("{method}: {e}");
+    }
+    resp["result"].clone()
+}
+
+/// A number the node sends as a JSON number or a decimal or hex string.
+fn as_u64(v: &Value) -> u64 {
+    match v {
+        Value::Number(n) => n.as_u64().unwrap(),
+        Value::String(s) if s.starts_with("0x") => u64::from_str_radix(&s[2..], 16).unwrap(),
+        Value::String(s) => s.parse().unwrap(),
+        _ => panic!("not a number: {v}"),
     }
 }
 
