@@ -40,9 +40,9 @@ export function sourcesFor(network: EnclaveSources["network"]): EnclaveSources {
 export const ENCLAVE_SOURCES: EnclaveSources = sourcesFor(__ENCLAVE_NETWORK__)
 
 /**
- * One deployment of the manifest. A schema-5 deployment lists one portal per bridge in `portals`,
- * with the first in `portal`, and names the `teeRegistry` its enclaves register on. An older entry
- * is a deployment of one portal.
+ * One deployment of the manifest. A deployment core read lists one portal per bridge in
+ * `portals`, with the first in `portal`. A schema-5 deployment also names the `teeRegistry` its
+ * enclaves register on.
  */
 export type Deployment = {
   label: string
@@ -95,11 +95,12 @@ export function parsePin(profile: unknown): { manifestUrl: string; portal: strin
 }
 
 /**
- * The manifest's deployments that carry a PCR0, newest first. Core reads a schema-5 manifest's
- * bridges, as the wallet does, and throws on one it refuses.
+ * The manifest's deployments that carry a PCR0, newest first. Core reads a manifest that names its
+ * schema, as the wallet does, and throws on one it refuses. A manifest without a schema version
+ * reads one entry per deployment.
  */
 export function parseDeployments(manifest: unknown): Deployment[] {
-  if ((manifest as { schemaVersion?: unknown } | null)?.schemaVersion === "5") {
+  if ((manifest as { schemaVersion?: unknown } | null)?.schemaVersion !== undefined) {
     return oxideManifestGroups(manifest).flatMap(bridgesDeployment).reverse()
   }
   const entries = (manifest as { deployments?: unknown } | null)?.deployments
@@ -117,7 +118,7 @@ export function parseDeployments(manifest: unknown): Deployment[] {
     .reverse()
 }
 
-/** A schema-5 deployment from its bridges' entries, which each carry the deployment's own fields. */
+/** A deployment from its bridges' entries, which each carry the deployment's own fields. */
 function bridgesDeployment(bridges: Record<string, unknown>[]): Deployment[] {
   const { label, pcr0, teeRegistry } = bridges[0]
   const portals = bridges.map((bridge) => bridge.portal)

@@ -215,6 +215,13 @@ html[data-theme="dark"] {
   word-break: break-all;
 }
 
+/* A wide screen fits every column by wrapping the hashes; a narrow one scrolls the table. */
+@media (min-width: 997px) {
+  .dlw-images td code {
+    white-space: normal;
+  }
+}
+
 .dlw-images__hash {
   margin-top: var(--space-4, 4px);
 }

@@ -31,9 +31,15 @@ export default function sitePlugin(context: LoadContext, options: SitePluginOpti
     async loadContent() {
       writeFaqDoc(contentDir, options.faq)
     },
-    configureWebpack(_config, _isServer, utils) {
+    configureWebpack(config, _isServer, utils) {
       const { DefinePlugin } = utils.currentBundler.instance
-      return { plugins: [new DefinePlugin(enclaveDefines(options.enclaveNetwork))] }
+      const plugins = [new DefinePlugin(enclaveDefines(options.enclaveNetwork))]
+      if (config.mode !== "development") return { plugins }
+      // The dev server reads workspace packages from source, whose imports name `.js` files.
+      return {
+        plugins,
+        resolve: { conditionNames: ["source", "..."], extensionAlias: { ".js": [".ts", ".js"] } },
+      }
     },
     async postBuild({ outDir }) {
       // The CDN serves a route from `<route>/index.html` (iac/websites/function), so a page the
