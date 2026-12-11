@@ -1,4 +1,5 @@
 data "aws_acm_certificate" "wildcard" {
+  count       = local.desktop_download_web ? 1 : 0
   provider    = aws.us_east_1
   domain      = "*.${local.domain}"
   statuses    = ["ISSUED"]
@@ -7,17 +8,24 @@ data "aws_acm_certificate" "wildcard" {
 }
 
 module "desktop_download_web" {
+  count                        = local.desktop_download_web ? 1 : 0
   source                       = "../modules/lib/static-site"
   bucket_name                  = "obsidion-${var.environment}-desktop-download-web"
   aliases                      = ["download.${local.domain}", "docs.${local.domain}"]
-  acm_certificate_arn          = data.aws_acm_certificate.wildcard.arn
+  acm_certificate_arn          = data.aws_acm_certificate.wildcard[0].arn
   http_version                 = "http2"
   viewer_request_function_code = file("${path.module}/function/desktop-download-web.js")
   not_found_page               = "/not-found.html"
 }
 
+# Staging and prod keep their objects; delete this block once both tiers have applied it.
+moved {
+  from = module.desktop_download_web
+  to   = module.desktop_download_web[0]
+}
+
 locals {
-  desktop_download_web_hosts = toset(["download", "docs"])
+  desktop_download_web_hosts = toset(local.desktop_download_web ? ["download", "docs"] : [])
 }
 
 resource "aws_route53_record" "desktop_download_web" {
@@ -26,7 +34,7 @@ resource "aws_route53_record" "desktop_download_web" {
   name     = "${each.key}.${local.domain}"
   type     = "CNAME"
   ttl      = 300
-  records  = [module.desktop_download_web.distribution_domain]
+  records  = [module.desktop_download_web[0].distribution_domain]
 }
 
 # One-shot adoption of the existing records. Delete this block once the importing apply has landed

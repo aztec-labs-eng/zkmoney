@@ -12,7 +12,7 @@ output "site_bucket" {
 }
 
 output "auth_web" {
-  description = "Auth hosting and publication destinations; null on staging."
+  description = "Auth hosting and publication destinations; null on dev and staging."
   value = local.production ? {
     bucket              = module.auth_web[0].bucket_id
     bucket_arn          = module.auth_web[0].bucket_arn
@@ -24,10 +24,10 @@ output "auth_web" {
 }
 
 output "desktop_download_web" {
-  description = "Download and docs hosting and publication destinations."
-  value = {
-    bucket              = module.desktop_download_web.bucket_id
-    distribution_id     = module.desktop_download_web.distribution_id
-    distribution_domain = module.desktop_download_web.distribution_domain
-  }
+  description = "Download and docs hosting and publication destinations; null on dev."
+  value = local.desktop_download_web ? {
+    bucket              = module.desktop_download_web[0].bucket_id
+    distribution_id     = module.desktop_download_web[0].distribution_id
+    distribution_domain = module.desktop_download_web[0].distribution_domain
+  } : null
 }

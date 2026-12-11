@@ -31,11 +31,11 @@ resource "aws_ssm_parameter" "auth_web_fact" {
 }
 
 resource "aws_ssm_parameter" "desktop_download_web_fact" {
-  for_each = {
-    "bucket"              = module.desktop_download_web.bucket_id
-    "distribution-id"     = module.desktop_download_web.distribution_id
-    "distribution-domain" = module.desktop_download_web.distribution_domain
-  }
+  for_each = local.desktop_download_web ? {
+    "bucket"              = module.desktop_download_web[0].bucket_id
+    "distribution-id"     = module.desktop_download_web[0].distribution_id
+    "distribution-domain" = module.desktop_download_web[0].distribution_domain
+  } : {}
 
   name  = "/obsidion/${var.environment}/facts/static-sites/desktop-download-web/${each.key}"
   type  = "String"
