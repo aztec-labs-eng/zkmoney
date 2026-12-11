@@ -50,6 +50,8 @@ export interface VaultProgram {
   token: string
   batcher: string
   signerRegistry: string
+  /** The most token base units one Vault transfer moves. Part of the Vault address. */
+  maxTransferUnits: bigint
   /** Names the compiled Vault artifact of this program. */
   artifactId: string
 }
@@ -128,9 +130,16 @@ export class AztecVaultChain implements VaultChain {
     return this.programOf.get(address) ?? this.current
   }
 
-  /** `constructor(token, batcher, signer_registry, recovery_x, recovery_y)`: the controller is the sender. */
+  /** `constructor(token, batcher, signer_registry, max_transfer_units, recovery_x, recovery_y)`: the controller is the sender. */
   private constructorArgs(keys: VaultKeys, p: VaultProgram) {
-    return [p.token, p.batcher, p.signerRegistry, keys.recoveryKey.x, keys.recoveryKey.y]
+    return [
+      p.token,
+      p.batcher,
+      p.signerRegistry,
+      p.maxTransferUnits,
+      keys.recoveryKey.x,
+      keys.recoveryKey.y,
+    ]
   }
 
   /** `configure(per_txn_cap, per_day_cap, cosigner_x, cosigner_y, locker_x, locker_y)`: controller only, once. */

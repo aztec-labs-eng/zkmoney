@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { AztecVaultChain, UNITS_PER_CENT, type VaultContracts, type VaultMethod } from "../../src/card/aztecVaultChain"
 
 const keys = { secret: "0x01", recoveryKey: { x: 7n, y: 8n } }
-const current = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xregistry", artifactId: "v2" }
-const older = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xold", artifactId: "v1" }
+const current = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xregistry", maxTransferUnits: 100n, artifactId: "v2" }
+const older = { token: "0xtoken", batcher: "0xbatcher", signerRegistry: "0xold", maxTransferUnits: 50n, artifactId: "v1" }
 const config = { cosigner: { x: 1n, y: 2n }, locker: { x: 3n, y: 4n }, programs: [current, older] }
 
 function setup(views: Record<string, unknown> = {}) {
@@ -34,7 +34,7 @@ describe("AztecVaultChain argument mapping", () => {
     const { chain, deployed } = setup()
     await chain.deploy({ ...keys, controller: "0xctl", policy: { perTxnCap: 10n, perDayCap: 20n } })
     expect(deployed[0]).toEqual([
-      ["0xtoken", "0xbatcher", "0xregistry", 7n, 8n],
+      ["0xtoken", "0xbatcher", "0xregistry", 100n, 7n, 8n],
       [10n, 20n, 1n, 2n, 3n, 4n],
     ])
   })
