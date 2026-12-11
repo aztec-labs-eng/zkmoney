@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "./Icon"
+import { TopNavIconButton } from "./NavBars"
 
 export interface FilterPanelProps {
   title: string
@@ -31,14 +31,12 @@ export function FilterPanel({
     <div className="zkm-filter-panel">
       <div className="zkm-filter-panel__header">
         {onBack && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-filter-panel__back"
-            aria-label={backLabel}
+          <TopNavIconButton
+            variant="sheet"
+            icon="arrow-left"
+            ariaLabel={backLabel}
             onClick={onBack}
-          >
-            <Icon name="arrow-left" size={20} />
-          </button>
+          />
         )}
         <h2 id={titleId} className="zkm-filter-panel__title">
           {title}

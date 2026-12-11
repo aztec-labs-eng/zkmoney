@@ -1,26 +1,55 @@
 .body {
   padding-bottom: var(--space-24);
 }
+/* Paper 17DB-1: the progress summary, then the rows, 16px apart. */
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
-  padding: 20px;
-  border-radius: 22px;
+  gap: var(--space-16);
+  padding: var(--space-20);
+  border-radius: var(--radius-16);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+}
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
 }
 .progressHead {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-12);
-  font-size: 13px;
+  font-size: var(--font-size-14);
+  line-height: 20px;
   color: var(--text-secondary);
 }
 .progressHead > b {
-  font-size: 16px;
+  font-size: var(--font-size-16);
+  font-weight: 600;
   color: var(--text-primary);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.rows :global(.zkm-settings-row) {
+  min-height: 0;
+}
+.rows :global(.zkm-settings-row--described) {
+  row-gap: var(--space-2);
+}
+.rows :global(.zkm-settings-row__leading) {
+  align-self: center;
+}
+.rows :global(.zkm-settings-row__label) {
+  font-weight: 600;
+  line-height: 18px;
+}
+.rows :global(.zkm-settings-row__description) {
+  font-size: var(--font-size-12);
+  line-height: 16px;
 }
 .bar {
   height: 8px;
@@ -41,17 +70,24 @@
   border-top: 1px solid var(--border-hairline);
 }
 .paid {
-  font-weight: 700;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
   color: var(--accent-green);
 }
 :global(.zkm-btn-reset).rowAction {
   flex: none;
-  height: 32px;
-  padding: 0 14px;
-  font-size: 13px;
+  height: 36px;
+  padding: 0 var(--space-12);
+  font-size: var(--font-size-13);
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: none;
 }
 .owed {
-  font-size: 14px;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
   color: var(--text-secondary);
 }
 .links {

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { GlassCircleButton } from "./GlassCircle"
 import { Icon } from "./Icon"
 
 export interface TopNavBarProps {
@@ -128,13 +127,12 @@ export function ScreenNavBar({
   className,
 }: ScreenNavBarProps) {
   const leadingButton = onLeading ? (
-    <GlassCircleButton onClick={onLeading} ariaLabel={leadingIcon === "back" ? "Back" : "Close"}>
-      <Icon
-        name={leadingIcon === "back" ? "arrow-left" : "x"}
-        size={leadingIcon === "back" ? 16 : 14}
-        color="var(--ink)"
-      />
-    </GlassCircleButton>
+    <TopNavIconButton
+      variant="sheet"
+      icon={leadingIcon === "back" ? "arrow-left" : "x"}
+      ariaLabel={leadingIcon === "back" ? "Back" : "Close"}
+      onClick={onLeading}
+    />
   ) : null
   const titleStack = (
     <span

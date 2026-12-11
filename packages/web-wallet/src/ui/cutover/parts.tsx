@@ -125,7 +125,7 @@ export function CutoverPage({
     <div className="ww-cutover" data-phone={phone || undefined} data-testid={testId}>
       <header className="ww-cutover__bar">
         {onBack && phone ? (
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         ) : (
           <BrandLockup />
         )}

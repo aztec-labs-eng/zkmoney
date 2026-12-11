@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
-import { GlassCircleButton } from "./GlassCircle"
 import { GradientText } from "./GradientText"
-import { Icon } from "./Icon"
+import { TopNavIconButton } from "./NavBars"
 
 export interface SheetDragHandleProps {
   /** White fill opacity. Default 0.3. */
@@ -51,13 +50,9 @@ export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHea
   return (
     <div className="zkm-confirm-sheet-header">
       {onClose && (
-        <GlassCircleButton
-          onClick={onClose}
-          ariaLabel="Back"
-          className="zkm-confirm-sheet-header__back"
-        >
-          <Icon name="arrow-left" size={16} color="var(--ink)" />
-        </GlassCircleButton>
+        <span className="zkm-confirm-sheet-header__back">
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onClose} />
+        </span>
       )}
       <span className="zkm-confirm-sheet-header__title">{title}</span>
     </div>

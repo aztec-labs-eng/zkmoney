@@ -98,12 +98,12 @@ export function SplitScreen() {
   const tagLine = (who: ShareWho) => ("tag" in who ? fmt(copy.tag, { tag: who.tag }) : undefined)
   const avatar = (who: ShareWho) =>
     "address" in who || "open" in who ? (
-      <IconCircle name="wallet" />
+      <IconCircle name="wallet" size={32} glyphSize={16} />
     ) : (
       <GradientInitialAvatar
         name={named(who)}
         colors={"tag" in who ? avatarColors(who.tag) : undefined}
-        size={40}
+        size={32}
       />
     )
 
@@ -120,7 +120,7 @@ export function SplitScreen() {
         key={row.share}
         leading={avatar(row.who)}
         label={named(row.who)}
-        labelSize={15}
+        labelSize={14}
         description={how}
         trailing={
           <span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>
@@ -165,7 +165,7 @@ export function SplitScreen() {
         key={row.share}
         leading={avatar(row.who)}
         label={named(row.who)}
-        labelSize={15}
+        labelSize={14}
         description={description}
         trailing={trailing}
       />
@@ -191,48 +191,53 @@ export function SplitScreen() {
         record.note || copy.untitled,
         <>
           <section className={styles.card}>
-            <div className={styles.progressHead}>
-              <b>
-                {view.everyonePaid
-                  ? copy.everyonePaid
-                  : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
-              </b>
-              <span>
-                {fmtNodes(copy.paidOfOwed, {
-                  paid: <b className={styles.paid}>{usd(view.paid)}</b>,
-                  owed: usd(view.owed),
-                })}
-              </span>
+            <div className={styles.summary}>
+              <div className={styles.progressHead}>
+                <b>
+                  {view.everyonePaid
+                    ? copy.everyonePaid
+                    : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
+                </b>
+                <span>
+                  {fmtNodes(copy.paidOfOwed, {
+                    paid: <b className={styles.paid}>{usd(view.paid)}</b>,
+                    owed: usd(view.owed),
+                  })}
+                </span>
+              </div>
+              <div className={styles.bar}>
+                <span style={{ width: `${percent}%` }} />
+              </div>
             </div>
-            <div className={styles.bar}>
-              <span style={{ width: `${percent}%` }} />
+            <div className={styles.rows}>
+              {view.paidRows.map(paidRow)}
+              {view.paidRows.length > 0 &&
+                (view.owing.length > 0 || view.openAmounts.length > 0) && (
+                  <hr className={styles.rule} />
+                )}
+              {view.owing.map(owingRow)}
+              {view.even
+                ? view.openAmounts.length > 0 && (
+                    <SettingsRow
+                      icon="link"
+                      label={
+                        view.openAmounts.length === 1
+                          ? copy.openPlace
+                          : fmt(copy.openPlaces, { count: view.openAmounts.length })
+                      }
+                      labelSize={14}
+                    />
+                  )
+                : view.openAmounts.map((amount, i) => (
+                    <SettingsRow
+                      key={i}
+                      icon="link"
+                      label={copy.anyoneCanPay}
+                      labelSize={14}
+                      trailing={<span className={styles.owed}>{usd(amount)}</span>}
+                    />
+                  ))}
             </div>
-            {view.paidRows.map(paidRow)}
-            {view.paidRows.length > 0 && (view.owing.length > 0 || view.openAmounts.length > 0) && (
-              <hr className={styles.rule} />
-            )}
-            {view.owing.map(owingRow)}
-            {view.even
-              ? view.openAmounts.length > 0 && (
-                  <SettingsRow
-                    icon="link"
-                    label={
-                      view.openAmounts.length === 1
-                        ? copy.openPlace
-                        : fmt(copy.openPlaces, { count: view.openAmounts.length })
-                    }
-                    labelSize={14}
-                  />
-                )
-              : view.openAmounts.map((amount, i) => (
-                  <SettingsRow
-                    key={i}
-                    icon="link"
-                    label={copy.anyoneCanPay}
-                    labelSize={14}
-                    trailing={<span className={styles.owed}>{usd(amount)}</span>}
-                  />
-                ))}
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
           {record.cancelled ? (

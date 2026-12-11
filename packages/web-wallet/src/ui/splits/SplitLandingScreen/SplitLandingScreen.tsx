@@ -345,7 +345,12 @@ function SplitLanding({
   }
   const back = (
     <span className="ww-invite__back">
-      <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={flow.back} />
+      <TopNavIconButton
+        variant="sheet"
+        icon="arrow-left"
+        ariaLabel={copy.back}
+        onClick={flow.back}
+      />
     </span>
   )
   const accountFoot = !signedIn && (
@@ -381,6 +386,7 @@ function SplitLanding({
             back={
               <span className="ww-invite__back">
                 <TopNavIconButton
+                  variant="sheet"
                   icon="arrow-left"
                   ariaLabel={copy.back}
                   onClick={() => setPlacing(false)}

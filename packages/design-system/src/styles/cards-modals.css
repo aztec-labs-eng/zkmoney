@@ -2164,26 +2164,6 @@
   flex: 1;
 }
 
-/* ---- BackButton ---- */
-/* Figma 586:37217 and 2637:51110: a 40px disc, a 1px ring, a 16px left arrow in the secondary color. */
-.zkm-back-button {
-  box-sizing: border-box;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-full);
-  background: var(--surface-faint);
-  color: var(--text-secondary);
-}
-.zkm-back-button:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 2px;
-}
-
 /* ---- ActionPill ---- */
 /* Figma 2643:55394's contact-actions: one glass pill, 4px in, its buttons 36px circles 2px apart. */
 .zkm-action-pill {
@@ -3884,12 +3864,6 @@
   align-items: center;
   gap: var(--space-8);
 }
-.zkm-filter-panel__back {
-  display: inline-flex;
-  margin-left: calc(-1 * var(--space-4));
-  border-radius: var(--radius-full);
-  color: var(--text-primary);
-}
 .zkm-filter-panel__title {
   flex: 1;
   min-width: 0;
@@ -3985,7 +3959,6 @@
 }
 
 .zkm-filter-chip:focus-visible,
-.zkm-filter-panel__back:focus-visible,
 .zkm-filter-panel__action:focus-visible,
 .zkm-active-filter:focus-visible,
 .zkm-active-filters__clear:focus-visible {
