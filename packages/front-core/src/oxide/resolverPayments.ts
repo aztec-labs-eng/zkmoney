@@ -433,7 +433,8 @@ export interface ResolverSearchSpan<R> {
  * One pass of a search for an address among every nonce a resolver may hand out in a day, up to
  * `MAX_NONCE`. It searches the daily nonces from `from` that fit `RESOLVER_SEARCH_PASS`
  * candidates, and at least one. It returns the record, else where the next pass starts, else null
- * once no nonce is left or no deployment has a resolver key.
+ * once no nonce is left or no deployment has a resolver key. A deployment whose search fails still
+ * lets the others find the address, and its failure is thrown only when none does.
  */
 export async function searchResolverNonces<R>(
   spans: readonly ResolverSearchSpan<R>[],
@@ -442,10 +443,16 @@ export async function searchResolverNonces<R>(
   const slots = spans.reduce((sum, span) => sum + span.slots, 0)
   if (!slots) return null
   const to = Math.min(MAX_NONCE, from + Math.max(1, Math.floor(RESOLVER_SEARCH_PASS / slots)))
+  let failure: { error: unknown } | undefined
   for (const span of spans) {
-    const record = span.slots ? await span.search({ from, to }) : null
+    if (!span.slots) continue
+    const record = await span.search({ from, to }).catch((error: unknown) => {
+      failure ??= { error }
+      return null
+    })
     if (record) return { record }
   }
+  if (failure) throw failure.error
   return to < MAX_NONCE ? { next: to } : null
 }
 

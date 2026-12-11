@@ -372,4 +372,14 @@ describe("searchResolverNonces", () => {
   it("finds an address at daily nonce 127 of 141 days in its first pass", async () => {
     expect(await searchResolverNonces(world(127).spans, 0)).toEqual({ record: "record" })
   })
+
+  it("finds the address past a deployment whose search fails, and throws the failure when none holds it", async () => {
+    const failure = new Error("node unreachable")
+    const failing = (nonce: number | undefined): ResolverSearchSpan<"record">[] => {
+      const [first, ...rest] = world(nonce).spans
+      return [{ slots: first!.slots, search: () => Promise.reject(failure) }, ...rest]
+    }
+    await expect(searchResolverNonces(failing(0), 0)).resolves.toEqual({ record: "record" })
+    await expect(searchResolverNonces(failing(undefined), 0)).rejects.toBe(failure)
+  })
 })
