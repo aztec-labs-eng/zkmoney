@@ -54,7 +54,8 @@ claim on it.
 
 <span id="oxide-relayer"></span>
 **Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
-withdrawal on Ethereum. Both jobs are open to anyone.
+withdrawal on Ethereum. Both jobs are open to anyone. See
+[How to run a relayer](/docs/run-a-relayer).
 
 <span id="oxide-resolver"></span>
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.

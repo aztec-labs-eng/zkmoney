@@ -239,6 +239,7 @@ const DOCS_PAGES = [
   "desktop",
   "how-it-works",
   "run-an-enclave",
+  "run-a-relayer",
   "cli",
   "privacy-policy",
   "terms",
