@@ -6,7 +6,7 @@ import {
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   scannedRow,
-} from "../../../src/core/services/transactions/TransferEventScanner"
+} from "../../../src/engine/transfers/transferEvents"
 import type { MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
@@ -18,9 +18,9 @@ import {
   ME,
   STORE_WRITE_FAILED,
   TOKEN,
-} from "./transferScannerHarness"
+} from "./transferEventsHarness"
 
-describe("TransferEventScanner", () => {
+describe("transferEvents", () => {
   it("files a receive with a verified payout lane as a paylink claim, not a receive", async () => {
     const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
     const h = harness({
@@ -225,36 +225,28 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
   })
 
-  it("holds the cursor when the recipient-tag registry read fails, like a receive", async () => {
-    const h = harness({
-      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
-      resolve: async () => {
-        throw new Error("registry down")
-      },
-    })
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    expect(await h.cursor()).toBe(0)
-  })
-
-  it("sheds a hanging contact lookup on a send after repeated timeouts instead of stalling the cursor", async () => {
-    const h = harness({ events: [event({ from: ME, to: ALICE, recipientTag: "alice" })] })
-    const hung = h.scanner as unknown as {
-      opts: { contacts: { findByL2Address: () => Promise<{ tag: string } | null> } }
-    }
-    Object.defineProperty(hung, "sourceTimeoutMs", { value: 20 })
-    hung.opts.contacts.findByL2Address = () => new Promise(() => {})
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    await h.pass()
-    await h.pass()
-    await h.pass()
-    expect(h.adds).toHaveLength(1)
-    expect(h.adds[0]).toMatchObject({ action: "send", to: ALICE })
-    expect(h.registered).toEqual([])
-    await h.pass()
-    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
-  })
+  it.each([
+    ["fails", () => Promise.reject(new Error("registry down"))],
+    ["hangs", () => new Promise<never>(() => {})],
+  ])(
+    "holds a send's cursor on every pass while the recipient-tag registry read %s",
+    async (_, down) => {
+      let up = false
+      const h = harness({
+        events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
+        sourceTimeoutMs: 20,
+        resolve: (tag) =>
+          up ? Promise.resolve(tag === "alice" ? { l2Address: ALICE } : null) : down(),
+      })
+      for (let i = 0; i < 5; i++) expect((await h.pass()).complete).toBe(false)
+      expect(h.adds).toHaveLength(0)
+      expect(await h.cursor()).toBe(0)
+      up = true
+      expect((await h.pass()).complete).toBe(true)
+      expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
+      expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    },
+  )
 
   it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
     const resolve = vi.fn(async () => null)
@@ -336,27 +328,6 @@ describe("TransferEventScanner", () => {
     expect(h.adds).toHaveLength(0)
   })
 
-  it("degrades to raw-address attribution after repeated registry failures instead of skipping", async () => {
-    const h = harness({
-      events: [event()],
-      resolve: async () => {
-        throw new Error("registry down")
-      },
-    })
-    await h.pass()
-    expect(h.adds).toHaveLength(0)
-    // Retried while it might still be transient, then the registry lookup is shed — never the event.
-    await h.pass()
-    await h.pass()
-    await h.pass()
-    expect(h.adds).toHaveLength(1)
-    expect(h.adds[0]!.from).toBe(ALICE)
-    expect(h.registered).toEqual([])
-    // The chunk completed, so the cursor moved on.
-    await h.pass()
-    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
-  })
-
   it("defers an event whose block time cannot be read, and dates it by chain once it can", async () => {
     let blockTime: number | undefined = undefined
     const h = harness({ events: [event()], blockTime: () => blockTime })
@@ -371,7 +342,7 @@ describe("TransferEventScanner", () => {
 
   it("holds the cursor for a persistently failing store write and never drops the event", async () => {
     const h = harness({ events: [event()], addThrows: () => true })
-    for (let i = 0; i < 6; i++) await expect(h.pass()).rejects.toBe(STORE_WRITE_FAILED)
+    for (let i = 0; i < 6; i++) expect((await h.pass()).error).toBe(STORE_WRITE_FAILED)
     expect(h.adds).toHaveLength(0)
     // Still retrying the same range from block 1 — the event was never abandoned.
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
@@ -408,9 +379,10 @@ describe("TransferEventScanner", () => {
     expect(h.adds).toHaveLength(0)
     expect(await h.cursor()).toBe(40)
 
-    // Anchor unchanged: a scheduled pass rescans (re-triggering the sync) rather than idling.
+    // PXE trailed head, so the pass reports no head reached: the next pass rescans, re-triggering
+    // the sync, rather than idling.
     const calls = h.listIncoming.mock.calls.length
-    await h.pass({ full: false })
+    expect((await h.pass()).atHead).toBeUndefined()
     expect(h.listIncoming.mock.calls.length).toBe(calls + 1)
     expect(await h.cursor()).toBe(40)
 
@@ -461,62 +433,18 @@ describe("TransferEventScanner", () => {
     expect(h.listIncoming).toHaveBeenLastCalledWith(4800 - TRANSFER_SCAN_REORG_MARGIN, 4801)
   })
 
-  it("skips the sync-triggering scan while head is static, but never on a full pass", async () => {
-    const h = harness({ events: [] })
-    await h.pass()
-    const afterStart = h.listIncoming.mock.calls.length
-
-    // A scheduled pass with an unchanged head: no PXE sync.
-    await h.pass({ full: false })
-    expect(h.listIncoming.mock.calls.length).toBe(afterStart)
-
-    // Pull-to-refresh must still rescan the reorg margin.
-    await h.pass()
-    expect(h.listIncoming.mock.calls.length).toBe(afterStart + 1)
-  })
-
-  it("runs onSynced with the anchor after a pass that listed events, never on an idle one", async () => {
-    const synced: number[] = []
-    const h = harness({ events: [], head: 100, onSynced: async (a) => void synced.push(a) })
-    await h.pass()
-    expect(synced).toEqual([100])
-
-    await h.pass({ full: false }) // static head: no sync, no hook
-    expect(synced).toEqual([100])
-
-    await h.pass()
-    expect(synced).toEqual([100, 100])
-
-    // The hook gets the PXE anchor the events were read at, not head.
-    const lagging = harness({
-      events: [],
-      head: 100,
-      anchor: () => 90,
-      onSynced: async (a) => void synced.push(a),
-    })
-    await lagging.pass()
-    expect(synced.at(-1)).toBe(90)
-  })
-
-  it("a throwing onSynced fails the pass and forces a full pass next time", async () => {
-    let fail = true
-    const synced: number[] = []
-    const h = harness({
-      events: [],
-      head: 100,
-      onSynced: async (a) => {
-        synced.push(a)
-        if (fail) throw new Error("balance read failed")
-      },
-    })
-    expect(await h.pass()).toBe(false)
-    expect(synced).toEqual([100])
+  it("reads no events while head stands where the last full pass left it", async () => {
+    let head = 100
+    const h = harness({ events: [], head: () => head })
+    expect((await h.pass()).atHead).toBe(100)
     const listed = h.listIncoming.mock.calls.length
 
-    fail = false
-    await h.pass({ full: false }) // the scheduled retry with the same head still rescans
+    expect(await h.pass({ idleAt: 100 })).toEqual({ complete: true, filed: [] })
+    expect(h.listIncoming.mock.calls.length).toBe(listed)
+
+    head = 101
+    expect((await h.pass({ idleAt: 100 })).atHead).toBe(101)
     expect(h.listIncoming.mock.calls.length).toBe(listed + 1)
-    expect(synced).toEqual([100, 100])
   })
 
   it("stamps rows with the scan context's networkId", async () => {
@@ -527,16 +455,15 @@ describe("TransferEventScanner", () => {
 
   it("times out a hung source call instead of wedging the pass", async () => {
     const h = harness({ events: [], sourceTimeoutMs: 20 })
-    const hung = h.scanner as unknown as { opts: { source: { headBlock: () => Promise<number> } } }
-    hung.opts.source.headBlock = () => new Promise<number>(() => {})
-    await expect(h.pass()).rejects.toMatchObject({ code: "timeout" })
+    h.source.headBlock = () => new Promise<number>(() => {})
+    expect(await h.pass()).toMatchObject({ complete: false, error: { code: "timeout" } })
   })
 
   it("writes nothing once its pass is stopped, and does not count that as a failure", async () => {
     const h = harness({ events: [event()] })
     const stop = new AbortController()
     stop.abort()
-    expect(await h.pass({ signal: stop.signal })).toBe(true)
+    expect((await h.pass({ signal: stop.signal })).complete).toBe(true)
     expect(h.adds).toEqual([])
     expect(await h.cursor()).toBe(0)
   })
@@ -544,10 +471,7 @@ describe("TransferEventScanner", () => {
   it("scans history in bounded chunks and persists the cursor per completed chunk", async () => {
     const calls: Array<[number, number]> = []
     const h = harness({ head: 25_000, events: [] })
-    const src = h.scanner as unknown as {
-      opts: { source: { listIncoming: (a: number, b: number) => Promise<ScannedTransferEvent[]> } }
-    }
-    src.opts.source.listIncoming = async (a, b) => {
+    h.source.listIncoming = async (a, b) => {
       calls.push([a, b])
       return []
     }
@@ -599,12 +523,9 @@ describe("TransferEventScanner", () => {
         throw new Error("registry down")
       },
     })
-    const src = h.scanner as unknown as {
-      opts: { source: { listIncoming: (a: number, b: number) => Promise<ScannedTransferEvent[]> } }
-    }
     const calls: Array<[number, number]> = []
     // Chunk 1 is clean; chunk 2 carries an event whose ingest fails (registry down).
-    src.opts.source.listIncoming = async (a, b) => {
+    h.source.listIncoming = async (a, b) => {
       calls.push([a, b])
       return a > 10_000 ? [event({ blockNumber: 10_500 })] : []
     }
@@ -616,6 +537,18 @@ describe("TransferEventScanner", () => {
     expect(calls[0]![0]).toBe(10_000 - TRANSFER_SCAN_REORG_MARGIN)
   })
 
+  it("returns the rows earlier chunks filed when a later chunk's read fails", async () => {
+    const h = harness({ head: 15_000 })
+    const down = new Error("node down")
+    h.source.listIncoming = async (a) => {
+      if (a > 10_000) throw down
+      return [event({ blockNumber: 500 })]
+    }
+    const result = await h.pass()
+    expect(result).toMatchObject({ complete: false, error: down })
+    expect(result.filed).toEqual([expect.objectContaining({ txHash: event().txHash })])
+  })
+
   it("rescans the reorg margin without double-inserting", async () => {
     const h = harness({ events: [event()] })
     await h.pass()
@@ -625,7 +558,7 @@ describe("TransferEventScanner", () => {
   })
 })
 
-describe("TransferEventScanner cursor scope", () => {
+describe("transferEvents cursor scope", () => {
   const UNSCOPED_KEY = `acct/transferScanCursor/net/${ME}`
   const SCOPED_KEY = `acct/transferScanCursor/net/A/${ME}`
   const cursorKeys = (backend: MemoryBackend) =>

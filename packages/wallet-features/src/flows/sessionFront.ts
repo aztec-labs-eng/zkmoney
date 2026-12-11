@@ -6,7 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  TransferEventScanner,
+  transferEvents,
   bestEffort,
   bridgeInRebuild,
   oneKeyBalances,
@@ -30,6 +30,7 @@ import {
   notificationStamps,
   recordReorgOutcome,
   oldVersionWithdrawalTask,
+  incomingRequestTrim,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
@@ -245,6 +246,7 @@ function views(
       }),
     ),
     legacy: session.deps.database,
+    milestones,
   })
   const base = feedBase(
     requests,
@@ -567,6 +569,7 @@ export function sessionFront(
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
               approve: (address) => contacts.approveAutoAdded(address),
             }),
+            incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),
           ]
         : [],
@@ -617,8 +620,6 @@ export function sessionFront(
       balanceStore,
       resolveTag: (tag) => resolveTagForCommit(page, tag),
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () =>
-        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
@@ -781,7 +782,7 @@ export function sessionFront(
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
-              new TransferEventScanner({
+              transferEvents({
                 source: createTransferEventSource({
                   wallet,
                   tokenAddress: token.metadata.address,
