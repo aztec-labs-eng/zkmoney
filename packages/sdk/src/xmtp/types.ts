@@ -116,17 +116,6 @@ const PaymentRequestAnnouncementSchema = z.object({
 })
 
 /**
- * The `request` strings a saved request may hold past their caps, each within its cap; any may be
- * absent. Every wallet sends within them, so a saved request that breaks one came from no wallet.
- */
-export const PaymentRequestCappedFieldsSchema = PaymentRequestAnnouncementSchema.pick({
-  requesterTag: true,
-  amountAtomic: true,
-  token: true,
-  networkId: true,
-}).partial()
-
-/**
  * Payment-request content carried by the custom XMTP content type
  * `obsidion.xyz/payment-request:1.0`.
  *

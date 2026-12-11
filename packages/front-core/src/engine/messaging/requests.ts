@@ -105,14 +105,15 @@ export interface Requests {
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   /**
-   * Saves a received request. Once every payment is read, it keeps the incoming requests within
-   * `INCOMING_REQUEST_BUDGETS`, dropping the oldest unpaid ones past them. `inserted: false` when a
-   * row with the id exists, and with `overBudget` when the request is itself too old to keep.
+   * Saves a received request. Once the history is at the chain head, it keeps the unpaid incoming
+   * requests within `INCOMING_REQUEST_BUDGETS` and drops the rest, as `overBudget` picks them.
+   * `inserted: false` when a row with the id exists, and with `overBudget` when the request itself
+   * does not fit.
    */
   addIncoming(request: StoredRequest): Promise<{ inserted: boolean; overBudget?: true }>
   /**
-   * Drops the unpaid incoming requests past the budgets. False, dropping nothing, until every
-   * payment is read.
+   * Drops the unpaid incoming requests past the budgets. False, dropping nothing, until the history
+   * is at the chain head; rejects when the payments can't be read.
    */
   trimIncoming(): Promise<boolean>
   decline(id: string): Promise<{ applied: boolean }>
@@ -188,9 +189,10 @@ export interface RequestsDeps {
   legacy?: Pick<Reads, "get">
   /**
    * The boot's milestones. Until the history reaches the chain head, a request this account paid may
-   * read unpaid, so the budgets drop nothing.
+   * read unpaid, so the budgets drop nothing. A rotated wallet's previous account is read after
+   * that, so a request paid from it can still read unpaid and fall to the budgets.
    */
-  milestones?: Pick<Milestones, "reached">
+  milestones: Pick<Milestones, "reached">
 }
 
 /** What the user, or the payer, does to a request. */
@@ -260,11 +262,14 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
   })
-  const resolved = derived([store.view, payments] as const, (saved, paid) => ({
-    records: resolveRequests(
-      [...saved.records].sort((a, b) => a.createdAt - b.createdAt),
+  /** Saved rows with their status as `paid` reads it, oldest first. */
+  const resolve = (rows: readonly StoredRequest[], paid: RequestPayments) =>
+    resolveRequests(
+      [...rows].sort((a, b) => a.createdAt - b.createdAt),
       paid,
-    ),
+    )
+  const resolved = derived([store.view, payments] as const, (saved, paid) => ({
+    records: resolve(saved.records, paid),
     loaded: saved.loaded && paid.loaded,
     failed: saved.failed || paid.failed,
   }))
@@ -275,14 +280,21 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     await store.ready
     return db.write(fn)
   }
+  /** The payments, once they and the saved requests are read; rejects when a read failed. */
+  const readPayments = async (): Promise<RequestPayments> => {
+    const [read] = await loadRecords(
+      derived([resolved, payments] as const, (saved, paid) => ({ ...saved, records: [paid] })),
+    )
+    return read
+  }
   /**
-   * The requests a payment fulfilled among `records`, once every payment the account made is read
-   * to the chain head. Undefined before then, when a paid request may still read unpaid.
+   * The ids among `rows` a payment in `paid` fulfilled, once the history is read to the chain head.
+   * Undefined before then, when a paid request may still read unpaid.
    */
-  const paidAmong = (records: readonly PaymentRequest[]): ReadonlySet<string> | undefined =>
-    milestones?.reached("historyAtHead") === false
-      ? undefined
-      : new Set(records.flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
+  const paidAmong = (rows: readonly StoredRequest[], paid: RequestPayments) =>
+    milestones.reached("historyAtHead")
+      ? new Set(resolve(rows, paid).flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
+      : undefined
   const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
@@ -315,21 +327,14 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
         return { inserted: true }
       }),
     addIncoming: async (request) => {
-      // The saved requests and the arriving one as their payments read. A read that fails keeps the
-      // request and drops nothing.
-      const read = await bestEffort(
-        "storage.unavailable",
-        loadRecords(
-          derived([resolved, payments] as const, (saved, paid) => ({
-            ...saved,
-            records: [...saved.records, ...resolveRequests([request], paid)],
-          })),
-        ),
-      )
-      const paid = read && paidAmong(read)
+      // A payments read that fails keeps the request and drops nothing.
+      const read = await bestEffort("storage.unavailable", readPayments())
       return writing(undefined, async (w) => {
         if (await store.get(request.id, w)) return { inserted: false }
-        const dropped = paid ? overBudget([...store.view.get().records, request], paid) : []
+        // Every row held now is judged, one saved since the read included.
+        const rows = [...store.view.get().records, request]
+        const paid = read && paidAmong(rows, read)
+        const dropped = paid ? overBudget(rows, paid) : []
         for (const id of dropped) if (id !== request.id) await store.remove(id, w)
         if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
         await store.put(request, w)
@@ -337,12 +342,14 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
       })
     },
     trimIncoming: async () => {
-      const paid = paidAmong(await all())
-      if (!paid) return false
-      await writing(undefined, async (w) => {
-        for (const id of overBudget(store.view.get().records, paid)) await store.remove(id, w)
+      const read = await readPayments()
+      return writing(undefined, async (w) => {
+        const rows = store.view.get().records
+        const paid = paidAmong(rows, read)
+        if (!paid) return false
+        for (const id of overBudget(rows, paid)) await store.remove(id, w)
+        return true
       })
-      return true
     },
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id, w) => apply(id, { type: "cancel" }, w),
@@ -586,8 +593,8 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
 }
 
 /**
- * Once a session, drops the unpaid incoming requests past the budgets: those saved before every
- * payment was read, and older builds'. It fails until the payments are read, and backs off.
+ * Once a session, drops the unpaid incoming requests past the budgets: those saved before the
+ * history reached the chain head, and older builds'. It fails until then, and backs off.
  */
 export function incomingRequestTrim(requests: Pick<Requests, "trimIncoming">): Task {
   return task("incomingRequestTrim", {
@@ -597,7 +604,7 @@ export function incomingRequestTrim(requests: Pick<Requests, "trimIncoming">): T
     backoff: { baseMs: 5_000, maxMs: 60_000 },
     run: async () => {
       if (!(await requests.trimIncoming()))
-        throw new WalletError("timeout", "requests: payments not read to the chain head")
+        throw new WalletError("scan.incomplete", "requests: the history is not at the chain head")
     },
   })
 }

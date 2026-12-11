@@ -1,4 +1,3 @@
-import { PaymentRequestCappedFieldsSchema } from "@obsidion/sdk"
 import { encodeRecord } from "../store/persistentStore"
 import type { StoredRequest } from "./requests"
 
@@ -10,8 +9,8 @@ export interface RequestBudget {
 
 /**
  * What the account keeps of the incoming requests it has not paid: open, expired, declined and
- * cancelled ones. Each sender keeps its newest within `perSender`, and the account its newest
- * within `account`. A request within the wire caps is stored in at most about 1.3 KB.
+ * cancelled ones, newest first, within `perSender` for each sender and `account` for the account,
+ * as `overBudget` fits them. A request within the wire caps is stored in at most about 1.3 KB.
  */
 export const INCOMING_REQUEST_BUDGETS = {
   perSender: { count: 20, bytes: 16 * 1024 },
@@ -25,23 +24,6 @@ export const INCOMING_REQUEST_BUDGETS = {
 export function declinedIncoming(row: StoredRequest): StoredRequest {
   const { id, contactTag, asset, direction, createdAt, kind } = row
   return { id, contactTag, amount: 0, asset, direction, status: "declined", createdAt, kind }
-}
-
-/**
- * A saved row as the budgets keep it. An incoming row whose requester tag, amount, token or network
- * breaks its wire cap came from no wallet, and is dropped. A declined incoming row keeps only what
- * `declinedIncoming` keeps.
- */
-export function retainedRow(row: StoredRequest): StoredRequest | undefined {
-  if (row.direction !== "incoming") return row
-  const capped = PaymentRequestCappedFieldsSchema.safeParse({
-    requesterTag: row.contactTag,
-    amountAtomic: row.amountAtomic,
-    token: row.tokenAddress,
-    networkId: row.networkId,
-  })
-  if (!capped.success) return undefined
-  return row.status === "declined" ? declinedIncoming(row) : row
 }
 
 const storedBytes = (row: StoredRequest) => new TextEncoder().encode(encodeRecord(row)).length

@@ -71,6 +71,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })

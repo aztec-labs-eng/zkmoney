@@ -108,7 +108,11 @@ const payments = () => memoryStore({ rows: [], deposits: [], loaded: true, faile
 
 /** The account's requests over `backend`, as a page load opens them. */
 async function openRequests(backend: MemoryBackend) {
-  const requests = createRequests({ db: openDatabase(backend), payments: payments() })
+  const requests = createRequests({
+    milestones: { reached: () => true },
+    db: openDatabase(backend),
+    payments: payments(),
+  })
   await requests.ready
   await requests.all()
   return requests
@@ -118,7 +122,7 @@ async function openRequests(backend: MemoryBackend) {
 async function receive(backend: MemoryBackend, dms: Record<string, InboxMessage[]>) {
   const client = fakeClient(dms)
   const db = openDatabase(backend)
-  const requests = createRequests({ db, payments: payments() })
+  const requests = createRequests({ milestones: { reached: () => true }, db, payments: payments() })
   const driver = await openInboxDriver(client, new AbortController().signal, {
     networkId: "aztec-dev",
     identity: {

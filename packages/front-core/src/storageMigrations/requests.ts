@@ -7,7 +7,7 @@ import type { Database, Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import type { RequestStatus, StoredRequest } from "../engine/messaging/requests"
-import { retainedRow } from "../engine/messaging/requestRetention"
+import { declinedIncoming } from "../engine/messaging/requestRetention"
 import { LEGACY_UNLISTED_KEY } from "./receiveCodes"
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
@@ -79,11 +79,11 @@ export async function migrateRequests(
     row.status === "paid" ? { ...row, payerApproved: true } : row,
   ])
   const upgraded = from === 3 ? records : withUnlisted(approved, await legacyUnlisted(legacy))
-  // v4: an incoming request whose tag, amount, token or network breaks its wire cap is dropped, and
-  // a declined one keeps only its id, requester and date. A v3 row left as it was is not written.
+  // v4: a declined incoming request keeps only its id, requester and date. The budgets drop the
+  // unpaid ones too large to keep once the history is at the chain head.
   for (const [id, row] of upgraded) {
-    const kept = retainedRow(row)
-    if (!kept) w.remove(`${prefix}/${id}`)
-    else if (from !== 3 || kept !== row) w.put(`${prefix}/${id}`, encodeRecord(kept))
+    const kept =
+      row.direction === "incoming" && row.status === "declined" ? declinedIncoming(row) : row
+    w.put(`${prefix}/${id}`, encodeRecord(kept))
   }
 }

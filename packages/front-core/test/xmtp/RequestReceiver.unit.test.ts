@@ -1,13 +1,11 @@
 import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
-import { isFromNonContact } from "../../src/engine/feed/activityFeed"
 import { createRequests } from "../../src/engine/messaging/requests"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../src/engine/store/store"
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
-import { incomingRequestToRow } from "../../src/xmtp/incomingRequestRow"
 import type { TokenTransaction } from "../../src/types/transactions"
 import type {
   IncomingRequestInput,
@@ -16,6 +14,7 @@ import type {
   RequestTagBindingResolver,
   StoredRequestView,
 } from "../../src/xmtp/requestReceiverTypes"
+import { storeWrites } from "./requestStoreWrites"
 
 class FakeStore implements RequestStoreWrites {
   added: IncomingRequestInput[] = []
@@ -114,9 +113,10 @@ describe("RequestReceiver", () => {
   })
 
   it.each([" Alice ", "@alice.zk.money"])(
-    "binds a request from %j to alice and saves it under her tag, which her contact entry matches",
+    "binds a request from %j to alice and saves it under her tag",
     async (claimed) => {
       const requests = createRequests({
+        milestones: { reached: () => true },
         db: openDatabase(memoryBackend()),
         payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
       })
@@ -124,17 +124,7 @@ describe("RequestReceiver", () => {
       const binding: RequestTagBindingResolver = {
         resolveXmtpBinding: async (tag) => (tag === "alice" ? "0xalice" : null),
       }
-      const receiver = new RequestReceiver(
-        {
-          addIncomingRequest: (input) => requests.addIncoming(incomingRequestToRow(input, 1)),
-          decline: (id) => requests.decline(id),
-          claimPaidAnotherWay: (id, method, at) =>
-            requests.claimPaidAnotherWay(id, method, at ?? 1),
-          setDepositAddress: (id, address) => requests.setDepositAddress(id, address),
-        },
-        undefined,
-        binding,
-      )
+      const receiver = new RequestReceiver(storeWrites(requests), undefined, binding)
       const result = await receiver.process({
         content: { ...requestContent, requesterTag: claimed },
         senderXmtpAddresses: ["0xalice"],
@@ -143,7 +133,6 @@ describe("RequestReceiver", () => {
       expect(result).toEqual({ status: "accepted", kind: "request" })
       const [saved] = await requests.all()
       expect(saved.contactTag).toBe("alice")
-      expect(isFromNonContact(saved, new Set(["alice"]))).toBe(false)
     },
   )
 

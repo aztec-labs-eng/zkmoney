@@ -78,6 +78,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     transactions = createTransfers({ db, now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })

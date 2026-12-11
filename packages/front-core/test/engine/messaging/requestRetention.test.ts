@@ -1,14 +1,18 @@
 /**
  * What the requests store keeps of incoming requests: each sender's and the account's newest unpaid
- * ones within the approved budgets, none dropped before every payment is read, and older builds'
- * rows on upgrade. The store runs over memory, with its payments and milestones held by the test.
+ * ones within the approved budgets, none dropped before the history is at the chain head, the
+ * once-a-session trim, and older builds' rows on upgrade. The store runs over memory, with its
+ * payments and milestones held by the test.
  */
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createRequests,
+  incomingRequestTrim,
   type RequestPayments,
   type StoredRequest,
 } from "../../../src/engine/messaging/requests"
+import { startRuntime } from "../../../src/engine/runtime/runtime"
+import { sessions } from "../taskTable"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
@@ -97,13 +101,14 @@ async function open(
     failed,
   })
   const head = memoryStore(atHead)
+  const db = openDatabase(backend)
   const requests = createRequests({
-    db: openDatabase(backend),
+    db,
     payments: payments.readonly,
     milestones: { reached: (m) => m === "historyAtHead" && head.get() },
   })
   await requests.ready
-  return { requests, head }
+  return { requests, head, db }
 }
 
 /** The incoming requests saved under `backend`, as the next load reads them. */
@@ -122,6 +127,22 @@ function saved(backend: MemoryBackend, tag?: string) {
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
+/** Saved requests from 26 senders, `each` apiece, then 10 that arrive from a late sender. */
+async function fillAccount(
+  backend: MemoryBackend,
+  each: number,
+  row: (n: number, tag: string) => StoredRequest,
+) {
+  const tags = range(0, 25).map((s) => `sender${s}`)
+  preload(
+    backend,
+    tags.flatMap((tag, s) => range(1, each).map((i) => row(s * each + i, tag))),
+  )
+  const first = tags.length * each + 1
+  const { requests } = await open(backend)
+  for (const n of range(first, first + 9)) await requests.addIncoming(row(n, "late"))
+}
+
 describe("incoming request budgets", () => {
   it("keeps a sender's newest 20 unpaid requests, after a reload too", async () => {
     const backend = memoryBackend()
@@ -139,8 +160,10 @@ describe("incoming request budgets", () => {
     for (const n of range(1, SENDER.count)) await requests.addIncoming(large(n))
 
     const kept = saved(backend)
+    const row = bytesOf(encodeRecord(large(SENDER.count)))
     expect(kept.count).toBeLessThan(SENDER.count)
     expect(kept.bytes).toBeLessThanOrEqual(SENDER.bytes)
+    expect(kept.bytes).toBeGreaterThan(SENDER.bytes - row)
     expect(kept.ids).toEqual(range(SENDER.count - kept.count + 1, SENDER.count).map(id))
   })
 
@@ -161,29 +184,28 @@ describe("incoming request budgets", () => {
     expect(saved(backend).ids).toEqual(kept)
   })
 
-  it.each([
-    { binds: "count", each: 19, row: from },
-    { binds: "bytes", each: 15, row: large },
-  ])(
-    "keeps the account's newest requests within its $binds across senders",
-    async ({ each, row }) => {
-      const backend = memoryBackend()
-      const tags = range(0, 25).map((s) => `sender${s}`)
-      preload(
-        backend,
-        tags.flatMap((tag, s) => range(1, each).map((i) => row(s * each + i, tag))),
-      )
-      const first = tags.length * each + 1
-      const { requests } = await open(backend)
-      for (const n of range(first, first + 9)) await requests.addIncoming(row(n, "late"))
+  it("keeps the account's newest 500 requests across senders", async () => {
+    const backend = memoryBackend()
+    await fillAccount(backend, 19, from)
 
-      const kept = saved(backend)
-      expect(kept.count).toBeLessThanOrEqual(ACCOUNT.count)
-      expect(kept.bytes).toBeLessThanOrEqual(ACCOUNT.bytes)
-      expect(saved(backend, "late").count).toBe(10)
-      expect(kept.ids).not.toContain(id(1))
-    },
-  )
+    const kept = saved(backend)
+    expect(kept.count).toBe(ACCOUNT.count)
+    expect(kept.bytes).toBeLessThanOrEqual(ACCOUNT.bytes)
+    expect(saved(backend, "late").count).toBe(10)
+    expect(kept.ids).not.toContain(id(1))
+  })
+
+  it("keeps the account's newest requests within 256 KB across senders", async () => {
+    const backend = memoryBackend()
+    await fillAccount(backend, 15, large)
+
+    const kept = saved(backend)
+    expect(kept.count).toBeLessThan(ACCOUNT.count)
+    expect(kept.bytes).toBeLessThanOrEqual(ACCOUNT.bytes)
+    expect(kept.bytes).toBeGreaterThan(ACCOUNT.bytes - bytesOf(encodeRecord(large(1, "late"))))
+    expect(saved(backend, "late").count).toBe(10)
+    expect(kept.ids).not.toContain(id(1))
+  })
 
   it("never counts or drops a paid request, the one arriving included", async () => {
     const backend = memoryBackend()
@@ -254,9 +276,73 @@ describe("incoming request budgets", () => {
   })
 })
 
-describe("requests store v4 migration", () => {
-  it("drops an incoming request past a wire cap, strips a declined one, and keeps the rest as saved", async () => {
+describe("the once-a-session trim", () => {
+  afterEach(() => void vi.useRealTimers())
+
+  it("never drops a paid request, and keeps a sender's newest 20 unpaid ones", async () => {
     const backend = memoryBackend()
+    preload(
+      backend,
+      range(1, 30).map((n) => incoming(n)),
+    )
+    const { requests } = await open(backend, { rows: range(1, 5).map(paying) })
+
+    expect(await requests.trimIncoming()).toBe(true)
+    expect(saved(backend).ids).toEqual([...range(1, 5), ...range(11, 30)].map(id))
+  })
+
+  it("judges a request saved while it waited by that request's payment", async () => {
+    const backend = memoryBackend()
+    preload(
+      backend,
+      range(2, SENDER.count + 1).map((n) => incoming(n)),
+    )
+    const { requests, db } = await open(backend, { rows: [paying(1)] })
+    // Another write holds the queue while the save and then the trim read the payments.
+    let release = () => {}
+    const holding = db.write(() => new Promise<void>((resolve) => (release = resolve)))
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+    const added = requests.addIncoming(incoming(1))
+    await tick()
+    const trimmed = requests.trimIncoming()
+    await tick()
+    release()
+    await holding
+
+    expect(await added).toEqual({ inserted: true })
+    expect(await trimmed).toBe(true)
+    expect(saved(backend).ids).toEqual(range(1, SENDER.count + 1).map(id))
+  })
+
+  it("tries again on its backoff while the history is not at head, then trims", async () => {
+    const backend = memoryBackend()
+    preload(
+      backend,
+      range(1, 25).map((n) => incoming(n)),
+    )
+    const { requests, head } = await open(backend, { atHead: false })
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    // The task's wait for the history runs out before the history is at head.
+    const runtime = sessions(startRuntime, { after: async () => true, reached: () => head.get() })
+    runtime.tasks.push(incomingRequestTrim(requests))
+    runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(saved(backend).count).toBe(25)
+
+    head.set(true)
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(saved(backend).count).toBe(25)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(saved(backend).ids).toEqual(range(6, 25).map(id))
+    runtime.end()
+  })
+})
+
+describe("requests store v4 migration", () => {
+  it("strips a declined incoming request and keeps the rest as saved, and the trim then drops rows too large to keep", async () => {
+    const backend = memoryBackend()
+    // Older builds let a note run to 500 characters and a tag to 32.
     const longNote = "n".repeat(500)
     const rows: StoredRequest[] = [
       incoming(1, { amountAtomic: "9".repeat(60_000), networkId: "n".repeat(60_000) }),
@@ -266,11 +352,12 @@ describe("requests store v4 migration", () => {
       incoming(5, { direction: "outgoing", status: "declined" }),
       incoming(6, { note: longNote }),
       incoming(7, { note: longNote, status: "paid", payerApproved: true }),
+      incoming(8, { contactTag: "t".repeat(32) }),
     ]
     preload(backend, rows, "3")
 
     const { requests } = await open(backend)
-    expect((await requests.all()).map((r) => r.id).sort()).toEqual(range(3, 7).map(id))
+    expect((await requests.all()).map((r) => r.id).sort()).toEqual(range(1, 8).map(id))
     expect(await requests.get(id(3))).toEqual({
       id: id(3),
       contactTag: "mina",
@@ -281,6 +368,9 @@ describe("requests store v4 migration", () => {
       createdAt: 1_003,
       kind: "contact",
     })
-    for (const n of [4, 5, 6, 7]) expect(await requests.get(id(n))).toEqual(rows[n - 1])
+    for (const n of [4, 5, 6, 7, 8]) expect(await requests.get(id(n))).toEqual(rows[n - 1])
+
+    expect(await requests.trimIncoming()).toBe(true)
+    expect((await requests.all()).map((r) => r.id).sort()).toEqual(range(3, 8).map(id))
   })
 })
