@@ -6,6 +6,7 @@ export default {
     send: "Send",
     requests: "Requests",
     withdraw: "Withdraw",
+    card: "Card",
     activity: "Activity",
     settings: "Settings",
   },

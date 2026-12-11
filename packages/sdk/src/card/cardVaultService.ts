@@ -70,6 +70,11 @@ export interface CardVaultServiceDeps {
    * spend-metadata resolver. A deposit to a Vault is this transfer.
    */
   sendToken(to: AztecAddress, amount: bigint): Promise<{ txHash: string }>
+  /**
+   * The fee options of a Vault transaction. Absent: the wallet's default send options (the account pays).
+   * A network where users hold no fee juice supplies the sponsored rail here.
+   */
+  fee?(): Promise<SendInteractionOptions["fee"]>
   /** Called with each tx hash as the wallet submits it. */
   onSent?(label: string, txHash: string): void
 }
@@ -166,7 +171,7 @@ export class CardVaultService extends ServiceBase {
     const base = await this.wallet.getDefaultSendOptions(this.account)
     const sent = await deploy.send({
       from: this.account,
-      fee: base.fee,
+      fee: (await this.deps.fee?.()) ?? base.fee,
       additionalScopes: [vault.address],
       skipClassPublication: true,
       skipInstancePublication: true,
@@ -335,7 +340,13 @@ export class CardVaultService extends ServiceBase {
 
   private async sendOptions(vault: CardVault): Promise<SendInteractionOptions> {
     const base = await this.wallet.getDefaultSendOptions(this.account)
-    return { ...base, from: this.account, additionalScopes: [...(base.additionalScopes ?? []), vault.address] }
+    const fee = (await this.deps.fee?.()) ?? base.fee
+    return {
+      ...base,
+      ...(fee ? { fee } : {}),
+      from: this.account,
+      additionalScopes: [...(base.additionalScopes ?? []), vault.address],
+    }
   }
 
   private sendPlain(vault: CardVault, method: string, args: unknown[]): Promise<CardVaultTxResult> {
