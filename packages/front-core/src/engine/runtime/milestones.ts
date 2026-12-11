@@ -4,7 +4,7 @@
  * does, so the activity skeleton stays up between the scanner's pass and the replays.
  */
 
-import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../core/services/transactions/TransferEventScanner"
+import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../transfers/transferEvents"
 import { logger } from "../../utils/logger"
 import type { CatchUp } from "../store/catchUp"
 import { liveStore } from "../store/liveStore"

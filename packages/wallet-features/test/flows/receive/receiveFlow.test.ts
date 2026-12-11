@@ -53,6 +53,7 @@ function receiveScreen(
     transfers: createTransfers({ db, now }),
     sipaDeposits: createSipaDeposits({ db, account: true, now }),
     requests: createRequests({
+      milestones: { reached: () => true },
       db,
       payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
     }),

@@ -616,8 +616,10 @@ export function backupFundingQuote(
 /**
  * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
  * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
- * dropped it. A late executor move offers `run`, which sends its release: the route runs in it,
- * and a route that cannot run leaves recovery. The run's sheet offers recovery too.
+ * dropped it. The run's sheet offers recovery too. A vault move's recovery releases its burn to an
+ * address in place of its route, so once its release is late, its exits come before finalize, which
+ * would run the route the relayer's release may keep reverting on: `run`, which sends the release
+ * with recovery beside it, or `recover` on a rail that sends no release.
  */
 export function moveExitOffer(
   item: {
@@ -629,8 +631,9 @@ export function moveExitOffer(
   now: number,
 ): "finalize" | "run" | "recover" | null {
   const { burn } = item
-  const late = item.state.kind === "delayed"
-  if (item.move.rail === "executor" && late && rail.runnable && rail.recoverable) return "run"
+  const recoverable = item.state.kind === "delayed" && item.state.dropped && rail.recoverable
+  if (item.move.rail === "executor" && item.state.kind === "delayed" && rail.recoverable)
+    return rail.runnable ? "run" : "recover"
   if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
   const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
   const released = burn ? doneAt : item.move.releasedAt
@@ -643,7 +646,7 @@ export function moveExitOffer(
     now - released >= SWAP_STUCK_THRESHOLD_MS
   )
     return "run"
-  return item.state.kind === "delayed" && item.state.dropped && rail.recoverable ? "recover" : null
+  return recoverable ? "recover" : null
 }
 
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */

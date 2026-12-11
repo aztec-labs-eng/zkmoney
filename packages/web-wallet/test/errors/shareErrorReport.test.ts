@@ -5,7 +5,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../src/errors/errorModal"
-import { copyErrorReport, sendErrorReport } from "../../src/errors/shareErrorReport"
+import { errorReportText, sendErrorReport } from "../../src/errors/shareErrorReport"
 import { testAnalytics } from "../support/analytics"
 import { defaultConfig } from "../support/page"
 
@@ -18,15 +18,10 @@ afterEach(() => {
 
 const STAMPED = Date.UTC(2026, 11, 2, 9, 30)
 
-async function copied(payload: Parameters<typeof copyErrorReport>[0]): Promise<string[]> {
-  const writeText = vi.fn(async (_text: string) => {})
-  vi.stubGlobal("navigator", { clipboard: { writeText } })
-  await copyErrorReport(payload, defaultConfig.network, STAMPED)
-  expect(writeText).toHaveBeenCalledOnce()
-  return writeText.mock.calls[0]![0].split("\n")
-}
+const copied = (payload: ErrorModalPayload) =>
+  errorReportText(payload, defaultConfig.network, STAMPED).split("\n")
 
-describe("copyErrorReport", () => {
+describe("errorReportText", () => {
   it("writes the title, message, detail, context, network and the time it was copied", async () => {
     const lines = await copied({ title: "T1", message: "M1", detail: "D1", context: "C1" })
     const at = new Date(STAMPED).toISOString()

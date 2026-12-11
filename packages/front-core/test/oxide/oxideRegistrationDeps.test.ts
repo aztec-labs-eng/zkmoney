@@ -5,6 +5,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const sdkMocks = vi.hoisted(() => ({
   readSipaResolverOperatorEvents: vi.fn(),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1712
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSipaResolverOperatorEvents: sdkMocks.readSipaResolverOperatorEvents,
@@ -77,11 +78,14 @@ describe("oxideEnvFromTuple", () => {
       { token: undefined },
     ]) {
       const tuple = { ...DEV_TUPLE, ...missing } as unknown as OxideEnvTuple
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       expect(() => oxideEnvFromTuple(tuple, OPTS)).toThrow(/registration shared block/)
     }
     // An absent supplied factory (e.g. a staging tuple with no accountFactory) also throws.
-    expect(() =>
-      oxideEnvFromTuple(DEV_TUPLE, { ...OPTS, accountFactory: undefined as unknown as Address }),
+    expect(
+      () =>
+        oxideEnvFromTuple(DEV_TUPLE, { ...OPTS, accountFactory: undefined as unknown as Address }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).toThrow(/registration shared block/)
   })
 
@@ -158,6 +162,7 @@ describe("fetchSignupResolverOperator", () => {
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
     const tuple = { ...LIVE_TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
     await expect(fetchSignupResolverOperator(scans, tuple)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       /resolver-selection surface/,
     )
     expect(sdkMocks.readSipaResolverOperatorEvents).not.toHaveBeenCalled()

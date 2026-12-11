@@ -29,6 +29,8 @@ describe("selectFeed: holding moves", () => {
       phase: "finalizing_l1",
       minedAt: NOW - HOUR,
       startTime: NOW - HOUR,
+      // Proven within a withdrawal's wait, so its release is not late yet.
+      phaseEnteredAt: NOW - HOUR / 2,
       endTime: undefined,
     })
     const replayedBurn = burn({
