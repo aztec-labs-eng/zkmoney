@@ -12,7 +12,7 @@ output "site_bucket" {
 }
 
 output "auth_web" {
-  description = "Auth hosting and publication destinations; null on staging."
+  description = "Auth hosting and publication destinations; null on dev and staging."
   value = local.production ? {
     bucket              = module.auth_web[0].bucket_id
     bucket_arn          = module.auth_web[0].bucket_arn

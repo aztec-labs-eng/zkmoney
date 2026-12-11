@@ -16,6 +16,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `account.zk.money` | `account.dev.zk.money` | `account.staging.zk.money` | account-service | ALB, then ECS port 5060 | `obsidion-<env>-cloudfront` |
 | `api.zk.money` | `api.dev.zk.money` | `api.staging.zk.money` | zkmoney-api | ALB, then ECS port 5070 | `obsidion-<env>-cloudfront` |
 | `cdn.zk.money` | `cdn.dev.zk.money` | `cdn.staging.zk.money` | Config profiles | S3 | none |
+| `zk.money`, `www.zk.money` | `dev.zk.money` | `staging.zk.money` | Marketing site (not on dev), short links, and the app association files | Private S3, plus the apex's CloudFront Function; hosting and alias records in `iac/websites` | none |
 | `download.zk.money`, `docs.zk.money` | none | `download.staging.zk.money`, `docs.staging.zk.money` | Desktop download page and product docs | Private S3; hosting and CNAMEs in `iac/websites`, files published separately | none |
 | `auth.zk.money` | none | none | Production WebAuthn related-origins document | Private S3; hosting and CNAME in `iac/websites`, files published separately | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
