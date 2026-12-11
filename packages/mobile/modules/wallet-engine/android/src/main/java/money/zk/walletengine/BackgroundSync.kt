@@ -1,6 +1,7 @@
 package money.zk.walletengine
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
 import android.os.Process
@@ -15,6 +16,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -38,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 /*
@@ -52,6 +57,10 @@ import org.json.JSONObject
  *
  *   adb logcat -s WalletEngineSync:I
  *
+ * Once the account opens, the job reads the bell's list. It posts each unread entry newer than the
+ * moment the app left the screen as an Android notification (`ActivityNotice`). After its first
+ * complete balance, it keeps the page open 2 minutes more, so a transfer sent while it runs lands.
+ *
  * The account opens from a copy of the kept record that needs no fingerprint (`BackgroundRecord`),
  * which stands in for keys readable after the first unlock. Never ship it.
  */
@@ -64,11 +73,18 @@ internal object BackgroundSync {
   private const val DELAY_SECONDS = 60L
   /** The longest a run waits: JobScheduler stops a job after 10 minutes. */
   const val LIMIT_MS = 9 * 60_000L
+  /** How long the page stays open after its first complete balance, for a transfer sent meanwhile. */
+  const val LINGER_MS = 2 * 60_000L
+  /** When the app last left the screen, in ms since 1970: the bell's entries before it were seen. */
+  private const val LEFT_AT = "backgroundSyncTest.leftAt"
 
   /** The job's page while it runs. */
   var current: HeadlessPage? = null
 
+  fun leftAt(context: Context): Long = walletPreferences(context).getLong(LEFT_AT, Long.MAX_VALUE)
+
   fun schedule(context: Context) {
+    walletPreferences(context).edit().putLong(LEFT_AT, System.currentTimeMillis()).apply()
     val request = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
       .setInitialDelay(DELAY_SECONDS, TimeUnit.SECONDS)
       .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -106,7 +122,11 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
         if (!until(page) { page.entered }) return@withTimeoutOrNull "stopped before the page loaded"
         val reply = page.request("reopen", record)
         if (!WalletEngineModule.accepted(reply)) return@withTimeoutOrNull "reopen refused"
+        notifyNewEntries(app, page, timer)
         if (!until(page) { timer.complete }) return@withTimeoutOrNull "stopped before the balance completed"
+        // A transfer sent while the job runs lands after the first complete balance.
+        val lingerEnd = SystemClock.elapsedRealtime() + BackgroundSync.LINGER_MS
+        if (!until(page) { SystemClock.elapsedRealtime() >= lingerEnd }) return@withTimeoutOrNull "stopped while waiting for transfers"
         "sync done"
       } ?: "timed out"
     } catch (e: Exception) {
@@ -116,6 +136,28 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
     }
     timer.log(outcome)
     Result.success()
+  }
+
+  /**
+   * Subscribes to the bell's list, and posts each unread entry newer than the moment the app last
+   * left the screen as an Android notification, once.
+   */
+  private suspend fun notifyNewEntries(app: Context, page: HeadlessPage, timer: SyncTimer) {
+    val since = BackgroundSync.leftAt(app)
+    val posted = mutableSetOf<String>()
+    page.onNotifications = { items ->
+      for (i in 0 until items.length()) {
+        val item = items.optJSONObject(i) ?: continue
+        val id = item.optString("id")
+        val fresh = !item.optBoolean("read") && !item.optBoolean("pending") && item.optLong("ts") > since
+        if (!fresh || !posted.add(id)) continue
+        val shown = ActivityNotice.post(app, id, item.optString("title"), item.optString("description"), item.optLong("ts"))
+        timer.log(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
+      }
+    }
+    val params = JSONObject().put("id", HeadlessPage.NOTIFICATIONS).put("store", "notifications")
+    page.request("storeSubscribe", params.toString())
+    timer.log("subscribed to the bell's list")
   }
 
   /** Waits for `done`, and gives up when the page's process ended or the app came to the front. */
@@ -181,6 +223,8 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
   private val page = EnginePage(app.assets)
   private val storeKey = StoreKey(app)
   private val replies = mutableMapOf<String, CompletableDeferred<String>>()
+  /** Hears the bell's entries each time the `notifications` Store changes. */
+  var onNotifications: (JSONArray) -> Unit = {}
   /** The page posted its first state, so it takes requests. */
   var entered = false
     private set
@@ -272,8 +316,14 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
         }
         "storeKey" -> runCatching { storeKey.read() }
         "app" -> runCatching { AppVersion.of(app).json() }
-        // The app's Stores, held work and the kept record are the foreground's; a sync needs none.
-        "stores", "work", "keepAccount" -> Result.success(null)
+        "stores" -> {
+          val items = text?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?.optJSONObject(NOTIFICATIONS)?.optJSONArray("items")
+          if (items != null) onNotifications(items)
+          Result.success(null)
+        }
+        // Held work and the kept record are the foreground's; a sync needs neither.
+        "work", "keepAccount" -> Result.success(null)
         else -> Result.failure(Exception("not in a background sync"))
       }
     }
@@ -284,6 +334,52 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
   }
 
   private fun notLoaded() = EngineException("WalletEngineReply", "the background page is gone")
+
+  companion object {
+    /** The job's subscription id for the `notifications` Store. */
+    const val NOTIFICATIONS = "background-notifications"
+  }
+}
+
+/**
+ * Posts a bell entry as an Android notification, on a channel of its own that alerts. The lock
+ * screen shows only "New activity" unless the person lets it show private content.
+ */
+internal object ActivityNotice {
+  private const val CHANNEL = "zkm-activity-test"
+
+  /** False when the person has not turned the app's notifications on. */
+  @SuppressLint("MissingPermission")
+  fun post(context: Context, id: String, title: String, text: String, ts: Long): Boolean {
+    val notifications = NotificationManagerCompat.from(context)
+    if (!notifications.areNotificationsEnabled()) return false
+    notifications.createNotificationChannel(
+      NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+        .setName("Activity")
+        .build(),
+    )
+    val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+      PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+    }
+    val hidden = NotificationCompat.Builder(context, CHANNEL)
+      .setSmallIcon(R.drawable.wallet_engine_notification)
+      .setContentTitle(context.applicationInfo.loadLabel(context.packageManager))
+      .setContentText("New activity")
+      .build()
+    val notification = NotificationCompat.Builder(context, CHANNEL)
+      .setSmallIcon(R.drawable.wallet_engine_notification)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setWhen(ts)
+      .setShowWhen(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(hidden)
+      .setContentIntent(open)
+      .setAutoCancel(true)
+      .build()
+    notifications.notify(id, 0, notification)
+    return true
+  }
 }
 
 /**
