@@ -95,13 +95,18 @@ export async function requireFunded(
     throw new WalletError("withdraw.escrowRan", ran)
 }
 
-/** The run after the record's release: it took what the release paid, and what came later is someone else's. */
-function releasedRun(
+/**
+ * The first run after the record's release, which took what the release paid: what came later is
+ * someone else's. Undefined when the record does not know where its release logged, since a run in
+ * the window may then predate it.
+ */
+async function releasedRun(
   deps: Pick<SwapEscrowExitDeps, "reader">,
   leg: EscrowLeg,
   record: WithdrawalRecord,
 ) {
-  return deps.reader.executedLog(leg.factory, leg.escrow, escrowRelease(record))
+  const release = escrowRelease(record)
+  return release && deps.reader.executedLog(leg.factory, leg.escrow, release)
 }
 
 /** Refuses an escrow that ran after the record's release, before any wallet prompt. */
@@ -137,8 +142,11 @@ export async function runSwapEscrowExecute(
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new WalletError("tx.failed", `swap transaction ${hash} reverted`)
   }
-  // A run that finds no more than its tip moves nothing and logs nothing: the record stays as it is.
-  if (!(await deps.reader.logsIn(hash, leg.factory, leg.escrow)).executed)
+  // A run that finds no more than its tip logs nothing, and one that another run beat took DAI
+  // that came later: either way the record is not this tx's.
+  const { executed } = await deps.reader.logsIn(hash, leg.factory, leg.escrow)
+  const first = executed && (await releasedRun(deps, leg, record))
+  if (!executed || (first && first.txHash.toLowerCase() !== executed.txHash.toLowerCase()))
     throw new WalletError("withdraw.escrowRan", recordKey(record))
   await deps.store.apply(recordKey(record), {
     type: "patch",

@@ -14,6 +14,7 @@ import { useState } from "react"
 import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
+  escrowHeldDecimals,
   escrowLeg,
   isBridgeRefund,
   WalletError,
@@ -184,7 +185,9 @@ export function SwapExitModal({
     if (swap) {
       // What the recovery moved, which is not the withdrawal's amount when a run took that first.
       const recovered = await recoverSwapWithdrawal(swap, opts)
-      setRecoveredAmount(escrow && escrowHeldFigure(swap, escrow, recovered.amount))
+      setRecoveredAmount(
+        escrow && escrowHeldFigure(swap, escrow, recovered.amount, escrowHeldDecimals(swap)),
+      )
       return recovered.txHash
     }
     if (!moved) throw new WalletError("invariant", "an exit needs a withdrawal or a move")

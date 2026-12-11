@@ -20,19 +20,13 @@ export const escrowHeldSymbol = (
   { bridgeRefund }: Pick<StuckEscrow, "bridgeRefund">,
 ): string => (bridgeRefund ? record.swapOutput ?? "DAI" : "DAI")
 
-/**
- * `atomic` base units of the token a stuck escrow holds, as the exit shows them, such as what a
- * recovery moved. Undefined when the record lacks that token's decimals.
- */
-export function escrowHeldFigure(
+/** `atomic` base units of the token a stuck escrow holds, as the exit shows them. */
+export const escrowHeldFigure = (
   record: WithdrawalRecord,
   escrow: Pick<StuckEscrow, "bridgeRefund">,
   atomic: bigint,
-): string | undefined {
-  const decimals = escrow.bridgeRefund ? record.swapOutputDecimals : record.tokenDecimals
-  if (decimals === undefined) return undefined
-  return coinFigure(atomic, decimals, escrowHeldSymbol(record, escrow))
-}
+  decimals: number,
+): string => coinFigure(atomic, decimals, escrowHeldSymbol(record, escrow))
 
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
   const payout = record.stablecoinPayout

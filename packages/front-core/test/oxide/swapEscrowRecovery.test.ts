@@ -229,6 +229,27 @@ describe("runSwapEscrowExecute", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
+  it("leaves the record to a run after the release that beat its own", async () => {
+    const { deps: base } = await makeDeps()
+    const record = { ...(base as { record: object }).record, phase: "swapping" }
+    const { deps, store, reader } = await makeDeps({ record })
+    reader.executedLog.mockResolvedValueOnce(undefined).mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    const kept = await store.get(L2TX)
+    expect(kept?.phase).toBe("swapping")
+    expect(kept?.swapExecuteTxHash).toBeUndefined()
+  })
+
+  it("runs a record that does not know where its release logged, whatever the window holds", async () => {
+    const { deps: base } = await makeDeps()
+    const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
+    const { deps, store, reader } = await makeDeps({ record })
+    reader.executedLog.mockResolvedValue(RELAYER_RUN)
+    await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
+    expect(reader.executedLog).not.toHaveBeenCalled()
+    expect(await store.get(L2TX)).toMatchObject({ phase: "done", swapExecuteTxHash: HASH })
+  })
+
   it("writes nothing when its transaction logged no run", async () => {
     const { deps: base } = await makeDeps()
     const record = { ...(base as { record: object }).record, phase: "swapping" }

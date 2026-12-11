@@ -70,7 +70,6 @@ import {
   escrowRunCall,
   escrowRunPayee,
   isBridgeRefund,
-  type BridgeLeg,
 } from "../../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
 import type {
@@ -530,20 +529,20 @@ export function withdrawalStepper(
     if (!reader || !escrow) return
     const l2TxHash = record.l2TxHash!
     const factory = leg?.factory ?? record.swapEscrowFactory
-    if (record.phase === "recoverable" && isBridgeRefund(record)) {
-      if (leg?.kind === "bridge") await stepRefund(record, leg)
-      return
-    }
+    const tip = leg?.relayerTip ?? 0n
+    if (record.phase === "recoverable" && isBridgeRefund(record)) return stepRefund(record)
     const [balance, deployed] = await Promise.all([
       reader.daiBalance(escrow),
       reader.isDeployed(escrow),
     ])
     if (!deployed && balance === 0n) return // release not indexed yet, or balance read raced it — defer
 
-    if (deployed) {
+    // Without the release's place, a run in the window may predate the release, so only an escrow
+    // no longer funded past its tip is read off its logs.
+    const release = deployed ? await releaseOf(record) : undefined
+    if (deployed && (release || balance <= tip)) {
       // A failed log read throws and the step retries: read as "no log" it would misreport. A run
       // or recovery logged before the release moved someone else's DAI, not the withdrawal's.
-      const release = await releaseOf(record)
       const [executed, recovered] = await Promise.all([
         factory ? reader.executedLog(factory, escrow, release) : undefined,
         reader.recoveredLog(escrow, { after: release }),
@@ -568,7 +567,7 @@ export function withdrawalStepper(
         await stepBridge(bridging)
         return
       }
-      if (executed || balance <= (leg?.relayerTip ?? 0n)) {
+      if (executed || balance <= tip) {
         // Without a log in the window, a swap escrow nobody can run any more ran outside it.
         if (!executed && record.bridgeOut) return
         await patch(l2TxHash, {
@@ -597,16 +596,16 @@ export function withdrawalStepper(
   }
 
   /**
-   * A bridge-out whose bridge refunded the escrow, which holds the refund in the bridge's input
-   * token until the user recovers it. Only that recovery, of that token after the run, ends it: DAI
-   * or a token that reaches the escrow later is someone else's.
+   * A bridge-out whose bridge refunded the escrow, which holds the refund in the bridge's input token
+   * until the user recovers it. Only a recovery of that token after the release ends it: the escrow
+   * holds it only once its run's deposit came back, and DAI that reaches it later is someone else's.
    */
-  const stepRefund = async (record: WithdrawalRecord, leg: BridgeLeg): Promise<void> => {
-    const reader = swapEscrowReader!
-    const run = await reader.executedLog(leg.factory, leg.escrow, await releaseOf(record))
-    const recovered =
-      run &&
-      (await reader.recoveredLog(leg.escrow, { after: run, token: leg.args.acrossInputToken }))
+  const stepRefund = async (record: WithdrawalRecord): Promise<void> => {
+    const leg = escrowLeg(record)
+    const recovered = await swapEscrowReader!.recoveredLog(record.swapEscrow!, {
+      after: await releaseOf(record),
+      token: leg?.kind === "bridge" ? leg.args.acrossInputToken : undefined,
+    })
     if (!recovered) return
     await patch(record.l2TxHash!, {
       phase: "recovered",
