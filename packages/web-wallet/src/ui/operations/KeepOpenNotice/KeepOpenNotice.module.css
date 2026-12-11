@@ -211,11 +211,7 @@
   width: max-content;
   translate: -50% 0;
 }
-/* Short of room for one line, the hint goes under the subject: two lines at most, as wide as the
-   longer, even where that reaches over the nav or the actions. */
-.tab.inline.stacked {
-  max-width: calc(100vw - 48px);
-}
+/* Short of room for one line, the hint goes under the subject: two lines at most. */
 .stacked .text {
   flex-direction: column;
   align-items: flex-start;

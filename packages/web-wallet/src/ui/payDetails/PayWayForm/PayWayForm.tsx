@@ -195,10 +195,7 @@ export function PayWayForm({
           copy.details,
           draft.details,
           (details) => onChange({ ...draft, details }),
-          {
-            placeholder: copy.detailsPlaceholder,
-            multiline: true,
-          },
+          { multiline: true },
         )}
         {unchecked}
       </div>

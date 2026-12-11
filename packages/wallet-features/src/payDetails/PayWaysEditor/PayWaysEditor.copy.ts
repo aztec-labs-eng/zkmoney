@@ -74,7 +74,6 @@ export default {
   /** A way the account names itself. */
   name: "Name",
   details: "Payment details",
-  detailsPlaceholder: "Email, username, or account details",
   unchecked: "We can't check these details. Make sure they're correct before you share them.",
   add: "Add payment method",
   saveChanges: "Save changes",

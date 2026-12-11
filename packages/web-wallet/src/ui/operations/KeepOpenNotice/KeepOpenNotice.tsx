@@ -72,7 +72,9 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
 
   // On a desktop the tab is drawn fixed to the window's top edge, centered in the room the top bar
   // leaves beside its actions, so it stays put while the page overscrolls. A hidden copy spans that
-  // room and measures the tab's one line; short of it, the tab stacks its hint under the subject.
+  // room and measures the tab's one line. The tab may run wider than the room, over the actions, as
+  // far as the side nav's inner edge and the page's right edge; short of that, it stacks its hint
+  // under the subject.
   const anchor = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<{ center: number; room: number; stacked: boolean }>()
   const pinnable = inline && !phone
@@ -84,7 +86,18 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
       const wrapped = !!el.closest(".zkm-top-bar--banner-wrapped")
       const text = el.querySelector(`.${styles.text}`)?.getBoundingClientRect()
       const line = text ? text.right - r.left + parseFloat(getComputedStyle(el).paddingRight) : 0
-      const next = { center: r.left + r.width / 2, room: r.width, stacked: line > r.width }
+      const nav = document.querySelector<HTMLElement>(".zkm-side-nav")
+      const bar = el.closest<HTMLElement>(".zkm-top-bar")
+      const start = nav
+        ? nav.getBoundingClientRect().left + parseFloat(getComputedStyle(nav).paddingLeft)
+        : r.left
+      const end = bar
+        ? bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight)
+        : r.right
+      const room = end - start
+      const half = Math.min(line, room) / 2
+      const center = Math.min(Math.max(r.left + r.width / 2, start + half), end - half)
+      const next = { center, room, stacked: line > room }
       setPin((was) =>
         wrapped
           ? undefined
@@ -129,9 +142,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         title={hint ? `${subject} · ${hint}` : subject}
         style={{
           ...(keep ? undefined : shown),
-          ...(role === "tab" && pinned
-            ? { left: pin.center, maxWidth: pin.stacked ? undefined : pin.room }
-            : undefined),
+          ...(role === "tab" && pinned ? { left: pin.center, maxWidth: pin.room } : undefined),
         }}
         aria-hidden
       >
