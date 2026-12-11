@@ -90,9 +90,10 @@ module "app_tier" {
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
   # The secrets modules compute IAM path/ARN patterns only.
 
-  l2_network = var.environment == "prod" ? "mainnet" : "testnet"
-  # Sepolia on testnet tiers. Unset, config.ts defaults to 31337 (which would also bypass auth).
-  account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
+  # Staging runs on mainnet beside prod. Dev runs on testnet, with Sepolia as its L1.
+  l2_network = var.environment == "dev" ? "testnet" : "mainnet"
+  # Unset, config.ts defaults to 31337 (which would also bypass auth).
+  account_service_chain_id     = var.environment == "dev" ? "11155111" : "1"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
   enable_zkmoney_api = var.enable_zkmoney_api
@@ -106,11 +107,12 @@ module "app_tier" {
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
     dev     = false
-    staging = false
+    staging = true
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
-  enable_web_wallet_previews         = var.environment == "staging"
+  # Dev's previews are public: the dev wallet has no basic-auth key.
+  enable_web_wallet_previews         = var.environment != "prod"
   enable_tag_redirect_distribution   = var.environment == "prod"
   web_wallet_prod_preview_zone       = var.environment == "staging" ? "preview.zk.money" : null
   web_wallet_prod_preview_ios_apps   = var.environment == "staging" ? ["YL5MS3Z639.keyboard-app.proto.zk.money"] : []

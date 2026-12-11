@@ -33,7 +33,9 @@ Claims on the page are restricted to what the product docs in `packages/docs/con
 
 ## Hosting
 
-The apex distribution serves `dist/` from an S3 bucket (`iac/websites`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
+The apex distribution serves `dist/` from an S3 bucket (`iac/websites`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/s`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
+
+The past-user offer, `/welcome-back/` (`src/pastUsers/`), tells a past zk.money user how many $10 paylinks are left and sends them to the tier's wallet at `/?welcome-back`, which opens the past-user check. The link carries the visit's tags, as the site's other wallet links do. It reads the count from the tier's account service, `account.<tier>/domain/eligibility/links`, every 30 seconds. Without a count it hides the number and keeps the button. `test/pastUsers/` pins the count states, what the page shows for each, its refresh rules, the tier hosts and the notice that comes before the button.
 
 The `Deploy Websites` workflow (`.github/workflows/deploy-websites.yml`) publishes it with `.github/scripts/marketing-web-publish.sh <target>`: a push to `main` publishes staging, and prod is an approved manual dispatch. By hand:
 

@@ -114,12 +114,15 @@ export type ErrorCode =
   /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
-   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
-   * tag the registry doesn't know is not a mismatch.
+   * The connect's tag is registered, but the registry doesn't back its claimed addresses: they don't
+   * match, or the record is on another rollup, where nothing on this one confirms them. A tag the
+   * registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
   /** A connect landing's preview failed to read its code. */
   | "connect.unreadable"
+  /** The registry read of a connect's tag failed, so nothing was added and nothing was sent. */
+  | "connect.unchecked"
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
   | "request.undeclined"
@@ -133,6 +136,10 @@ export type ErrorCode =
   | "request.linkInvalid"
   /** A request link's address could not be checked against the active deployment. */
   | "request.deploymentUnread"
+  /** A pay-details record that is malformed, oversized, or of an unknown format. */
+  | "payDetails.invalid"
+  /** A split's record that is malformed, oversized, or of an unknown format. */
+  | "split.invalid"
   /** No ready deposit address could be read for a receive code, so the code has none yet. */
   | "receive.addressUnread"
   /** The printable code's image couldn't be drawn or downloaded, so no file was saved. */
@@ -278,6 +285,8 @@ export type ErrorCode =
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
+  /** The wallet database does not outlive the page, so a hold saved before an approval would not. */
+  | "deposit.holdNotDurable"
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
@@ -338,7 +347,10 @@ export type ErrorCode =
   | "withdraw.enclaveUnreachable"
   /** L1 did not answer whether a withdrawal was released. */
   | "withdraw.releaseUnread"
-  /** A finalization this wallet sent reverted, and no release shows; `data.hash` names it. */
+  /**
+   * A finalization this wallet sent reverted, or its gas estimate did, and no release shows;
+   * `detail` names the sent one's hash or the estimate's revert reason.
+   */
   | "withdraw.finalizeReverted"
   /** No portal on this network releases the withdrawal; `detail` names the record. */
   | "withdraw.finalizeUnavailable"
@@ -485,6 +497,10 @@ export type ErrorCode =
   | "registration.nameConfirmed"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
+  /** The golden ticket circuit refused the proof; `data.assert` names the assert, or `unnamed`. */
+  | "registration.ticketUnproven"
+  /** The link was claimed or refunded, so its ticket can't waive the tag price. */
+  | "registration.ticketLinkSpent"
   | "registration.restartWrongWallet"
   | "registration.earnedSameAddress"
   /** A link's claim can't fund the registration: the link holds less than it burns. */
@@ -523,6 +539,10 @@ export type ErrorCode =
   | "pastUser.nameTaken"
   /** The clipboard refused a pasted past-user address, so the field takes it typed. */
   | "pastUser.pasteUnread"
+  /** The account service did not answer which paylink a past user's address holds. */
+  | "pastUser.linkUnread"
+  /** The screener did not answer for a past user's address, so the check stops before signing. */
+  | "pastUser.unscreened"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"
@@ -551,6 +571,8 @@ export type ErrorCode =
   | "paylink.balanceChanged"
   /** No deployment this wallet knows holds the link's token. */
   | "paylink.deploymentUnavailable"
+  /** Whether a deployment this wallet knows holds the link's token could not be read. */
+  | "paylink.tokenUnread"
   /** No deployment this wallet knows holds the token a link's take-back refunds in. */
   | "paylink.refundTokenUnavailable"
   /** The link's voucher is spent, so it can't pay for the claimer's account. */
@@ -582,6 +604,10 @@ export type ErrorCode =
   | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
+  /** A Savings move has yet to land: the switch to the two-key account waits for it. */
+  | "backupPasskey.savingsMoving"
+  /** The device has yet to read the account's Savings moves: the switch waits for the read. */
+  | "backupPasskey.savingsUnread"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
@@ -701,6 +727,8 @@ export type ErrorCode =
   | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
+  /** A contract a call needs is not on-chain, or not in the PXE; `detail` names it. */
+  | "contract.missing"
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
@@ -798,7 +826,7 @@ export class WalletError extends Error {
  */
 export class TxInFlightError extends Error {
   constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    super(diagnosticText(cause), { cause })
     this.name = "TxInFlightError"
   }
 }
@@ -811,12 +839,30 @@ export function toFailure(e: unknown, fallback?: ErrorCode): Failure {
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
   const code = fallback ?? (isOutOfMemory(e) ? "browser.outOfMemory" : "unknown")
-  return { code, detail: e instanceof Error ? e.message : String(e) }
+  return { code, detail: diagnosticText(e) }
 }
 
 function isOutOfMemory(e: unknown): boolean {
   if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
-  return e instanceof Error && e.message === "Out of memory"
+  return e instanceof Error && diagnosticText(e) === "Out of memory"
+}
+
+/**
+ * An error's own text, for a report, a log, or classifying a library's error at the call that threw
+ * it. Never for a screen: a screen shows its code's words. It reads `field` when that holds text
+ * (viem keeps the wrapped error's text in `details`), else `fallback`, else the value as a string.
+ * A thrown object whose `field` getter throws has no text either.
+ */
+export function diagnosticText(
+  e: unknown,
+  field: "message" | "details" = "message",
+  fallback?: string,
+): string {
+  const text =
+    typeof e === "object" && e !== null
+      ? bestEffortSync("unknown", () => (e as Record<string, unknown>)[field], undefined)
+      : undefined
+  return typeof text === "string" ? text : fallback ?? String(e)
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

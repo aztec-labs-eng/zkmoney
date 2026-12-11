@@ -4,12 +4,24 @@
  */
 import type { Hex } from "viem"
 import type { ErrorCode } from "@obsidion/core/errors"
-import type { ReadonlyStore } from "@obsidion/front-core/headless"
+import type { Query, ReadonlyStore } from "@obsidion/front-core/headless"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { PastUserProof } from "../flows/registration/pastUserClaim"
 
-/** `not_found` and `claimed` end a check that cannot pass with this wallet. */
-export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
+/**
+ * `not_found` and `claimed` end a check that cannot pass with this wallet, and `blocked` one whose
+ * address the screening policy refuses. `linked` ends one that earned only a paylink: its signature
+ * was spent before, or its account has a tag already.
+ */
+export type PastUserStep =
+  | "connect"
+  | "sign"
+  | "check"
+  | "confirmed"
+  | "not_found"
+  | "claimed"
+  | "linked"
+  | "blocked"
 
 export interface PastUserState {
   step: PastUserStep
@@ -17,12 +29,42 @@ export interface PastUserState {
   error?: ErrorCode
 }
 
+/** How a check ended, as its `past_user_check` event reports it. */
+export type PastUserOutcome =
+  | "passed"
+  | "linked"
+  | "claimed"
+  | "none"
+  | "not_found"
+  | "blocked"
+  | "unsigned"
+  | "failed"
+
+/**
+ * The outcome of a check that ended in `state`. `none`: a registered account's check that earned
+ * nothing to show.
+ */
+export function pastUserOutcome(state: PastUserState): PastUserOutcome {
+  if (state.error) return state.error === "pastUser.unsigned" ? "unsigned" : "failed"
+  switch (state.step) {
+    case "confirmed":
+      return "passed"
+    case "linked":
+    case "claimed":
+    case "not_found":
+    case "blocked":
+      return state.step
+    default:
+      return "none"
+  }
+}
+
 export type PastUserEvent =
   | { type: "connected"; account: Hex }
   | { type: "signed" }
   | { type: "confirmed" }
   | { type: "failed"; error: ErrorCode }
-  | { type: "ended"; step: "not_found" | "claimed" }
+  | { type: "ended"; step: "not_found" | "claimed" | "linked" | "blocked" }
   | { type: "reset" }
 
 const FOLLOWS = { signed: ["sign", "check"], confirmed: ["check", "confirmed"] } as const
@@ -45,15 +87,21 @@ export function pastUserReducer(state: PastUserState, event: PastUserEvent): Pas
   }
 }
 
+/** The **Session**'s `linkStatus` Query, read only for whether a link can still be claimed. */
+export type PastUserLinkStatus = Query<[fragment: string], { link: { status: string } }>
+
 /**
  * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
- * until a sign-out. `tag` is the tag picked for it, and `spent` says the claim's grant spent the
- * proof on that tag.
+ * until a sign-out. `tag` is the tag picked for it. `spent` with a `tag` says the claim's grant
+ * spent the proof on that tag. `spent` with no `tag` says the proof was spent before the check, so
+ * it earns only the paylink. `fragment` is the fragment of the paylink the check handed out, which
+ * pays the signup's deposit.
  */
 export interface PastUserVerified extends PastUserProof {
   account: Hex
   tag?: string
   spent?: boolean
+  fragment?: string
 }
 
 /**
@@ -62,7 +110,7 @@ export interface PastUserVerified extends PastUserProof {
  */
 export function pastUserPickFree(verified: PastUserVerified | undefined, name?: string): boolean {
   if (!verified) return false
-  return !verified.spent || name === verified.tag
+  return !verified.spent || (name !== undefined && name === verified.tag)
 }
 
 /**
@@ -82,12 +130,29 @@ export interface PastUser {
   /** The check `owner` sees: the running one, else its own. */
   current(owner: string | undefined, recalled?: PastUserState): PastUserState
   setOpen(open: boolean): void
+  /** Opens the check when `url` carries `?welcome-back`, and returns `url` without it; else undefined. */
+  openFromUrl(url: URL): URL | undefined
   setVerified(verified: PastUserVerified | undefined): void
-  /** "Used zk.money before": the old wallet signs, this browser proves. */
-  check(account: Hex, obsidionAccount: ObsidionAccount | undefined): Promise<void>
+  /**
+   * "Used zk.money before": the old wallet's address is screened, then the wallet signs and this
+   * browser proves. A `registered` account has a tag already, so its check earns only the paylink:
+   * without one the check closes and says nothing. `linkStatus` is the **Session**'s, so a paylink
+   * already claimed is not offered.
+   */
+  check(
+    account: Hex,
+    obsidionAccount: ObsidionAccount | undefined,
+    linkStatus: PastUserLinkStatus,
+    registered?: boolean,
+  ): Promise<void>
   /** Starts over unless a check is running or has passed. */
   reset(owner: string | undefined): void
-  /** A grant refused the owner-less proof as spent: the check ends as claimed and says so. */
+  /** Opens a fresh check, forgetting `owner`'s pass, so the check reads the paylink again. */
+  recheck(owner: string | undefined): void
+  /**
+   * A grant refused the owner-less proof as spent: the check ends on its paylink, or as claimed
+   * without one.
+   */
   claimedAtGrant(): void
 }
 

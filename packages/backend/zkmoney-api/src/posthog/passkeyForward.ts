@@ -13,6 +13,7 @@ import { createHmac, randomBytes, randomInt } from "node:crypto"
 import { setImmediate } from "node:timers/promises"
 import type { PoolClient } from "pg"
 
+import { PASSKEY_CEREMONY_EVENT } from "@obsidion/core/passkeyTelemetry"
 import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 
 import type { Pool } from "../db/pool.js"
@@ -21,7 +22,6 @@ import {
   FORWARDED_EVENTS,
   ONBOARDING_EVENT_PROPS,
   ONBOARDING_PLATFORMS,
-  PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
   projectOnboardingProps,
@@ -73,7 +73,7 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_phone_handoff_forward_idx defines them. */
+/** The job's rows, as the partial index events_past_user_check_forward_idx defines them. */
 export const PASSKEY_ROWS = `event IN (${[PASSKEY_CEREMONY_EVENT, ...ONBOARDING_EVENT_PROPS.keys()]
   .map((event) => `'${event}'`)
   .join(", ")}) AND platform IS DISTINCT FROM 'web'`

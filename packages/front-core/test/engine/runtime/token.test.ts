@@ -56,8 +56,7 @@ function setup(
 fakeClock()
 
 describe("openTeeSigner", () => {
-  it("connects nothing before `when` holds, then logs the connect with the source's label", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+  it("connects nothing before `when` holds", async () => {
     const source = fakeSource()
     const tee = openTeeSigner(source, wanted)
     await flush()
@@ -65,10 +64,6 @@ describe("openTeeSigner", () => {
     start()
     await flush()
     expect(valueOf(tee)).toBe(SIGNER)
-    expect(log).toHaveBeenCalledWith(
-      "[teeSigner] connected",
-      expect.objectContaining({ teeRegistry: "0xtee-registry", source: "fake-source" }),
-    )
   })
 
   it("fails with the error, and connects on the retry", async () => {

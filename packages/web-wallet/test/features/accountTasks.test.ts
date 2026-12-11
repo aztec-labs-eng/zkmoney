@@ -46,22 +46,47 @@ describe("the account's one-shot rescans and imports", () => {
     const h = harness()
     const token = later<TokenService>("token")
     const rescan = vi.fn(async () => [])
-    h.tasks.push(
-      withdrawalRescan(
-        {
-          wallet: fixed("wallet", WALLET),
-          account: fixed("account", ACCOUNT),
-          token: token.service,
-        },
-        rescan,
-        async () => [],
-      ),
+    const { task } = withdrawalRescan(
+      {
+        wallet: fixed("wallet", WALLET),
+        account: fixed("account", ACCOUNT),
+        token: token.service,
+      },
+      rescan,
+      async () => [],
     )
+    h.tasks.push(task)
     await table(
       onceSteps(h, () => token.ready(TOKEN)),
       () => rescan.mock.calls.length,
     )
     expect(rescan).toHaveBeenLastCalledWith(WALLET, ADDRESS, [{ tokenService: TOKEN }])
+  })
+
+  it("says the burns are read only once a pass reads every token's, after a failed one", async () => {
+    const h = harness()
+    const rescan = vi
+      .fn<ReturnType<typeof rescanWithdrawals>>()
+      .mockRejectedValueOnce(new Error("node down"))
+      .mockResolvedValue([])
+    const { task, rescanned } = withdrawalRescan(
+      {
+        wallet: fixed("wallet", WALLET),
+        account: fixed("account", ACCOUNT),
+        token: fixed("token", TOKEN),
+      },
+      rescan,
+      async () => [],
+    )
+    h.tasks.push(task)
+    h.start()
+    await flush()
+    expect(rescan).toHaveBeenCalledOnce()
+    expect(rescanned.get()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(rescan).toHaveBeenCalledTimes(2)
+    expect(rescanned.get()).toBe(true)
   })
 
   it("rebuilds a move out's burn on a fresh device, so its release that never came offers the finalize", async () => {
@@ -91,7 +116,7 @@ describe("the account's one-shot rescans and imports", () => {
         },
         rescanWithdrawals({} as RescanDeps, scan),
         async () => [{ tokenService: TOKEN, tuple: shares }],
-      ),
+      ).task,
     )
     h.start()
     await flush()

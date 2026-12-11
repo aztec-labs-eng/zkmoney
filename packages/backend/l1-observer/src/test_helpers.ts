@@ -15,6 +15,9 @@ export const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000107' a
 export const PROVER_SUBSIDY = '0x0000000000000000000000000000000000000108' as Address;
 export const FPC_FUNDER = '0x0000000000000000000000000000000000000109' as Address;
 export const STABLECOIN_WITHDRAWAL_SUBSIDY = '0x000000000000000000000000000000000000010A' as Address;
+export const SOURCE_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
+export const MIGRATION_EXECUTOR = '0x0000000000000000000000000000000000000202' as Address;
+export const MIGRATION_SUBSIDY = '0x0000000000000000000000000000000000000203' as Address;
 
 export function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -68,6 +71,27 @@ export function manifestDocument(entries: unknown[]): unknown {
 
 export function manifestOf(entries: Record<string, unknown>[]): DeploymentManifest {
   return parseManifest(MANIFEST_URL, manifestDocument(entries));
+}
+
+/** A one-entry manifest whose bridge is the destination of a migration from each of `sources`. */
+export function migrationManifestOf(sources: Address[], overrides: Record<string, unknown> = {}): DeploymentManifest {
+  const deployment = deploymentOf(entry(overrides));
+  const [bridge] = deployment.bridges as Record<string, unknown>[];
+  const features = Object.fromEntries(
+    sources.map((sourcePortal, index) => [
+      `fea-mig-${index}`,
+      {
+        project: 'migration',
+        bridges: { destination: 'brg-a' },
+        contracts: { migrationExecutor: MIGRATION_EXECUTOR, migrationExecutorSubsidy: MIGRATION_SUBSIDY },
+        variables: { sourcePortal, payoutToken: TOKEN },
+      },
+    ]),
+  );
+  return parseManifest(
+    MANIFEST_URL,
+    releasesDocument([{ ...deployment, bridges: [{ ...bridge, bridgeId: 'brg-a' }], features }]),
+  );
 }
 
 export function portalTokensOf(manifest: DeploymentManifest, overrides: Record<string, Address> = {}): PortalTokens {

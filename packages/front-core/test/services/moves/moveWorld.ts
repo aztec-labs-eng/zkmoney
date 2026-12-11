@@ -2,6 +2,7 @@
 // the service and passes built over them. A second device shares the L1 and the account's burns.
 import type { ExecutorHolding } from "@obsidion/core/oxide"
 import type { Address } from "viem"
+import { vi } from "vitest"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
 import { replayPass } from "../../../src/core/services/moves/replayMoves"
@@ -47,7 +48,7 @@ export interface WorldOptions {
   account?: MovesAccount
   /** What the account holds, by portal; 1,000 DAI base units by default. */
   balances?: Record<Address, bigint>
-  burns?: "sent" | "refused" | "failed"
+  burns?: "sent" | "refused" | "failed" | "inFlight"
   /** Wraps the escrow port, to count or hide its reads. */
   routes?: (routes: EscrowRoutes) => EscrowRoutes
   /** The holdings the wallet lists; the rail's holding by default. */
@@ -63,12 +64,19 @@ export interface WorldOptions {
   vaults?: readonly ExecutorHolding[]
   /** The device's storage, as an earlier build left it; empty by default. */
   backend?: MemoryBackend
+  /**
+   * A background proof the page's prover runs first: each burn waits for it before it seeds its
+   * record, as a user flow waits its turn.
+   */
+  held?: Promise<unknown>
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
   const l1 = opts.l1 ?? fakeL1(L1_START)
   const clock = { now: L1_START.timeMs }
   const now = () => clock.now
+  /** When this tab became the wallet's active one. */
+  const tab = { activeSince: L1_START.timeMs }
   const db = openDatabase(opts.backend ?? memoryBackend())
   const moves = createMoveStore(db)
   const withdrawals = createWithdrawals({ db, now })
@@ -96,11 +104,19 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const bound =
     opts.rail === "executor" ? [executorRail] : both ? [escrowRail, executorRail] : [escrowRail]
   const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : bound)
+  const front = frontAccount(account, withdrawals, now, opts.burns)
+  const { held } = opts
   const ports: MovePorts = {
     rails: rails.readonly,
-    account: frontAccount(account, withdrawals, now, opts.burns),
+    account: held ? { ...front, burn: async (r, s) => (await held, front.burn(r, s)) } : front,
   }
-  const deps: MovesDeps = { db, moves, withdrawals, now }
+  const deps = {
+    db,
+    moves,
+    withdrawals,
+    now,
+    activeSince: () => tab.activeSince,
+  } satisfies MovesDeps
   const service = await openMoves({ ...deps, ports: fixed("ports", ports) }).ready()
   const signal = new AbortController().signal
   const read = async (id: string): Promise<MoveRecord> => {
@@ -111,6 +127,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
   return {
     l1,
     clock,
+    tab,
     db,
     moves,
     withdrawals,
@@ -129,6 +146,40 @@ export async function moveWorld(opts: WorldOptions = {}) {
 }
 
 export type MoveWorld = Awaited<ReturnType<typeof moveWorld>>
+
+/**
+ * A move into Savings this tab confirmed a minute after it took over, whose burn waits behind a
+ * background proof until `free` runs. `adding` is the confirm's flow.
+ */
+export async function heldMove() {
+  let free!: () => void
+  const world = await moveWorld({ held: new Promise<void>((done) => (free = done)) })
+  world.clock.now += 60_000
+  const adding = world.service.add(SKY_HOLDING.id, 100n, "op-1")
+  const move = await vi.waitFor(async () => {
+    const [saved] = await world.moves.open()
+    if (!saved) throw new Error("the move is not saved yet")
+    return saved
+  })
+  return { world, move, adding, free }
+}
+
+/**
+ * Ends `move` as an older build did: dropped while its burn waited past the drop time, or failed
+ * with its burn on a node's dropped answer.
+ */
+export async function endAsOlderBuild(
+  world: MoveWorld,
+  move: MoveRecord,
+  ended: "failed" | "dropped",
+) {
+  const at = world.clock.now
+  if (ended === "dropped") return void (await world.moves.apply(move.id, { type: "dropped", at }))
+  const failure = { code: "withdrawal.dropped" as const }
+  const fields = { phase: "failed" as const, failure }
+  await world.withdrawals.apply(move.withdrawalLocalId ?? "", { type: "patch", fields })
+  await world.moves.apply(move.id, { type: "failed", failure, at })
+}
 
 /** `move`'s release, which pays its escrow `funds`: what a run or recovery then takes. */
 export async function releaseMove(

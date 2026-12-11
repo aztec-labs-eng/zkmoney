@@ -212,26 +212,6 @@ describe("createWebMetadataMigration — retired holdings", () => {
   })
 })
 
-it("passes an ordinary-recovery queue role through to the shared session", async () => {
-  h.sourceChain.mockResolvedValue({ kind: "generation", session: {} })
-  await createWebMetadataMigration({
-    wallet: {} as never,
-    account,
-    deposits: { get: async () => undefined },
-    auth,
-    own,
-    sourceChain: h.sourceChain,
-    handle: undefined,
-    contractService: {} as never,
-    toTokenService: {} as never,
-    historic,
-    current,
-    recoveryOnly: true,
-    steps: { session: h.session },
-  })
-  expect(h.session.mock.calls[0]![0]).toMatchObject({ recoveryOnly: true })
-})
-
 describe("an unusable migration feature", () => {
   beforeEach(() => {
     h.routeFor.mockImplementation(() => {

@@ -1,3 +1,4 @@
+import { diagnosticText } from "@obsidion/core/errors"
 import type { ProfileNetwork } from "../schema.js"
 import { fetchFeaturesDocument } from "./client.js"
 import {
@@ -40,7 +41,7 @@ const none = (issue?: WalletFeaturesBoot["issue"]): WalletFeaturesBoot => ({
 })
 
 const issueOf = (e: unknown): NonNullable<WalletFeaturesBoot["issue"]> => {
-  if (e instanceof FeaturesDocumentError) return { code: e.code, message: e.message }
+  if (e instanceof FeaturesDocumentError) return { code: e.code, message: diagnosticText(e) }
   throw e
 }
 

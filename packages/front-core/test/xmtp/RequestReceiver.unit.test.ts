@@ -1,6 +1,10 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
+import { createRequests } from "../../src/engine/messaging/requests"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../src/engine/store/store"
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
 import type { TokenTransaction } from "../../src/types/transactions"
 import type {
@@ -10,11 +14,15 @@ import type {
   RequestTagBindingResolver,
   StoredRequestView,
 } from "../../src/xmtp/requestReceiverTypes"
+import { storeWrites } from "./requestStoreWrites"
 
 class FakeStore implements RequestStoreWrites {
   added: IncomingRequestInput[] = []
   declined: string[] = []
+  claimed: string[] = []
+  shown: string[] = []
   insertResult = true
+  overBudget = false
   applyResult = true
   throwOnAdd = false
   rows: Record<string, StoredRequestView> = {}
@@ -23,14 +31,27 @@ class FakeStore implements RequestStoreWrites {
     return this.rows[requestId] ?? null
   }
 
-  async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
+  async addIncomingRequest(
+    input: IncomingRequestInput,
+  ): Promise<{ inserted: boolean; overBudget?: true }> {
     if (this.throwOnAdd) throw new Error("storage down")
     this.added.push(input)
+    if (this.overBudget) return { inserted: false, overBudget: true }
     return { inserted: this.insertResult }
   }
 
   async decline(requestId: string): Promise<{ applied: boolean }> {
     this.declined.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async claimPaidAnotherWay(requestId: string): Promise<{ applied: boolean }> {
+    this.claimed.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async setDepositAddress(requestId: string): Promise<{ applied: boolean }> {
+    this.shown.push(requestId)
     return { applied: this.applyResult }
   }
 }
@@ -82,6 +103,46 @@ describe("RequestReceiver", () => {
     store.insertResult = false
     const result = await new RequestReceiver(store).process({ content: requestContent })
     expect(result).toEqual({ status: "duplicate" })
+  })
+
+  it("ignores a request the store's budgets are too full to keep", async () => {
+    const store = new FakeStore()
+    store.overBudget = true
+    const result = await new RequestReceiver(store).process({ content: requestContent })
+    expect(result).toEqual({ status: "ignored", reason: "over-budget" })
+  })
+
+  it.each([" Alice ", "@alice.zk.money"])(
+    "binds a request from %j to alice and saves it under her tag",
+    async (claimed) => {
+      const requests = createRequests({
+        milestones: { reached: () => true },
+        db: openDatabase(memoryBackend()),
+        payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+      })
+      await requests.ready
+      const binding: RequestTagBindingResolver = {
+        resolveXmtpBinding: async (tag) => (tag === "alice" ? "0xalice" : null),
+      }
+      const receiver = new RequestReceiver(storeWrites(requests), undefined, binding)
+      const result = await receiver.process({
+        content: { ...requestContent, requesterTag: claimed },
+        senderXmtpAddresses: ["0xalice"],
+      })
+
+      expect(result).toEqual({ status: "accepted", kind: "request" })
+      const [saved] = await requests.all()
+      expect(saved.contactTag).toBe("alice")
+    },
+  )
+
+  it("ignores a request whose requester tag is no tag, and saves nothing", async () => {
+    const store = new FakeStore()
+    const result = await new RequestReceiver(store).process({
+      content: { ...requestContent, requesterTag: "bob smith" },
+    })
+    expect(result).toEqual({ status: "ignored", reason: "invalid-requester-tag" })
+    expect(store.added).toHaveLength(0)
   })
 
   it("applies a declined signal", async () => {
@@ -164,28 +225,6 @@ describe("RequestReceiver", () => {
       expect(store.added).toHaveLength(0)
     })
 
-    it("logs a failed binding read with the tag it was for", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-      const binding: RequestTagBindingResolver = {
-        resolveXmtpBinding: async () => {
-          throw new Error("registry gateway down")
-        },
-      }
-      const receiver = new RequestReceiver(new FakeStore(), noopLogger, binding)
-
-      const result = await receiver.process({
-        content: requestContent,
-        senderXmtpAddresses: ["0xalice"],
-      })
-
-      expect(result).toEqual({ status: "deferred", reason: "binding-resolver-unavailable" })
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
-    })
-
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
       store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
@@ -196,6 +235,30 @@ describe("RequestReceiver", () => {
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.declined).toHaveLength(0)
+    })
+
+    it("takes a split payer's claim and shown address from any sender: no tag binds them", async () => {
+      const store = new FakeStore()
+      const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
+      const common = { requestId: "req-1", networkId: "aztec-sandbox" }
+      const claim = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      const shown = await receiver.process({
+        content: {
+          kind: "request-deposit-address",
+          ...common,
+          sipaAddress: "0x" + "ab".repeat(20),
+        },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      expect([claim.status, shown.status]).toEqual(["accepted", "accepted"])
+      store.applyResult = false
+      const again = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+      })
+      expect(again).toEqual({ status: "ignored", reason: "no-matching-request" })
     })
 
     it("ignores a flip with no matching row without resolving the binding", async () => {
@@ -251,7 +314,6 @@ describe("RequestReceiver", () => {
     })
 
     it("admits when the policy throws, so a broken contact read never holds the inbox", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
       const store = new FakeStore()
       const receiver = new RequestReceiver(store, undefined, undefined, {
         admitsRequester: async () => {
@@ -260,12 +322,7 @@ describe("RequestReceiver", () => {
       })
       const result = await receiver.process({ content: requestContent })
       expect(result).toEqual({ status: "accepted", kind: "request" })
-      expect(warn).toHaveBeenCalledTimes(1)
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
+      expect(store.added).toHaveLength(1)
     })
 
     it("does not gate a declined signal", async () => {

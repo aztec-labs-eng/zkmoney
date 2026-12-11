@@ -213,17 +213,18 @@ describe("providers carry their passkey set", () => {
     expect(new Set(set.keys)).toEqual(new Set([key.pubkeyHex, other]))
   })
 
-  it("hands createAuthWit's signal to the signer", async () => {
+  it("an aborted signal ends the ceremony createAuthWit waits on", async () => {
     const key = new SoftwareWebauthnKey()
-    const seen: (AbortSignal | undefined)[] = []
+    // Like `navigator.credentials.get`, the signer rejects once its signal is aborted.
     const provider = new WebAuthnAlphaAuthProvider(key.pubkeyX, key.pubkeyY, async (c, opts) => {
-      seen.push(opts?.signal)
+      opts?.signal?.throwIfAborted()
       return key.sign(c)
     })
-    const { signal } = new AbortController()
-    await provider.createAuthWit(Fr.random(), { signal })
-    await provider.createAuthWit(Fr.random())
-    expect(seen).toEqual([signal, undefined])
+    const controller = new AbortController()
+    controller.abort(new Error("prompt closed"))
+    await expect(
+      provider.createAuthWit(Fr.random(), { signal: controller.signal }),
+    ).rejects.toThrow("prompt closed")
   })
 
   it("signs a 319-byte client data JSON and refuses a 320-byte one", async () => {

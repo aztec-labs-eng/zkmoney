@@ -60,6 +60,7 @@ describe("retiredRollupSources", () => {
     expect(error).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
     await settled
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(String(error)).toMatch(/timed out/)
   })
 
@@ -67,6 +68,7 @@ describe("retiredRollupSources", () => {
     vi.useFakeTimers()
     stall()
     const { retiredRollupSources } = createChainFacts(CONFIG, chainDeps())
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     const first = expect(retiredRollupSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
@@ -89,6 +91,7 @@ describe("otherManifestSources", () => {
     vi.useFakeTimers()
     stall()
     const { otherManifestSources } = createChainFacts(WITH_V5, chainDeps())
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     const first = expect(otherManifestSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first

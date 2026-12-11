@@ -28,20 +28,26 @@ const NO_SWALLOW = [
     message: "Log the error with bestEffort or bestEffortSync, instead of leaving the catch empty.",
   },
 ]
-const THROWN = "Throw a WalletError with a code from the closed set, not a built-in Error."
+const THROWN = "Throw a WalletError with a code from the closed set, not another Error class."
 const BUILTIN_ERRORS =
   "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
-// A throw, or a rejection through `Promise.reject` or a `reject` callback.
-const NO_THROW = [
-  "ThrowStatement",
-  "CallExpression[callee.name='reject']",
-  "CallExpression[callee.property.name='reject']",
-].flatMap((site) =>
-  ["NewExpression", "CallExpression"].map((made) => ({
-    selector: `${site} > ${made}[callee.name=${BUILTIN_ERRORS}]`,
-    message: THROWN,
-  })),
-)
+// Wallet code throws only WalletError, so with the debt rules the ban covers every class named
+// `…Error`, an sdk subclass among them. Lower packages throw their own typed errors. The rule runs
+// without type information, so it matches the name.
+const ERROR_CLASSES = String.raw`/^(?!WalletError$)(([A-Z]\w*)?Error|DOMException)$/`
+// A throw, or a rejection through `Promise.reject` or a `reject` callback, of an error `names`
+// matches.
+const noThrow = (names) =>
+  [
+    "ThrowStatement",
+    "CallExpression[callee.name='reject']",
+    "CallExpression[callee.property.name='reject']",
+  ].flatMap((site) =>
+    ["NewExpression", "CallExpression"].map((made) => ({
+      selector: `${site} > ${made}:matches([callee.name=${names}], [callee.property.name=${names}])`,
+      message: THROWN,
+    })),
+  )
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Pass an in-memory fake of the module's public interface, instead of mocking the module.",
@@ -232,7 +238,9 @@ const STORE_PRIMITIVES = [
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
-const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
+const ERROR_CLASS = "Throw a WalletError with a code from the closed set, instead of declaring an error class."
+const ERROR_TEXT_READ =
+  "Keep the error's code and show its words. Read an error's text only with diagnosticText, for a report, a log or classifying a library's error at the call that threw it."
 const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (internal-docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
@@ -271,45 +279,115 @@ const isPresentational = (context) => {
 }
 const TIMERS = /^(setInterval|setTimeout|withTimeout|deadline)$/
 const POLLS = /^(every|after|wait)$/
-// Names a binding or field takes when it holds an error.
-const ERROR_NAME = /^(e|err|error|cause|exception)$/
+// Names a binding or field takes when it holds an error, the types and classes that are errors, and
+// the fields that hold an error's text: viem's errors add `details` and `shortMessage`.
+const ERROR_NAME = /^(e|err|error|cause|exception|ex)$/
 const ERROR_FIELD = /^(err|error|cause|exception)$/
-const unwrap = (node) =>
-  /^(ChainExpression|TSNonNullExpression|TSAsExpression|TSTypeAssertion)$/.test(node.type) ? unwrap(node.expression) : node
-// `x instanceof Error ? x.message : …`, `x instanceof Error && x.message` and `if (x instanceof Error)`.
-function narrowedToError(node, name) {
-  for (let child = node, at = node.parent; at; child = at, at = at.parent) {
-    const test = at.type === "LogicalExpression" ? at.left : at.test
-    const guards = at.type === "LogicalExpression" ? at.operator === "&&" && at.right === child : at.consequent === child
-    if (!guards || !/^(ConditionalExpression|IfStatement|LogicalExpression)$/.test(at.type)) continue
-    if (test?.type === "BinaryExpression" && test.operator === "instanceof" && test.left.type === "Identifier" && test.left.name === name)
+const ERROR_TYPE = /(Error|Exception)$|^ErrorEvent$/
+const ERROR_TEXT = /^(message|details|shortMessage)$/
+const WRAPPER = /^(ChainExpression|TSNonNullExpression|TSAsExpression|TSTypeAssertion|TSSatisfiesExpression)$/
+const unwrap = (node) => (WRAPPER.test(node.type) ? unwrap(node.expression) : node)
+const nameOf = (node) =>
+  node?.type === "Identifier" ? node.name : node?.type === "MemberExpression" ? memberKey(node) : undefined
+// A type annotation that names an error type, alone or in a union.
+const namesError = (type) =>
+  type?.type === "TSUnionType"
+    ? type.types.some(namesError)
+    : type?.type === "TSTypeReference" && ERROR_TYPE.test(type.typeName.name ?? type.typeName.right?.name ?? "")
+// The checks a test makes true when it passes (each side of an `&&`), and when it fails (`!a`, and
+// each side of an `||`).
+const affirmed = (test) =>
+  test?.type === "LogicalExpression" && test.operator === "&&"
+    ? [...affirmed(test.left), ...affirmed(test.right)]
+    : [test]
+const denied = (test) =>
+  test?.type === "LogicalExpression" && test.operator === "||"
+    ? [...denied(test.left), ...denied(test.right)]
+    : test?.type === "UnaryExpression" && test.operator === "!"
+    ? affirmed(test.argument)
+    : []
+// A statement that never falls through: a return or a throw, or a block that ends in one.
+const exits = (node) =>
+  /^(ReturnStatement|ThrowStatement)$/.test(node?.type ?? "") ||
+  (node?.type === "BlockStatement" && exits(node.body.at(-1)))
+/**
+ * Whether a guard around `at` checks that `subject` is an error: `x instanceof E ? x.message : …`,
+ * `x instanceof E && x.message`, `if (x instanceof E) …`, or an earlier `if (!(x instanceof E)) return`.
+ */
+function narrowedToError(context, at, subject) {
+  const text = context.sourceCode.getText(subject)
+  const checks = (tests) =>
+    tests.some(
+      (test) =>
+        test?.type === "BinaryExpression" &&
+        test.operator === "instanceof" &&
+        ERROR_TYPE.test(nameOf(test.right) ?? "") &&
+        context.sourceCode.getText(unwrap(test.left)) === text,
+    )
+  for (let child = at, node = at.parent; node; child = node, node = node.parent) {
+    if (
+      node.type === "LogicalExpression" &&
+      node.operator === "&&" &&
+      node.right === child &&
+      checks(affirmed(node.left))
+    )
       return true
+    if (
+      /^(ConditionalExpression|IfStatement)$/.test(node.type) &&
+      node.consequent === child &&
+      checks(affirmed(node.test))
+    )
+      return true
+    if (/^(BlockStatement|Program|StaticBlock)$/.test(node.type)) {
+      const before = node.body.slice(0, node.body.indexOf(child))
+      if (before.some((s) => s.type === "IfStatement" && !s.alternate && exits(s.consequent) && checks(denied(s.test))))
+        return true
+    }
   }
   return false
 }
-// A catch clause's binding, or a parameter of a `.catch(…)` or `.then(_, …)` handler.
-function boundToError(context, id) {
+// A function handed an error: a rejection handler (`.catch(h)`, `.then(_, h)`) or an error listener
+// (`onerror = h`, `addEventListener("error", h)`).
+function handlesError(fn) {
+  const { parent } = fn
+  if (parent?.type === "AssignmentExpression")
+    return parent.right === fn && /^on(error|unhandledrejection|messageerror)$/.test(nameOf(parent.left) ?? "")
+  if (parent?.type !== "CallExpression" || parent.callee.type !== "MemberExpression") return false
+  const key = memberKey(parent.callee)
+  if (key === "addEventListener")
+    return (
+      parent.arguments[1] === fn && /^(error|unhandledrejection|messageerror)$/.test(parent.arguments[0]?.value ?? "")
+    )
+  const handler = { catch: 0, then: 1 }[key]
+  return handler !== undefined && parent.arguments[handler] === fn
+}
+// A catch clause's binding, the parameter of a function handed an error, or a binding typed as one.
+function declaredError(context, id) {
   let variable
   for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
     variable = scope.references.find((r) => r.identifier === id)?.resolved
-  return (variable?.defs ?? []).some((def) => {
-    if (def.type === "CatchClause") return true
-    if (def.type !== "Parameter") return false
-    const call = def.node.parent
-    if (call?.type !== "CallExpression" || call.callee.type !== "MemberExpression") return false
-    const handler = { catch: 0, then: 1 }[memberKey(call.callee)]
-    return handler !== undefined && call.arguments[handler] === def.node
-  })
+  return (variable?.defs ?? []).some(
+    (def) =>
+      def.type === "CatchClause" ||
+      namesError(def.name.typeAnnotation?.typeAnnotation) ||
+      (def.type === "Parameter" && handlesError(def.node)),
+  )
 }
-// Whether `member.message` reads an error: see ERROR_NAME, boundToError and narrowedToError.
-function readsError(context, member) {
-  const raw = member.object
-  if (raw.type === "TSAsExpression" && /Error$/.test(raw.typeAnnotation.typeName?.name ?? "")) return true
-  const object = unwrap(raw)
-  if (object.type === "NewExpression") return /Error$/.test(object.callee.name ?? "")
-  if (object.type === "MemberExpression") return ERROR_FIELD.test(memberKey(object) ?? "")
-  if (object.type !== "Identifier") return false
-  return ERROR_NAME.test(object.name) || boundToError(context, object) || narrowedToError(member, object.name)
+/**
+ * Whether `node` holds an error where `at` reads it: a cast to an error type, a new error or a call
+ * named for one (`describeError(e)`), a value an `instanceof` guard narrowed, a field named for an
+ * error, or a binding named for one, bound by a catch or a handler, or typed as one. `x ?? {}` holds
+ * what `x` does.
+ */
+function holdsError(context, node, at) {
+  if (/^(TSAsExpression|TSTypeAssertion)$/.test(node.type) && namesError(node.typeAnnotation)) return true
+  if (WRAPPER.test(node.type)) return holdsError(context, node.expression, at)
+  if (node.type === "LogicalExpression" && node.operator !== "&&") return holdsError(context, node.left, at)
+  if (node.type === "NewExpression") return ERROR_TYPE.test(nameOf(node.callee) ?? "")
+  if (node.type === "CallExpression") return /Error$/.test(nameOf(node.callee) ?? "")
+  if (narrowedToError(context, at, node)) return true
+  if (node.type === "MemberExpression") return ERROR_FIELD.test(memberKey(node) ?? "")
+  return node.type === "Identifier" && (ERROR_NAME.test(node.name) || declaredError(context, node))
 }
 // The modules that hold and switch the page's current session.
 const SESSION_HOLDER = /[\\/]session[\\/](session|currentSession)\.ts$/
@@ -356,6 +434,70 @@ function reactBindings(context, node, pick) {
     for (const variable of context.sourceCode.getDeclaredVariables(spec)) visit(variable, named ? "hook" : "react")
   }
   return found
+}
+const SOURCE_READ = "Test the module through what it exports, instead of reading the package's source files."
+const PAGE_EXIT = "Leave or reload the page through the page-exit helpers, which wait for queued writes."
+// Calls that read a file or list a directory, by name or as a member: `fs.promises.readFile`, `import.meta.glob`.
+const READS = /^(readFileSync|readFile|readdirSync|readdir|opendirSync|opendir|createReadStream|glob|globSync)$/
+// Calls that build a path from their arguments.
+const PATH_BUILDERS = /^(join|resolve|dirname|fileURLToPath)$/
+const calleeName = (callee) =>
+  callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? memberKey(callee) : undefined
+// The initializer of the `const` an identifier names, if any.
+function constInit(context, id) {
+  let variable
+  for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
+    variable = scope.references.find((r) => r.identifier === id)?.resolved
+  const def = variable?.defs[0]
+  return def?.type === "Variable" && def.parent.kind === "const" ? def.node.init : undefined
+}
+// A string's text, a template's with `_` for each expression, or `_` for any other path segment.
+function segment(context, node) {
+  const at = unwrap(node)
+  if (at.type === "Literal" && typeof at.value === "string") return at.value
+  if (at.type === "TemplateLiteral") return at.quasis.map((q, i) => (i === 0 ? "" : "_") + q.value.cooked).join("")
+  const init = at.type === "Identifier" && constInit(context, at)
+  return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? segment(context, init) : "_"
+}
+/**
+ * The absolute path an expression names, or undefined. A path starts at the test's own location
+ * (`__dirname`, `__filename`, `import.meta.dirname`, `.filename` or `.url`, or `process.cwd()`) and
+ * goes through `join`, `resolve`, `dirname`, `fileURLToPath` and `new URL(path, import.meta.url)`. A
+ * bare string, or a `const` bound to one, starts nowhere unless `bare` places it.
+ */
+function pathOf(context, node, bare = () => undefined) {
+  const at = unwrap(node)
+  const file = context.filename
+  const meta = at.type === "MemberExpression" && at.object.type === "MetaProperty" && memberKey(at)
+  if (meta === "dirname" || (at.type === "Identifier" && at.name === "__dirname")) return path.dirname(file)
+  if (meta === "filename" || meta === "url" || (at.type === "Identifier" && at.name === "__filename")) return file
+  if (at.type === "Literal") return typeof at.value === "string" ? bare(at.value) : undefined
+  if (at.type === "Identifier") {
+    const init = constInit(context, at)
+    return init && /^(Literal|TemplateLiteral)$/.test(init.type) ? pathOf(context, init, bare) : undefined
+  }
+  if (at.type === "TemplateLiteral") {
+    if (at.expressions.length === 0 || at.quasis[0].value.cooked !== "") return bare(segment(context, at))
+    // A leading expression is where the path starts.
+    const start = pathOf(context, at.expressions[0], bare)
+    const rest = at.quasis.slice(1).map((q, i) => (i === 0 ? "" : "_") + q.value.cooked)
+    return start && path.join(start, rest.join(""))
+  }
+  if (at.type === "NewExpression" && at.callee.name === "URL" && at.arguments.length === 2) {
+    const base = unwrap(at.arguments[1])
+    if (base.type !== "MemberExpression" || base.object.type !== "MetaProperty" || memberKey(base) !== "url") return undefined
+    return pathOf(context, at.arguments[0], (text) => path.resolve(path.dirname(file), text))
+  }
+  if (at.type !== "CallExpression") return undefined
+  const name = calleeName(at.callee)
+  if (name === "cwd" && at.callee.object?.name === "process") return context.cwd
+  if (!PATH_BUILDERS.test(name ?? "") || at.arguments.length === 0) return undefined
+  const [first, ...more] = at.arguments
+  const start = pathOf(context, first, bare)
+  if (start === undefined) return undefined
+  if (name === "dirname") return path.dirname(start)
+  if (name === "fileURLToPath") return start
+  return path[name](start, ...more.map((arg) => segment(context, arg)))
 }
 const RANGE = "Disable one line at a time, with eslint-disable-next-line."
 const UNTAGGED = "End the disable with `-- ZKM-<n>`, the issue that removes it."
@@ -610,24 +752,41 @@ const local = {
       }),
     },
     // A storage migration's first comment, before any code, names it and states when it goes.
-    // Each read of an error's `message` in a view, but the one a `return` hands back.
-    "message-in-state": {
-      meta: { type: "problem", schema: [], messages: { message: MESSAGE } },
-      create: (context) =>
-        !isView(context.filename)
-          ? {}
-          : {
-              MemberExpression(node) {
-                if (memberKey(node) !== "message" || (node.computed && node.property.type !== "Literal")) return
-                const { parent } = node
-                if (parent.type === "AssignmentExpression" && parent.left === node) return
-                if (parent.type === "ReturnStatement") return
-                if (parent.type === "MemberExpression" && parent.object === node) return
-                if (readsError(context, node)) context.report({ node, messageId: "message" })
-              },
-            },
-    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
-    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
+    // Guidelines "Error handling": the wallet's errors are codes. Each class that extends an error,
+    // and each read of an error's text: a field (`e.message`) or a binding (`const { message } = e`).
+    "error-codes": {
+      meta: { type: "problem", schema: [], messages: { class: ERROR_CLASS, text: ERROR_TEXT_READ } },
+      create: (context) => {
+        const reads = (key) => ERROR_TEXT.test(key ?? "")
+        return {
+          ":matches(ClassDeclaration, ClassExpression)[superClass]"(node) {
+            if (ERROR_TYPE.test(nameOf(node.superClass) ?? ""))
+              context.report({ node: node.superClass, messageId: "class" })
+          },
+          MemberExpression(node) {
+            if ((node.computed && node.property.type !== "Literal") || !reads(memberKey(node))) return
+            if (node.parent.type === "AssignmentExpression" && node.parent.left === node) return
+            if (holdsError(context, node.object, node)) context.report({ node, messageId: "text" })
+          },
+          ObjectPattern(node) {
+            const { parent } = node
+            const fromError =
+              (parent.type === "VariableDeclarator" && parent.init && holdsError(context, parent.init, parent)) ||
+              (parent.type === "AssignmentExpression" && holdsError(context, parent.right, parent)) ||
+              parent.type === "CatchClause" ||
+              namesError(node.typeAnnotation?.typeAnnotation) ||
+              (/Function/.test(parent.type) && parent.params.includes(node) && handlesError(parent))
+            if (!fromError) return
+            for (const prop of node.properties)
+              if (prop.type === "Property" && !prop.computed && reads(prop.key.name ?? prop.key.value))
+                context.report({ node: prop, messageId: "text" })
+          },
+        }
+      },
+    },
+    // Each timer (`setTimeout`, `setInterval`, `withTimeout`, `deadline` or `AbortSignal.timeout`) or
+    // pace poll a view, a hook's file or presentational code starts, and with `everywhere`, each one
+    // any file starts.
     "timer-in-view": {
       meta: {
         type: "problem",
@@ -653,6 +812,8 @@ const local = {
             if (TIMERS.test(key(callee) ?? "")) calls.push(node)
             else if (callee.type === "MemberExpression" && POLLS.test(memberKey(callee) ?? "")) {
               if (key(callee.object) === "pace") calls.push(node)
+            } else if (callee.type === "MemberExpression" && memberKey(callee) === "timeout") {
+              if (key(callee.object) === "AbortSignal") calls.push(node)
             }
           },
           "Program:exit"() {
@@ -810,6 +971,71 @@ const local = {
         }
       },
     },
+    /**
+     * Each read of a path in the package's own `src/`: a read call (see READS) of a path into it, or
+     * a path into it that the test builds from its own location (see pathOf), read or not. Another
+     * package's files, fixtures and build output pass. A bare string counts as a read's path from
+     * the package root, where fs resolves it as the tests run. It is a heuristic, so it misses a
+     * path that reaches the read through a function's parameter, another module or a computed
+     * value, and it takes a template's expression for one path segment. An import passes, `?raw`
+     * included.
+     */
+    "source-read": {
+      meta: { type: "problem", schema: [], messages: { read: SOURCE_READ } },
+      create: (context) => {
+        const src = path.join(context.cwd, "src")
+        const inSrc = (at) => at !== undefined && (at === src || at.startsWith(src + path.sep))
+        const dir = path.dirname(context.filename)
+        // `import.meta.glob` reads `/…` from the package root, and `./…` from the test's folder.
+        const globbed = (text) => (text.startsWith("/") ? path.join(context.cwd, text) : path.resolve(dir, text))
+        const fromRoot = (text) => path.resolve(context.cwd, text)
+        // The path a read or a path builder names; undefined for any other node.
+        const target = (node) => {
+          if (node.type === "NewExpression") return pathOf(context, node)
+          if (node.type !== "CallExpression") return undefined
+          const name = calleeName(node.callee) ?? ""
+          if (PATH_BUILDERS.test(name)) return pathOf(context, node)
+          if (!READS.test(name)) return undefined
+          const bare = node.callee.object?.type === "MetaProperty" ? globbed : fromRoot
+          const [arg] = node.arguments
+          const paths = arg?.type === "ArrayExpression" ? arg.elements.filter(Boolean) : arg ? [arg] : []
+          return paths.map((p) => pathOf(context, p, bare)).find(inSrc)
+        }
+        const check = (node) => {
+          if (!inSrc(target(node))) return
+          // The read or the builder that takes this path reports it.
+          const outer = node.parent
+          if (/^(CallExpression|NewExpression)$/.test(outer.type) && outer.arguments.includes(node) && inSrc(target(outer)))
+            return
+          context.report({ node, messageId: "read" })
+        }
+        return { CallExpression: check, NewExpression: check }
+      },
+    },
+    // Each direct navigation or reload: `location.assign`, `.replace` or `.reload`, and a write to
+    // `location.href`, on `location` or any `x.location`, or to `window.location` itself.
+    "page-exit": {
+      meta: { type: "problem", schema: [], messages: { exit: PAGE_EXIT } },
+      create: (context) => {
+        const isLocation = (node) =>
+          (node.type === "Identifier" && node.name === "location") ||
+          (node.type === "MemberExpression" && memberKey(node) === "location")
+        const report = (node) => context.report({ node, messageId: "exit" })
+        return {
+          MemberExpression(node) {
+            if (/^(assign|replace|reload)$/.test(memberKey(node) ?? "") && isLocation(node.object)) report(node)
+          },
+          AssignmentExpression(node) {
+            const { left } = node
+            if (left.type !== "MemberExpression") return
+            // A write to `window.location` navigates the way a write to its `href` does.
+            const page = /^(window|document|globalThis|self)$/.test(left.object.name ?? "")
+            if (memberKey(left) === "href" ? isLocation(left.object) : memberKey(left) === "location" && page)
+              report(node)
+          },
+        }
+      },
+    },
     // User-facing text written into a component's JSX instead of its copy file.
     "view-copy": {
       meta: { type: "problem", schema: [], messages: { copy: VIEW_COPY } },
@@ -828,18 +1054,17 @@ const local = {
  * @param {string[]} [migrated.hooks] framework-free code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
- * @param {string[]} [migrated.tests] tests: no module mocks
+ * @param {string[]} [migrated.tests] tests: no module mocks, and no reads of the package's source files
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
- * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, and the tagged disables every package file
+ * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, the throw ban every Error class but WalletError, and the tagged disables every package file
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
  * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
- * @param {string[]} [migrated.messageReaders] dev tools, whose views may show an error's message
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -861,12 +1086,12 @@ export function migrated({
   pageTime = [],
   timerFree = [],
   timerOwners = [],
-  messageReaders = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
   const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
+  const NO_THROW = noThrow(debt ? ERROR_CLASSES : BUILTIN_ERRORS)
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
@@ -940,9 +1165,10 @@ export function migrated({
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
-      rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
+      rules: { "local/timer-in-view": "error" },
     },
-    debt && messageReaders.length > 0 && { files: messageReaders, rules: { "local/message-in-state": "off" } },
+    // Guidelines "Error handling": no error class, and no read of an error's text but diagnosticText.
+    debt && { files: SOURCE, ignores: ["**/*.{test,spec}.{ts,tsx}"], rules: { "local/error-codes": "error" } },
     debt &&
       timerFree.length > 0 && {
         files: timerFree,
@@ -1029,6 +1255,8 @@ export function migrated({
         ],
       },
     },
+    // The wallet's tests never read its source, listed or not.
+    debt && { files: TESTS, plugins: { local }, rules: { "local/source-read": "error" } },
     pageTime.length > 0 && { files: pageTime, plugins: { local }, rules: { "local/wall-clock": "error" } },
     // The wrappers call React's effect hooks with their callers' deps, which the callers check.
     domEffects.length > 0 && {

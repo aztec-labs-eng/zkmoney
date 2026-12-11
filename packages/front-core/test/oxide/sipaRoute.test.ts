@@ -29,6 +29,7 @@ describe("sipaRoute", () => {
     expect(sipaIntentName(SipaIntent.Deposit)).toBe("deposit")
     expect(sipaIntentName(SipaIntent.Registration)).toBe("registration")
     expect(sipaIntentName(SipaIntent.AddPasskey)).toBe("add-passkey")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     expect(() => sipaIntentName(SipaIntent.None)).toThrow(/no forwarding-table row/)
   })
 

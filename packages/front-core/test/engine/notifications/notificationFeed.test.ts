@@ -6,11 +6,13 @@ import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
+import type { PaymentRequest } from "../../../src/engine/messaging/requests"
 import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
   notificationsStamped,
-  reorgEvent,
+  reorgEvents,
+  reorgFailedId,
   retiredNotifications,
   selectNotifications,
   type NotificationSources,
@@ -111,6 +113,8 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: { settled: true },
   processing: new Map(),
   registrations: [],
+  requests: [],
+  contactTags: new Set(),
   operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
@@ -145,10 +149,8 @@ describe("bridge entries", () => {
     })
   })
 
-  it("has no live row for a burn not yet mined, nor for a rebuilt one the tracker has not seen", () => {
+  it("has no live row for a burn not yet mined", () => {
     expect(ids(sources({ withdrawals: loaded([burn({ phase: "submitting" })]) }))).toEqual([])
-    const rebuilt = burn({ phase: "awaiting_proven", rebuilt: true } as Partial<WithdrawalRecord>)
-    expect(ids(sources({ withdrawals: loaded([rebuilt]) }))).toEqual([])
   })
 
   it("keys a deposit's ending per claim, and its live row by address", () => {
@@ -358,6 +360,14 @@ describe("row entries", () => {
     expect(select(s).find((e) => e.id === "paylink:claimed:0xp1")?.timestampMs).toBe(NOW - 1000)
   })
 
+  it("reports each receive a transaction carries, and opens its own row", () => {
+    const s = sources({ rows: [receive(), receive({ id: "0xr1:1" })] })
+    expect(deriveNotifications(s, new Map(), NOW).map((e) => [e.id, e.target])).toEqual([
+      ["transfer:receive:0xr1", { type: "transfer.txDetail", txHash: "0xR1" }],
+      ["transfer:receive:0xr1:1", { type: "transfer.txDetail", txHash: "0xR1", row: "0xr1:1" }],
+    ])
+  })
+
   it("leaves out a transfer from a rotated wallet's previous account", () => {
     const previous = `0x${"0d".repeat(32)}`
     const rows = [receive({ senderL2Address: previous }), receive({ id: "0xr2", txHash: "0xR2" })]
@@ -401,6 +411,51 @@ describe("row entries", () => {
       "paylink:claimed:0xp1",
       "paylink:claim-reversed:0xp1",
     ])
+  })
+})
+
+describe("split share entries", () => {
+  const share = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
+    id: "0xAB",
+    contactTag: "honk",
+    amount: 31,
+    asset: "DAI",
+    direction: "incoming",
+    status: "pending",
+    createdAt: NOW - HOUR,
+    kind: "contact",
+    splitShare: true,
+    ...over,
+  })
+  const others = [
+    share({ id: "0xC1", splitShare: undefined }),
+    share({ id: "0xC2", direction: "outgoing" }),
+    share({ id: "0xC3", status: "declined" }),
+  ]
+  const contactTags = new Set(["honk"])
+  const listed = (request: PaymentRequest) =>
+    deriveNotifications(sources({ requests: [request, ...others], contactTags }), new Map(), NOW)
+
+  it("lists a share it was tagged in while owed and once paid under one id, and no other request", () => {
+    const owed = listed(share())
+    const paid = listed(share({ status: "fulfilled" }))
+    expect(owed).toHaveLength(1)
+    expect(paid.map((e) => e.id)).toEqual(owed.map((e) => e.id))
+    expect(owed[0]!.target).toEqual({ type: "split.share", requestId: "0xAB" })
+    expect(paid[0]!.about).toEqual({ kind: "splitShare", request: share({ status: "fulfilled" }) })
+  })
+
+  it("lists a contact's share, whatever its tag's case, and none from anyone else", () => {
+    expect(listed(share({ contactTag: "Honk" }))).toHaveLength(1)
+    expect(listed(share({ contactTag: "stranger" }))).toEqual([])
+  })
+
+  it("never waits on a share first listed paid after the window, and waits on an owed one", () => {
+    const createdAt = NOW - NOTIFICATION_WINDOW_MS - HOUR
+    const stamped = (request: PaymentRequest) =>
+      notificationsStamped(sources({ requests: [request], contactTags }), new Map(), new Map(), NOW)
+    expect(stamped(share({ status: "fulfilled", createdAt }))).toBe(true)
+    expect(stamped(share({ createdAt }))).toBe(false)
   })
 })
 
@@ -463,8 +518,12 @@ describe("the join", () => {
 })
 
 describe("reorg notices", () => {
-  const none = () => false
-  const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW, none)!
+  const failed: NotificationEvent = {
+    id: reorgFailedId("0xS1", 1),
+    at: NOW,
+    kind: "reorg",
+    data: { outcome: "failed", txHash: "0xS1", incoming: true },
+  }
 
   it("stays quiet on a reorg of a move from a rotated wallet's previous account", () => {
     const previous = `0x${"0d".repeat(32)}`
@@ -474,24 +533,59 @@ describe("reorg notices", () => {
     expect(ids(sources({ rows }), events)).toEqual(["transfer:receive:0xs1", failed.id])
   })
 
-  it("keys an outcome per episode and stays quiet where the record reports it", () => {
-    expect(failed.id).toBe("reorg:failed:0xs1:1")
-    expect(
-      reorgEvent({ type: "failed", txHash: "0xS1", source: "withdrawal" }, NOW, none),
-    ).toBeNull()
-    expect(
-      reorgEvent({ type: "re-confirmed", txHash: "0xS1", hadAlerted: false }, NOW, none),
-    ).toBeNull()
+  it("keys a failure per episode, and leaves out one from before the window", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      ).map((report) => report.event)
+    expect(at(NOW)).toEqual([failed])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
-  it("answers a failure the bell holds, though the monitor that reported it was another page's", () => {
-    const reconfirmed = { type: "re-confirmed", txHash: "0xS1", hadAlerted: false, reorgEpoch: 1 }
-    const held = new Set([failed.id])
-    expect(reorgEvent(reconfirmed as never, NOW, (id) => held.has(id))?.id).toBe(
-      "reorg:reconfirmed:0xs1:1",
-    )
-    const otherEpoch = { ...reconfirmed, reorgEpoch: 2 }
-    expect(reorgEvent(otherEpoch as never, NOW, (id) => held.has(id))).toBeNull()
+  it("numbers a transaction's episodes by the row the most reorgs moved", () => {
+    const rows = [
+      receive({ txHash: "0xS1", status: "failed", reorgEpoch: 2, endTime: NOW }),
+      receive({ id: "op-1", txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime: NOW }),
+    ]
+    expect(reorgEvents(rows, [], new Map(), NOW).map((report) => report.event.id)).toEqual([
+      reorgFailedId("0xS1", 2),
+    ])
+  })
+
+  it("names a recent re-inclusion with the failure it answers", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "success", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      ).map((report) => [report.event.id, report.answers])
+    expect(at(NOW)).toEqual([["reorg:reconfirmed:0xs1:1", failed.id]])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
+  })
+
+  it("reports a withdrawal's revival for a day, whatever phase the withdrawal has reached", () => {
+    const at = (over: Partial<WithdrawalRecord>) =>
+      reorgEvents(
+        [],
+        [
+          burn({
+            l2TxHash: "0xW1",
+            revivedFrom: 1,
+            revivedAt: NOW - 60_000,
+            phase: "awaiting_proven",
+            phaseEnteredAt: NOW,
+            ...over,
+          }),
+        ],
+        new Map(),
+        NOW,
+      ).map((report) => report.event.id)
+    expect(at({})).toEqual(["reorg:reconfirmed:0xw1:1"])
+    expect(at({ revivedAt: NOW - NOTIFICATION_WINDOW_MS - 1 })).toEqual([])
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {

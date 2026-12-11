@@ -23,6 +23,10 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const RELAYER_TIP = 5n * 10n ** 18n
+/** What the escrow holds, and what its sent run or recovery logs. */
+const HELD = 210n * 10n ** 18n
+const LOGGED = { txHash: HASH, blockNumber: 210n, logIndex: 0 }
+const RECOVERED = { ...LOGGED, target: RECIPIENT, token: TOKEN, amount: HELD }
 const CHAIN_NOW = 1_700_000_000n
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const PASSKEY_KEY = { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }
@@ -52,6 +56,9 @@ const h = vi.hoisted(() => ({
   connected: { current: "" as string },
   sendTransaction: vi.fn(),
   bridgeActive: { current: false },
+  executedLog: vi.fn(),
+  releaseIn: vi.fn(),
+  finalizationPortal: { current: undefined as unknown },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -59,10 +66,24 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   L1SwapEscrowReader: class {
     constructor(public client: unknown, public config: unknown) {}
     async tokenBalance() {
-      return RELAYER_TIP
+      return HELD
     }
     async isDeployed() {
       return true
+    }
+    async executedLog(...args: unknown[]) {
+      return h.executedLog(...args)
+    }
+    async logsIn() {
+      return { executed: LOGGED, recovered: RECOVERED }
+    }
+  },
+  L1WithdrawalFinalizationReader: class {
+    constructor(_client: unknown, config: { portal: unknown }) {
+      h.finalizationPortal.current = config.portal
+    }
+    async releaseIn(...args: unknown[]) {
+      return h.releaseIn(...args)
     }
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
@@ -93,6 +114,7 @@ const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
   deriveSwapEscrowRecoverySalt,
+  runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
 const { planSwapOnWithdraw } = await import("@obsidion/sdk")
@@ -162,7 +184,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
 
 beforeEach(async () => {
   h.runSwapEscrowExecute.mockReset().mockResolvedValue(HASH)
-  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(HASH)
+  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(RECOVERED)
   h.injectedWalletChannel.mockReset().mockResolvedValue({
     target: WALLET,
     kind: "injected",
@@ -178,6 +200,9 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
+  h.executedLog.mockReset().mockResolvedValue(undefined)
+  h.releaseIn.mockReset().mockResolvedValue(undefined)
+  h.finalizationPortal.current = undefined
   session = switchSession(
     activeNamespace(testCore().device),
     pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111, features: {} } as never, PRIMED)),
@@ -200,25 +225,26 @@ describe("swapExitReasonFor", () => {
 })
 
 describe("executeSwapWithdrawal", () => {
-  it("signs over the injected wallet and hands the runner the escrow reader and store", async () => {
+  it("runs the escrow over the injected wallet and settles the session's record", async () => {
+    h.runSwapEscrowExecute.mockImplementation(runExecuteForReal)
     await expect(executeSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).resolves.toBe(
       HASH,
     )
     expect(h.injectedWalletChannel).toHaveBeenCalledWith(expect.objectContaining({ from: WALLET }))
-    const deps = h.runSwapEscrowExecute.mock.calls[0]![0] as Record<string, unknown>
-    expect(deps.channel).toEqual(expect.objectContaining({ kind: "injected" }))
-    expect(deps.reader).toEqual(expect.objectContaining({ config: { dai: TOKEN } }))
-    expect(deps.store).toBe(session.withdrawals)
-    expect(deps.record).toEqual(record())
+    expect(h.sendTransaction).toHaveBeenCalledWith(FACTORY, expect.stringMatching(/^0x/))
+    expect(await session.withdrawals.get(L2_TX)).toMatchObject({
+      phase: "done",
+      swapExecuteTxHash: HASH,
+    })
   })
 })
 
 describe("recoverSwapWithdrawal", () => {
   it("opens the escrow's commitment and signs with the account's installed passkey", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-    await expect(recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).resolves.toBe(
-      HASH,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS),
+    ).resolves.toMatchObject({ txHash: HASH, amount: HELD })
     expect(h.oxideAccountPasskey).toHaveBeenCalledWith(h.provider)
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
@@ -229,6 +255,25 @@ describe("recoverSwapWithdrawal", () => {
       phase: "recovered",
       recoveryTarget: RECIPIENT,
     })
+  })
+
+  it("reads where the release logged on the portal the withdrawal burned on, and refuses an escrow that ran after it", async () => {
+    // The relayer ran the escrow moments ago, before the tracker kept the release's place.
+    const portal = `0x${"90".repeat(20)}` as Address
+    const l1TxHash = `0x${"7e".repeat(32)}` as Hex
+    const withdrawalId = `0x${"1d".repeat(32)}` as Hex
+    const release = { blockNumber: 200n, logIndex: 4 }
+    h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
+    h.releaseIn.mockResolvedValue(release)
+    h.executedLog.mockImplementation(async (_f, _e, after) => (after ? LOGGED : undefined))
+    const ran = record({ l1TxHash, withdrawalId, deployment: { portal, l2Token: "0x01" } })
+    await expect(
+      recoverSwapWithdrawal(ran, { session, from: WALLET }, RAILS),
+    ).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(h.finalizationPortal.current).toBe(portal)
+    expect(h.releaseIn).toHaveBeenCalledWith(l1TxHash, withdrawalId)
+    expect(h.executedLog).toHaveBeenCalledWith(FACTORY, PLAN.escrow, release)
+    expect(h.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("refuses an account still on its bootstrap key before any transaction", async () => {
@@ -262,7 +307,7 @@ describe("recoverSwapWithdrawal", () => {
           },
           RAILS,
         ),
-      ).resolves.toBe(HASH)
+      ).resolves.toMatchObject({ txHash: HASH })
       expect(h.signMessage).toHaveBeenCalledWith({
         account: RECIPIENT,
         message: { raw: expect.stringMatching(/^0x[0-9a-f]{64}$/) },

@@ -949,7 +949,16 @@ importers:
 
   packages/front-core:
     dependencies:
+      '@aztec-foundation/bb.js':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-foundation/l1-artifacts':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-acvm_js':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-noirc_abi':
         specifier: v6.0.0
         version: 6.0.0
       '@aztec-labs/aztec.js':
@@ -988,6 +997,9 @@ importers:
       '@obsidion/app-client':
         specifier: workspace:*
         version: link:../app-client
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1009,6 +1021,9 @@ importers:
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
+      ibantools:
+        specifier: 4.5.4
+        version: 4.5.4
       ox:
         specifier: ^0.6.9
         version: 0.6.12(typescript@5.7.3)(zod@4.4.3)
@@ -1968,12 +1983,6 @@ importers:
       '@aztec-foundation/l1-artifacts':
         specifier: v6.0.0
         version: 6.0.0
-      '@aztec-foundation/noir-acvm_js':
-        specifier: v6.0.0
-        version: 6.0.0
-      '@aztec-foundation/noir-noirc_abi':
-        specifier: v6.0.0
-        version: 6.0.0
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -2053,6 +2062,12 @@ importers:
         specifier: ^2
         version: 2.19.5(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.92)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(encoding@0.1.14)(ioredis@5.11.1)(react@19.2.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(zod@4.4.3)
     devDependencies:
+      '@aztec-foundation/noir-acvm_js':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-noirc_abi':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
@@ -11525,6 +11540,9 @@ packages:
   hyperdyperid@1.2.0:
     resolution: {integrity: sha512-Y93lCzHYgGWdrJ66yIktxiaGULYc6oGiABxhcO5AufBeOyoIdZF7bIfLaOrbM0iGIOXQQgxxRrFEnb+Y6w1n4A==}
     engines: {node: '>=10.18'}
+
+  ibantools@4.5.4:
+    resolution: {integrity: sha512-6jX1gh4aH6XH+o0ey+wtkMTzkcvsEta7DakIOZSng9voZYpMw3U+gK1+tZChk3aRcPcloEt0NOzksjaRZiqXbw==}
 
   iconv-lite@0.4.24:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
@@ -30637,6 +30655,8 @@ snapshots:
     optional: true
 
   hyperdyperid@1.2.0: {}
+
+  ibantools@4.5.4: {}
 
   iconv-lite@0.4.24:
     dependencies:

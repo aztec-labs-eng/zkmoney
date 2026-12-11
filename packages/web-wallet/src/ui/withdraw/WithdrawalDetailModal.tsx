@@ -110,14 +110,17 @@ export function withdrawalStatus(
 }
 
 /**
- * The row's and the sheet's figure, in dollars like the balance: the burn, or a backup passkey
- * add's fee, which the burn overstates by the hold sent on top.
+ * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
+ * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
+ * return. `cost` is in base units.
  */
 export function withdrawalHeroAmount(
   record: Pick<WithdrawalRecord, "amount" | "tokenDecimals">,
-  fee?: BackupFee,
+  cost?: bigint,
 ): string {
-  return `-${usdFigure(fee ? formatUnits(fee.amount, record.tokenDecimals) : record.amount)}`
+  return `-${usdFigure(
+    cost === undefined ? record.amount : formatUnits(cost, record.tokenDecimals),
+  )}`
 }
 
 export function WithdrawalDetailModal({

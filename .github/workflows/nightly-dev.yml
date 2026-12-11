@@ -1,0 +1,25 @@
+# Deploys the dev target every night from main (internal-docs/oxide-periphery/nightly-dev.md) through
+# scheduled-deploy.yml.
+name: Nightly dev deploy
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# The called workflows hold oxide-periphery-dev and deploy-dev, so this run takes another group.
+concurrency:
+  group: nightly-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy dev
+    uses: ./.github/workflows/scheduled-deploy.yml
+    with:
+      target: dev
+    secrets: inherit

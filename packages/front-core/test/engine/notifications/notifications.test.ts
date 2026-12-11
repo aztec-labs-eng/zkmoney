@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from "vitest"
 import { openActivity } from "../../utils/transferFixture"
-import { demotePaylinkClaim } from "../../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createPaylinks } from "../../../src/engine/paylinks/paylinks"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   backupAddEndingReports,
   claimReversalReports,
   notificationStamps,
+  reorgFailedId,
+  reorgReports,
   selectNotifications,
   type NotificationSources,
 } from "../../../src/engine/notifications/notificationFeed"
@@ -198,6 +199,55 @@ describe("the load", () => {
     await first.markRead(["old", "recent"])
     const n = await open(backend)
     expect([...n.state.get().keys()].sort()).toEqual(["recent", "unread"])
+  })
+})
+
+describe("reorgReports", () => {
+  it("answers a failure the bell reported days ago, and stays quiet for one it never reported", async () => {
+    const backend = memoryBackend()
+    const at = Date.now() - 2 * NOTIFICATION_WINDOW_MS
+    const failure: NotificationEvent = {
+      id: reorgFailedId("0xA", 1),
+      at,
+      kind: "reorg",
+      data: { outcome: "failed", txHash: "0xA", incoming: false },
+    }
+    const before = await open(backend)
+    await before.record(failure)
+    await before.observe([{ id: failure.id }], [], at, true)
+    await before.markRead([failure.id], at)
+    const n = await open(backend)
+    expect(n.events.get().has(failure.id)).toBe(false)
+
+    const included = (txHash: string) =>
+      ({
+        id: txHash,
+        action: "send",
+        txHash,
+        timestamp: at,
+        amountAtomic: 0n,
+        status: "success",
+        reorgEpoch: 1,
+        endTime: Date.now(),
+      } as Transaction)
+    const reorged = memoryStore({
+      records: [included("0xB"), included("0xA")],
+      loaded: true,
+      failed: false,
+    })
+    const runtime = sessions(startRuntime)
+    runtime.tasks.push(
+      reorgReports(
+        reorged.readonly,
+        memoryStore({ records: [], hydrated: true }).readonly,
+        memoryStore(Date.now()).readonly,
+        n,
+      ),
+    )
+    runtime.start()
+    await vi.waitFor(async () => expect(await n.has("reorg:reconfirmed:0xa:1")).toBe(true))
+    runtime.end()
+    expect(await n.has("reorg:reconfirmed:0xb:1")).toBe(false)
   })
 })
 
@@ -400,6 +450,7 @@ describe("saving", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -576,6 +627,7 @@ describe("notificationStamps and claimReversalReports", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
@@ -608,6 +660,7 @@ describe("notificationStamps and claimReversalReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
@@ -681,11 +734,15 @@ describe("notificationStamps and claimReversalReports", () => {
     )
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
+    const unclaim = async () => {
+      const link = (await paylinks.byHash("0xp"))!
+      return paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })
+    }
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", paylinks)).rejects.toMatchObject({ code: "unknown" })
+    await expect(unclaim()).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
-    expect(await demotePaylinkClaim("0xp", paylinks)).toBe(true)
+    expect(await unclaim()).toBeDefined()
     await vi.waitFor(() =>
       expect(n.events.get().get(reversal)).toMatchObject({
         kind: "claimReversed",
@@ -713,6 +770,7 @@ describe("backupAddEndingReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })

@@ -97,6 +97,8 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
+    requests: [],
+    contactTags: new Set<string>(),
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   }
@@ -376,6 +378,9 @@ const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
 const { resetApprovals } = await import("@obsidion/wallet-features/flows/migration/approvalGate")
+const { withdrawableSourceFor } = await import(
+  "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
+)
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -1129,6 +1134,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({
       description: "$5.00 on the old version. You can upgrade it once the new version is ready.",
     })
+    // Withdraw still offers it: a withdrawal to L1 needs no migration feature.
+    expect(withdrawableSourceFor(waiting.tuple.portal)?.source).toBe(waiting.tuple)
 
     // Each poll reads only the manifest: no probe runs while it lists no route.
     const probes = h.probe.mock.calls.length

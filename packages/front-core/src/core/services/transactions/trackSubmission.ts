@@ -1,7 +1,8 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, diagnosticText } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { TxRejectedError } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
 import type { ProvingProgress } from "../../../engine/runtime/prover"
@@ -14,11 +15,18 @@ export function isFailedSubmission(
   return receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
 }
 
+/** Whether the node refused the tx when it was sent: it entered no mempool, and never will. */
+export function refusedOnSend(err: unknown): boolean {
+  for (let e: unknown = err; e instanceof Error; e = e.cause)
+    if (e instanceof TxRejectedError) return true
+  return false
+}
+
 /** The pending transaction a node named when it refused one spending the same notes. */
 export function conflictingPendingTx(err: unknown): Hex | undefined {
   for (let e: unknown = err; e !== undefined; e = e instanceof Error ? e.cause : undefined) {
     const hash = /Nullifier conflict with existing tx (0x[0-9a-fA-F]{64})/.exec(
-      e instanceof Error ? e.message : String(e),
+      diagnosticText(e),
     )?.[1]
     if (hash) return hash.toLowerCase() as Hex
   }
@@ -30,10 +38,13 @@ export interface SubmissionTracker {
   readonly txHash: Hex | undefined
   /**
    * The hash while the transaction may still land, else null: nothing was submitted, or a receipt
-   * says dropped or reverted. Never rejects — an unreachable node keeps the hash, because
-   * ambiguity resolves in favour of the transaction existing.
+   * says dropped or reverted, unless `mayLand` holds for it. Never rejects — an unreachable node
+   * keeps the hash, because ambiguity resolves in favour of the transaction existing.
    */
-  survived(node: Pick<AztecNode, "getTxReceipt">): Promise<Hex | null>
+  survived(
+    node: Pick<AztecNode, "getTxReceipt">,
+    mayLand?: (receipt: { status: TxStatus }) => boolean,
+  ): Promise<Hex | null>
   /** Detach the listener. */
   stop(): void
 }
@@ -62,11 +73,11 @@ export function trackSubmission(
     get txHash() {
       return txHash
     },
-    async survived(node) {
+    async survived(node, mayLand) {
       if (!txHash) return null
       // No receipt is not evidence of failure.
       const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
-      return receipt && isFailedSubmission(receipt) ? null : txHash
+      return receipt && isFailedSubmission(receipt) && !mayLand?.(receipt) ? null : txHash
     },
     stop: off,
   }

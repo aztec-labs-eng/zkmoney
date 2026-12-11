@@ -10,17 +10,22 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | A merge to `main` publishes the wallet. Other layers deploy on dispatch of `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
-| dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
+| staging | `Weekly staging deploy` from `main` on Mondays at 03:00 UTC, or a dispatch of `Deploy zkMoney` or a layer-specific workflow | `staging` GitHub environment branch policy |
+| dev | `Nightly dev deploy` from `main` at 03:00 UTC, a merge to `main` that publishes the wallet, or a dispatch of `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci3.yml"]
   ci --> merge["Merge to main"]
-  merge --> stg["Deploy Staging Wallet<br/>deploy-web-wallet.yml"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
+  merge --> devwallet["Deploy Dev Wallet<br/>deploy-web-wallet.yml"]
+  devwallet --> dev
+  merge -->|"03:00 UTC"| nightly["Nightly dev deploy<br/>nightly-dev.yml"]
+  nightly --> dev
+  merge -->|"Mondays 03:00 UTC"| weekly["Weekly staging deploy<br/>weekly-staging.yml"]
+  weekly --> stgfull
   merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
@@ -39,9 +44,13 @@ For infrastructure, CI3 runs `.github/scripts/tf-check.sh`, and `ci-infra.yml` a
 
 Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check` (fmt and validate of every root but `accounts/prod`) plus the staging plan, which runs the same code.
 
+## Dev deployments
+
+`nightly-dev.yml` deploys `dev` every night at 03:00 UTC from `main` through `scheduled-deploy.yml`: it plans the Oxide periphery's unit IDs, deploys the periphery and publishes its app manifest, then calls `Deploy zkMoney` for `dev` with every layer. [Scheduled deployments](../oxide-periphery/nightly-dev.md) describes it. A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Dev Wallet`, which calls `Deploy zkMoney` for `dev` with only `web_wallet`. A dispatch of `Deploy zkMoney` from a branch still deploys `dev` by hand.
+
 ## Staging deployments
 
-A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Staging Wallet`, which calls `Deploy zkMoney` with only `web_wallet`. Every other staging deployment is manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
+`weekly-staging.yml` deploys `staging` every Monday at 03:00 UTC from `main`, as the nightly deploys `dev` ([Scheduled deployments](../oxide-periphery/nightly-dev.md)). Between runs, dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
 
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
@@ -125,9 +134,9 @@ sequenceDiagram
 
 ## Production release
 
-1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Select `bootstrap` for the first deploy of a profile generation.
-2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
-3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
+1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Choose **App**, **Periphery**, or **App Bootstrap** in **Release type**. For Periphery, supply JSON with `unit_tag`, `oxide_deployment`, and any optional inputs from `deploy-oxide-periphery.yml`. Review the resolved request before approving. The `plan` publication mode deploys units and stops before publishing an entry.
+2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, `v<version>-bootstrap` for App Bootstrap, or `periphery-v<version>` with the request JSON for Periphery. No branch moves.
+3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`). Periphery tags deploy Oxide periphery from the tag annotation. App and bootstrap tags run `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
 4. After `Deploy zkMoney` succeeds, a regular tag calls **Release Web Wallet Desktop** (`release-web-wallet-desktop.yml`) with `target: prod` when the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. Its `needs: zkmoney` dependency keeps it in the same workflow run and waits for profile promotion before the desktop build reads production configuration. Bootstrap tags skip desktop. Installers use the same tagged commit and the version after `v`, and are attached to a draft GitHub release for that tag; publishing the draft remains manual.
 
 Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
@@ -154,12 +163,12 @@ sequenceDiagram
 
 | Label | Backend | Host |
 | --- | --- | --- |
-| `preview-wallet` | staging | `wallet-pr-<n>.staging.zk.money` |
-| `preview-full` | staging | Same as `preview-wallet` |
+| `preview-staging` | staging | `wallet-pr-<n>.staging.zk.money`, behind the staging wallet password |
+| `preview-dev` | dev | `wallet-pr-<n>.dev.zk.money`, hosted in the dev account, public |
 | `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money`, hosted in the staging account |
 | `preview-keep` | | Stops the nightly cleanup from deleting the preview |
 
-The PR's deployment is `Preview - web-wallet`, or `Preview Prod - web-wallet` for `preview-prod`, and links to the host.
+A PR carries at most one of `preview-staging`, `preview-dev` and `preview-prod`. Its deployment is `Preview - web-wallet`, `Preview Dev - web-wallet` or `Preview Prod - web-wallet`, and links to the host.
 
 `cleanup-previews.yml` runs nightly and deletes previews with no upload for three days. Buckets also expire previews after 14 days. Detail: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#pr-previews).
 
@@ -175,6 +184,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
+| `github-actions-preview-dev` | dev | Publish and clean up dev wallet previews (`previews/*`), read four wallet facts | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN_DEV` in `preview-deployments` |
 | `github-actions-static-sites-prod` | prod | Publish the apex, download and docs, and auth sites, read their facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
 | `github-actions-static-sites-staging` | staging | Publish the apex and download and docs sites, read their facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
 | `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
@@ -189,7 +199,7 @@ Rules that keep this safe:
 - The admin, plan, preview, feature-config, static-sites and maintenance roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Wallet maintenance uses `maintenance-staging` or `maintenance-production` and its environment variable `AWS_MAINTENANCE_ROLE_ARN`. The workflow requires `main` before obtaining credentials. Existing environment protections are preserved; this migration adds none. Its roles are provisioned through the [maintenance role cutover](../../iac/docs/operations.md#maintenance-role-cutover).
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
-- Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Build configuration stays in `Preview` and `preview-prod`.
+- Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Dev wallet previews use the dev preview role from the same environment. Build configuration stays in `Preview`, `preview-dev` and `preview-prod`.
 
 Preview-role provisioning and legacy-role retirement follow the [shared preview role cutover](../../iac/docs/web-wallet-hosting.md#shared-preview-role-cutover).
 
@@ -200,7 +210,7 @@ Preview-role provisioning and legacy-role retirement follow the [shared preview 
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | Deploy Websites | `target` | Build and publish every website for a tier; prod needs one approval |
-| Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
+| Release Prod | `version`, `commit`, `release_type`, `periphery_inputs` | Release the app or periphery, or bootstrap a profile generation |
 | Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 

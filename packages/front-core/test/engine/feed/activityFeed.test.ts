@@ -68,6 +68,19 @@ describe("selectFeed", () => {
     })
   })
 
+  it("lists each transfer a transaction carries as its own row", () => {
+    const items = feedOf({
+      rows: [
+        tx({ action: "receive", txHash: "0xr", amountAtomic: 1n }),
+        tx({ action: "receive", txHash: "0xr", id: "0xr:1", amountAtomic: 2n }),
+      ],
+    }).items
+    expect(items.map((i) => [i.id, i.kind === "tx" && i.tx.amountAtomic])).toEqual([
+      ["0xr", 1n],
+      ["0xr:1", 2n],
+    ])
+  })
+
   it("lists one row for a link's round trip, and the paid link for the receive that paid it", () => {
     const link = request({
       id: "link",
@@ -609,6 +622,7 @@ describe("nonContactInbox", () => {
       request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
       request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
       request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "padded", contactTag: "  ada" }),
       request({ id: "auto", contactTag: "bo" }),
       request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
       request({ id: "paid", contactTag: "mina", status: "fulfilled" }),

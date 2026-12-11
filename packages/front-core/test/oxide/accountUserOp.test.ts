@@ -1,6 +1,5 @@
 // @vitest-environment node
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { p256 } from "@noble/curves/p256"
 import { sha256 as sha256Hex, hexToBytes, concatBytes } from "viem"
 import {
@@ -23,7 +22,7 @@ import {
 } from "@obsidion/app-client/add_passkey.js"
 import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_factory.js"
-import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
+import { slice, toHex, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
   checkAddPasskeyIntent,

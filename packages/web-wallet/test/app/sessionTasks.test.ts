@@ -28,6 +28,7 @@ import { TICKET_CLAIM_IO } from "@obsidion/wallet-features/flows/paylink/ticketC
 import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../../wallet-features/test/fixtures/scanPayloads"
+import { later } from "../../../front-core/test/engine/taskTable"
 import { testPage } from "../support/page"
 import { testDemo } from "../support/demo"
 import { pendingRecord } from "../support/registrationFixtures"
@@ -80,13 +81,13 @@ function open(
     features,
     ...sessionOver,
   }
-  const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
+  vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
   const getSecretKey = vi
     .spyOn(deps.page.auth, "getSecretKey")
     .mockResolvedValue(secretKey as never)
   const session = openSession(deps)
   ends.push(session.close)
-  return { session, services: services!, tasks, listed, activeSince, getSecretKey }
+  return { session, services: services!, tasks, listed, getSecretKey }
 }
 
 describe("an account session's tasks", () => {
@@ -109,6 +110,10 @@ describe("an account session's tasks", () => {
       "sipaClaim",
       "sipaPool",
       "receiveCode",
+      "payDetailsRebuild",
+      "payDetailsPublish",
+      "splitsRebuild",
+      "splitsPublish",
       "backupRotation",
       "reorg",
       "operationsSettle",
@@ -138,8 +143,10 @@ describe("an account session's tasks", () => {
       "backupReports",
       "notificationStamps",
       "claimReversalReports",
+      "reorgReports",
       "backupAddEndingReports",
       "payerApprovals",
+      "incomingRequestTrim",
       "ensContactNames",
     ])
   })
@@ -201,12 +208,6 @@ describe("an account session's tasks", () => {
     )
   })
 
-  it("look for the previous account through the session's watcher, in the session's wallet", async () => {
-    const locate = vi.spyOn(PreviousAccountWatcher.prototype, "locate").mockResolvedValue(undefined)
-    open(["previousAccountFind"])
-    await vi.waitFor(() => expect(locate).toHaveBeenCalledWith(WALLET))
-  })
-
   it("give each account session a previous-account watcher of its own", () => {
     const first = open([]).services.previousAccount
     const second = open([]).services.previousAccount
@@ -224,9 +225,21 @@ describe("an account session's tasks", () => {
   })
 
   it("end the operations interrupted before the tab became active, as of that time", async () => {
-    const { activeSince } = open(["interruptedSweep"])
-    activeSince.mockClear()
-    await vi.waitFor(() => expect(activeSince).toHaveBeenCalledOnce())
+    const wallet = later("wallet")
+    const { session } = open(["interruptedSweep"], {}, { wallet: wallet.service as never })
+    const { operations } = session
+    await operations.ready
+    for (const [operationId, at] of [
+      ["before", 4],
+      ["after", 6],
+    ] as const) {
+      await operations.begin({ operationId, flow: "send", summary: "$5" }, at)
+      await operations.apply(operationId, { type: "proving", at })
+    }
+    wallet.ready(WALLET)
+    const states = () =>
+      Object.fromEntries(operations.view.get().records.map((r) => [r.operationId, r.state]))
+    await vi.waitFor(() => expect(states()).toEqual({ before: "failed", after: "local" }))
   })
 
   it("hold no SIPA keys while the page's auth has no secret key to derive them from", async () => {

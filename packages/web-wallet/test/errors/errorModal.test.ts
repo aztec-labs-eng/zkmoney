@@ -56,7 +56,6 @@ describe("errorPayload", () => {
     const payload = errorPayload(wedged, "paylink:create")
 
     expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
-    expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe(reload)
     payload.retry!.run()
@@ -96,35 +95,35 @@ describe("errorPayload", () => {
 
 describe("errorPayload with a value that is not an Error", () => {
   const reported = (raw: unknown) => errorPayload(raw, "unhandled")
+  const unreadable = Object.defineProperty({}, "message", {
+    get: () => {
+      throw new Error("getter")
+    },
+  })
 
   it.each([
     [{ message: " ", shortMessage: "Request timed out" }, "Request timed out"],
     [{ code: "ACTION_REJECTED", message: "Rejected" }, "Rejected (code ACTION_REJECTED)"],
     [{ code: -32000 }, "Error code -32000"],
     [[4001, "0xsecret"], "Non-Error object with no named keys"],
-  ])("reads %j as %s", (raw, message) => {
-    expect(reported(raw).message).toBe(message)
+    [{ data: "0xsecret", reason: 7 }, "Non-Error object with keys: data, reason"],
+    [unreadable, "Non-Error object that cannot be read"],
+  ])("reports %j as %s, and shows the generic words", (raw, text) => {
+    const payload = reported(raw)
+    expect(payload.error?.message).toBe(text)
+    expect(payload.message).toBe(errorCatalog.unknown.words)
   })
 
-  it("still reports an object whose message getter throws", () => {
-    const raw = Object.defineProperty({}, "message", {
-      get: () => {
-        throw new Error("getter")
-      },
-    })
-    expect(reported(raw).message).toBe("Non-Error object that cannot be read")
-  })
-
-  it("names only the keys of an object with no message or code", () => {
+  it("names no value, nor any key that looks like an address, of an object with no message or code", () => {
     const address = `0x${"ab".repeat(20)}`
-    const { message, detail } = reported({ data: "0xsecret", reason: 7, [address]: 1 })
-    expect(message).toBe("Non-Error object with keys: data, reason")
-    expect(`${message}\n${detail}`).not.toMatch(/0xsecret|0xabab|\[object Object\]/)
+    const { error, detail } = reported({ data: "0xsecret", reason: 7, [address]: 1 })
+    expect(error?.message).toBe(reported({ data: "0xsecret", reason: 7 }).error?.message)
+    expect(`${error?.message}\n${detail}`).not.toMatch(/0xsecret|0xabab|\[object Object\]/)
   })
 
   it("names at most ten keys", () => {
     const raw = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`k${i}`, i]))
-    expect(reported(raw).message).toBe(
+    expect(reported(raw).error?.message).toBe(
       "Non-Error object with keys: k0, k1, k2, k3, k4, k5, k6, k7, k8, k9",
     )
   })

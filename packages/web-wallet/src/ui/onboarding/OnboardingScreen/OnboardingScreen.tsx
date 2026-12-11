@@ -41,7 +41,10 @@ import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
-import { boundTicketSignup } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import {
+  boundTicketSignup,
+  ticketTagWaived,
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
@@ -50,8 +53,13 @@ import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/us
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import {
+  isTicketLinkSpent,
+  type SignupStage,
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
+import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { selectDepositEntry } from "@obsidion/wallet-features/flows/registration/owedRegistration"
@@ -81,6 +89,7 @@ import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickS
 import { PasskeyReadyStep } from "../steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
+import type { TicketVariant } from "../../parts/GoldenTicket/GoldenTicket"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
@@ -130,6 +139,7 @@ function depositChainLabel(config: WebWalletConfig): string {
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+const claimName = claimChosenName(askRules)
 /** The sheets' order: a card slides in forward from a shallower step, back from a deeper one. */
 const STEP_DEPTH: Record<Step, number> = {
   invite: 0,
@@ -351,6 +361,13 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(tabStash, terms)
   const paylinkStashed = ticketStash !== null
+  // The tag is free on a ticket, or on the past-user grant the signed terms waive.
+  const ticketWaived = ticketStash !== null && ticketTagWaived(ticketStash, terms)
+  const ticketVariant: TicketVariant = !ticketStash?.paid
+    ? "golden"
+    : ticketStash.pastUser && ticketWaived
+    ? "welcomeBack"
+    : "paid"
   const pendingUrgent =
     openPending &&
     record !== null &&
@@ -436,7 +453,7 @@ export function OnboardingScreen({
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
-          ticket: !ticketStash.paid,
+          ticket: ticketWaived,
         }
       : undefined
   const paylinkQuote =
@@ -591,6 +608,9 @@ export function OnboardingScreen({
   const { modalRefusal } = s
   const refusalRow = modalRefusal && refusalFor(modalRefusal)
   const inAppRefusal = !!refusalRow?.openInBrowser
+  // A draft's prompt opened from Home's button, so the terms button is no retry there: the in-app
+  // card brings its own, and a way back to Home.
+  const sheetRetries = inAppRefusal && !draftTag
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
   // The card's way out comes first: Open in browser or the app's own menu while this device has a
@@ -604,8 +624,9 @@ export function OnboardingScreen({
   const inAppWait = inAppHold && s.modalBusy
   const inAppCard = inAppHold && !s.modalBusy && !(step === "create" && modalRefusal)
   // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
-  // card borrows it as its retry, and a payment-link signup starts another passkey with it.
-  const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
+  // card borrows it as its retry outside a draft, and a payment-link signup starts another passkey
+  // with it.
+  const refusalKeepsActions = !!refusalRow?.retry && (sheetRetries || fromPaylink)
   // Elsewhere the card's one way on is the picker again, and nothing starts until a pick.
   const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
   // A payment link's sheet keeps its own picker or button under the card: that is the one way on.
@@ -670,23 +691,34 @@ export function OnboardingScreen({
       {step === "create" && modalRefusal && !refusalToPicker && !refusalOverSheet && (
         <PasskeyRefusal
           error={modalRefusal}
-          // The sheet's own button is the in-app card's retry: it also restarts an interrupted
-          // payment-link signup.
-          onRetry={inAppRefusal ? undefined : () => flow.backToSheet(retryChoiceFor(modalRefusal))}
+          // The sheet's own button is the in-app card's retry outside a draft: it also restarts an
+          // interrupted payment-link signup.
+          onRetry={sheetRetries ? undefined : () => flow.backToSheet(retryChoiceFor(modalRefusal))}
           onPhone={() => flow.backToSheet("phone")}
           busy={s.modalBusy}
           reportContext="onboarding"
           testId="create-refused"
           retryTestId="create-retry"
           exits={
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-invite-pill"
-              data-testid="create-start-over"
-              onClick={flow.logOut}
-            >
-              {copy.startOver}
-            </button>
+            draftTag ? (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="create-back"
+                onClick={flow.closeToInvite}
+              >
+                {copy.back}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="create-start-over"
+                onClick={flow.logOut}
+              >
+                {copy.startOver}
+              </button>
+            )
           }
         />
       )}
@@ -797,6 +829,7 @@ export function OnboardingScreen({
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           senderTag={ticketStash?.senderTag}
+          variant={ticketVariant}
         />
       )}
       {ticketRows}
@@ -989,7 +1022,7 @@ export function OnboardingScreen({
             tokenDecimals: tokenDecimalsForNetwork(config.network),
             tokenSymbol: WALLET_TOKEN_SYMBOL,
             senderTag: ticketStash?.senderTag,
-            paid: ticketStash?.paid,
+            variant: ticketVariant,
           }}
           tagField={tagField}
           onType={flow.typeTag}
@@ -1058,6 +1091,12 @@ export function OnboardingScreen({
           onClaim={() => void flow.claimTagStep()}
           onCancel={() => flow.cancelModalOp(gateState.kind !== "idle")}
           onClose={flow.closeToInvite}
+          // The link was claimed or refunded: its page shows which, and a retry can't pass.
+          {...(onExit &&
+            s.modalError?.kind === "claim" &&
+            isTicketLinkSpent(s.modalError.error) && {
+              instead: { title: copy.viewPaylink, onClick: onExit },
+            })}
         />
       )}
       {step === "pending" && pendingHeld && (
@@ -1254,6 +1293,11 @@ export function OnboardingScreen({
           <ConnectPendingNotice />
           <LostRegistrationNoticeCard />
         </>
+      )}
+      {/* A link to the check reaches a visitor before any tag: a pass goes on to its link's
+          signup, or with no link picks a tag. */}
+      {!draftTag && !routeHandle && verifying && (
+        <VerifyPastUserModal claim={claimName} onChoose={() => flow.picking(true)} />
       )}
       {s.pickingName && !verifying && (
         <OwnTagSheet
