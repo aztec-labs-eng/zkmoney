@@ -14,7 +14,7 @@ const refused = new OxideManifestValidationError("oxide env registry: portal is 
 describe("the manifest gate", () => {
   it("fails on a mainnet manifest the pinned policy refuses", async () => {
     const gate = manifestGate(Network.MAINNET, tuple(refused))
-    await expect(gate.ready()).rejects.toMatchObject({ code: "config.invalid" })
+    await expect(gate.ready()).rejects.toMatchObject({ code: "config.invalid", cause: refused })
   })
 
   it("passes a failed fetch, a read tuple, and every other network", async () => {

@@ -137,13 +137,18 @@ export class PgRateLimitStore {
    * concurrent requests for the same key cannot both come away believing they were first and each
    * spend a slot on one name. A claim whose window has lapsed is taken again on a fresh window.
    */
-  async claim(namespace: string, key: string, windowMs: number): Promise<boolean> {
-    const { rowCount } = await this.pool.query(
+  async claim(
+    namespace: string,
+    key: string,
+    windowMs: number,
+    connection: Pick<Pool, "query"> = this.pool,
+  ): Promise<boolean> {
+    const { rowCount } = await connection.query(
       `INSERT INTO rate_limit_counters (namespace, key_hash, hits, expires_at)
-       VALUES ($1, $2, 1, now() + make_interval(secs => $3))
+       VALUES ($1, $2, 1, statement_timestamp() + make_interval(secs => $3))
        ON CONFLICT (namespace, key_hash) DO UPDATE
-         SET hits = 1, expires_at = now() + make_interval(secs => $3)
-       WHERE rate_limit_counters.expires_at <= now()
+         SET hits = 1, expires_at = EXCLUDED.expires_at
+       WHERE rate_limit_counters.expires_at <= statement_timestamp()
        RETURNING 1`,
       [namespace, this.hash(namespace, key), windowMs / 1000],
     )

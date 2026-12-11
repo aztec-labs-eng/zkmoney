@@ -102,14 +102,7 @@ const config: Config = {
     ],
   ],
 
-  plugins: [
-    (context) =>
-      sitePlugin(context, {
-        pages,
-        faq: faqOptions,
-        enclaveNetwork: target === "production" ? "mainnet" : "testnet",
-      }),
-  ],
+  plugins: [(context) => sitePlugin(context, { pages, faq: faqOptions })],
 
   clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 

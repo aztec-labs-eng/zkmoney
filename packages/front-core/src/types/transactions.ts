@@ -41,6 +41,13 @@ export type BaseTransaction = {
   tier?: TxStatus
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
+  /**
+   * When a reorg last sent the row back to pending, while it waits there. The bell reports it
+   * failed once the grace window after it passes.
+   */
+  demotedAt?: number
+  /** When a pass first found the demoted row still out of the chain after its grace window. */
+  overdueAt?: number
 }
 
 // Token-related transaction.
@@ -48,7 +55,7 @@ export type BaseTransaction = {
 // For `action: "send"`, `to` holds the recipient and `from` is the local user.
 // For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
 // `to` is the local user. The fields below `memo` are populated by the
-// chain-native ingest (see core/services/transactions/TransferEventScanner.ts).
+// chain-native ingest (see engine/transfers/transferEvents.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService

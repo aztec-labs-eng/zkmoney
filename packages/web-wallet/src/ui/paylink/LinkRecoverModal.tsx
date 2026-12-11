@@ -5,16 +5,12 @@ import { Modal } from "../parts/Modal"
  * row fixed the amount and the destination is the creator's own balance — so this is copy, three
  * facts, and a button.
  *
- * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
- * the one mapped to friendly copy, everything else stays reportable.
+ * A claim that lands first spends the escrow's nullifier and makes the submit revert, which the send
+ * fails as `paylink.alreadySpent`, a code with words of its own. Everything else stays reportable.
  */
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  isPaylinkAlreadySpentRevert,
-  isPaylinkWindowRevert,
-  TxInFlightError,
-} from "@obsidion/front-core"
+import { TxInFlightError } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -98,12 +94,7 @@ export function LinkRecoverModal({
       actionFailed(analytics.fireEvent, ACTION_TAG[action], e)
       if (left.current) return
       setPhase("form")
-      const code = isPaylinkAlreadySpentRevert(e)
-        ? "paylink.alreadySpent"
-        : isPaylinkWindowRevert(e)
-        ? "paylink.windowClosed"
-        : undefined
-      errors.report(code ? new WalletError(code, undefined, { cause: e }) : e, ACTION_TAG[action])
+      errors.report(e, ACTION_TAG[action])
     }
   }
 

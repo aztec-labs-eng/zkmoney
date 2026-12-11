@@ -9,7 +9,7 @@ import {
   type PortalCapacitySnapshot,
   type PortalCapacityUnsupportedReason,
 } from "@obsidion/sdk"
-import { WalletError } from "../engine/errors"
+import { diagnosticText, WalletError } from "../engine/errors"
 import type { QueryEntry, QueryFactory, QueryState } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"
 
@@ -207,13 +207,7 @@ function referenceSource(
       const time = new Promise<unknown>((resolve) => resolve(fetch())).then(
         checkedReference,
         (error) => {
-          throw unbounded(
-            "failed",
-            `reference L1 time could not be read: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-            error,
-          )
+          throw unbounded("failed", "reference L1 time could not be read", error)
         },
       )
       const entry = { startedAt, time }
@@ -444,7 +438,7 @@ export function createPortalCapacityRegistry(
       return accept(key, snapshot, fetchedAt, time)
     } catch (error) {
       if (!(error instanceof PortalCapacityUnsupportedError)) throw error
-      return { kind: "unsupported", reason: error.reason, detail: error.message }
+      return { kind: "unsupported", reason: error.reason, detail: diagnosticText(error) }
     }
   }
 

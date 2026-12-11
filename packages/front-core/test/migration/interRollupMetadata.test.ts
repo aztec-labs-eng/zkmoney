@@ -480,7 +480,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     f.options.client.getBlockNumber = async () => 190n
     Object.assign(f.wallet.node, { getL1Constants: async () => ({ l1StartBlock: 170n }) })
     Object.assign(f.wallet, {
-      getSnapshot: async (read: () => Promise<unknown>) => ({ value: await read() }),
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read() }),
       pxe: { getSyncedBlockHeader: async () => ({ hash: () => field(9) }) },
     })
     const { service } = f.make({ external: true })

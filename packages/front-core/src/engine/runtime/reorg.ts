@@ -2,23 +2,21 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { ReorgNodeLike } from "../../core/services/chain/receiptTypes"
 import {
-  ReorgMonitor,
-  type ConfirmationListener,
+  reorgPass,
   type ReorgOperationStore,
   type ReorgTransactionStore,
   type ReorgWithdrawalStore,
-} from "../../core/services/coordination/ReorgMonitor"
+} from "./reorgPass"
 import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
-  wallet: Service<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
+  wallet: Service<Pick<ObsidionWallet, "node" | "advance" | "networkId">>
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
   /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
   tracker: Task
-  onOutcome: ConfirmationListener
   /** The page's wall time, ms epoch. */
   now: () => number
 }
@@ -38,7 +36,7 @@ const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
 
 /**
  * Rewrites the session's unfinalized records from their receipts every 30 s while the page is shown.
- * A woken pass then wakes the withdrawal tracker without waiting for it and, once the first balance is in,
+ * A woken pass then wakes the withdrawal tracker without waiting for it and, once the boot settled,
  * syncs the PXE.
  */
 export function reorg({
@@ -47,26 +45,24 @@ export function reorg({
   withdrawals,
   operations,
   tracker,
-  onOutcome,
   now,
 }: ReorgDeps): Task {
-  const monitor = new ReorgMonitor({
+  const pass = reorgPass({
     transactionStorage: transfers,
     withdrawalStorage: withdrawals,
     operationStorage: operations,
-    onOutcome,
     now,
   })
   return task("reorg", {
     needs: { wallet },
     every: 30_000,
     async run({ wallet, signal, woken, wake, reached }) {
-      // Awaited whole, so passes over the monitor's grace state never overlap.
-      await monitor.runPass({ node: receipts(wallet.node), networkId: wallet.networkId })
+      // Awaited whole: the next pass resumes where this one stopped.
+      await pass({ node: receipts(wallet.node), networkId: wallet.networkId })
       if (!woken || signal.aborted) return
       void wake(tracker)
-      // Before it, the balance read syncs note state itself, and a sync here would move its anchor.
-      if (reached("firstBalance")) await within(wallet.pxe.sync(), "PXE sync", { signal })
+      // Before it, the boot holds its anchor.
+      if (reached("settled")) await within(wallet.advance(), "PXE sync", { signal })
     },
   })
 }

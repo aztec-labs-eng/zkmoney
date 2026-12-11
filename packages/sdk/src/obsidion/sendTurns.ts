@@ -7,7 +7,7 @@ export interface SendProgress {
   lastSendWait(waiting: boolean): void
 }
 
-/** Who holds the wallet's anchor pin: one send at a time, and the next waits its turn. */
+/** Whose send runs: one send at a time, and the next waits its turn. */
 export interface SendTurns {
   /** Runs `send` once every send asked for before it has ended; it reports to `progress`. */
   turn<T>(send: (progress: SendProgress) => Promise<T>): Promise<T>

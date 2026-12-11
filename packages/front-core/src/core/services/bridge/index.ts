@@ -19,6 +19,7 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
 export {
+  escrowHeldDecimals,
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,

@@ -23,8 +23,7 @@ describe("proveTxWithProgress", () => {
   it("reports simulating under the send's id exactly once, before pxe.proveTx", async () => {
     const stages: unknown[][] = []
     let reportedAtProveTx = 0
-    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
-      async sync() {},
+    const stubPxe: Pick<PXE, "proveTx"> = {
       async proveTx() {
         reportedAtProveTx = stages.length
         return { stub: true } as never
@@ -41,22 +40,6 @@ describe("proveTxWithProgress", () => {
     )
     expect(reportedAtProveTx).toBe(1)
     expect(stages).toEqual([[ProvingStage.Simulating, "op-1"]])
-  })
-
-  it("calls pxe.sync() before proveTx when opts.sync is set, and not otherwise", async () => {
-    const calls: string[] = []
-    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
-      async sync() {
-        calls.push("sync")
-      },
-      async proveTx() {
-        calls.push("proveTx")
-        return { stub: true } as never
-      },
-    }
-    await proveTxWithProgress(stubPxe, {} as never, { scopes: [] }, { sync: true })
-    await proveTxWithProgress(stubPxe, {} as never, { scopes: [] })
-    expect(calls).toEqual(["sync", "proveTx", "proveTx"])
   })
 })
 
