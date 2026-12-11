@@ -51,6 +51,7 @@ describe("findBlockAtTime", () => {
     const client = {
       getBlock: async () => Promise.reject(new Error("pruned history unavailable")),
     } as unknown as PublicClient
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(findBlockAtTime(client, at(10n), 25_000n)).rejects.toThrow(/pruned history/)
   })
 
@@ -60,6 +61,7 @@ describe("findBlockAtTime", () => {
       timestamp: GENESIS_SEC + blockNumber * BLOCK_SEC,
     }))
     getBlock.mockImplementationOnce(async () => Promise.reject(new Error("rate limited")))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(findBlockAtTime(client, at(10n), 25_000n)).rejects.toThrow(/rate limited/)
   })
 

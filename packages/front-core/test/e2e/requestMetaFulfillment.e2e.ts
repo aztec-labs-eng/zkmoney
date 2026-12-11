@@ -9,13 +9,16 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideToken
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
-import { createRequests, type Requests, type StoredRequest } from "../../src/engine/messaging/requests"
+import {
+  createRequests,
+  type Requests,
+  type StoredRequest,
+} from "../../src/engine/messaging/requests"
 import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { derived } from "../../src/engine/store/store"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 /**
  * Sandbox e2e for the on-chain payment-request join: B requests from A (a contact request and a
@@ -68,6 +71,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })

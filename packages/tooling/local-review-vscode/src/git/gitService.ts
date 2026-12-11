@@ -419,7 +419,7 @@ export class GitService {
 
   async getFileContent(ref: string, filePath: string): Promise<string> {
     try {
-      return await this.execGit(`show ${ref}:${filePath}`);
+      return await this.execGitFile(["show", `${ref}:${filePath}`]);
     } catch {
       return "";
     }
@@ -611,6 +611,24 @@ export class GitService {
     return new Promise((resolve, reject) => {
       cp.exec(
         `git ${args}`,
+        { cwd: this.workspaceRoot, maxBuffer: 10 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          if (error) {
+            reject(new Error(stderr || error.message));
+          } else {
+            resolve(stdout);
+          }
+        },
+      );
+    });
+  }
+
+  /** Like execGit, but runs git without a shell, so a ref or a path is one argument whatever it holds. */
+  private execGitFile(args: readonly string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+      cp.execFile(
+        "git",
+        args,
         { cwd: this.workspaceRoot, maxBuffer: 10 * 1024 * 1024 },
         (error, stdout, stderr) => {
           if (error) {

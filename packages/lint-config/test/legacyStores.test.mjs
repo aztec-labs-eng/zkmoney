@@ -158,7 +158,7 @@ test("exclusions: tests, storage migrations, channel implementations, declaratio
     "packages/front-core/src/storageMigrations/transfers.ts",
     "packages/web-wallet/src/platform/storage/requests.ts",
     "packages/front-core/src/core/storages/adapter.ts",
-    "packages/front-core/src/core/services/bridge/RecordStorage.ts",
+    "packages/front-core/src/core/migration/RecordStorage.ts",
     "packages/web-wallet/src/types.d.ts",
     "packages/sdk/src/store.ts",
   ])

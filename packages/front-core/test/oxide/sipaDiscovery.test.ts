@@ -13,6 +13,7 @@ const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFA
 // package; the bundled artifact loader needs no real artifact here. AztecAddress
 // gets a minimal fromString/toString fake. Registration runs through the real
 // `ensureContractRegisteredInPXE`.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: (await importOriginal<typeof import("@obsidion/sdk")>())
     .ensureContractRegisteredInPXE,
@@ -23,6 +24,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   selectManifestResolverOperator: selectResolverMock,
   getBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/aztec.js/addresses", () => ({
   AztecAddress: {
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
@@ -222,6 +224,7 @@ describe("setupSipaDiscovery", () => {
         tuple: TUPLE,
         historical: true,
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow("no historical resolver matches")
     expect(fetchRecordsMock).not.toHaveBeenCalled()
     expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
@@ -238,6 +241,7 @@ describe("setupSipaDiscovery", () => {
         publicClient: CLIENT,
         tuple: TUPLE,
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow(/no resolver record/)
   })
 
@@ -252,6 +256,7 @@ describe("setupSipaDiscovery", () => {
           publicClient: CLIENT,
           tuple,
         }),
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
       ).rejects.toThrow(/SIPA surface/)
       expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
       expect(pxe.registerContract).not.toHaveBeenCalled()
@@ -263,6 +268,7 @@ describe("setupSipaDiscovery", () => {
     const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
     await expect(
       setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow(/lacks forwardingTable/)
     expect(selectResolverMock).not.toHaveBeenCalled()
     expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
@@ -277,6 +283,7 @@ describe("setupSipaDiscovery", () => {
         publicClient: CLIENT,
         tuple: TUPLE,
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow(/Contract not found on-chain/)
     expect(pxe.registerContract).not.toHaveBeenCalled()
   })
