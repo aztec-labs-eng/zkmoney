@@ -41,11 +41,11 @@ export function FeatureCard({
       {action && (
         <span className="zkm-shell-pill">
           {action.label}
-          <Icon name="arrow-right-s-line" size={12} />
+          <Icon name="chevron-right" size={12} />
         </span>
       )}
       {icon && press && (
-        <Icon name="arrow-right-s-line" size={16} className="zkm-feature-card__chevron" />
+        <Icon name="chevron-right" size={16} className="zkm-feature-card__chevron" />
       )}
     </>
   )

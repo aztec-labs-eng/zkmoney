@@ -315,7 +315,7 @@ export function ExternalWalletPayModal({
     >
       <div className="ww-deposit-warning__back">
         <TopNavIconButton
-          icon="chevron-left"
+          icon="arrow-left"
           ariaLabel={payCopy.back}
           onClick={() => flow.dispatch({ type: "closed" })}
         />

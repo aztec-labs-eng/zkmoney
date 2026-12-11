@@ -74,7 +74,7 @@ export const OverAurora: Story = {
 
 const dockedTabs = [
   { name: "accounts", label: "Accounts", icon: "home-3-line" },
-  { name: "wallet", label: "Wallet", icon: "wallet-line" },
+  { name: "wallet", label: "Wallet", icon: "wallet" },
   { name: "savings", label: "Savings", icon: "line-chart-line" },
   { name: "invest", label: "Invest", icon: "coins-line" },
   { name: "activity", label: "Activity", icon: "history-line" },

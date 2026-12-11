@@ -42,7 +42,7 @@ export const Surfaces: Story = {
       </div>
       <SectionHeader title="Transactions" action={{ label: "View all", onClick: noop }} />
       <div style={{ display: "flex", gap: 8 }}>
-        <PillButton label="New request" trailingIcon="add-large-line" size="md" onClick={noop} />
+        <PillButton label="New request" trailingIcon="plus" size="md" onClick={noop} />
         <PillButton label="View" tone="brand" size="md" onClick={noop} />
       </div>
       <MenuList>

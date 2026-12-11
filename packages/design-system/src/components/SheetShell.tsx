@@ -58,7 +58,7 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
     case "warning":
       return <Icon name="alert-fill" size={40} color="var(--accent-warning)" />
     case "error":
-      return <Icon name="x-mark" size={48} color="var(--accent-pink)" />
+      return <Icon name="x" size={48} color="var(--accent-pink)" />
     case "success":
       return <Icon name="check-micro" size={48} color="var(--accent-green)" />
     case "added":

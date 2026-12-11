@@ -42,7 +42,7 @@ export function ContactsScreen() {
           <span className={styles.actions}>
             <PillButton
               label={copy.add}
-              trailingIcon="add-large-line"
+              trailingIcon="plus"
               size="md"
               onClick={() => activationFirst(() => setAdding({}))}
             />

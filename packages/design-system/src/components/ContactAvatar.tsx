@@ -36,7 +36,7 @@ export function ContactAvatar({ kind, name, src, size = 40 }: ContactAvatarProps
       style={{ width: size, height: size }}
       aria-hidden
     >
-      <Icon name="wallet-line" size={Math.round(size * 0.45)} />
+      <Icon name="wallet" size={Math.round(size * 0.45)} />
     </span>
   )
 }

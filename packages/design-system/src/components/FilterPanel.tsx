@@ -37,7 +37,7 @@ export function FilterPanel({
             aria-label={backLabel}
             onClick={onBack}
           >
-            <Icon name="chevron-left" size={20} />
+            <Icon name="arrow-left" size={20} />
           </button>
         )}
         <h2 id={titleId} className="zkm-filter-panel__title">

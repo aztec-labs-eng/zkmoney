@@ -36,7 +36,7 @@ export function ActiveFilters<T extends string>({
           onClick={() => onRemove(item.value)}
         >
           {item.label}
-          <Icon name="close-line" size={12} className="zkm-active-filter__icon" />
+          <Icon name="x" size={12} className="zkm-active-filter__icon" />
         </button>
       ))}
       <button

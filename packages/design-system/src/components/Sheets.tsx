@@ -56,7 +56,7 @@ export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHea
           ariaLabel="Back"
           className="zkm-confirm-sheet-header__back"
         >
-          <Icon name="chevron-left" size={16} color="var(--ink)" />
+          <Icon name="arrow-left" size={16} color="var(--ink)" />
         </GlassCircleButton>
       )}
       <span className="zkm-confirm-sheet-header__title">{title}</span>

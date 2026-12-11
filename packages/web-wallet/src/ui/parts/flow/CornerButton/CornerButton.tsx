@@ -25,7 +25,7 @@ export function CornerButton({
       onClick={onClick}
     >
       <Icon
-        name={kind === "back" ? "chevron-left" : "x"}
+        name={kind === "back" ? "arrow-left" : "x"}
         size={GLYPH_SIZE[kind]}
         // A square box keeps the glyph centered whatever its viewBox.
         style={{ width: GLYPH_SIZE[kind], height: GLYPH_SIZE[kind] }}

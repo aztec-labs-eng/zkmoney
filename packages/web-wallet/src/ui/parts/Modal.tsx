@@ -962,7 +962,7 @@ function ModalCard({
     >
       {variant === "create" && onBack && (
         <div className="ww-modal__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         </div>
       )}
       {variant === "create" && onClose && (

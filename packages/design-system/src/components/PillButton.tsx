@@ -6,7 +6,7 @@ export interface PillButtonProps {
   onClick: () => void
   /** Before the label, such as "download". */
   icon?: string
-  /** After the label, such as the "arrow-right-s-line" chevron of "View all". */
+  /** After the label, such as the "chevron-right" chevron of "View all". */
   trailingIcon?: string
   ariaLabel?: string
   /**

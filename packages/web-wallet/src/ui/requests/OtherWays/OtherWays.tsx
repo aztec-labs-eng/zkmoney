@@ -18,7 +18,7 @@ interface Way {
 const METHOD_ICON: Record<PayMethod["kind"], IconName> = {
   bank: "bank",
   app: "payments-arrows",
-  crypto: "crypto-wallet",
+  crypto: "wallet",
   other: "payments-arrows",
 }
 

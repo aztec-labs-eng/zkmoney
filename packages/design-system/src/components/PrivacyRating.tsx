@@ -77,9 +77,7 @@ export function PrivacyRating({
     <>
       <PrivacyRing tones={tones} />
       {!hideLabel && <span className="zkm-privacy-rating__label">{label}</span>}
-      {chevron && (
-        <Icon name="arrow-right-s-line" size={16} className="zkm-privacy-rating__chevron" />
-      )}
+      {chevron && <Icon name="chevron-right" size={16} className="zkm-privacy-rating__chevron" />}
     </>
   )
   return onClick ? (

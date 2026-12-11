@@ -9,4 +9,4 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Wallet: Story = { args: { icon: "wallet-line" } }
+export const Wallet: Story = { args: { icon: "wallet" } }

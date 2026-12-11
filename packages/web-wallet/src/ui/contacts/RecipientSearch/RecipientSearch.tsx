@@ -161,7 +161,7 @@ export function RecipientSearch({
         onKeyDown={keys}
         trailing={
           query ? (
-            <SearchFieldButton label={copy.clear} icon="close-line" iconOnly onClick={clear} />
+            <SearchFieldButton label={copy.clear} icon="x" iconOnly onClick={clear} />
           ) : (
             <SearchFieldButton label={copy.paste} icon="clipboard" onClick={paste} />
           )
@@ -243,7 +243,7 @@ export function RecipientSearch({
               className="ww-search__row ww-search__row--static"
               title={copy.invalid}
               subtitle={copy.invalidHint}
-              leading={<IconCircle name="wallet-line" glyphSize={20} />}
+              leading={<IconCircle name="wallet" glyphSize={20} />}
             />
           )}
           {own && (

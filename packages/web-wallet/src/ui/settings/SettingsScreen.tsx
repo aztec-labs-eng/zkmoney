@@ -251,7 +251,7 @@ export function SettingsScreen() {
             nonContact.requests.length > 0 && (
               <PillButton
                 label={fmt(copy.nonContact.pending, { count: nonContact.requests.length })}
-                trailingIcon="arrow-right-s-line"
+                trailingIcon="chevron-right"
                 onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
               />
             )
@@ -290,7 +290,7 @@ export function SettingsScreen() {
         <MenuListRow icon="eth-line" title={copy.network} value={config.network} />
         {identity && (
           <MenuListRow
-            icon="wallet-line"
+            icon="wallet"
             title={copy.l2Address}
             value={phone ? shortAddr(identity.address) : identity.address}
           />
@@ -309,11 +309,7 @@ export function SettingsScreen() {
             onClick={() => setModal("features")}
           />
         )}
-        <MenuListRow
-          icon="file-copy"
-          title={copy.contracts}
-          onClick={() => setModal("contracts")}
-        />
+        <MenuListRow icon="copy" title={copy.contracts} onClick={() => setModal("contracts")} />
         <MenuListRow
           icon="link"
           title={copy.endpoints}

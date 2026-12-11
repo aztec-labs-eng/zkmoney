@@ -13,7 +13,7 @@ const APPS = [...PAY_APP_IDS].sort((a, b) => waysCopy.apps[a].localeCompare(ways
 export type AppChoice = PayApp | "other"
 
 const OTHER_TILE = (size: number) => (
-  <IconCircle name="add-large-line" size={size} glyphSize={size / 2} square />
+  <IconCircle name="plus" size={size} glyphSize={size / 2} square />
 )
 
 /**

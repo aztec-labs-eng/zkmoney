@@ -332,7 +332,7 @@ export function TxDetailModal({
               )}
               <PrimaryGradientButton
                 title={copied ? copy.copied : copy.copyPaylink}
-                leadingIcon={copied ? "check" : "file-copy"}
+                leadingIcon={copied ? "check" : "copy"}
                 onClick={() =>
                   void copyText(
                     paylinkRowShareUrl(session.page.platform.links, row.paylink!, session.network),

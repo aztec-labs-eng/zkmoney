@@ -77,7 +77,7 @@ export function NonContactRequestsEntry({
         count={requests.length}
         label={fmt(copy.requestCount, { count: requests.length })}
       />
-      <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
+      <Icon name="chevron-right" size={14} color="var(--text-primary)" />
     </button>
   )
 }

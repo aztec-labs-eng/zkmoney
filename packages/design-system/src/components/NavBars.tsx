@@ -121,7 +121,7 @@ export function ScreenNavBar({
   const leadingButton = onLeading ? (
     <GlassCircleButton onClick={onLeading} ariaLabel={leadingIcon === "back" ? "Back" : "Close"}>
       <Icon
-        name={leadingIcon === "back" ? "chevron-left" : "x"}
+        name={leadingIcon === "back" ? "arrow-left" : "x"}
         size={leadingIcon === "back" ? 16 : 14}
         color="var(--ink)"
       />

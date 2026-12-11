@@ -25,12 +25,12 @@ function render(props: { selected?: boolean; childSelected?: boolean }) {
   act(() =>
     root.render(
       createElement(SideNavExpandable, {
-        icon: "wallet-line",
+        icon: "wallet",
         label: "Wallet",
         toggleLabel: "Toggle",
         onSelect: () => selects++,
         ...props,
-        children: createElement(SideNavItem, { icon: "add-large-line", label: "Payments" }),
+        children: createElement(SideNavItem, { icon: "plus", label: "Payments" }),
       }),
     ),
   )
@@ -81,7 +81,7 @@ describe("SideNavExpandable", () => {
       act(() =>
         root.render(
           createElement(SideNavExpandable, {
-            icon: "wallet-line",
+            icon: "wallet",
             label: "Wallet",
             toggleLabel: "Toggle",
             onSelect: () => {},
@@ -90,7 +90,7 @@ describe("SideNavExpandable", () => {
               held = next
               mount()
             },
-            children: createElement(SideNavItem, { icon: "add-large-line", label: "Payments" }),
+            children: createElement(SideNavItem, { icon: "plus", label: "Payments" }),
           }),
         ),
       )

@@ -10,7 +10,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const back = <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={() => {}} />
+const back = <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={() => {}} />
 const close = <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => {}} />
 
 export const Centered: Story = { args: { title: "Move money", back, close } }

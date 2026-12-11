@@ -502,7 +502,7 @@ export function ClaimToL1Modal({
           {(phase === "confirm" || onBack) && (
             <div className="ww-deposit-warning__back">
               <TopNavIconButton
-                icon="chevron-left"
+                icon="arrow-left"
                 ariaLabel={claimCopy.back}
                 onClick={phase === "confirm" ? backToForm : onBack!}
               />
@@ -639,7 +639,7 @@ export function ClaimToL1Modal({
                         : claimCopy.walletOptions}
                     </span>
                   </span>
-                  <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
+                  <Icon name="chevron-right" size={20} color="var(--text-secondary)" />
                 </button>
               </>
             )}

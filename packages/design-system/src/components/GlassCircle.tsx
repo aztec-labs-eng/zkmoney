@@ -89,5 +89,5 @@ export function IconCircle({
 
 /** Muted right chevron used at the trailing edge of tappable rows. */
 export function RowChevron() {
-  return <Icon name="chevron-right" size={12} color="rgba(var(--ink-rgb), 0.5)" strokeWidth={2.5} />
+  return <Icon name="chevron-right" size={16} color="rgba(var(--ink-rgb), 0.5)" />
 }

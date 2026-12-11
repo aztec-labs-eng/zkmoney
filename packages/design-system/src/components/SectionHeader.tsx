@@ -32,7 +32,7 @@ export function SectionHeader({
         {accessory}
       </div>
       {action && (
-        <TextLink trailingIcon="arrow-right-s-line" onClick={action.onClick}>
+        <TextLink trailingIcon="chevron-right" onClick={action.onClick}>
           {action.label}
         </TextLink>
       )}

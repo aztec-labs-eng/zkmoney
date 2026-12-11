@@ -8,14 +8,10 @@ import history_clock from "../../assets/phone/history-clock.svg"
 import settings from "../../assets/phone/settings.svg"
 import logout from "../../assets/phone/logout.svg"
 import qr_code from "../../assets/phone/qr-code.svg"
-import x from "../../assets/phone/x.svg"
 import search from "../../assets/phone/search.svg"
 import menu from "../../assets/phone/menu.svg"
-import arrow_left from "../../assets/phone/arrow-left.svg"
 import search_field from "../../assets/phone/search-field.svg"
 import scan from "../../assets/phone/scan.svg"
-import chevron_right from "../../assets/phone/chevron-right.svg"
-import copy from "../../assets/phone/copy.svg"
 import share_forward from "../../assets/phone/share-forward.svg"
 import bell from "../../assets/phone/bell.svg"
 import eye from "../../assets/phone/eye.svg"
@@ -34,14 +30,10 @@ const sources = {
   "settings": settings,
   "logout": logout,
   "qr-code": qr_code,
-  "x": x,
   "search": search,
   "menu": menu,
-  "arrow-left": arrow_left,
   "search-field": search_field,
   "scan": scan,
-  "chevron-right": chevron_right,
-  "copy": copy,
   "share-forward": share_forward,
   "bell": bell,
   "eye": eye,

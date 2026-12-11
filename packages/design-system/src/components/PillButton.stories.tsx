@@ -10,11 +10,11 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const ViewAll: Story = {
-  args: { label: "View all", trailingIcon: "arrow-right-s-line", onClick: () => {} },
+  args: { label: "View all", trailingIcon: "chevron-right", onClick: () => {} },
 }
 
 export const LeadingIcon: Story = {
-  args: { label: "New request", icon: "add-large-line", onClick: () => {} },
+  args: { label: "New request", icon: "plus", onClick: () => {} },
 }
 
 export const Plain: Story = { args: { label: "Add contact", onClick: () => {} } }
@@ -25,7 +25,7 @@ export const IconOnly: Story = {
 
 /** The larger capsule at the end of a page title. */
 export const PageAction: Story = {
-  args: { label: "Add contact", trailingIcon: "add-large-line", size: "md", onClick: () => {} },
+  args: { label: "Add contact", trailingIcon: "plus", size: "md", onClick: () => {} },
   render: (args) => (
     <div style={{ width: 820, maxWidth: "100%" }}>
       <PageHeader title="Contacts" trailing={<PillButton {...args} />} />

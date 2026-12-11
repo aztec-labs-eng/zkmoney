@@ -211,7 +211,7 @@ export function TagSearchBar({
               colors={avatarColors(shownContactTag(c))}
               trailing={
                 phone ? (
-                  <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 ) : undefined
               }
               onClick={() => go(c.id)}
@@ -256,7 +256,7 @@ export function TagSearchBar({
                   <span className="ww-search__trailing">
                     {copy.notContact}
                     {phone ? (
-                      <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                     ) : (
                       <RowChevron />
                     )}
@@ -300,7 +300,7 @@ export function TagSearchBar({
                 leading={<IconCircle name="user-unfollow" glyphSize={24} />}
                 trailing={
                   phone ? (
-                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                   ) : (
                     <RowChevron />
                   )
@@ -325,7 +325,7 @@ export function TagSearchBar({
                 leading={<IconCircle name="person" glyphSize={24} />}
                 trailing={
                   phone ? (
-                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                   ) : (
                     <RowChevron />
                   )

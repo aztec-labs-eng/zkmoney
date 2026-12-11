@@ -48,7 +48,7 @@ export function PayOptionRow({
         </span>
         {subtitle && <span className="zkm-pay-option__subtitle">{subtitle}</span>}
       </span>
-      {trailing ?? <Icon name="arrow-right-s-line" size={20} color="var(--text-primary)" />}
+      {trailing ?? <Icon name="chevron-right" size={20} color="var(--text-primary)" />}
     </button>
   )
 }

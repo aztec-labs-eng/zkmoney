@@ -132,7 +132,7 @@ export function FreshWithdrawalDetailModal({
                       label={WITHDRAWAL_PHASE_COPY[record.phase].pill ?? status.label}
                     />
                   </b>
-                  <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
+                  <Icon name="chevron-right" size={20} color="var(--text-secondary)" />
                 </button>
               </Fragment>
             )

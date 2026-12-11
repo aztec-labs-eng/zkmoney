@@ -108,7 +108,7 @@ function Portfolio() {
             <SectionHeader title={copy.accounts} />
             <MenuList ariaLabel={copy.accounts}>
               <MenuListRow
-                icon="wallet-line"
+                icon="wallet"
                 iconTone="brand"
                 title={copy.wallet.title}
                 subtitle={copy.wallet.subtitle}

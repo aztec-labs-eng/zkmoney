@@ -28,7 +28,7 @@ export function AddWayModal({
           onClick={onBank}
         />
         <SettingsRow
-          leading={<IconCircle name="add-large-line" size={40} glyphSize={20} square />}
+          leading={<IconCircle name="plus" size={40} glyphSize={20} square />}
           label={copy.somethingElse}
           labelSize={16}
           trailing={<RowChevron />}

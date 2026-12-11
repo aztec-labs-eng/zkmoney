@@ -226,7 +226,7 @@ export function PayWaysEditor({
             description={copy.private}
           />
           <SettingsRow
-            leading={<IconCircle name="crypto-wallet" size={32} glyphSize={16} square />}
+            leading={<IconCircle name="wallet" size={32} glyphSize={16} square />}
             label={copy.anyWallet}
             labelSize={15}
             description={copy.anyWalletNote}
@@ -275,7 +275,7 @@ export function PayWaysEditor({
             )
           })}
           <SettingsRow
-            leading={<IconCircle name="add-large-line" size={32} glyphSize={16} square />}
+            leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
             label={copy.addWay}
             labelSize={15}
             onClick={() => setAdding(true)}

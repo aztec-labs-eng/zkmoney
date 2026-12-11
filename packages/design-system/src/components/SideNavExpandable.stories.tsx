@@ -11,7 +11,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const base = {
-  icon: "wallet-line",
+  icon: "wallet",
   label: "Wallet",
   onSelect: () => {},
   toggleLabel: "Show wallet pages",

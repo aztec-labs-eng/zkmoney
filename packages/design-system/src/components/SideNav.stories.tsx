@@ -52,7 +52,7 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
     >
       {item("accounts", "home-3-line", "Accounts")}
       <SideNavExpandable
-        icon="wallet-line"
+        icon="wallet"
         label="Wallet"
         selected={page === "wallet"}
         childSelected={page === "payments" || page === "requests"}
@@ -75,7 +75,7 @@ function GroupedMenu() {
       <SideNavItem icon="home-3-line" label="Accounts" />
       <SideNavGroupLabel>Accounts</SideNavGroupLabel>
       <SideNavExpandable
-        icon="wallet-line"
+        icon="wallet"
         label="Wallet"
         onSelect={() => {}}
         toggleLabel="Show wallet pages"

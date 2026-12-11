@@ -18,7 +18,7 @@ const NAMES = [
   "question-circle",
   "wallet",
   "bank",
-  "crypto-wallet",
+  "wallet",
   "edit-box-line",
   "link",
   "link-unlink",
@@ -35,7 +35,7 @@ const NAMES = [
   "alert-triangle",
   "clock",
   "copy",
-  "copy-simple",
+  "copy",
   "share",
   "trash",
 ]
@@ -65,8 +65,8 @@ export const Glyphs: Story = {
 /** Remix line glyphs the shell navigation and its pages use. */
 const SHELL_NAMES = [
   "home-3-line",
-  "wallet-line",
-  "add-large-line",
+  "wallet",
+  "plus",
   "arrow-left-right-fill",
   "line-chart-line",
   "coins-line",

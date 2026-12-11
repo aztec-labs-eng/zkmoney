@@ -434,7 +434,7 @@ export function MoveFundsSheet({
   const outRows = moveLines(savings, "out")
   const holds = (id: string | undefined) => outRows.some((figures) => figures.line.id === id)
   const takes = (id: string | undefined) => inRows.some((figures) => figures.line.id === id)
-  const walletIcon = <AccountIcon icon="wallet-line" />
+  const walletIcon = <AccountIcon icon="wallet" />
   const walletDetail = wallet.readThisSession
     ? fmt(copy.walletAvailable, { amount: usdAtomicFloor(wallet.main?.atomic ?? 0n) })
     : undefined

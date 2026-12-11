@@ -100,7 +100,7 @@ function Details({ details }: { details: readonly MethodDetail[] }) {
             onClick={() => copying.copy(label, value)}
           >
             <Icon
-              name={copied === label ? "check" : "copy-simple"}
+              name={copied === label ? "check" : "copy"}
               size={18}
               color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
             />

@@ -108,7 +108,7 @@ export function UpgradeRunDetailModal({
                 {figure(upgradeLegValue(leg, pricing))}
                 <DepositStatusValue {...legStatus(leg)} />
               </b>
-              <Icon name="arrow-right-s-line" size={20} color="var(--text-secondary)" />
+              <Icon name="chevron-right" size={20} color="var(--text-secondary)" />
             </button>
           </Fragment>
         ))}

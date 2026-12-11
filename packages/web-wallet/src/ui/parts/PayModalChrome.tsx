@@ -26,7 +26,7 @@ export function PayModalChrome({
     <>
       {onBack && (
         <div className="ww-pay__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         </div>
       )}
       <div className="ww-pay__close">

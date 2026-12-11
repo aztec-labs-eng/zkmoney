@@ -38,7 +38,7 @@ export function SheetHeader({
       <CornerButton kind={kind} label={label} onClick={onClick} />
     ) : (
       <TopNavIconButton
-        icon={kind === "back" ? "chevron-left" : "x"}
+        icon={kind === "back" ? "arrow-left" : "x"}
         ariaLabel={label}
         onClick={onClick}
       />

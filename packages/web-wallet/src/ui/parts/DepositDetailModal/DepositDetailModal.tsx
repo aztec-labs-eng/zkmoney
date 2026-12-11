@@ -19,8 +19,7 @@ import {
   settlementSymbol as settledSymbol,
   settlementToken,
 } from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
-import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
+import { GradientText, PrimaryGradientButton, type StatusBadgeStyle, Icon } from "@obsidion/web-ds"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { OriginTokenIcon } from "../CoinIcon/CoinIcon"
@@ -186,7 +185,7 @@ export function DepositDetailModal({
       onClose={onClose}
     >
       <span className="ww-deposit__connect-icon ww-sheet__icon">
-        <img src={walletLineIcon} alt="" width={32} height={29} />
+        <Icon name="wallet" size={32} color="#fff" />
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>

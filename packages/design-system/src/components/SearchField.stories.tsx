@@ -37,6 +37,6 @@ export const LargeFilled: Story = {
     "size": "lg",
     "defaultValue": "0xc586a1F3c4d2e9b8A7f6E5d4c3B2a19be827da",
     "aria-label": "Search a @tag or paste an address",
-    "trailing": <SearchFieldButton label="Clear" icon="close-line" iconOnly onClick={() => {}} />,
+    "trailing": <SearchFieldButton label="Clear" icon="x" iconOnly onClick={() => {}} />,
   },
 }

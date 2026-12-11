@@ -692,7 +692,7 @@ function Ways({
         first={
           <>
             <PayOptionRow
-              icon={<Icon name="crypto-wallet" size={20} color="var(--text-primary)" />}
+              icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
               title={copy.cryptoWallet}
               subtitle={line()}
               trailing={preparing ? <Spinner size={16} /> : undefined}

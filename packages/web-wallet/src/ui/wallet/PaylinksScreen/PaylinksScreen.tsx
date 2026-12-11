@@ -52,7 +52,7 @@ function Paylinks() {
         trailing={
           <PillButton
             label={copy.newPaylink}
-            trailingIcon="add-large-line"
+            trailingIcon="plus"
             size="md"
             onClick={() => navigate(NEW_LINK_PATH, newLinkOpenedFrom(PAYLINKS_PATH))}
           />

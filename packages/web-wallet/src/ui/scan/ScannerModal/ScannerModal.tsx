@@ -1,3 +1,4 @@
+import { Icon } from "@obsidion/web-ds"
 import { useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { Modal } from "../../parts/Modal"
@@ -131,7 +132,7 @@ export function ScannerModal(props: ScannerModalProps) {
           aria-label={copy.close}
           onClick={close}
         >
-          <PhoneIcon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
+          <Icon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
         </button>
         {controls?.torch && (
           <button

@@ -119,7 +119,7 @@ export function NotificationsPanel({
       {phone && <div className="ww-shell__glow" aria-hidden />}
       <div className={styles.notificationsHead}>
         {phone && (
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.panel.close} onClick={onClose} />
+          <TopNavIconButton icon="arrow-left" ariaLabel={copy.panel.close} onClick={onClose} />
         )}
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>

@@ -25,7 +25,7 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
     return (
       <div className="zkm-page-header-stack">
         <TextLink
-          leadingIcon="chevron-left"
+          leadingIcon="arrow-left"
           onClick={back.onClick}
           className="zkm-page-header__back-link"
         >

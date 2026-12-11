@@ -24,7 +24,6 @@ import {
   RowChevron,
   Spinner,
 } from "@obsidion/web-ds"
-import walletIcon from "../../../assets/deposit/wallet-line.svg"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -793,7 +792,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <img src={walletIcon} alt="" width={19} height={17} />
+                <Icon name="wallet" size={20} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>

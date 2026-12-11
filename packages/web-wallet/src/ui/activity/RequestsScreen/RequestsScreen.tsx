@@ -63,7 +63,7 @@ function Requests() {
         trailing={
           <PillButton
             label={copy.newRequest}
-            trailingIcon="add-large-line"
+            trailingIcon="plus"
             size="md"
             onClick={() => activationFirst(() => navigate("/receive"))}
           />

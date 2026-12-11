@@ -202,7 +202,7 @@ export function SideNavExpandable({
         aria-label={toggleLabel}
         onClick={() => setExpanded(!expanded)}
       >
-        <Icon name={expanded ? "arrow-down-s-line" : "arrow-right-s-line"} size={12} />
+        <Icon name={expanded ? "arrow-down-s-line" : "chevron-right"} size={12} />
       </button>
     </div>
   ) : (

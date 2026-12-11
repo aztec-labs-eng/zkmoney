@@ -29,7 +29,7 @@ export const Accounts: Story = {
   render: (args) => (
     <MenuList {...args}>
       <MenuListRow
-        icon="wallet-line"
+        icon="wallet"
         iconTone="brand"
         title="Wallet"
         subtitle="Available to spend"
@@ -69,7 +69,7 @@ export const Busy: Story = {
   render: (args) => (
     <MenuList {...args}>
       <MenuListRow
-        icon="wallet-line"
+        icon="wallet"
         iconTone="brand"
         title="Wallet"
         subtitle="Available to spend"
@@ -277,7 +277,7 @@ export const Settings: Story = {
         icon="contacts-line"
         title="Allow requests from people not in your contacts"
         subtitle="Anyone who knows your tag can ask you for funds. Their requests go to a separate inbox in Contacts, never to Activity or notifications."
-        footer={<PillButton label="3 pending" trailingIcon="arrow-right-s-line" onClick={open} />}
+        footer={<PillButton label="3 pending" trailingIcon="chevron-right" onClick={open} />}
         wrap
         control={
           <GradientToggle isOn ariaLabel="Allow requests from people not in your contacts" />

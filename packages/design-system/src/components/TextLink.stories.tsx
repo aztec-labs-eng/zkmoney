@@ -18,7 +18,7 @@ export const TrailingIcon: Story = { args: { children: "Scan QR code", trailingI
 
 /** With a chevron before it, as the way back to Savings. */
 export const LeadingIcon: Story = {
-  args: { children: "Savings", leadingIcon: "chevron-left" },
+  args: { children: "Savings", leadingIcon: "arrow-left" },
 }
 
 /** A smaller note under a card, as "Or connect a wallet to fund". */
