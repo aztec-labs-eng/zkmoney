@@ -62,6 +62,8 @@ export async function bootWallet(
   { prove, storeKey }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
+  // Test only: each boot step's time since the page loaded, as the Session's milestones count it.
+  const at = (what: string) => console.log(`[boot] ${what} at ${Math.round(performance.now())}ms`)
   const network = parseNetwork(config.network)
   const l1ChainId = l1ChainIdForNetwork(network)
   const { profileUrl } = config
@@ -74,6 +76,7 @@ export async function bootWallet(
     expectedProfileId: config.expectedProfileId,
     network,
   })
+  at("profile read")
   const oxide = assertProfilePolicy(profile, network)
   // Read beside the node and L1 checks, so the requests overlap.
   const features = bootFeatures(
@@ -95,6 +98,7 @@ export async function bootWallet(
     profileRollupVersion: profile.profile.shared.rollupVersion,
   })
   if (unverified) log.warn(`no rollup identity from L1 (${unverified.call}): the node's stands in`)
+  at(`rollup identity read (${unverified ? "node only" : "L1"})`)
   const artifacts = createArtifactCatalog({
     profileUrl,
     profileId: profile.profile.profileId,
@@ -105,6 +109,7 @@ export async function bootWallet(
     pxe: { store, kind },
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
+  at(`stores opened (${kind})`)
   const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
   const engine = openPage(
     mobilePlatform({
@@ -151,6 +156,9 @@ export async function bootWallet(
     },
   )
   const proverLog = createLogger("pxe:prover")
+  // Test only: the baseline keeps the 64-log pages on every platform, as the mobile branch does.
+  const maxTaggedLogsPerSync: number | undefined = 64
+  console.log(`[boot] tagged logs per sync_state run: ${maxTaggedLogsPerSync ?? "no cap"}`)
   try {
     // Read before the wallet starts, so a failed read leaves no PXE running.
     const keys = ticketKeys(engine.database)
@@ -165,7 +173,7 @@ export async function bootWallet(
           streamChonkSteps: true,
           // A first sync's single sync_state run over every tagged log outgrows iOS's per-page memory
           // limit; paging keeps each run small (internal-docs/conventions/dependency-patches.md).
-          maxTaggedLogsPerSync: 64,
+          ...(maxTaggedLogsPerSync && { maxTaggedLogsPerSync }),
         },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
@@ -185,7 +193,9 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    at("PXE ready")
     const { features: served, unread: featuresUnread } = await features
+    at("features read")
     const shared = mobilePage(
       engine,
       {

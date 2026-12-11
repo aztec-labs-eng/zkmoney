@@ -12,8 +12,9 @@ The app's Android package follows its build, as the iOS bundle ID does (`APP_VAR
 
 The module owns one `WebView` for the life of the process (`EngineHost.kt`). Reloading the app's JavaScript makes a new module, which takes over the same web view, as on iOS.
 
-- **It serves the page at `https://appassets.androidplatform.net/`.** Android reserves that host for an app's own content. The web view hands the module every request to it (`shouldInterceptRequest`), and the module answers with the page's file from the app's assets, with the same cross-origin headers the iOS scheme handler sends (`EnginePage.kt`). An https page is a secure context, so it has OPFS. Every other request goes to the network.
-- **The page is not cross-origin isolated.** Android's WebView does not support `Cross-Origin-Opener-Policy`, so `crossOriginIsolated` stays false whatever the headers say, and the page has no `SharedArrayBuffer`. bb.js then loads its single-threaded build, and the state reports `threads: false`. The page still boots, simulates and stores as it does on iOS. Proving on one thread is what this costs, which [the native prover](./native-prover.md) removes.
+- **It serves the page at `https://appassets.androidplatform.net/`.** Android reserves that host for an app's own content. The web view hands the module every request to it (`shouldInterceptRequest`), and the module answers with the page's file from the app's assets, with the same cross-origin headers the iOS scheme handler sends and a `Document-Isolation-Policy` header (`EnginePage.kt`). An https page is a secure context, so it has OPFS. Every other request goes to the network.
+- **The page is cross-origin isolated where the web view allows it.** Android's WebView ignores `Cross-Origin-Opener-Policy`, so COOP and COEP alone leave `crossOriginIsolated` false. From WebView 153, the module puts the page's origin on its profile's allowlist (`Profile.setCrossOriginIsolatedAllowlist`, androidx.webkit 1.18), and the page's `Document-Isolation-Policy` header then isolates it. The page has `SharedArrayBuffer`, and the state reports `threads: true`. The allowlist lets the page use those APIs in a renderer it may share with other content, which Android otherwise refuses. The page is the app's own and loads no third party's frames. On an older web view the page stays on one thread, and the state reports `threads: false`.
+- **It serves the page's files to the workers that the page's workers start.** A worker that a worker starts belongs to no frame, so the web view asks the service worker client for its script, not the web view's own client. bb.js starts its proving threads from its worker that way, and so does SQLite for its OPFS helpers. The module sets a service worker client that answers as `shouldInterceptRequest` does, whenever it isolates the page. Without it, bb.js would load its threaded build and then wait for threads that never load, so a proof would never end ([what was measured](#cross-origin-isolation)).
 - **It sits in the activity's window, one pixel wide and almost transparent**, behind the app's views, and takes no touches. A web view in no window counts as hidden, and Chromium throttles a hidden page's timers. When Android makes the activity again, as after it ended the activity in the background, the module moves the web view to the new one.
 - **It refuses every navigation away from its own origin** (`shouldOverrideUrlLoading`).
 - **It hears messages only from the page's own main frame.** The page posts through `window.webkit.messageHandlers`, as on iOS, so it runs the same code on both. On Android the module installs those handlers itself, before the page's scripts run, over a channel that the web view gives only to frames of the page's origin (`addWebMessageListener`, `addDocumentStartJavaScript`). The module drops a message from any other frame.
@@ -26,14 +27,24 @@ A debug build is one Android marks `debuggable`, which no store build is. It sta
 
 The module needs a web view with `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`. On a phone whose Android System WebView lacks either, the module refuses to start the page and says to update it.
 
-### Cross-origin isolation later
+### Cross-origin isolation
 
-androidx.webkit 1.18 adds `Profile.setCrossOriginIsolatedAllowlist`. With a `Document-Isolation-Policy` header on the page, it gives an allowlisted origin `SharedArrayBuffer` on a web view that supports it. The module uses neither yet, for two reasons:
+Threads speed up only bb.js's proofs, which the page makes only when the app has no native prover ([proving](#proving)). bb.js starts its threads when it makes a proof. The rest of the page's work runs on one thread either way: simulation and witness generation in the ACVM, and bb.js's hashes through its synchronous API. So a payment that the native prover proves runs the same in an isolated page.
 
-- The test phone's WebView 152 does not support it, so nothing could check it. Chromium enables it from WebView 153.
-- bb.js starts its proving threads from inside a worker. On WebView 152, a worker could start a worker from a blob URL but not from a script URL, so isolation alone might not give bb.js its threads.
+On 2026-11-26, an emulator on a Mac mini measured it. The emulator ran Android 17 (`sdk_gphone16k_arm64`) with 8 cores and Chromium's SystemWebView 160.0.8186.0, from Chromium's build of revision 1755579, because the image's own WebView 149 does not support the allowlist. It ran release builds of the app with the staging page and the native prover, without and with isolation. bb.js proved barretenberg's pinned `ecdsar1+transfer_0_recursions+sponsored_fpc`, which [the native prover's parity test](./native-prover.md) also proves, through the same `AztecClientBackend` call as the PXE's prover.
 
-Turning it on is one profile call and one header, once a phone with WebView 153 or later shows bb.js proving on several threads. The allowlist lets the page use those APIs in a renderer it may share with other content, which Android otherwise refuses. The page is the app's own, and loads no third party's frames.
+| Check | One thread | Isolated |
+| --- | --- | --- |
+| `crossOriginIsolated`, `SharedArrayBuffer`, state's `threads` | false, absent, false | true, present, true |
+| bb.js's workers during a proof | none | its main worker, and 7 thread workers it started |
+| bb.js proof | 11.8 to 12.4 s, 5 runs | 4.8 to 5.2 s, 4 runs |
+| Page load to a ready wallet, saved data, 10 runs each | 1.49 to 1.81 s, median 1.68 s | 1.56 to 2.13 s, median 1.71 s |
+| A Poseidon2 hash of 4 fields, 20,000 runs | 33 to 35 µs | 31 µs |
+| The renderer's peak memory after a proof | 1.40 GB | 1.39 GB |
+
+The isolated page also runs 4 more workers while it is open: SQLite starts an OPFS helper for 2 of its VFSes in each store's worker. The stores still use the SAH pool VFS, so their data stays where it was. On the image's own WebView 149, the isolated build stayed on one thread, booted its wallet and made the same proof in 11.9 s. With isolation but without the service worker client, bb.js's thread workers failed to load, and its proof had not ended after 90 seconds.
+
+Théo's Pixel 7a has Android System WebView 157.0.8103.50, so it supports the allowlist. Nothing ran on it.
 
 ## Signing in
 
@@ -94,7 +105,7 @@ One of them reads the synced page's `signing.json`, and JUnit skips it when `pnp
 
 ## Proving
 
-The module proves as the iOS module does ([proving](./README.md#proving)), with the native prover's Android library ([what the Android app gets](./native-prover.md#what-the-android-app-gets)). `pnpm prover:sync` copies `libzkm_prover_v6.so` of each ABI into the module's `jniLibs`, and Gradle packs those of the architectures the build names. When the module starts, `ChonkProver.kt` loads the library. If it loads, the page gets a `zkmProverV6` handler beside its bridge and sends each proof to it. If it does not, as in a build without the prover, the page proves with bb.js on one thread ([the web view](#the-web-view)).
+The module proves as the iOS module does ([proving](./README.md#proving)), with the native prover's Android library ([what the Android app gets](./native-prover.md#what-the-android-app-gets)). `pnpm prover:sync` copies `libzkm_prover_v6.so` of each ABI into the module's `jniLibs`, and Gradle packs those of the architectures the build names. When the module starts, `ChonkProver.kt` loads the library. If it loads, the page gets a `zkmProverV6` handler beside its bridge and sends each proof to it. If it does not, as in a build without the prover, the page proves with bb.js, on several threads where the web view isolates the page ([the web view](#the-web-view)).
 
 Kotlin writes the steps to a file and calls the library's `prove` on a thread with an 8 MB stack, and returns the proof to the page in base64. It departs from iOS in five places.
 
