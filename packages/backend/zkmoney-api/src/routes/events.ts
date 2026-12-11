@@ -230,6 +230,7 @@ const DOCS_PAGES = [
   "settings",
   "limits",
   "trust",
+  "trust-overview",
   "privacy",
   "exit",
   "upgrades",
