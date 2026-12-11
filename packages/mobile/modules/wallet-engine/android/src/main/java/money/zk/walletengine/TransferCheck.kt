@@ -62,7 +62,9 @@ internal object TransferCheck {
       timer.log("skipped: the bundle is from an older page; open the account in the app first")
       return
     }
-    val prefs = walletPreferences(app)
+    // Not walletPreferences: the app's main process holds that file in memory, and its next write
+    // would undo this process's.
+    val prefs = app.getSharedPreferences("money.zk.walletengine.check", Context.MODE_PRIVATE)
     val seen = prefs.getStringSet(SEEN, null)?.toMutableSet() ?: mutableSetOf()
     val outcome = try {
       val found = withContext(Dispatchers.IO) { checkTransfers(bundle, JSONArray(seen).toString()) }

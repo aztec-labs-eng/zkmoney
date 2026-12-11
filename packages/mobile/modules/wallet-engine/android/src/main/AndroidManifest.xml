@@ -29,5 +29,12 @@
       android:name=".BackgroundSyncJob"
       android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />
+    <!-- TEST ONLY: transfer-check mode's job. Its process starts no React Native
+         (plugins/withCheckProcess.js), so a run holds little more than the check. -->
+    <service
+      android:name=".TransferCheckJob"
+      android:process=":check"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

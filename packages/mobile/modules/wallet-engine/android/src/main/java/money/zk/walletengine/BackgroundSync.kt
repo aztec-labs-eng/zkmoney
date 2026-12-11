@@ -1,6 +1,8 @@
 package money.zk.walletengine
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -127,7 +129,8 @@ internal object BackgroundSync {
    * (APP_BACKGROUND). A JobScheduler job with a network need lifts that block while it runs.
    */
   private fun enqueue(context: Context, delayMs: Long, id: Int) {
-    val job = JobInfo.Builder(id, ComponentName(context, BackgroundSyncJob::class.java))
+    val service = if (TransferCheck.selected()) TransferCheckJob::class.java else BackgroundSyncJob::class.java
+    val job = JobInfo.Builder(id, ComponentName(context, service))
       .setMinimumLatency(delayMs)
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .build()
@@ -142,7 +145,10 @@ internal object BackgroundSync {
   }
 }
 
-internal class BackgroundSyncJob : JobService() {
+/** Transfer-check mode's job, in its own process (`:check` in AndroidManifest.xml). */
+internal class TransferCheckJob : BackgroundSyncJob()
+
+internal open class BackgroundSyncJob : JobService() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
   override fun onStartJob(params: JobParameters): Boolean {
@@ -161,19 +167,27 @@ internal class BackgroundSyncJob : JobService() {
     return false
   }
 
+  /** Whether the app's main process shows an activity. Unlike `appAway`, it works from the `:check` process. */
+  private fun onScreen() = getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
+    .any { it.processName == packageName && it.importance <= RunningAppProcessInfo.IMPORTANCE_VISIBLE }
+
   private suspend fun run(jobId: Int) {
     val app = applicationContext
     val processAge = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
-    // The app's next leave from the screen starts a new chain (`schedule`).
-    if (!appAway()) {
-      Log.i(SYNC_TAG, "[background] skipped: the app is on the screen")
-      return
-    }
-    // Transfer-check opens no page, so the app's own page in the tray doesn't stop it.
+    // Transfer-check opens no page, so the app's own page in the tray doesn't stop it. On the
+    // screen, the app's next leave starts a new chain (`schedule`).
     if (TransferCheck.selected()) {
+      if (onScreen()) {
+        Log.i(SYNC_TAG, "[background] skipped: the app is on the screen")
+        return
+      }
       val started = SystemClock.elapsedRealtime()
       TransferCheck.run(app, processAge)
-      if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started, jobId)
+      if (!onScreen()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started, jobId)
+      return
+    }
+    if (!appAway()) {
+      Log.i(SYNC_TAG, "[background] skipped: the app is on the screen")
       return
     }
     // A skipped run still books the next, so the 5-minute chain goes on while the app is away.

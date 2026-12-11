@@ -208,6 +208,7 @@ const config: ExpoConfig = {
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
+    "./plugins/withCheckProcess",
     // Before expo-widgets, so its Xcode edit runs after expo-widgets made the widget's target.
     ["./plugins/withLiveActivityIcon", { icon: icons.light }],
     "expo-widgets",
