@@ -489,14 +489,22 @@ export function withdrawalStepper(
   /**
    * A bridge-out left bridging without its release's place, as a build that took the first run in
    * the window left it: that run may be a stranger's, so the run after the release replaces it.
-   * With no run after the release, the record drops the run it kept and watches its escrow again.
+   * The reader's windows can miss a run long after an old release, so the kept run's own tx is read
+   * too. With no run after the release in either, the record drops the run it kept and watches its
+   * escrow again.
    */
   const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
     const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
     if (escrowRelease(record) || !swapEscrowReader || !record.swapEscrow || !factory) return record
     const at = await readRelease(record)
     if (!at) return record
-    const run = await swapEscrowReader.executedLog(factory, record.swapEscrow, at)
+    const found = await swapEscrowReader.executedLog(factory, record.swapEscrow, at)
+    const kept =
+      found || !record.swapExecuteTxHash
+        ? undefined
+        : (await swapEscrowReader.logsIn(record.swapExecuteTxHash, factory, record.swapEscrow))
+            .executed
+    const run = found ?? (kept && loggedBefore(at, kept) ? kept : undefined)
     return patch(record.l2TxHash!, {
       ...(run ? { phase: record.phase } : { phase: "swapping", phaseEnteredAt: now() }),
       releasedIn: keptRelease(at),
