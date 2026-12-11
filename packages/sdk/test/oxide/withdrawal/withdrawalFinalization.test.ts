@@ -13,6 +13,7 @@ import {
   encodeEventTopics,
   numberToHex,
   parseAbi,
+  TransactionReceiptNotFoundError,
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
@@ -252,6 +253,15 @@ describe("releaseIn", () => {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
     await expect(reader(down).releaseIn!(TX1, WID_A)).rejects.toThrow("rpc down")
+  })
+
+  it("places nothing for a release tx with no receipt, such as one a reorg dropped", async () => {
+    const dropped = {
+      getTransactionReceipt: vi.fn(async () =>
+        Promise.reject(new TransactionReceiptNotFoundError({ hash: TX1 })),
+      ),
+    } as unknown as PublicClient
+    expect(await reader(dropped).releaseIn!(TX1, WID_A)).toBeUndefined()
   })
 })
 

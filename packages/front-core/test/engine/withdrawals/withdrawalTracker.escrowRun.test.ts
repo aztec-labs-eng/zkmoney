@@ -94,6 +94,10 @@ const EARLY_RUNS = [
 ] as const
 /** The relayer's run of what the release paid. */
 const RUN = logged("e2", 201n, 0)
+const ON_BOTH_DEVICES = [
+  ["the device that made it", false],
+  ["a fresh device", true],
+] as const
 
 /** An escrow's L1 as `L1SwapEscrowReader` reads it: its balances, its code, and its logs in order. */
 interface EscrowChain {
@@ -181,9 +185,13 @@ async function released(
 }
 
 describe("the escrow run a withdrawal follows", () => {
-  it.each(EARLY_RUNS)(
-    "a bridge-out follows the run after its release, not a stranger's filled run in %s",
-    async (_, early) => {
+  const STRANGER_CASES = EARLY_RUNS.flatMap(([when, early]) =>
+    ON_BOTH_DEVICES.map(([device, rebuilt]) => [when, device, early, rebuilt] as const),
+  )
+
+  it.each(STRANGER_CASES)(
+    "a bridge-out follows the run after its release, not a stranger's filled run in %s, on %s",
+    async (_, __, early, rebuilt) => {
       const reports = new Map<Hex, BridgeInStatus>([
         [early.txHash, { status: "filled", fillTxHash: `0x${"f1".repeat(32)}` as Hex }],
         [RUN.txHash, { status: "pending" }],
@@ -192,6 +200,7 @@ describe("the escrow run a withdrawal follows", () => {
         BRIDGE,
         { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
         (runTx) => reports.get(runTx),
+        rebuilt,
       )
       expect(await get()).toMatchObject({
         phase: "bridging",
@@ -199,7 +208,29 @@ describe("the escrow run a withdrawal follows", () => {
         releasedIn: { blockNumber: "200", logIndex: 4 },
       })
 
-      reports.set(RUN.txHash, { status: "refunded" })
+      const fill = `0x${"f2".repeat(32)}` as Hex
+      reports.set(RUN.txHash, { status: "filled", fillTxHash: fill })
+      await pass()
+      expect(await get()).toMatchObject({
+        phase: "done",
+        swapExecuteTxHash: RUN.txHash,
+        bridgeOut: { fillTxHash: fill },
+      })
+    },
+  )
+
+  it.each(EARLY_RUNS)(
+    "a bridge-out whose run after its release is refunded turns recoverable, past a stranger's filled run in %s",
+    async (_, early) => {
+      const reports = new Map<Hex, BridgeInStatus>([
+        [early.txHash, { status: "filled", fillTxHash: `0x${"f1".repeat(32)}` as Hex }],
+        [RUN.txHash, { status: "refunded" }],
+      ])
+      const { pass, get } = await released(
+        BRIDGE,
+        { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
+        (runTx) => reports.get(runTx),
+      )
       await pass()
       const refunded = await get()
       expect(refunded).toMatchObject({ phase: "recoverable", swapExecuteTxHash: RUN.txHash })
@@ -207,17 +238,17 @@ describe("the escrow run a withdrawal follows", () => {
     },
   )
 
-  it.each([
-    ["the device that made it", false],
-    ["a fresh device", true],
-  ])("a swap on %s settles on the run after its release", async (_, rebuilt) => {
-    const [, early] = EARLY_RUNS[1]
-    const { get } = await released(
-      SWAP,
-      { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
-      undefined,
-      rebuilt,
-    )
-    expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
-  })
+  it.each(ON_BOTH_DEVICES)(
+    "a swap on %s settles on the run after its release",
+    async (_, rebuilt) => {
+      const [, early] = EARLY_RUNS[1]
+      const { get } = await released(
+        SWAP,
+        { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
+        undefined,
+        rebuilt,
+      )
+      expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
+    },
+  )
 })
