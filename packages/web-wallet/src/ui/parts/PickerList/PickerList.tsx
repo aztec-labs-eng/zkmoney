@@ -20,6 +20,8 @@ export interface PickerItem {
   trailing?: ReactNode
   /** Replaces the row's `picker-{id}` test id. */
   testId?: string
+  /** Stays in the list whatever the search, such as a way to add what the search missed. */
+  pinned?: boolean
 }
 
 /** One searchable list for every chain or token pick; the chosen row carries the check. */
@@ -62,7 +64,9 @@ export function PickerList({
   const rowClass = `zkm-btn-reset ${styles.row}${swaps ? ` ${styles.rowIn}` : ""}`
   const needle = query.trim().toLowerCase()
   const shown = needle
-    ? items.filter((item) => `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle))
+    ? items.filter(
+        (item) => item.pinned || `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle),
+      )
     : items
   const heading = typeof section === "function" ? section(shown.length) : section
   return (

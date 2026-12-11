@@ -18,7 +18,7 @@ const OTHER_TILE = (size: number) => (
 
 /**
  * The app a way to pay goes through: its logo and name, picked from a searchable menu that ends
- * with Something else.
+ * with Add a new method, which stays whatever the search.
  */
 export function AppField({
   value,
@@ -58,7 +58,7 @@ export function AppField({
             trigger={trigger}
             onDismiss={() => setOpen(false)}
             label={copy.app}
-            searchLabel={copy.searchApps}
+            searchLabel={copy.searchMethods}
             focusSearch={false}
             items={[
               ...APPS.map((app) => ({
@@ -66,7 +66,7 @@ export function AppField({
                 icon: <LogoTile name={waysCopy.apps[app]} src={payAppLogo(app)} />,
                 title: waysCopy.apps[app],
               })),
-              { id: "other", icon: OTHER_TILE(32), title: copy.somethingElse },
+              { id: "other", icon: OTHER_TILE(32), title: copy.addMethod, pinned: true },
             ]}
             selected={value}
             onPick={(app) => {

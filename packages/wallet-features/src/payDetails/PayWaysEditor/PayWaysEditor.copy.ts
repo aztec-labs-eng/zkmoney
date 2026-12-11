@@ -17,6 +17,7 @@ export default {
   addWay: "Add a way to pay",
   bank: "Bank",
   somethingElse: "Something else",
+  addMethod: "Add a new method",
   /** The page title while a new app's form is open. */
   addAppTitle: "Add a way to pay",
   edit: "Edit",
@@ -49,7 +50,7 @@ export default {
     details: "Account details",
   },
   app: "Method",
-  searchApps: "Search apps",
+  searchMethods: "Search methods",
   handle: "Username, phone or email",
   /** A way the account names itself. */
   name: "Name",
