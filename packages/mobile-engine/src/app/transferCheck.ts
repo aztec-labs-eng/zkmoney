@@ -74,6 +74,8 @@ export function exportTransferChecks(deps: TransferCheckDeps): void {
       transferEventSelector: OxideTokenContract.events.Transfer.eventSelector.toString(),
       symbol: deps.symbol,
       decimals: deps.decimals,
+      // The check reads blocks from here, so it finds the handshakes announced since this sync.
+      fromBlock: Number(await deps.node.getBlockNumber()),
       tags,
     }
     await handler.postMessage({ kind: "transferCheckBundle", body: JSON.stringify(bundle) })
