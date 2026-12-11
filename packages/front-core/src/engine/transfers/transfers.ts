@@ -247,7 +247,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     prefix: PREFIX,
     version: 7,
     id: (row) => row.id,
-    migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
+    migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX, now: deps.now }),
     indexes: INDEXES,
     load: { index: "time", window: RECENT_ROWS, reverse: true },
   })

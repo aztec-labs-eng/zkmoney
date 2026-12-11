@@ -540,20 +540,31 @@ describe("reorg notices", () => {
         [],
         new Map(),
         NOW,
-      )
+      ).map((report) => report.event)
     expect(at(NOW)).toEqual([failed])
     expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
-  it("answers a failure the bell holds, though another page's pass reported it", () => {
-    const rows = (reorgEpoch: number) => [
-      receive({ txHash: "0xS1", status: "success", reorgEpoch, endTime: NOW }),
+  it("numbers a transaction's episodes by the row the most reorgs moved", () => {
+    const rows = [
+      receive({ txHash: "0xS1", status: "failed", reorgEpoch: 2, endTime: NOW }),
+      receive({ id: "op-1", txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime: NOW }),
     ]
-    expect(reorgEvents(rows(1), [], eventMap(failed), NOW).map((e) => e.id)).toEqual([
-      "reorg:reconfirmed:0xs1:1",
+    expect(reorgEvents(rows, [], new Map(), NOW).map((report) => report.event.id)).toEqual([
+      reorgFailedId("0xS1", 2),
     ])
-    expect(reorgEvents(rows(1), [], new Map(), NOW)).toEqual([])
-    expect(reorgEvents(rows(2), [], eventMap(failed), NOW)).toEqual([])
+  })
+
+  it("names a recent re-inclusion with the failure it answers", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "success", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      ).map((report) => [report.event.id, report.answers])
+    expect(at(NOW)).toEqual([["reorg:reconfirmed:0xs1:1", failed.id]])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {

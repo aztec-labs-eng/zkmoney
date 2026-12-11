@@ -3,9 +3,8 @@ import type { Transaction, TransactionStatus } from "../../types/transactions"
 
 /**
  * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
- * `demoted` and `anchored`; the reorg pass writes `demoteSeen` on a row an older build demoted
- * without `demotedAt`; the v4 migration writes `interrupted` on an older build's own row that
- * never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
+ * `demoted` and `anchored`. The migrations write the rest on an older build's rows: `demoteSeen` on
+ * one it demoted without `demotedAt`, and `interrupted` on its own row that never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
  * where every row starts.
  */
 export type TransferEvent =

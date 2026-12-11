@@ -4,17 +4,17 @@ title: Reorg Verification Recipe
 
 # Reorg Verification Recipe
 
-Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the session's reorg task) against forced reorgs. The automated harness below runs in CI on the light node; the manual scenarios further down run against a local network, app in the loop, and are not CI-runnable.
+Scripted, repeatable recipe for proving the wallet's reorg-handling layer (the reorg pass, epoch-guarded store demotes, the bell's reorg Selector) against forced reorgs. The automated harness below runs in CI on the light node; the manual scenarios further down run against a local network, app in the loop, and are not CI-runnable.
 
 ## Automated harness
 
-`packages/front-core/test/e2e/reorg.e2e.ts` (`pnpm test:e2e:reorg` from `packages/front-core`, or `scripts/run_test.sh packages/front-core test/e2e/reorg.e2e.ts` from the repository root) runs four exact journeys on the light node: sender and recipient rows that recover before grace, and sender and recipient rows whose re-inclusion stays held until grace expires and then recover with a corrective notice. It needs no network.
+`packages/front-core/test/e2e/reorg.e2e.ts` (`pnpm test:e2e:reorg` from `packages/front-core`, or `scripts/run_test.sh packages/front-core test/e2e/reorg.e2e.ts` from the repository root) runs four exact journeys on the light node: sender and recipient rows that recover before grace, and sender and recipient rows that the bell reports failed at the grace window's end and that then recover with a corrective notice. It needs no network.
 
-Each journey sends a real tx, seeds its row, and waits for the monitor to stamp the block anchor. It then pauses the light node's sequencer and rolls the chain back to the block before the tx's (`unwindTo`). That is what a node does when L1 drops a checkpoint: the archiver's own prune of its stores (`removeCheckpointsAfter`), the world state unwound, the rollup's tips on L1 set back, and the tx returned to the pool. So the receipt regresses to `pending` as a real node's does, through Aztec's own receipt builder. The wallet must emit `demoted` while the tx is held. Quiet legs then resume the sequencer and require `re-confirmed` with `hadAlerted: false`. Alerted legs keep it held until `grace-expired`, then resume and require `re-confirmed` with `hadAlerted: true`. The re-included block has a new hash, and the persisted `reorgEpoch` must equal the number of demotions.
+Each journey sends a real tx, seeds its row, and waits for the pass to stamp the block anchor. It then pauses the light node's sequencer and rolls the chain back to the block before the tx's (`unwindTo`). That is what a node does when L1 drops a checkpoint: the archiver's own prune of its stores (`removeCheckpointsAfter`), the world state unwound, the rollup's tips on L1 set back, and the tx returned to the pool. So the receipt regresses to `pending` as a real node's does, through Aztec's own receipt builder. While the tx is held, the pass must demote its row to pending and stamp `demotedAt`. Quiet legs then resume the sequencer and require the row to re-confirm with nothing filed in the bell. Alerted legs read the bell at `demotedAt` plus the 90 s grace window while the tx is still held, and require the failed event. They then resume and require the reconfirmed event. The re-included block has a new hash, and the persisted `reorgEpoch` must equal the number of demotions.
 
 What the light node does not exercise is the node's own detection of an L1 reorg: the archiver noticing that L1 dropped its checkpoint. That is Aztec's, covered upstream (the suites cited below); the wallet only reads receipts.
 
-The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs the monitor's passes every 400 ms itself to keep detection tight against the chain it drives.
+The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs the reorg pass (`front-core/src/engine/runtime/reorgPass.ts`) every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs its passes every 400 ms itself to keep detection tight against the chain it drives.
 
 A pass reads every record from the last `MAX_TX_LIFETIME` (24 h), every pending one, and at most 32 older rows and 32 older operations, oldest first and resuming where the last pass stopped. A record is read again at any age until the chain fixes its fate: its receipt reads finalized, or, for a failed one, it reads dropped 5 minutes after both its lifetime ended and it failed, so a replica that trails by blocks can't retire a payment that landed just before its deadline.
 
@@ -40,19 +40,18 @@ drop.
 1. `aztec start --local-network`, then `.github/scripts/wait-for-sandbox.sh` (waits for the node and removes anvil's block timestamp interval).
 2. Backend services up per `packages/tooling/sandbox-env/scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
    normally run). Open the web wallet with a funded account.
-3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
+3. Send a payment. Wait for the row to reach **confirmed** — the reorg pass is now polling the
    txHash receipt with its block anchor stamped on the row.
 4. Force the reorg: `node packages/front-core/test/e2e/reorg-l1.mjs 3`. Expected: script prints
    `L1 reorg done: tip N -> N-3 (depth 3)`; the L2 node's archiver sees the L1 unwind and drops the
    L2 blocks whose proposals were reorged out.
-5. Watch the wallet. The monitor's next pass re-reads the receipt. The receipt regresses (status
+5. Watch the wallet. The next reorg pass re-reads the receipt. The receipt regresses (status
    `pending`, or an included status at a different block) → the row demotes to **in-progress**. The
-   grace window (default 90 s) starts; no alert yet.
+   row's `demotedAt` starts the 90 s grace window; no alert yet.
 6. If the tx re-includes, the row returns to **confirmed** with no alert — the sequencer does
    re-select restored pool txs, usually within seconds and at the same block height. If the rollback
    went deep enough to pass the tx's proof anchor the pool evicts it instead, and the row lands
-   **failed**. (If the app was backgrounded through the grace window, on foreground the receipt is
-   re-fetched before any deferred alert fires.)
+   **failed**. (The grace window is stored on the row, so a reload or a backgrounded app keeps it.)
 7. Drop variant (best-effort): a deterministic DROPPED receipt requires holding back the sequencer's
    republish, which the upstream l1-reorgs suites do with in-process delayers — not reachable
    against an external sandbox. If a drop does materialize (receipt `dropped`), expect the row to
@@ -86,7 +85,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
 1. Sandbox + app up, payment sent and **confirmed**, and enough chain history: the L1 tip must
    exceed the rollback depth (let the sandbox run, or send a few txs — the sandbox mines on
    activity).
-2. Foreground variant: `node packages/front-core/test/e2e/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
+2. Foreground variant: `node packages/front-core/test/e2e/reorg-l1.mjs 70`. Expected: the next reorg pass re-reads
    every non-finalized receipt and reconciles the rows.
 3. App-closed variant: kill the app first, then run the rollback, then reopen. Expected: the on-open
    reconcile walks receipts per txHash before anything else.
@@ -102,15 +101,9 @@ receipt walk as any reorg, exercised here at prune-like depth.
 - **Tx row status transitions** (the primary signal): confirmed → in-progress (demote) → confirmed
   (re-confirm, no alert) or failed (alert). Anchors (`blockNumber`/`blockHash`/`tier`) rewrite on
   re-confirm at the new block.
-- **Monitor outcome events** (`ConfirmationOutcome` union): `demoted`, `re-confirmed` (carries
-  `hadAlerted` for the corrective notice), `failed`, `grace-expired`, `finalized`. The notification
-  producer consumes these; entries dedupe via `createIfAbsent`, so re-running a scenario must not
-  duplicate alerts.
-- **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
-  re-confirm that had alerted. A domain record's own producer owns its outcome: a dropped withdrawal burn is reported once, as "Withdrawal failed" by the bridge producer, and the reorg producer stays silent for `source: "withdrawal"`; the corrective for a re-confirmed burn reads "Withdrawal resumed".
-- **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
-  only. Grep-able tags: `[ReorgMonitor]` (record/listener failures) and `[runtime] reorg failed` (pass, tracker wake or PXE sync failures).
-  Visible in the browser console.
+- **Reorg fields on the records**: a demoted transfer row carries `reorgEpoch` and `demotedAt`, and a revived withdrawal carries `revivedFrom`. The `reorgEvents` Selector reads them, and the `reorgReports` Task files its events in the bell. Each event's id names the tx hash and the epoch, so re-running a scenario must not duplicate alerts.
+- **Notification center**: a failed event once a row fails, or stays demoted past the 90 s grace window; a reconfirmed event after a re-inclusion whose failure the bell reported. A dropped withdrawal burn is reported once, by the withdrawal's own entry, and the reorg Selector files only the reconfirmed event of a revived burn.
+- **Logs**: the happy path is silent by design. Grep for `[runtime] reorg failed` (pass, tracker wake or PXE sync failures) in the browser console.
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded
   variant), drops best-effort; Scenario B covers the app-closed reconcile and the deep-unwind path.
   Deterministic drops and the remaining edges (recipient rows, migrated rows, foreign networks) are covered by the front-core unit suites, not this recipe.

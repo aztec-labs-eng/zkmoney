@@ -27,7 +27,7 @@ import { MAX_TX_LIFETIME } from "@aztec-labs/constants"
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "apply" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
+  "where" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -91,8 +91,8 @@ const cannotLand = (startedAt: number, failedAt: number | undefined, now: number
   now >= Math.max(startedAt + REORG_MARGIN_MS, failedAt ?? 0) + DROPPED_SETTLE_MS
 
 /**
- * The reorg pass. Each call reads every record whose fate the chain can still change; its caller
- * runs one at a time. The older rows and operations it reads resume where the last call stopped.
+ * Each call of the returned pass reads every record whose fate the chain can still change. Its
+ * caller runs one call at a time.
  */
 export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<ReorgPassSummary> {
   const { now } = deps
@@ -211,13 +211,8 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     summary: ReorgPassSummary,
   ): Promise<void> {
     const txHash = rows[0].txHash
-    // Demoted by the reorg layer: pending with a bumped epoch. One an older build demoted carries
-    // no `demotedAt`, and its grace window starts now.
+    // Demoted by the reorg layer: pending with a bumped epoch.
     const isDemoted = (row: Transaction) => row.status === "pending" && (row.reorgEpoch ?? 0) > 0
-    for (const row of rows) {
-      if (isDemoted(row) && row.demotedAt === undefined)
-        await store.apply(row.id, { type: "demoteSeen", at: now() })
-    }
 
     const receipt = await fetchReceipt(txHash)
     if (!receipt) return

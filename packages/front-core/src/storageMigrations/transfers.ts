@@ -144,10 +144,16 @@ async function moveActivity(
 export async function migrateTransfers(
   saved: number | undefined,
   w: Write,
-  { db, prefix }: { db: Database; prefix: string },
+  { db, prefix, now }: { db: Database; prefix: string; now: () => number },
 ): Promise<void> {
-  // Versions 6 and 7 only add the `unfinalized` and `reorged` indexes, which the open rebuilds.
-  if (saved === 5 || saved === 6) return
+  // Versions 6 and 7 add the `unfinalized` and `reorged` indexes, which the open rebuilds.
+  if (saved === 5 || saved === 6) {
+    for (const [key, raw] of await db.range(`${prefix}/`)) {
+      const next = transferTransition(decodeRecord(raw) as Transaction, demoteSeen(now()))
+      if (next) w.put(key, encodeRecord(next))
+    }
+    return
+  }
   if (saved !== undefined) throw new WalletError("invariant", `transfers: unknown version ${saved}`)
   const moved = await moveActivity(db, prefix, w)
   const { from } = moved
@@ -179,7 +185,14 @@ export async function migrateTransfers(
   const rows = await w.getMany(keys)
   rows.forEach((raw, i) => {
     const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
-    const next = row?.operationId && !row.txHash && transferTransition(row, { type: "interrupted" })
+    if (!row) return
+    const next =
+      row.operationId && !row.txHash
+        ? transferTransition(row, { type: "interrupted" })
+        : transferTransition(row, demoteSeen(now()))
     if (next) w.put(keys[i], encodeRecord(next))
   })
 }
+
+/** A row an older build demoted has no `demotedAt`: its grace window starts at the open. */
+const demoteSeen = (at: number) => ({ type: "demoteSeen", at } as const)

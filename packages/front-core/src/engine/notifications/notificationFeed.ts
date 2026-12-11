@@ -674,35 +674,49 @@ export const REORG_GRACE_MS = 90_000
 const reorgReconfirmedId = (txHash: string, epoch: number) =>
   `reorg:reconfirmed:${lower(txHash)}:${epoch}`
 
+/** A reorg event the bell does not hold yet, and the event it answers, which must exist first. */
+export type ReorgReport = { event: NotificationEvent; answers?: string }
+
 /**
  * The reorg events the bell does not hold yet, one per episode, from the records a reorg changed.
  * `rows` are the transfer rows a reorg demoted or failed. A payment fails once its row failed, or
- * once it stayed demoted past the grace window; it is reconfirmed once included again after the
- * bell reported that failure. A withdrawal's failure is its record's to report, and its revival is
- * reconfirmed. Only a failure from the last `NOTIFICATION_WINDOW_MS` is new: an older one never
- * rings.
+ * once it stayed demoted past the grace window. It is reconfirmed once included again, if the bell
+ * reported that failure: `answers` names it, and the bell may no longer hold it. A withdrawal's
+ * failure is its record's to report, and its revival is reconfirmed. Only an event from the last
+ * `NOTIFICATION_WINDOW_MS` is new: an older one never rings.
  */
 export function reorgEvents(
   rows: readonly Transaction[],
   withdrawals: readonly WithdrawalRecord[],
   events: ReadonlyMap<string, NotificationEvent>,
   now: number,
-): NotificationEvent[] {
-  const due = new Map<string, NotificationEvent>()
-  const add = (event: NotificationEvent) => {
-    if (!events.has(event.id)) due.set(event.id, event)
+): ReorgReport[] {
+  const due = new Map<string, ReorgReport>()
+  const add = (event: NotificationEvent, answers?: string) => {
+    if (!events.has(event.id)) due.set(event.id, { event, answers })
   }
+  const recent = (at: number) => at >= now - NOTIFICATION_WINDOW_MS
+  // A transaction's rows move together, but a row filed after a reorg starts at epoch 0: the row
+  // the most reorgs moved numbers the transaction's episodes.
+  const byHash = new Map<string, Transaction>()
   for (const row of rows) {
-    const epoch = row.reorgEpoch ?? 0
-    if (!row.txHash || epoch === 0) continue
+    if (!row.txHash || !row.reorgEpoch) continue
+    const held = byHash.get(lower(row.txHash))
+    if (!held || row.reorgEpoch > (held.reorgEpoch ?? 0)) byHash.set(lower(row.txHash), row)
+  }
+  for (const row of byHash.values()) {
     const { txHash } = row
+    const epoch = row.reorgEpoch ?? 0
+    // A failed row rings at once, though it may end past `now`, which moves on the clock's tick.
     const failedAt =
       row.status === "failed"
         ? row.endTime
-        : row.status === "pending" && row.demotedAt !== undefined
+        : row.status === "pending" &&
+          row.demotedAt !== undefined &&
+          row.demotedAt + REORG_GRACE_MS <= now
         ? row.demotedAt + REORG_GRACE_MS
         : undefined
-    if (failedAt !== undefined && failedAt <= now && failedAt >= now - NOTIFICATION_WINDOW_MS) {
+    if (failedAt !== undefined && recent(failedAt)) {
       const incoming = "action" in row && row.action === TokenActionEnum.RECEIVE
       add({
         id: reorgFailedId(txHash, epoch),
@@ -711,13 +725,16 @@ export function reorgEvents(
         data: { outcome: "failed", txHash, incoming },
       })
     }
-    if (row.status === "success" && events.has(reorgFailedId(txHash, epoch))) {
-      add({
-        id: reorgReconfirmedId(txHash, epoch),
-        at: row.endTime ?? now,
-        kind: "reorg",
-        data: { outcome: "reconfirmed", txHash, withdrawal: false },
-      })
+    if (row.status === "success" && row.endTime !== undefined && recent(row.endTime)) {
+      add(
+        {
+          id: reorgReconfirmedId(txHash, epoch),
+          at: row.endTime,
+          kind: "reorg",
+          data: { outcome: "reconfirmed", txHash, withdrawal: false },
+        },
+        reorgFailedId(txHash, epoch),
+      )
     }
   }
   for (const record of withdrawals) {
@@ -733,7 +750,10 @@ export function reorgEvents(
   return [...due.values()]
 }
 
-/** Records each event `reorgEvents` names, on each change of what it reads. */
+/**
+ * Records each event `reorgEvents` names, on each change of what it reads. One that answers
+ * another is recorded only once the bell has that one.
+ */
 export function reorgReports(
   reorged: ReadonlyStore<RecordSet<Transaction>>,
   withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>>,
@@ -744,7 +764,7 @@ export function reorgReports(
     [reorged, withdrawals, notifications.events, clock] as const,
     (reorged, withdrawals, events, now) =>
       reorgEvents(reorged.records, withdrawals.records, events, now),
-    (a, b) => a.length === b.length && a.every((event, i) => event.id === b[i]?.id),
+    (a, b) => a.length === b.length && a.every((report, i) => report.event.id === b[i]?.event.id),
   )
   return task("reorgReports", {
     needs: {},
@@ -752,7 +772,10 @@ export function reorgReports(
     every: "once",
     backoff: WRITE_BACKOFF,
     run: async ({ due }) => {
-      for (const event of due) await notifications.record(event)
+      for (const { event, answers } of due) {
+        if (answers === undefined || (await notifications.has(answers)))
+          await notifications.record(event)
+      }
     },
   })
 }

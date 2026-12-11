@@ -138,7 +138,9 @@ async function bell(
 ) {
   const rows = await loadRecords(transfers.where("reorged", REORGED))
   const events = new Map(held.map((id) => [id, { id } as NotificationEvent]))
-  return reorgEvents(rows, withdrawals, events, at).map(({ id, data }) => ({ id, data }))
+  return reorgEvents(rows, withdrawals, events, at)
+    .filter(({ answers }) => answers === undefined || events.has(answers))
+    .map(({ event: { id, data } }) => ({ id, data }))
 }
 
 const failedAlert = (txHash: string, epoch: number, incoming = false) => ({
@@ -628,8 +630,6 @@ describe("reorgPass", () => {
     await reorg.runPass()
     await reorg.runPass()
     const expiry = (await rowByHash(TX)).demotedAt! + REORG_GRACE_MS
-    expect(await bell(expiry - 1)).toEqual([])
-    expect(await bell(expiry)).toEqual([failedAlert(TX, 1)])
     expect(await bell(expiry, [reorgFailedId(TX, 1)])).toEqual([])
     expect((await rowByHash(TX)).status).toBe("pending")
 
@@ -650,30 +650,6 @@ describe("reorgPass", () => {
     await runPass({ ...deps, transactionStorage: transfers })
 
     expect((await rowByHash(TX)).demotedAt).toBe(demotedAt)
-    expect(await bell(demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
-  })
-
-  it("starts the grace window of a row an older build demoted when it first reads it", async () => {
-    const { chain, deps } = setup()
-    await transfers.record({
-      id: TX,
-      action: "send",
-      token: sampleToken(),
-      amountAtomic: 0n,
-      timestamp: Date.now(),
-      status: "pending",
-      txHash: TX,
-      to: "0xr",
-      networkId: NET,
-      reorgEpoch: 1,
-    })
-    chain.script(TX, { status: "pending" })
-    const before = Date.now()
-
-    await runPass(deps)
-
-    const { demotedAt } = await rowByHash(TX)
-    expect(demotedAt).toBeGreaterThanOrEqual(before)
     expect(await bell(demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
   })
 

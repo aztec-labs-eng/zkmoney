@@ -561,7 +561,7 @@ describe("activity: unfinalized rows", () => {
 })
 
 describe("activity: reorged rows", () => {
-  it("a version 6 store indexes the rows a reorg demoted or failed", async () => {
+  it("a version 6 store indexes the rows a reorg demoted or failed, and starts a demoted row's grace window", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/transfers", "6")
     const rows = [
@@ -580,11 +580,13 @@ describe("activity: reorged rows", () => {
       }
       backend.entries.set(`acct/transfers/${row.id}`, encodeRecord(saved))
     }
-    const transfers = open(backend)
+    const transfers = createTransfers({ db: openDatabase(backend), now: () => 7 })
     const reorged = async () =>
       (await loadRecords(transfers.where("reorged", REORGED))).map((row) => row.id).sort()
 
     expect(await reorged()).toEqual(["0xa", "0xb"])
+    expect((await transfers.byHash("0xb"))?.demotedAt).toBe(7)
+    expect((await transfers.byHash("0xa"))?.demotedAt).toBeUndefined()
     await transfers.apply("0xc", { type: "demoted", at: 2 })
     expect(await reorged()).toEqual(["0xa", "0xb", "0xc"])
   })

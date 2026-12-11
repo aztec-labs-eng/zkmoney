@@ -102,7 +102,9 @@ export interface WithdrawalRecord {
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
 
-  /** The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it. */
+  /**
+   * The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it.
+   */
   revivedFrom?: number
 
   /**
