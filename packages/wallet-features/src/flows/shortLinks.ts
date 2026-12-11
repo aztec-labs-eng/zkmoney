@@ -27,6 +27,12 @@ export function paylinkRowUrl(links: LinkOrigins, fragment: string): string {
   return `${links.origin}/link#${fragment}`
 }
 
+/** The fragment of a row's stored full link; null when the URL carries none. */
+export function linkFragmentOf(paylink: string): string | null {
+  const i = paylink.indexOf("#")
+  return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
+}
+
 /** The URL to share for a row's stored full link: its short link, or the link as stored. */
 export function paylinkRowShareUrl(links: LinkOrigins, stored: string, network: Network): string {
   const seed = seedOf(stored.slice(stored.indexOf("#") + 1))

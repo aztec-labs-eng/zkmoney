@@ -93,12 +93,6 @@ export interface ActivityRowView {
   paylinkRow?: PaylinkRecord
 }
 
-/** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
-export function linkFragmentOf(paylink: string): string | null {
-  const i = paylink.indexOf("#")
-  return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
-}
-
 /**
  * On-chain funder + funding tx for the deposit detail sheet. Prefers the Transfer sender. No funder
  * while the funding is unread (`readsFills`), or for a bridge fill, whose bridge-in names it.

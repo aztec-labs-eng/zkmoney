@@ -14,6 +14,10 @@ import { WalletError } from "../../engine/errors"
 import type { SavedPreviousAccount } from "../../engine/account/savedPreviousAccount"
 import { operationIndex, withOperation, type Operations } from "../../engine/operations/operations"
 import { loadRecords } from "../../engine/store/persistentStore"
+import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
+} from "../services/paylink/refundRevert"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"
@@ -112,6 +116,54 @@ export async function movePreviousBalance(
     const ended = await sendChunk(deps, chunk.amount, signal)
     if (ended) return ended
   }
+}
+
+/** What taking back the previous account's open paylinks reads and sends. */
+export interface PreviousLinksDeps {
+  /** The open links the account made, by fragment, none with a refund out. */
+  links(): Promise<string[]>
+  /** Whether the chain lets the link be taken back now; any other answer leaves it alone. */
+  refundable(link: string): Promise<"now" | "later" | "spending" | "spent">
+  /**
+   * One sponsored refund of the link to the account, as Operation `operationId`, which holds its
+   * hash before `onTxHash` runs.
+   */
+  refund(link: string, operationId: string, onTxHash: TxHashCallback): Promise<void>
+  /** The refund's outcome once {@link chunkSettled} accepts it; undefined once `signal` aborts first. */
+  settled(txHash: string, expiresAtMs: number, signal: AbortSignal): Promise<TxOutcome | undefined>
+  now(): number
+}
+
+/**
+ * Takes back the open paylinks the previous account made, one refund at a time, each waited on
+ * until it settles, so the balance move after it carries their funds. A link the chain or the
+ * escrow refuses to refund now is left alone. A refund out is never sent again: its link no longer
+ * reads as open.
+ */
+export async function takeBackPreviousLinks(
+  deps: PreviousLinksDeps,
+  signal: AbortSignal,
+): Promise<PreviousMoveResult> {
+  for (const link of await deps.links()) {
+    if (signal.aborted) return STOPPED
+    if ((await deps.refundable(link)) !== "now") continue
+    if (signal.aborted) return STOPPED
+    let out: { txHash: string; expiresAtMs: number } | undefined
+    try {
+      await deps.refund(link, nextOperationId("paylink-refund"), async (txHash, meta) => {
+        out = { txHash, expiresAtMs: Math.min(meta.expiresAtMs, deps.now() + MAX_TX_LIFETIME_MS) }
+      })
+    } catch (err) {
+      // A refund out may still land, and its link no longer reads as open.
+      if (out) throw err
+      // Spent or out of its window since the read: nothing left, and nothing sent.
+      if (isPaylinkAlreadySpentRevert(err) || isPaylinkWindowRevert(err)) continue
+      throw err
+    }
+    if (!out) throw new WalletError("invariant", "previous account links: the refund saved no hash")
+    if (!(await deps.settled(out.txHash, out.expiresAtMs, signal))) return STOPPED
+  }
+  return DONE
 }
 
 /** One chunk out, saved first; answers how the run ends when the send fails before that. */

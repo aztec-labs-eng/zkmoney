@@ -12,6 +12,7 @@ import {
   loadRecords,
   memoryBackend,
   openDatabase,
+  type PaylinkRecord,
   type SavedPreviousAccount,
 } from "@obsidion/front-core"
 import {
@@ -54,6 +55,10 @@ const h = vi.hoisted(() => {
     savingsValue: undefined as ((shares: bigint) => Promise<bigint | undefined>) | undefined,
     caps: {} as Record<string, bigint>,
     wallet: undefined as unknown,
+    /** The chain's answer for whether a link can be taken back now. */
+    linkRefundable: vi.fn(),
+    /** A link's refund: it pays the link's amount back to its payer's balance. */
+    refundLink: vi.fn(),
   }
 })
 
@@ -62,6 +67,8 @@ const fakeAuth = () => h.auth
 const READS: PreviousAccountReads = {
   resolveOxideIdentity: h.identity,
   getOxideToken: async (_wallet, _contracts, l2Token) => ({ l2Token } as never),
+  linkRefundable: h.linkRefundable,
+  recoverSponsoredLink: h.refundLink,
 }
 vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
@@ -187,6 +194,7 @@ function fakeWallet() {
 
 let saved: SavedPreviousAccount
 let operations: ReturnType<typeof openTestSession>["operations"]
+let paylinks: ReturnType<typeof openTestSession>["paylinks"]
 let watcher: InstanceType<typeof PreviousAccountWatcher>
 let offSaved: () => void
 /** Savings' shares priced as `h.savingsValue` stands when the watcher reads them. */
@@ -260,6 +268,7 @@ beforeEach(() => {
       ({ rollupVersion: "7", admissibleRollupVersions: new Set(["6", "7"]) } as never),
   })
   operations = session.operations
+  paylinks = session.paylinks
   saved = createSavedPreviousAccount({ db: openDatabase(memoryBackend()), operations })
   offSaved = saved.address.subscribe(() => {})
   const pageNow = session.page.now
@@ -324,6 +333,22 @@ beforeEach(() => {
     const balance = token.l2Token === SAVINGS_L2 ? h.savingsBalance : h.balance
     return { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
   })
+  h.linkRefundable.mockReset().mockResolvedValue("now")
+  let refunds = 0
+  h.refundLink
+    .mockReset()
+    .mockImplementation(
+      async (_deps: unknown, link: string, _stage: unknown, onTxHash: TxHashCallback) => {
+        const txHash = `0x${(0x900 + ++refunds).toString(16).padStart(64, "0")}`
+        await onTxHash(txHash, { expiresAtMs: Date.now() + 60_000 })
+        // The refund marks its link as the real one does.
+        const row = (await loadRecords(paylinks.view)).find((r) => r.paylink?.endsWith(`#${link}`))
+        if (row) await paylinks.apply(row.id, { type: "refunded", refundTxHash: txHash })
+        h.balance += ONE
+        h.txStatus = TxStatus.FINALIZED
+        return txHash
+      },
+    )
 })
 
 afterEach(async () => {
@@ -1419,5 +1444,70 @@ describe("moving", () => {
 
     expect(await watcher.move()).toMatchObject({ kind: "refused", reason: "destination" })
     expect(h.savingsService.sendTokenSponsored).not.toHaveBeenCalled()
+  })
+})
+
+describe("the previous account's paylinks", () => {
+  /** The paylink calls the sheet hands the move. */
+  const KIT = { rollupAddress: "0xrollup", session: {} as never }
+  /** Link `n` the previous account made: open, in Main's token, nothing in its way. */
+  const madeLink = (n: number, over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
+    id: `link-${n}`,
+    timestamp: 1_000,
+    flavor: "direct",
+    txHash: `0x${(0x700 + n).toString(16).padStart(64, "0")}`,
+    payToEmailSecret: `0x${n}`,
+    paylink: `https://wallet.example/link#frag-${n}`,
+    fallbackSecret: "0x55",
+    obsidionAccountAddress: PREVIOUS_KEY,
+    untilClaimable: 4_000_000_000,
+    refundableUntil: 4_000_000_000,
+    amountAtomic: ONE,
+    ...over,
+  })
+  const refunded = () => h.refundLink.mock.calls.map(([deps, link]) => [deps.account, link])
+
+  it("takes back each open link as the account, one approval each, before it moves the balance they land in", async () => {
+    await paylinks.put(madeLink(1))
+    await paylinks.put(madeLink(2))
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(watcher.state.get()).toMatchObject({ holdings: [main(0n)], links: 2 })
+    await vi.waitFor(() =>
+      expect(watcher.state.get().forecast).toEqual({ approvals: 3, upper: false }),
+    )
+
+    expect(await watcher.move({ links: KIT })).toEqual({ kind: "done" })
+    expect(refunded()).toEqual([
+      [pxe.previousAccount, "frag-1"],
+      [pxe.previousAccount, "frag-2"],
+    ])
+    const send = h.tokenService.sendTokenSponsored!
+    expect(send.mock.calls.map(([, amount]) => amount)).toEqual([(2n * ONE).toString()])
+    expect(h.refundLink.mock.invocationCallOrder[1]!).toBeLessThan(
+      send.mock.invocationCallOrder[0]!,
+    )
+    await vi.waitFor(() =>
+      expect(watcher.state.get()).toMatchObject({ moving: false, holdings: [main(0n)], links: 0 }),
+    )
+  })
+
+  it("leaves a link it can't take back yet with its reason, and still moves the balance", async () => {
+    h.balance = 5n * ONE
+    await operations.begin({ operationId: "create-1", flow: "paylink-create", summary: "" })
+    await paylinks.put(madeLink(1, { txHash: undefined, operationId: "create-1" }))
+    await paylinks.put(madeLink(2))
+    // The chain says its cancel window closed since the device read it.
+    h.linkRefundable.mockResolvedValue("later")
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(watcher.state.get()).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
+
+    expect(await watcher.move({ links: KIT })).toEqual({ kind: "done" })
+    expect(h.refundLink).not.toHaveBeenCalled()
+    const send = h.tokenService.sendTokenSponsored!
+    expect(send.mock.calls.map(([, amount]) => amount)).toEqual([(5n * ONE).toString()])
   })
 })

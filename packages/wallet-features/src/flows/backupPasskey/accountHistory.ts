@@ -1,5 +1,6 @@
 import {
   isDust,
+  type BackupLinkHold,
   type BackupRotationRecord,
   type PreviousMove,
   type SavedRotations,
@@ -17,12 +18,11 @@ const MAX_REFUSALS = 3
 export type FoundNote = "backupSession" | "refused" | "stuck" | "failed"
 
 /**
- * A balance of a move as the sheet lists it. While the move runs, the balance it is on is
- * `preparing` a transfer, `confirming` one that is out, or `working` between two. At rest a
- * balance is `moved`, `partial` or untouched (`none`).
+ * A step of a move as the sheet lists it: the `count` paylinks it takes back, or a balance. While
+ * the move runs, the step it is on is `preparing` a transfer, `confirming` one that is out, or
+ * `working` between two. At rest a step is `moved`, `partial` or untouched (`none`).
  */
-export interface MoveRowView {
-  kind: PreviousHolding["kind"]
+export type MoveRowView = ({ kind: PreviousHolding["kind"] } | { kind: "links"; count: number }) & {
   state: "moved" | "partial" | "none" | "working" | "preparing" | "confirming"
 }
 
@@ -44,6 +44,10 @@ export type CheckStatus =
   | {
       kind: "found"
       held: readonly PreviousHolding[]
+      /** The open paylinks it made, which the move takes back first. */
+      links?: number
+      /** Why the move leaves one of its paylinks. */
+      linkHold?: BackupLinkHold
       note?: FoundNote
       /** `continue` resumes a move that stopped after moving something. */
       action?: "move" | "retry" | "continue"
@@ -96,13 +100,15 @@ export function selectAccountHistory(
 function rowsOf(run: MoveRun, moving: boolean): MoveRowView[] {
   // A transfer from an earlier visit belongs to no balance: none works while it is finished.
   let active = moving && !run.earlier
-  return run.rows.map(({ kind, done, moved, phase }): MoveRowView => {
-    if (done) return { kind, state: "moved" }
+  return run.rows.map((row): MoveRowView => {
+    const { done, moved, phase } = row
+    const step = row.kind === "links" ? { kind: row.kind, count: row.count } : { kind: row.kind }
+    if (done) return { ...step, state: "moved" }
     if (active) {
       active = false
-      return { kind, state: phase ?? "working" }
+      return { ...step, state: phase ?? "working" }
     }
-    return { kind, state: moved > 0 ? "partial" : "none" }
+    return { ...step, state: moved > 0 ? "partial" : "none" }
   })
 }
 
@@ -138,7 +144,8 @@ function checkStatus(
     return { kind: "settingUp" }
   }
   const held = (state.holdings ?? []).filter(worthMoving)
-  if (held.length === 0) {
+  const links = state.links ?? 0
+  if (held.length === 0 && links === 0) {
     if (state.checkFailed) return { kind: "incomplete" }
     // A move that left nothing says so, unless deposits may still wait unclaimed.
     if (state.moved && !state.claimsIncomplete) return { kind: "moved" }
@@ -151,6 +158,8 @@ function checkStatus(
   const found = (note?: FoundNote, action?: "move" | "retry" | "continue"): CheckStatus => ({
     kind: "found",
     held,
+    ...(links > 0 && { links }),
+    ...(state.linkHold && { linkHold: state.linkHold }),
     ...(note && { note }),
     ...(action && { action }),
     ...(state.forecast && { forecast: state.forecast }),

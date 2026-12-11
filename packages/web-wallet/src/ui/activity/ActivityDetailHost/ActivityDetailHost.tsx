@@ -47,6 +47,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
+import { linkFragmentOf } from "@obsidion/wallet-features/flows/shortLinks"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -96,7 +97,6 @@ import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal
 import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import {
-  linkFragmentOf,
   txNoteFor,
   rowView,
   type RowItem,

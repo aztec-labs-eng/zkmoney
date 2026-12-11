@@ -24,6 +24,8 @@ export default {
   foundCaption: "found at the earlier address",
   main: "Main Account",
   savings: "Savings",
+  // Proposed: the found list's row for the open paylinks the earlier address made.
+  links: "Open paylinks",
   unpriced: "Price unavailable",
   move: "Move funds",
   continue: "Continue",
@@ -40,6 +42,16 @@ export default {
     earlier: "Finishing an earlier transfer…",
     partly: "Partly moved",
     notMoved: "Not moved yet",
+    // Proposed: the step that takes back the earlier address's open paylinks.
+    link: "Take back 1 paylink",
+    links: "Take back {count} paylinks",
+  },
+  // Proposed: a paylink the move leaves open, by why.
+  linkHold: {
+    creating: "A paylink is still being created, so this move leaves it open.",
+    token: "A paylink from before the upgrade stays open. Cancel it in Activity.",
+    cancel: "This move can't take back one of your paylinks. Cancel it in Activity.",
+    expiry: "One of your paylinks can only be taken back after it expires. Check again then.",
   },
   note: {
     backupSession: "Sign in with your sign-up passkey to move them.",
