@@ -170,6 +170,7 @@ import {
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
+import { leftBehindCheck } from "./backupPasskey/leftBehindCheck"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import { openMessaging, type MessagingPort } from "./contacts/inbox"
@@ -798,6 +799,13 @@ export function sessionFront(
       tasks.push(
         ...tagged("previousAccount", [
           previousAccountFind({ wallet, account, find: (ready) => previousAccount.locate(ready) }),
+          leftBehindCheck({
+            wallet,
+            identity: session.identity,
+            rotationMarks: session.rotationMarks,
+            history: open().accountHistory,
+            check: (ready) => previousAccount.check(ready),
+          }),
           previousAccountHistory({
             wallet,
             account,

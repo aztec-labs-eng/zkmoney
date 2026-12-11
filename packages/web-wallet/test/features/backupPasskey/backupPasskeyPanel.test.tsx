@@ -333,7 +333,7 @@ describe("BackupPasskeyScreens", () => {
     expect(await made.store.get(OWNER)).not.toBeNull()
     await click("backup-cancel-confirm")
     expect(await made.store.get(OWNER)).toBeNull()
-    expect(text()).toContain(panelCopy.leftoverPasskey)
+    expect(text()).toContain(panelCopy.cancelledPasskey)
   })
 
   it("a parked route whose recheck fails says so, and the next recheck can still return it", async () => {

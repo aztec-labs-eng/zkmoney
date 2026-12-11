@@ -12,6 +12,7 @@ import {
 } from "../../../src/engine/backup/backupRotations"
 import { operationIndex } from "../../../src/engine/operations/operations"
 import { WalletError } from "../../../src/engine/errors"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
 import { BACKUP_ROTATION_KEY } from "../../../src/storageMigrations/backupRotations"
 import {
   addr,
@@ -51,6 +52,31 @@ describe("cancelling", () => {
       await cancelRotation(deps, record)
       expect(await store.get(OWNER)).toBeNull()
     }
+  })
+
+  it("keeps the backup key of an approved attempt it drops, and none of an unapproved or kept one", async () => {
+    const { deps, store, cancelledApprovals } = harness()
+    const keys = async () => (await loadRecords(cancelledApprovals.view)).flatMap((r) => r.keys)
+    const unapproved = rotationRecord()
+    await store.put(unapproved)
+    await cancelRotation(deps, unapproved)
+    expect(await keys()).toEqual([])
+
+    const kept = signedRecord("funded", { fundings: [funding()] })
+    await store.put(kept)
+    await expect(cancelRotation(deps, kept)).rejects.toMatchObject({
+      code: "backupPasskey.fundingOpen",
+    })
+    expect(await keys()).toEqual([])
+
+    await store.remove(OWNER)
+    const published = signedRecord("published")
+    await store.put(published)
+    await cancelRotation(deps, published)
+    expect(await store.get(OWNER)).toBeNull()
+    expect(await loadRecords(cancelledApprovals.view)).toEqual([
+      { owner: OWNER.toLowerCase(), keys: [published.backup.pubkeyHex] },
+    ])
   })
 
   it("never drops an attempt whose funding may still land, read as it is removed", async () => {

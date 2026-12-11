@@ -2,6 +2,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
+  createCancelledApprovals,
   createOperations,
   fundingFits,
   fundingLocalId,
@@ -346,8 +347,10 @@ export function makeFlowDeps(
   const tries = moveTries(operations, { getTxReceipt: receiptOf }, () => world.clock.t)
   const nextHash = () => word(0x100 + ++world.hashes)
   const { signature: _signature, ...prepared } = persistedRotation(storedRotation())
+  const cancelledApprovals = createCancelledApprovals({ db: openDatabase(backend) })
   const deps: BackupFlowDeps = {
     store,
+    cancelledApprovals,
     now: () => world.clock.t,
     mintAttemptId: () => `attempt-${world.hashes + 2}`,
     activeSince: 1000,
@@ -421,7 +424,7 @@ export function makeFlowDeps(
   }
   /** What the session's faster option quotes: the world's offer. */
   const quoteFaster = vi.fn(async () => fasterQuote(world.faster))
-  return { deps, world, store, backend, quoteFaster, operations, ...tries }
+  return { deps, world, store, backend, quoteFaster, operations, cancelledApprovals, ...tries }
 }
 
 /** The browser's passkey reads the backup screen takes, as the page's host composes them. */

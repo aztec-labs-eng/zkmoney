@@ -652,6 +652,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
 
   return {
     store,
+    cancelledApprovals: session.cancelledApprovals,
     now: session.page.now,
     mintAttemptId: () => crypto.randomUUID(),
     activeSince: session.page.activeSince.get(),

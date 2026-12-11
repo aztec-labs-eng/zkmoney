@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createRotationMarks } from "../../../src/engine/account/rotationMarks"
+import { createRotationMarks, leftBehind } from "../../../src/engine/account/rotationMarks"
 import { readIdentity, stageIdentity } from "../../../src/engine/account/identity"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -46,5 +46,20 @@ describe("createRotationMarks", () => {
     await db.write((w) => marks.moved(NEW, NEW.toLowerCase(), w))
 
     expect(await reopened(backend)).toEqual([])
+  })
+
+  it("keeps what a catch-up's move left behind until it is settled, then the move alone", async () => {
+    const backend = memoryBackend()
+    const db = openDatabase(backend).scoped(NS)
+    const marks = createRotationMarks({ db })
+    await marks.ready
+
+    await db.write((w) => marks.moved(OLD, NEW, w, "afterAll"))
+    const moved = { to: NEW.toLowerCase(), from: OLD }
+    expect(leftBehind(await reopened(backend), NEW)).toEqual({ ...moved, left: "afterAll" })
+
+    await marks.settled(NEW)
+    expect(await reopened(backend)).toEqual([moved])
+    expect(leftBehind(await reopened(backend), NEW)).toBeUndefined()
   })
 })

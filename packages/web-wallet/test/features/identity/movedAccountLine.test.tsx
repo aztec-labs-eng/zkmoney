@@ -12,23 +12,36 @@ import {
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
-import { seedDeviceKeys, pageRoot } from "../../support/page"
+import { openedTestSession, seedDeviceKeys, pageRoot, testCore } from "../../support/page"
+import { activeNamespace } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { testAnalytics } from "../../support/analytics"
 
 const { storage } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const ADDRESS = `0x${"bb".repeat(32)}`
+const EARLIER = `0x${"aa".repeat(32)}`
+
+/** The catch-up's mark of the move onto ADDRESS, with what it left at the earlier address. */
+async function markLeft(left: "elsewhere" | "afterAll") {
+  const { database, device } = testCore()
+  const { rotationMarks } = openedTestSession()!
+  await rotationMarks.ready
+  await database.write((w) =>
+    rotationMarks.moved(EARLIER, ADDRESS, w.scoped(activeNamespace(device).prefix), left),
+  )
+}
 
 describe("MovedAccountLine", () => {
   let root: Root | undefined
   let container: HTMLDivElement
+  let moves = 0
 
   async function show() {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
-    await act(async () => root!.render(<MovedAccountLine />))
+    await act(async () => root!.render(<MovedAccountLine onMove={() => moves++} />))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
 
@@ -72,6 +85,32 @@ describe("MovedAccountLine", () => {
       '[data-testid="moved-account-dismiss"]',
     )
     await act(async () => button!.click())
+    expect(line()).toBeNull()
+  })
+
+  it("says a backup cancelled here was added after all, and where the money is", async () => {
+    await markLeft("afterAll")
+    markMovedAccount(storage, ADDRESS)
+    await show()
+    expect(line()?.textContent).toContain(copy.afterAll)
+    expect(line()?.textContent).not.toContain(copy.body)
+    expect(line()?.textContent).toContain(copy.left)
+    moves = 0
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="moved-account-move"]')!.click(),
+    )
+    expect(moves).toBe(1)
+  })
+
+  it("keeps the money line on later loads until the earlier address is settled", async () => {
+    await markLeft("elsewhere")
+    await show()
+    expect(line()?.textContent).toBe(`${copy.left}${copy.move}${copy.ok}`)
+    await act(async () => root!.unmount())
+    container.remove()
+
+    await openedTestSession()!.rotationMarks.settled(ADDRESS)
+    await show()
     expect(line()).toBeNull()
   })
 })
