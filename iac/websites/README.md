@@ -1,6 +1,6 @@
 # websites
 
-The tier's websites: the marketing site at the zone apex and `www`, the download and docs hosts, and production `auth.zk.money`. Dev has the apex alone, for passkeys and short links. Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
+The tier's websites: the marketing site at the zone apex and `www`, the download and docs hosts, and production `auth.zk.money`. Dev applies the apex alone, for passkeys and short links ([Apply](#apply)). Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
 
 | File | Hosts | Module |
 | --- | --- | --- |
@@ -28,11 +28,11 @@ Auth is production-only; a dev or staging plan proposes no auth resources. It se
 
 ## Download and docs
 
-`desktop-download-web.tf` hosts `packages/docs` on staging and prod through `static-site`; dev has none. `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution. A `moved` block carries staging's and prod's objects to the counted module address, so their next plan shows those moves and nothing else; delete it once both tiers have applied.
+`desktop-download-web.tf` hosts `packages/docs` on staging and prod through `static-site`; dev's targeted apply leaves it out. `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
 
 ### Verify the live sites
 
-Check the download and docs hosts after `Deploy Websites` publishes the site. Use `Z=zk.money` for production or `Z=staging.zk.money` for staging. The [cutover PR](https://github.com/aztec-labs-eng/zkmoney/pull/4859) records the historical DNS and state migration. Remove the one-time DNS import block once both tiers have imported their records.
+Check the download and docs hosts after `Deploy Websites` publishes the site. Use `Z=zk.money` for production or `Z=staging.zk.money` for staging. The [cutover PR](https://github.com/aztec-labs-eng/zkmoney/pull/4859) records the historical DNS and state migration. Remove the one-time DNS import block once staging and prod have imported their records.
 
 ```sh
 Z=zk.money
@@ -86,4 +86,11 @@ terraform init -lockfile=readonly \
   -backend-config=key=iac/envs/<env>/websites/terraform.tfstate
 terraform plan -var environment=<env> -out=/tmp/websites.tfplan
 terraform apply /tmp/websites.tfplan
+```
+
+Always plan dev targeted, then apply the saved plan as above. An untargeted dev plan would create download and docs hosting that dev doesn't use, and while the one-time DNS import block exists it stops on importing their records. The account check is targeted too, so it still runs:
+
+```sh
+terraform plan -var environment=dev -target=module.apex_tier -target=aws_ssm_parameter.fact \
+  -target=data.aws_caller_identity.current -out=/tmp/websites.tfplan
 ```

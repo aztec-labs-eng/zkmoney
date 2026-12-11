@@ -24,10 +24,10 @@ output "auth_web" {
 }
 
 output "desktop_download_web" {
-  description = "Download and docs hosting and publication destinations; null on dev."
-  value = local.desktop_download_web ? {
-    bucket              = module.desktop_download_web[0].bucket_id
-    distribution_id     = module.desktop_download_web[0].distribution_id
-    distribution_domain = module.desktop_download_web[0].distribution_domain
-  } : null
+  description = "Download and docs hosting and publication destinations."
+  value = {
+    bucket              = module.desktop_download_web.bucket_id
+    distribution_id     = module.desktop_download_web.distribution_id
+    distribution_domain = module.desktop_download_web.distribution_domain
+  }
 }

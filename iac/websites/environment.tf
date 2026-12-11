@@ -1,3 +1,4 @@
+# Dev plans only the apex: README.md, Apply.
 variable "environment" {
   description = "Which tier's websites this run shapes: dev, staging or prod. No default — every invocation says which."
   type        = string
@@ -22,8 +23,6 @@ locals {
   production = var.environment == "prod"
   account_id = { dev = "537528034684", staging = "482881544723", prod = "478111025638" }[var.environment]
   domain     = { dev = "dev.zk.money", staging = "staging.zk.money", prod = "zk.money" }[var.environment]
-  # Dev's apex serves passkeys and short links only; dev has no download or docs hosts.
-  desktop_download_web = var.environment != "dev"
 }
 
 data "aws_route53_zone" "apex" {
