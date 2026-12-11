@@ -1330,7 +1330,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         ? "repair"
         : "unknown"
     }
-    if (this.resendDue(batch, carrier === "failed")) return batch.operation ? "repair" : "unknown"
-    return carrier === "failed" || late(batch) ? "unknown" : "waiting"
+    if (this.resendDue(batch, carrier === "failed") && batch.operation) return "repair"
+    // A late refund can still run, as in a live run: only a failed carrier that is not sent again stops.
+    return carrier === "failed" ? "unknown" : "waiting"
   }
 }

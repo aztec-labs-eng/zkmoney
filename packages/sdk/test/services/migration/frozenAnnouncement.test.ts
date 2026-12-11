@@ -248,6 +248,21 @@ describe("a run's completion", () => {
     expect(f.first()).toMatchObject({ broadcastTx: CARRIER, announcementTx: ANNOUNCEMENT })
   })
 
+  it.each([false, true])(
+    "waits for a late refund whose carrier landed, with resends used up: %s",
+    async (exhausted) => {
+      const f = await fixture()
+      f.chain.refunded = false
+      f.receipts.set(CARRIER, CHECKPOINTED)
+      f.saved.set("remaining-0", {
+        ...f.first(),
+        sentAt: 0,
+        ...(exhausted ? { resends: MAX_MIGRATION_RESENDS } : {}),
+      })
+      await expect(f.source.observeSubmitted(true)).resolves.toBe("waiting")
+    },
+  )
+
   it("does not re-prove an ambiguous refund with no exact saved operation", async () => {
     const f = await fixture()
     f.chain.refunded = false

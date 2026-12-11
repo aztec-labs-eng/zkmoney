@@ -5,7 +5,6 @@ import {
   StalePlanError,
   type MigrationHalt,
   type MigrationSendGate,
-  type MigrationSetupExpiry,
   type MetadataMigrationService,
 } from "@obsidion/sdk"
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
@@ -50,10 +49,8 @@ export interface MetadataMigrationRecord {
   /** Coordinates held while this controller prepares the plan. */
   draft?: string
   bootstrapTx?: string
-  bootstrapExpiry?: MigrationSetupExpiry
   bootstrapStatus?: MigrationTxState
   subscriptionTx?: string
-  subscriptionExpiry?: MigrationSetupExpiry
   subscriptionStatus?: MigrationTxState
   allowance: "unspent" | "unknown" | "spent" | "registered"
   /** Why the run stopped: a code, and the cause as `detail`. */
@@ -137,12 +134,12 @@ export interface MetadataMigrationSteps
    */
   broadcast(
     plan: string,
-    onTxHash: (txHash: string, expiry?: MigrationSetupExpiry) => Promise<void>,
+    onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   subscribe(
     plan: string,
-    onTxHash: (txHash: string, expiry?: MigrationSetupExpiry) => Promise<void>,
+    onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   /** Send the source's batches, only after recurring sponsorship is established. It sends each transaction inside `gate`. */
@@ -277,19 +274,25 @@ export async function advanceMetadataMigration(
     })
   const sendSubscription = (subscribe: MetadataMigrationSteps["subscribeSubmitted"]) =>
     send((operationId, sent) =>
-      subscribe(async (hash, expiry) => {
+      subscribe(async (hash) => {
         signal?.throwIfAborted()
-        await save({
-          subscriptionTx: hash,
-          subscriptionExpiry: expiry,
-          subscriptionStatus: "unknown",
-        })
+        await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
         await sent?.(hash)
       }, operationId),
     )
   const progress = async (approved: number, total: number) => {
     await save({ approvals: { approved, total } })
     if (approved < total) await beforeApproval?.(approved, total)
+  }
+  // A read that stalls ends the pass with nothing saved: the next pass reads again.
+  const unlessStalled = async <T>(read: Promise<T>, what: string): Promise<T | undefined> => {
+    try {
+      return await within(read, what, { ms: OBSERVE_MS, signal })
+    } catch (error) {
+      if (!(error instanceof WalletError && error.code === "timeout")) throw error
+      logger.warn(`[upgrade] the run's ${what} stalled; the next pass observes again`)
+      return undefined
+    }
   }
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
@@ -308,14 +311,8 @@ export async function advanceMetadataMigration(
         approvals: undefined,
       }
       if (hasMigrationSubmission(record)) {
-        const submitted = await within(
-          steps.observeSubmitted(record),
-          "observe upgrade submissions",
-          {
-            ms: OBSERVE_MS,
-            signal,
-          },
-        )
+        const submitted = await unlessStalled(steps.observeSubmitted(record), "submission check")
+        if (!submitted) return record
         signal?.throwIfAborted()
         if (submitted.kind !== "replan") {
           if (submitted.kind === "unknown") {
@@ -339,15 +336,7 @@ export async function advanceMetadataMigration(
             await sendSubscription((...args) => steps.subscribeSubmitted(...args))
             if (observeOnly) await save({ phase: "waiting" })
           } else {
-            const proof = submitted.recoveredExpiry
-            await save({
-              ...reset,
-              ...(proof && proof.hash === record.bootstrapTx && { bootstrapExpiry: proof.expiry }),
-              ...(proof &&
-                proof.hash === record.subscriptionTx && { subscriptionExpiry: proof.expiry }),
-              phase: "waiting",
-              waitReason: undefined,
-            })
+            await save({ ...reset, phase: "waiting", waitReason: undefined })
           }
           return record
         }
@@ -396,14 +385,8 @@ export async function advanceMetadataMigration(
     if (start && !observeOnly && !approvalsOnly) onPrepared?.()
     if (prepareOnly) return record
     const plan = record.plan!
-    let observed: MetadataMigrationObservation
-    try {
-      observed = await within(steps.observe(record), "observe", { ms: OBSERVE_MS, signal })
-    } catch (error) {
-      if (!(error instanceof WalletError && error.code === "timeout")) throw error
-      logger.warn("[upgrade] the run's observe stalled; the next pass observes again")
-      return record
-    }
+    const observed = await unlessStalled(steps.observe(record), "observe")
+    if (!observed) return record
     await save({
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
@@ -416,7 +399,8 @@ export async function advanceMetadataMigration(
         : "unspent",
     })
 
-    // The finalized chain passed the dropped transaction's kernel expiry.
+    // A dropped bootstrap is sent again. Should the dropped one land after all, both spend the same
+    // allowance or subscription note, so only one of them lands.
     const resend =
       !!record.bootstrapTx &&
       observed.bootstrapStatus === "dropped" &&
@@ -505,7 +489,6 @@ export async function advanceMetadataMigration(
           plan: replacement,
           draft: undefined,
           bootstrapTx: undefined,
-          bootstrapExpiry: undefined,
           bootstrapStatus: undefined,
           stale: undefined,
         })
@@ -517,11 +500,10 @@ export async function advanceMetadataMigration(
       await send((operationId, sent) =>
         steps.broadcast(
           record.plan!,
-          async (txHash, expiry) => {
+          async (txHash) => {
             signal?.throwIfAborted()
             await save({
               bootstrapTx: txHash,
-              bootstrapExpiry: expiry,
               bootstrapStatus: "unknown",
               allowance: observed.recurringSponsorship ? "registered" : "unknown",
             })

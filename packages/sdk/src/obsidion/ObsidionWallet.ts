@@ -231,17 +231,16 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
 
 /**
  * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
- * nothing. `expirationTimestamp` is the proven kernel expiry in seconds; `expiresAtMs` is the
- * capped deadline for local tracking.
+ * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
  * `finalizationRequests` are the staged finalizer's, one per withdrawal the tx makes.
  */
 export type TxHashCallback = (
   txHash: string,
-  tx: { expiresAtMs: number; expirationTimestamp?: bigint; finalizationRequests?: Hex[] },
+  tx: { expiresAtMs: number; finalizationRequests?: Hex[] },
 ) => Promise<void>
 
 /**
- * The local tracking deadline: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
+ * When a tx is dead for sure: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
  * from `now`. A missing or absurd kernel value is the cap alone.
  */
 export function txExpiresAtMs(kernelExpirationTimestamp?: bigint, now = Date.now()): number {
@@ -1273,13 +1272,8 @@ export class ObsidionWallet extends BaseWallet {
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
-          const { expirationTimestamp } = provenTx.publicInputs
-          const expiresAtMs = txExpiresAtMs(expirationTimestamp)
-          await opts.onTxHash?.(txHash.toString(), {
-            expiresAtMs,
-            expirationTimestamp,
-            finalizationRequests,
-          })
+          const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
+          await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
 
           // The op id and the client-side txHash let the caller stamp the real hash on its row
           // before submit (`trackSubmission`), without waiting for the post-mining patch.

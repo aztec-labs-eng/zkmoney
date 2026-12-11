@@ -101,9 +101,6 @@ function fixture() {
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
     nonce: 0n,
-    expiry: 200n as bigint | undefined,
-    finalized: 100n,
-    rollup: addr(90),
     interruptBeforePublish: false,
   }
   const readContract = vi.fn(
@@ -184,17 +181,12 @@ function fixture() {
   let proven = 0
   const wallet = {
     node: {
-      getBlockData: async (block: string) => {
-        if (block !== "finalized") throw new Error("Expected the finalized tip")
-        return { header: { globalVariables: { timestamp: state.finalized } } }
-      },
       getL1Constants: async () => ({ l1StartBlock: 1n }),
-      getTxByHash: async () => undefined,
       getNodeInfo: vi.fn(async () => ({
         l1ChainId: 31337,
         rollupVersion: 60001,
         l1ContractAddresses: {
-          rollupAddress: EthAddress.fromString(state.rollup),
+          rollupAddress: EthAddress.fromString(addr(90)),
           inboxAddress: EthAddress.fromString(addr(91)),
         },
       })),
@@ -207,7 +199,7 @@ function fixture() {
     },
     sendTx: vi.fn(async (payload, options) => {
       const txHash = field(80 + proven++)
-      await options.onTxHash(txHash, { expirationTimestamp: state.expiry, expiresAtMs: 1000 })
+      await options.onTxHash(txHash, { expiresAtMs: 1000 })
       if (state.interruptBeforePublish) throw new Error("Stopped before submission")
       sends.push(payload)
       return { txHash }
@@ -425,12 +417,13 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
 
   it.each([
     [TxStatus.PENDING, undefined, false, false, "waiting"],
-    [TxStatus.DROPPED, undefined, false, false, "unknown"],
+    [TxStatus.DROPPED, undefined, false, false, "replan"],
+    [TxStatus.DROPPED, undefined, true, false, "unknown"],
     [TxStatus.CHECKPOINTED, TxExecutionResult.SUCCESS, true, false, "waiting"],
     [TxStatus.PROPOSED, TxExecutionResult.REVERTED, false, false, "waiting"],
-    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, false, false, "replan"],
-    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, false, "unknown"],
-    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, true, "replan"],
+    [TxStatus.FINALIZED, TxExecutionResult.SUCCESS, true, false, "waiting"],
+    [TxStatus.FINALIZED, TxExecutionResult.SUCCESS, true, true, "replan"],
+    [TxStatus.FINALIZED, TxExecutionResult.REVERTED, true, true, "reverted"],
   ] as const)(
     "recovers a %s/%s setup with spent=%s and recurring=%s as %s",
     async (status, executionResult, spent, recurring, kind) => {
@@ -438,24 +431,44 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
       f.state.bootstrapSpent = spent
       chain.recurring = recurring
       Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status, executionResult }) })
-      await expect(
-        f.make({ external: true }).service.observeSubmitted({ bootstrapTx: field(80) }),
-      ).resolves.toEqual({ kind })
+      const observed = f
+        .make({ external: true })
+        .service.observeSubmitted({ bootstrapTx: field(80) })
+      if (kind === "reverted") await expect(observed).rejects.toMatchObject({ halt: kind })
+      else await expect(observed).resolves.toEqual({ kind })
     },
   )
 
-  it("does not replace a dropped subscription or declare an unjournaled refund settled", async () => {
+  it("does not declare an unjournaled refund settled", async () => {
     const f = fixture()
-    const { service } = f.make({ external: true })
     f.state.hash = userRecordStateHash(f.options.record)
-    Object.assign(f.wallet.node, { getTxReceipt: async () => ({ status: TxStatus.DROPPED }) })
-    await expect(service.observeSubmitted({ subscriptionTx: field(9) })).resolves.toEqual({
-      kind: "unknown",
-    })
     chain.recurring = true
-    await expect(service.observeSubmitted({ fundsSent: true })).resolves.toEqual({
-      kind: "unknown",
+    await expect(
+      f.make({ external: true }).service.observeSubmitted({ fundsSent: true }),
+    ).resolves.toEqual({ kind: "unknown" })
+  })
+
+  it("prepares a finished upgrade again when the account's record must change", async () => {
+    const f = fixture()
+    await f.make({ external: true }).controller.advance(true)
+    chain.recurring = true
+    f.state.hash = userRecordStateHash(f.options.record)
+    await expect(
+      f.make({ external: true }).controller.advance(false, undefined, { observeOnly: true }),
+    ).resolves.toMatchObject({ phase: "done" })
+    f.options.record.resolverOperator = addr(200)
+    Object.assign(f.wallet.node, {
+      getTxReceipt: async () => ({
+        status: TxStatus.FINALIZED,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
     })
+    await expect(f.make({ external: true }).controller.advance(true)).resolves.toMatchObject({
+      phase: "broadcasting",
+      bootstrapTx: field(81),
+    })
+    expect(f.sends).toHaveLength(2)
+    expect(f.signRecordUpdate).toHaveBeenCalledTimes(2)
   })
 
   submittedTransactionCases(() => ({ ...fixture(), chain, addr, field }))

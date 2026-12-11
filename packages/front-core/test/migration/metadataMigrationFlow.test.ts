@@ -28,9 +28,16 @@ function fixture() {
     prepare: vi.fn(async () => "signed-plan"),
     ready: vi.fn(async () => {}),
     observe: vi.fn(async () => ({ ...observed })),
-    observeSubmitted: async () => ({
-      kind: observed.bootstrapSpent && !observed.recurringSponsorship ? "unknown" : "replan",
-    }),
+    // The service's answer: with the allowance spent and no sponsorship, only a landed bootstrap
+    // can still finish the setup.
+    observeSubmitted: vi.fn(async () => ({
+      kind:
+        observed.bootstrapSpent && !observed.recurringSponsorship
+          ? observed.bootstrapStatus === "included"
+            ? "waiting"
+            : "unknown"
+          : "replan",
+    })),
     subscribeSubmitted: vi.fn(),
     repairSubmitted: vi.fn(),
     broadcast: vi.fn(async (_plan, onTxHash) => {
@@ -860,24 +867,50 @@ describe("shared metadata migration", () => {
     )
   })
 
-  // Its bootstrap spent the one sponsored allowance, so a new run could never send its own.
-  it("halts when the deployments changed after its bootstrap, before sponsorship", async () => {
-    const { drive, steps, observed, stored } = fixture()
-    await drive({ start: true })
-    observed.bootstrapStatus = "included"
-    observed.bootstrapSpent = true
-    await drive()
-    steps.binding = vi.fn(async () => "redeployed")
-    await drive({ start: true })
-    expect(stored()).toMatchObject({
-      phase: "needsAttention",
-      halt: "submission",
-      haltedIn: "awaitingMessages",
-      binding: "bound-deployments",
-      bootstrapTx: "bootstrap-hash",
-    })
-    expect(hardHalt(stored())).toBe(true)
-    expect(steps.prepare).toHaveBeenCalledTimes(1)
+  // The allowance is spent, so a new run could never send its own bootstrap.
+  it.each([
+    ["waits for its landed bootstrap", "included", { phase: "waiting" }],
+    [
+      "stops for a report without one",
+      "dropped",
+      { phase: "needsAttention", halt: "submission", haltedIn: "awaitingMessages" },
+    ],
+  ] as const)(
+    "%s when the deployments changed before sponsorship",
+    async (_name, status, outcome) => {
+      const { drive, steps, observed, stored } = fixture()
+      await drive({ start: true })
+      observed.bootstrapStatus = "included"
+      observed.bootstrapSpent = true
+      await drive()
+      observed.bootstrapStatus = status
+      steps.binding = vi.fn(async () => "redeployed")
+      await drive({ start: true })
+      expect(stored()).toMatchObject({
+        ...outcome,
+        binding: "bound-deployments",
+        bootstrapTx: "bootstrap-hash",
+      })
+      expect(hardHalt(stored())).toBe(status === "dropped")
+      expect(steps.prepare).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("ends a pass whose submission check stalls where it stands", async () => {
+    vi.useFakeTimers()
+    try {
+      const { drive, steps, stored } = fixture()
+      await drive({ start: true })
+      steps.binding = vi.fn(async () => "redeployed")
+      vi.mocked(steps.observeSubmitted).mockReturnValueOnce(new Promise(() => {}))
+      const stalled = drive({ start: true })
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await stalled
+      expect(stored()).toMatchObject({ phase: "broadcasting", bootstrapTx: "bootstrap-hash" })
+      expect(stored().error).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // The source keeps each batch it sent, so funds on their way do not stop the run.
