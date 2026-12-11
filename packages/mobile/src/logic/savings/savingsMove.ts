@@ -23,12 +23,103 @@ export interface MoveForm {
   max: boolean
 }
 
-/** The page's quote request for the form as it stands. The page picks the vault, as the web's does. */
-export const moveAsk = (direction: MoveDirection, form: MoveForm): SavingsMoveAsk => ({
+/**
+ * The form once the vault changes. Moving out, MAX was the last vault's, so its figure stays as
+ * typed; moving in, MAX is the Wallet's whatever the vault, so it stays on, unlike the web's sheet,
+ * which clears it both ways.
+ */
+export const formOnVault = (direction: MoveDirection, form: MoveForm): MoveForm =>
+  direction === "in" ? form : { ...form, max: false }
+
+/**
+ * The page's quote request for the form as it stands, through the vault the person picked. Until
+ * they pick one, the page picks it, as the web's does.
+ */
+export const moveAsk = (
+  direction: MoveDirection,
+  form: MoveForm,
+  holding?: string,
+): SavingsMoveAsk => ({
   direction,
+  ...(holding !== undefined && { holding }),
   amount: decimalAmount(form.amount),
   ...(form.max && { max: true as const }),
 })
+
+/**
+ * The vaults the person can pick for a move in `direction`: the quote's choices, in its order,
+ * which is Savings'.
+ * None while there is only one, which the head names, and none from a quote the page turned the
+ * other way, as when Savings only lets money out.
+ */
+export function vaultChoices(
+  direction: MoveDirection,
+  quote: SavingsMoveQuote | undefined,
+  lines: readonly EngineSavingsLine[] | undefined,
+): EngineSavingsLine[] {
+  if (quote?.direction !== direction) return []
+  const vaults = quote.choices.flatMap((id) => lines?.find((line) => line.id === id) ?? [])
+  return vaults.length > 1 ? vaults : []
+}
+
+/**
+ * The vault picked, while this move's quote still offers it. A vault Try again stored can have left
+ * the choices since: then none, and the page picks one.
+ */
+export const offeredVault = (
+  direction: MoveDirection,
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+) =>
+  holding !== undefined && quote?.direction === direction && !quote.choices.includes(holding)
+    ? undefined
+    : holding
+
+/**
+ * The quote the amount step shows: the page's reply to this ask, else its last while that was for
+ * the vault picked, so another vault's figures never stand in for it.
+ */
+export const shownQuote = (
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+  last: SavingsMoveQuote | undefined,
+) => quote ?? (holding === undefined || last?.vault?.id === holding ? last : undefined)
+
+/**
+ * The quote whose source figures, `available` and `max`, hold for the move as picked: the page's
+ * reply to this ask, else its last while that read the same source. Moving in, the source is the
+ * Wallet, whatever the vault, so a change of vault keeps them; moving out, it is the vault picked.
+ * A reply the page turned the other way, as for a vault closed to money in, reads the other source.
+ */
+export function sourceQuote(
+  direction: MoveDirection,
+  holding: string | undefined,
+  quote: SavingsMoveQuote | undefined,
+  last: SavingsMoveQuote | undefined,
+) {
+  if (quote) return quote.direction === direction ? quote : undefined
+  if (last?.direction !== direction) return undefined
+  return direction === "in" || holding === undefined || last.vault?.id === holding
+    ? last
+    : undefined
+}
+
+/**
+ * What the source holds: the source quote's, else, moving out of a vault the page has not quoted
+ * yet, Savings' line for it, which the engine works out from the same shares as the quote's. A swap
+ * the web started out of that vault counts in the line until it lands, and in no quote.
+ */
+export const heldFigure = (
+  direction: MoveDirection,
+  holding: string | undefined,
+  source: SavingsMoveQuote | undefined,
+  lines: readonly EngineSavingsLine[] | undefined,
+) =>
+  source
+    ? source.available
+    : direction === "out" && holding !== undefined
+    ? lines?.find(({ id }) => id === holding)?.balance
+    : undefined
 
 /** A debit or a fee, rounded up to the cent, so it never reads as less than it is. */
 const debit = (figure: EngineDollars) => feeDollars(figure.atomic, figure.decimals)
@@ -60,22 +151,33 @@ export function amountHead(
 }
 
 /** What the source holds, under the figure. */
-export const availableText = (direction: MoveDirection, quote: SavingsMoveQuote | undefined) =>
-  quote?.available && fill(copy.available[direction], { amount: credit(quote.available) })
+export const availableText = (direction: MoveDirection, held: EngineDollars | undefined) =>
+  held && fill(copy.available[direction], { amount: credit(held) })
 
 /** The figure MAX puts in the field, once the page says what MAX moves. */
 export const maxText = (quote: SavingsMoveQuote | undefined) =>
   quote?.max && maxAmount(quote.max.atomic, quote.max.decimals)
 
-/** Where the network fee comes from: on top of a move in, except MAX, and off what lands otherwise. */
-export function feeNote(direction: MoveDirection, max: boolean): string {
+/**
+ * Max is offered once the page says what it moves, and while a vault the page has not quoted yet
+ * holds money, whose figure comes with its quote.
+ */
+export const maxOffered = (source: SavingsMoveQuote | undefined, held: EngineDollars | undefined) =>
+  !!maxText(source) || (!source && !!held && BigInt(held.atomic) > 0n)
+
+/**
+ * Where the network fee comes from, when it comes off what lands: on a move out, and on MAX in. A
+ * move in that isn't MAX has no note, as the fee goes on top and its review shows it. Paper's S2
+ * draws a note there, which the app leaves out.
+ */
+export function feeNote(direction: MoveDirection, max: boolean): string | undefined {
   if (direction === "out") return copy.feeNote.out
-  return max ? copy.feeNote.inMax : copy.feeNote.onTop
+  return max ? copy.feeNote.inMax : undefined
 }
 
 /**
- * A problem in words, as the web's move sheet says it, the vault switch it offers left out. The
- * public limit goes unnamed: its figure is core's, which the app doesn't bundle.
+ * A problem in words, as the web's move sheet says it. The public limit goes unnamed: its figure is
+ * core's, which the app doesn't bundle.
  */
 export function problemWords(problem: SavingsMoveProblem, direction: MoveDirection): string {
   switch (problem.kind) {
@@ -186,10 +288,10 @@ export const doneWords = (quote: SavingsMoveQuote, direction: MoveDirection) => 
 })
 
 /**
- * The move the review confirms: the figure it showed, or MAX, at the price its quote read. None
- * while it can't go: unpriced, with a problem, or into Savings with the vault's terms unticked.
- * `acceptedFor` is the vault whose terms the person ticked, since one provider's terms never stand
- * for another's, as on the web.
+ * The move the review confirms: the figure it showed, or MAX, at the price its quote read, through
+ * the vault it named. None while it can't go: unpriced, with a problem, or into Savings with the
+ * vault's terms unticked. `acceptedFor` is the vault whose terms the person ticked, since one
+ * provider's terms never stand for another's, as on the web.
  */
 export function moveRequest(
   ask: SavingsMoveAsk,
@@ -197,10 +299,11 @@ export function moveRequest(
   acceptedFor: string | undefined,
 ): SavingsMove | undefined {
   if (!quote?.price || quote.problems.length > 0 || quote.direction !== ask.direction) return
-  if (ask.direction === "out") return { ...ask, direction: "out" }
   const vault = quote.vault
+  const through = vault && { holding: vault.id }
+  if (ask.direction === "out") return { ...ask, ...through, direction: "out" }
   return vault?.terms && acceptedFor === vault.id
-    ? { ...ask, direction: "in", terms: vault.id }
+    ? { ...ask, ...through, direction: "in", terms: vault.id }
     : undefined
 }
 
@@ -218,6 +321,23 @@ export const quoteSource = (
     balance?.complete,
     lines?.map(({ id, balance, rate, open }) => [id, balance?.atomic, rate, open]),
   ])
+
+/**
+ * What the page's reply to `ask` is kept under, as JSON the quote hook parses back to ask again. A
+ * change of amount, MAX or vault is a new ask.
+ */
+export const askKey = (ask: SavingsMoveAsk) => JSON.stringify(ask)
+
+/** The quote hook's `fresh` and `pricing` for the ask `key` at `source`, from the page's reply. */
+export const priceState = (
+  reply: { key: string; source: string } | undefined,
+  key: string,
+  source: string,
+  held: boolean,
+) => {
+  const fresh = reply?.key === key && reply.source === source
+  return { fresh, pricing: !held && !fresh }
+}
 
 /**
  * Why the move failed: the page's reply, else Wallet's payment, which fails after a reply that

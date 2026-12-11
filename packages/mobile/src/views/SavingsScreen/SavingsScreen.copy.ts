@@ -17,10 +17,6 @@ export const copy = {
   /** A figure while the eye hides it. */
   hidden: "$••••••",
   vaults: "Vaults",
-  /**
-   * Proposed copy, pending review: the Vaults card while the wallet lists no vault and the account
-   * holds none.
-   */
   empty: { title: "No vaults yet", body: "Vaults that earn on your money will show here." },
   /** A vault the profile does not name. */
   unnamed: "Vault",
