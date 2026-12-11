@@ -4,7 +4,7 @@ import { REQUEST_STORAGE_KEY } from "../../../src/core/storages/storage-constant
 import { createTransfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   FUNDING_SKEW_MS,
@@ -81,6 +81,7 @@ const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 async function open(backend: MemoryBackend = memoryBackend()) {
   const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
+    milestones: { reached: () => true },
     db: openDatabase(backend),
     payments: payments.readonly,
     legacy: openDatabase(backend),
@@ -279,6 +280,7 @@ describe("a payment racing a cancel", () => {
     backend.failing.reads = true
     const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
     const requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(backend),
       payments: payments.readonly,
       legacy: openDatabase(backend),
@@ -749,7 +751,11 @@ describe("payerApprovals", () => {
     const transfers = createTransfers({ db: openDatabase(backend), now: () => Date.now() })
     const paying = transfers.where("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
-    const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
+    const requests = createRequests({
+      milestones: { reached: () => true },
+      db: openDatabase(memoryBackend()),
+      payments,
+    })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)
     const stop = running({ requests, rows: derived([paying], (rows) => rows.records), approve })

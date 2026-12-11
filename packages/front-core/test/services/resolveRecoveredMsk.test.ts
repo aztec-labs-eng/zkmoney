@@ -48,6 +48,7 @@ describe("resolveRecoveredMsk", () => {
       resolveRecoveredMsk(recovered({ expectedAddress: "0xelse" }), derive, [
         tier("registry", anchoring("0xfirst")),
       ]),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).rejects.toThrow(/does not match/)
   })
 
@@ -112,6 +113,7 @@ describe("resolveRecoveredMsk", () => {
     }
     await expect(
       resolveRecoveredMsk(recovered({}), derive, [tier("registry", failing), tier("later", later)]),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).rejects.toThrow(/rpc down/)
     expect(later).not.toHaveBeenCalled()
   })
@@ -122,6 +124,7 @@ describe("resolveRecoveredMsk", () => {
     }
     await expect(
       resolveRecoveredMsk(recovered({}), derive, [tier("registry", anchoring("0xfirst"), failing)]),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).rejects.toThrow(/rpc down/)
   })
 })

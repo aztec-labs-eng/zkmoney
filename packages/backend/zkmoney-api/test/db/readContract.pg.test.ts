@@ -2,10 +2,10 @@
  * Compares the actual projection, policy and provisioned readers with the v1 read contract, in one
  * database per classified environment.
  */
-import { readFileSync } from "node:fs"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createReportDatabase, readerUrl, testDatabaseUrl } from "../support/provisioner.js"
+import contractJson from "../../src/db/cloud-console-read-contract.v1.json"
 
 interface ReadContract {
   view: {
@@ -28,12 +28,7 @@ interface ReadContract {
   }
 }
 
-const contract: ReadContract = JSON.parse(
-  readFileSync(
-    new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url),
-    "utf8",
-  ),
-)
+const contract: ReadContract = contractJson
 const view = contract.view.name
 const database = (environment: string) => `contract_${environment}`
 const reader = (environment: string) => ({

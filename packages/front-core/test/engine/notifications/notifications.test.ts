@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { openActivity } from "../../utils/transferFixture"
-import { demotePaylinkClaim } from "../../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createPaylinks } from "../../../src/engine/paylinks/paylinks"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   backupAddEndingReports,
   claimReversalReports,
@@ -684,11 +683,15 @@ describe("notificationStamps and claimReversalReports", () => {
     )
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
+    const unclaim = async () => {
+      const link = (await paylinks.byHash("0xp"))!
+      return paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })
+    }
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", paylinks)).rejects.toMatchObject({ code: "unknown" })
+    await expect(unclaim()).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
-    expect(await demotePaylinkClaim("0xp", paylinks)).toBe(true)
+    expect(await unclaim()).toBeDefined()
     await vi.waitFor(() =>
       expect(n.events.get().get(reversal)).toMatchObject({
         kind: "claimReversed",

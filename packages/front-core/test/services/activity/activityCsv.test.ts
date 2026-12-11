@@ -11,7 +11,6 @@ import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDe
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import {
-  ACTIVITY_CSV_COLUMNS,
   ACTIVITY_CSV_COVERAGE,
   activityCsv,
   activityCsvFileName,
@@ -20,7 +19,7 @@ import {
   type ActivityCsvRow,
   type ActivityCsvSources,
 } from "../../../src/core/services/activity/activityCsv"
-import { DAI, EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
+import { EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
 
 type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 
@@ -209,6 +208,10 @@ describe("withdrawals", () => {
   })
 
   describe("a claimed move with no stored burn", () => {
+    const type: Record<"in" | "out", ActivityCsvRow["type"]> = {
+      in: "Savings deposit",
+      out: "Savings withdrawal",
+    }
     const moved = (extra: Partial<MoveRecord>) =>
       ({
         direction: "in",
@@ -224,7 +227,7 @@ describe("withdrawals", () => {
     it("reports a move in as Main sending what it burned", () => {
       expect(only({ unburnedMoves: [moved({})] })).toMatchObject({
         timestampMs: T0,
-        type: "Savings deposit",
+        type: type.in,
         sent: { amount: "10", currency: "DAI" },
         aztecTxHash: "0xl2",
         ethereumTxHash: "0xrun",
@@ -234,7 +237,7 @@ describe("withdrawals", () => {
     it("reports a move out as Main receiving what landed", () => {
       expect(only({ unburnedMoves: [moved({ direction: "out" })] })).toMatchObject({
         timestampMs: T0 + 1000,
-        type: "Savings withdrawal",
+        type: type.out,
         received: { amount: "9.5", currency: "DAI" },
       })
     })
@@ -267,6 +270,7 @@ describe("upgrade batches", () => {
       ...EMPTY,
       items: [upgradeBatch("received"), deposit({ sipaAddress: SIPA })],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(rows.map((r) => r.type).sort()).toEqual(["Upgrade in", "Upgrade out"])
     const out = rows.find((r) => r.type === "Upgrade out")
     expect(out).toMatchObject({ sent: { amount: "10", currency: "DAI" }, aztecTxHash: "0xcarrier" })
@@ -359,6 +363,7 @@ describe("deposits", () => {
         }),
       ],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(rows.map((r) => r.type)).toEqual(["Payment request paid", "Deposit"])
   })
 })
@@ -424,6 +429,7 @@ describe("registrations", () => {
       ],
     })
     expect(row).toMatchObject({
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       type: "Name registration",
       received: { amount: "7", currency: "DAI" },
       fee: { amount: "5", currency: "DAI" },
@@ -432,6 +438,7 @@ describe("registrations", () => {
 
   it("a registration paid from the balance reports the gross burned and what arrived", () => {
     expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       type: "Name registration",
       sent: { amount: "9.5", currency: "DAI" },
       fee: { amount: "0.5", currency: "DAI" },
@@ -557,6 +564,7 @@ describe("counterparty", () => {
       ...EMPTY,
       transactions: [tx("send", { toTag: "bob", to: "0xabc", memo: "rent" })],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(csv).toContain(",Payment sent · bob · 0xabc · rent,")
   })
 })
@@ -652,7 +660,9 @@ describe("the file", () => {
       "Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency," +
         "Net Worth Amount,Net Worth Currency,Label,Description,TxHash",
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(lines[1]).toMatch(/^2026-01-02 03:04:05 UTC,,,12.5,DAI,/)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(lines[2]).toMatch(/^2026-01-02 03:05:05 UTC,12.5,DAI,,,/)
   })
 
@@ -674,6 +684,7 @@ describe("the file", () => {
 
   it("quotes commas and quotes", () => {
     const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { memo: 'a, "x"' })] })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(csv).toContain(`"Payment sent · a, ""x"""`)
   })
 

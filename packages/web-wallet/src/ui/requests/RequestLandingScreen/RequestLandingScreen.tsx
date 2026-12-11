@@ -634,6 +634,7 @@ function AccountlessRequest({
           packet={packet}
           result={result}
           start={opening}
+          standing={standing}
           onClose={() => {
             setOpening(undefined)
             setPayOpen(false)

@@ -3,7 +3,7 @@
  * delivers each transfer to both parties): reads the account-scoped private events of the oxide
  * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
- * `TransferEventScanner`. A payout lane is kept only when its keys derive the event's `from` under
+ * `transferEvents`. A payout lane is kept only when its keys derive the event's `from` under
  * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
  * contract service every payout lane is dropped.
  */
