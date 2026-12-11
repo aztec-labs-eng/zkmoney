@@ -133,8 +133,12 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
   assert.deepEqual(planNightlyIds(config, inputs(), published(first, inputs())), first);
 });
 
-test("the wallet pins the Portal of the first bridge key of Oxide's deployment", () => {
+test('the wallet pins the Portal of the first bridge key of the app', () => {
   assert.equal(planNightlyIds(config, inputs(), null).portal, hex('d', 40));
+  // A bridge of Oxide's deployment that the app does not serve sorts first, and the wallet still pins the app's.
+  const given = inputs();
+  given.oxide.bridges.aztec = { id: 'brg-aztec-globals', token: hex('1', 40), portal: hex('2', 40) };
+  assert.equal(planNightlyIds(config, given, null).portal, hex('d', 40));
 });
 
 test('a changed fixed input moves its unit and the units that depend on it, and nothing else', () => {
