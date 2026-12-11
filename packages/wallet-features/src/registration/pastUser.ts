@@ -132,6 +132,11 @@ export interface PastUser {
   setOpen(open: boolean): void
   /** Opens the check when `url` carries `?welcome-back`, and returns `url` without it; else undefined. */
   openFromUrl(url: URL): URL | undefined
+  /**
+   * `url` that opens the check again in another browser, when `verified` is this tab's pass: the
+   * pass lives in this tab alone.
+   */
+  handOff(url: string, verified: PastUserVerified | undefined): string
   setVerified(verified: PastUserVerified | undefined): void
   /**
    * "Used zk.money before": the old wallet's address is screened, then the wallet signs and this

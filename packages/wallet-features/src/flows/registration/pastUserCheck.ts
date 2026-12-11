@@ -121,6 +121,12 @@ export function createPastUser(
       bare.searchParams.delete(PAST_USER_PARAM)
       return bare
     },
+    handOff(url, verified) {
+      if (!verified) return url
+      const next = new URL(url)
+      next.searchParams.set(PAST_USER_PARAM, "")
+      return next.toString()
+    },
     setVerified,
     /** "Used zk.money before": the old wallet signs, this browser proves. */
     async check(

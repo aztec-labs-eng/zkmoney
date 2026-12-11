@@ -1,5 +1,6 @@
 import { useAnalytics } from "../../../lib/analytics"
 import { useLocation } from "react-router-dom"
+import { useStore } from "@obsidion/front-core/react"
 import {
   type InAppUpFront,
   OPEN_IN_BROWSER_COPY as COPY,
@@ -35,17 +36,19 @@ type WayOut =
 
 /**
  * What a way out to the phone's browser can carry. A built link is the address without its
- * fragment; the app's own menu opens the whole address; nothing carries this browser's storage or
- * router memory, so there only the link the user was sent can start again.
+ * fragment, and the past-user check again when this tab passed one; the app's own menu opens the
+ * whole address; nothing carries this browser's storage or router memory, so there only the link
+ * the user was sent can start again.
  */
 function wayOut(
   landing: Landing,
   path: string | undefined,
   routerState: unknown,
   grant: string | undefined,
+  handOff: (url: string) => string,
 ): WayOut {
   const { origin, pathname, search, hash } = window.location
-  const url = landing.withSource(`${origin}${path ?? `${pathname}${search}`}`)
+  const url = landing.withSource(handOff(`${origin}${path ?? `${pathname}${search}`}`))
   const href = currentOpenInBrowserHref(url)
   if (!href) return { kind: "none" }
   if (hash || new URLSearchParams(search).get("next")?.includes("#")) return { kind: "hint" }
@@ -76,12 +79,14 @@ export function OpenInBrowser({
 }) {
   const analytics = useAnalytics()
   const { state } = useLocation()
-  const { signup, page } = useSession()
+  const { signup, page, pastUser } = useSession()
+  const verified = useStore(pastUser.state, (p) => p.verified)
   const way = wayOut(
     analytics.landing,
     path,
     state,
     signup.pageGrantToken(new URL(window.location.href)),
+    (url) => pastUser.handOff(url, verified),
   )
   const linkDropped = currentAppDropsOpenLink()
   const { copied, failed: copyFailed, copy } = useCopy(page)

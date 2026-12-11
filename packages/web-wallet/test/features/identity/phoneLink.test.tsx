@@ -60,6 +60,24 @@ describe("phoneLinkFor", () => {
     expect(paylink.searchParams.has("invite")).toBe(false)
   })
 
+  it("adds what the home page opens with, and leaves a paylink as it is", () => {
+    const handOff = (url: string) => `${url}${url.includes("?") ? "&" : "?"}welcome-back`
+    const opens = (url: string) => new URL(url).searchParams.has("welcome-back")
+    expect(opens(phoneLinkFor({ tab: tabStash, landing, grant: false, handOff })!.url)).toBe(true)
+    const invited = phoneLinkFor({
+      tab: tabStash,
+      landing,
+      invite: "abcd1234",
+      grant: false,
+      handOff,
+    })!
+    expect(opens(invited.url)).toBe(true)
+    expect(new URL(invited.url).searchParams.get("invite")).toBe("abcd1234")
+
+    stashClaimLink(tabStash, "frag123")
+    expect(opens(phoneLinkFor({ tab: tabStash, landing, grant: false, handOff })!.url)).toBe(false)
+  })
+
   it("offers none where the tab holds a free tag's grant or a connect request", () => {
     expect(phoneLinkFor({ tab: tabStash, landing, grant: true })).toBeUndefined()
     tabStash.set(CONNECT_STASH_KEY, JSON.stringify({ hash: "#packet" }))

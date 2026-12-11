@@ -121,6 +121,16 @@ describe("past-user check", () => {
     expect(pastUser.state.get().open).toBe(true)
   })
 
+  it("hands another browser a link that opens the check again, only from a tab that passed it", () => {
+    const pastUser = pastUserOf()
+    const home = "https://wallet.zk.money/?invite=abcd"
+    expect(pastUser.handOff(home, undefined)).toBe(home)
+    const handed = pastUser.handOff(home, { account: OLD, ...PROOF })
+    const next = pastUserOf()
+    expect(next.openFromUrl(new URL(handed))?.href).toBe(home)
+    expect(next.state.get().open).toBe(true)
+  })
+
   it.each([
     [
       "keeps a listed wallet's owner-less proof, and stashes its paylink for the link's signup",

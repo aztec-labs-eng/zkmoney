@@ -861,6 +861,7 @@ export function OnboardingScreen({
     landing: analytics.landing,
     invite: liveInvite(s.invite, nowMs),
     grant: rendered.signup.pageGrantToken(new URL(window.location.href)) !== undefined,
+    handOff: (url) => pastUser.handOff(url, pastUserVerified),
   })
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
