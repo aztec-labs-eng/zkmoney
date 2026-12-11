@@ -77,9 +77,7 @@ no ID.
 
 These docs count page views, reading depth and searches, with no ID. A search's words stay on zk.money's servers.
 
-An error report is different. You choose to send one, and it goes whether or not analytics is on. A
-report can quote your tag or an address in its free text, and it travels under its own identifier,
-so it cannot be joined to your usage events.
+An error report is different. You choose to send one, and it goes whether or not analytics is on. A report can quote your tag or an address in its free text. It travels under its own identifier, not the one your usage events carry. It still says when it was sent, which step failed and what kind of device you use. Someone who can read both could use those to match a report to your usage events.
 
 The wallet sends some Ethereum addresses to Predicate, an outside screening service, through
 zk.money's servers: the address you withdraw to, the address a paylink pays out to on Ethereum, a

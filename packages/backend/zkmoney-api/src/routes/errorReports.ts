@@ -6,7 +6,7 @@ import { z } from "zod"
 import type { Pool } from "../db/pool.js"
 import { metricsEnvironment } from "../environment.js"
 import { sentryDelivery, type ReportDelivery, type ReportFrame } from "../sentry.js"
-import { PASSKEY_CEREMONY_ENUM_PROPS, viewerKey } from "./events.js"
+import { PASSKEY_CEREMONY_ENUM_PROPS, utcHour, viewerKey } from "./events.js"
 
 const listed = (prop: string) => z.enum([...PASSKEY_CEREMONY_ENUM_PROPS.get(prop)!])
 const major = z.int().min(1).max(999)
@@ -165,6 +165,15 @@ function stackText(type: string | undefined, frames: ReportFrame[]): string {
   return [type || "Error", ...lines.reverse()].join("\n")
 }
 
+/**
+ * The passkey snapshot a row keeps: its time cut to the UTC hour, like the row's own times, and no
+ * user agent, which the events table also keeps for the device's events.
+ */
+function storedSnapshot(diagnostics: PasskeyReportDiagnostics) {
+  const { userAgent: _userAgent, ...device } = diagnostics.device
+  return { ...diagnostics, takenAt: utcHour(new Date(diagnostics.takenAt)), device }
+}
+
 /** With a delivery, a report goes to Sentry and no row is written. Without one, it is stored. */
 export function createErrorReportsRouter(
   pool: Pool,
@@ -206,11 +215,13 @@ export function createErrorReportsRouter(
       else res.status(502).json({ error: "report not delivered" })
       return
     }
-    const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
+      // A report's context names the step of the action_failed event its device sent seconds
+      // before, so the row keeps neither an exact time nor the user agent, both of which the events
+      // table keeps for that event. Its times take the hour from the column defaults (migration 023).
       await pool.query(
-        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment, env, diagnostics)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, report_environment, env, diagnostics)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           title,
           message,
@@ -219,10 +230,9 @@ export function createErrorReportsRouter(
           session_id ?? null,
           platform ?? null,
           app_version ?? null,
-          userAgent,
           environment,
           env ? JSON.stringify(env) : null,
-          diagnostics ? JSON.stringify(diagnostics) : null,
+          diagnostics ? JSON.stringify(storedSnapshot(diagnostics)) : null,
         ],
       )
       res.status(204).end()

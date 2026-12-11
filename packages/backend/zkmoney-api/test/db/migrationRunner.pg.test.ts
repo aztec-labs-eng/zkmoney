@@ -65,10 +65,13 @@ describe("migration runner", () => {
     await applyMigrations("runner_upgrade", "008_error_report_delivery.sql")
     await sql(
       "runner_upgrade",
-      `INSERT INTO error_reports (title, message, report_environment) VALUES
-         ('staging', 'x', 'staging'), ('legacy', 'x', NULL)`,
+      `INSERT INTO error_reports (title, message, report_environment, created_at, posthog_next_attempt_at)
+       VALUES ('staging', 'x', 'staging', '2026-08-03T10:00:00Z', '2026-08-03T10:00:00Z'),
+              ('legacy', 'x', NULL, DEFAULT, DEFAULT)`,
     )
     // Later migrations add columns; the upgrade must leave the values that already exist unchanged.
+    // The classified row's times are on the hour, as 023a leaves them; the unclassified row keeps
+    // its exact ones (errorReportHour.pg.test.ts covers the rest of 023a).
     const columns = await query(
       "runner_upgrade",
       "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'error_reports'::regclass AND attnum > 0 AND NOT attisdropped",
