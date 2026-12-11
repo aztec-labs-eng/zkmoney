@@ -192,6 +192,8 @@ export const size = {
   notificationMark: 36,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
+  /** The height of a protection card's bar. */
+  protectionBar: 6,
   /** The icon leading a note line. */
   noteIcon: 16,
   /** The spinner on the signing-in card. */

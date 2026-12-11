@@ -13,6 +13,7 @@ import { rowTime } from "../../../src/logic/time/time.ts"
 import { shortAddress } from "../../../src/logic/withdraw/withdraw.ts"
 import { copy } from "../../../src/logic/payment/payment.copy.ts"
 import {
+  beatWords,
   droppedNotice,
   followPayment,
   holdsNext,
@@ -260,6 +261,13 @@ test("the sheet's beat is the payment's step, and stays on Sending once the node
   assert.equal(sheetBeat(at("settled", { txHash: HASH, inBlock: true }, LINK)), "sending")
   assert.equal(sheetBeat(failed("proving", LINK)), "proving")
   assert.equal(sheetBeat(failed("passkey")), "passkey")
+})
+
+test("the passkey's beat names Face ID, Touch ID, or fingerprint or face while the phone key asks", () => {
+  const asking = at("passkey", { phoneKey: "faceID" })
+  assert.equal(beatWords(copy.beat, "passkey", asking), copy.phoneKeyBeat.faceID)
+  assert.equal(beatWords(copy.beat, "proving", asking), copy.beat.proving)
+  assert.equal(beatWords(copy.beat, "passkey", at("passkey")), copy.beat.passkey)
 })
 
 test("a paylink's sheet follows the node once it has the paylink, and says unsent only when nothing moved", () => {
@@ -598,6 +606,11 @@ test("a payment follows the page's run until its Operation holds the transaction
   }
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.move, "in")
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
+  // While the phone key asks, the payment names how the phone checks its owner, or fingerprint or
+  // face when the phone can't say.
+  const touchID = () => ({ kind: "touchID", ready: true }) as const
+  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey, "touchID")
+  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey, "biometrics")
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",
@@ -708,6 +721,25 @@ test("the payment Store joins the run with its own Operation alone, and moves on
   } finally {
     mock.timers.reset()
   }
+})
+
+test("the payment Store reads the phone's check once for each run the phone key asks for", () => {
+  const run = held<PaymentRun | undefined>({ ...RUN, step: "passkey", phoneKey: true })
+  const operations = held<RecordsView<OperationView>>({ records: [], loaded: true, failed: false })
+  let reads = 0
+  const faceID = () => {
+    reads++
+    return { kind: "faceID", ready: true } as const
+  }
+  const payment = followPayment(run, operations, () => NOW, faceID)
+  const stop = payment.subscribe(() => {})
+  run.set({ ...RUN, phoneKey: true })
+  operations.set({ records: [op("sent")], loaded: true, failed: false })
+  assert.equal(payment.get()?.phoneKey, "faceID")
+  assert.equal(reads, 1)
+  run.set({ ...RUN, startedAt: NOW, step: "passkey", phoneKey: true })
+  assert.equal(reads, 2)
+  stop()
 })
 
 test("a send prepared after the payment landed is not that payment's Operation", () => {
