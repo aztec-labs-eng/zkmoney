@@ -6,6 +6,7 @@
 import type { SkyEscrowArgs } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   buildEscrowRecoverCall,
+  type L1LogPosition,
   type AcrossBridgeEscrowArgs,
   type BridgeOutProviderId,
   type BridgeOutToken,
@@ -93,6 +94,14 @@ export function escrowRunCall(leg: EscrowLeg): SwapEscrowCall {
 /** Who {@link escrowRunCall} is simulated from. */
 export function escrowRunPayee(leg: EscrowLeg): Address {
   return legKind(leg).payee(leg)
+}
+
+/** Where the record's release logged, when the tracker has read it. */
+export function escrowRelease(
+  record: Pick<WithdrawalRecord, "releasedIn">,
+): L1LogPosition | undefined {
+  const at = record.releasedIn
+  return at && { blockNumber: BigInt(at.blockNumber), logIndex: at.logIndex }
 }
 
 /** A bridge-out whose escrow ran: what the escrow holds is its bridge's refund. */
