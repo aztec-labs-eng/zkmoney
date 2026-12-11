@@ -224,6 +224,7 @@ export function SavingsMoveSheet({
           onBack={back}
           onClose={onClose}
           ready={!!request}
+          pricing={quoted.pricing}
           onConfirm={onConfirm}
         >
           {failure && (
@@ -278,7 +279,8 @@ export function SavingsMoveSheet({
             : undefined
         }
         submit={copy.review}
-        ready={!closed && reviewable(ask, quote)}
+        ready={!closed && !quoted.pricing && reviewable(ask, quote)}
+        busy={typed && quoted.pricing}
         onSubmit={() => setStep("review")}
       >
         <NoteLine icon="info" label={feeNote(direction, form.max)} />
@@ -300,6 +302,7 @@ function Review({
   onBack,
   onClose,
   ready,
+  pricing,
   onConfirm,
   children,
 }: {
@@ -312,6 +315,8 @@ function Review({
   onClose(): void
   /** The move can go: priced with no problem, and its terms ticked on a move in. */
   ready: boolean
+  /** The page is pricing the move again, so the button spins, still off, until the new price is in. */
+  pricing: boolean
   onConfirm(): void
   /** What went wrong the last time it was confirmed. */
   children?: ReactNode
@@ -329,7 +334,12 @@ function Review({
         </Text>
       ))}
       {children}
-      <Button title={copy.confirm[direction]} isDisabled={!ready} onPress={onConfirm} />
+      <Button
+        title={copy.confirm[direction]}
+        isDisabled={!ready}
+        busy={pricing}
+        onPress={onConfirm}
+      />
     </>
   )
 }
