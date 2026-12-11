@@ -94,6 +94,8 @@ export interface PaymentRun {
    * for up to five minutes.
    */
   waitsForLast?: true
+  /** From `passkey` on: the phone key, not the passkey, is asked to sign. */
+  phoneKey?: true
   /** A paylink's address, from when the create names it, before its passkey prompt. */
   url?: string
   /** Why it failed, in `step`. Its Operation, when it has one, may say so too. */

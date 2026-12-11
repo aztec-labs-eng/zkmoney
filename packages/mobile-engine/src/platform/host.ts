@@ -117,6 +117,21 @@ export interface PhoneKeyHost {
    * person's choice runs.
    */
   make(): Promise<MadePhoneKey | undefined>
+  /**
+   * The phone key's signature over `hash`, or nothing when the person closed the prompt. Throws
+   * `PhoneKeyUnavailable` while Face ID or the fingerprint check can't approve it, such as in a
+   * lockout, which leaves the payment's one signature to the passkey.
+   */
+  sign: NativeSign
+}
+
+/** The phone can't approve its phone key now, so it made no signature. */
+export class PhoneKeyUnavailable extends Error {
+  override name = "PhoneKeyUnavailable"
+
+  constructor() {
+    super("Face ID or the fingerprint check can't approve the phone key now")
+  }
 }
 
 /** The app's phone key. A plain browser has none. */
@@ -134,6 +149,14 @@ export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
       return read
     },
     make: () => ask<MadePhoneKey>("makePhoneKey"),
+    async sign(hash) {
+      const answer = await ask<PasskeySignature | { unavailable: true }>(
+        "signPhoneKey",
+        Buffer.from(hash).toString("hex"),
+      )
+      if (answer && "unavailable" in answer) throw new PhoneKeyUnavailable()
+      return answer
+    },
   }
 }
 

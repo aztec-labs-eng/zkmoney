@@ -34,6 +34,27 @@ final class PaymentSigner {
     }
   }
 
+  /// What iOS shows under Touch ID while the phone key signs. Face ID shows the app's own words.
+  static let phoneKeyReason = "Approve payment"
+
+  /// The phone key's signature over `hash`, as `sign` gives the passkey's, from the same window:
+  /// each payment has one signature, from either key. `null` when the user closed the sheet. While
+  /// Face ID or Touch ID can't approve the key, it answers `PhoneKey.unavailableAnswer` and leaves
+  /// the signature to the passkey.
+  func signPhoneKey(_ hash: String) async throws -> String {
+    try await payments.sign(
+      inFront: { UIApplication.shared.applicationState == .active },
+      wait: { try await Task.sleep(for: .milliseconds(250)) },
+      made: { $0 != PhoneKey.unavailableAnswer }
+    ) {
+      guard let request = PasskeyRequest.bundled, let hash = Data(hex: hash) else {
+        throw Refused(errorDescription: "this build has no passkey domain to sign for")
+      }
+      return try await PhoneKey.sign(hash, rpId: request.rpId, reason: Self.phoneKeyReason)
+        ?? "null"
+    }
+  }
+
   struct Refused: LocalizedError {
     let errorDescription: String?
   }

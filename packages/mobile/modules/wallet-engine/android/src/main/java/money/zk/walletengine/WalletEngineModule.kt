@@ -34,6 +34,8 @@ class WalletEngineModule : Module() {
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey", "signUp")
+    /** The page's requests that make a phone key (`PhoneKeyMethod` in its protocol). */
+    private val phoneKeyMaking = setOf("signUpAction")
     /** The passkey a sign-up created whose account the page has not opened yet. */
     private var signUpPasskey: ByteArray? = null
     /**
@@ -135,6 +137,25 @@ class WalletEngineModule : Module() {
         }
         reply
       }
+    }
+
+    /**
+     * A choice the user has just confirmed: the page may have the phone make one phone key while the
+     * request runs. The key's secret goes from the Keystore to the page, never to JavaScript.
+     */
+    AsyncFunction("requestPhoneKey") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in phoneKeyMaking) {
+          throw EngineException("WalletEngineRefused", "$method makes no phone key.")
+        }
+        host.phoneKeys.approving(context) { host.request(method, params) }
+      }
+    }
+
+    /** Whether this phone can make a phone key: it has a strong fingerprint or face set up. */
+    Function("phoneKeyAvailable") {
+      PhoneKey.available(context)
     }
 
     /** The bundled page's passkey domain, null when it names none. */
