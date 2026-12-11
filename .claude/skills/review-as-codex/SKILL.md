@@ -1,156 +1,33 @@
 ---
 name: review-as-codex
-description: Ask Codex to independently review current changes using the local checkout, with Claude preparing scope, base branch, and context.
+description: Independent Codex review of current changes in the local checkout.
 argument-hint: "[PR-number | branch-name | uncommitted] [codex-model] [effort]"
 ---
 
 # Review As Codex
 
-Prepare a grounded review request for Codex. Claude gathers scope and context;
-Codex reviews the real local checkout. Do not treat Claude's summary as
-authoritative, and do not ask Codex to confirm Claude's conclusions.
+Claude gathers the scope and the context, and Codex reviews the real local checkout on its own. Claude's summary is not authoritative, and Codex is never asked to confirm Claude's conclusions. `<repo_root>` is `git rev-parse --show-toplevel`, and `$S` is `<repo_root>/.claude/scripts`.
 
-## Workflow
+### 1. Scope and base
 
-### 1. Determine scope
+- The argument is the scope: `uncommitted`, a PR number, or a branch reviewed against its base. Otherwise run `node $S/review-scope.mjs scopes`. If several scopes have content, ask which one Codex should review. If only one has content, use it and say so.
+- `<base>` is `node $S/review-scope.mjs base`. If the branch was cut from something else, such as a release line, ask the user which base to use.
 
-If an argument is passed:
+### 2. Context
 
-- `uncommitted`: review staged, unstaged, and untracked local changes.
-- PR number: review that PR.
-- Branch name: review that branch against its base.
+Collect, briefly:
 
-Otherwise detect scopes in parallel:
+- the goal of the change, or the issue it solves
+- the tests, builds or CI already run, with their results (CI failure URLs or log excerpts, if relevant)
+- **assumptions and decisions**, only when this session wrote or changed the code: what was taken for granted without checking, and the design choices made. Write each as a concrete claim about the code that can be checked ("`parse` is only ever called with trimmed input"). If this session did not write the code, leave this out rather than guess.
 
-```bash
-[ -z "$(git status --porcelain)" ]                 # exit 1 = uncommitted changes exist
-git log @{u}..HEAD --oneline 2>/dev/null           # non-empty = unpushed commits
-gh pr view --json number,title,url --jq '"\(.number) \(.title)"'  # ok = current branch has PR
-```
+Don't add your own view of what looks risky, and don't list the changed files: Codex finds the changes itself, and its value is an independent read. Paste the diff only for an external PR that Codex cannot inspect locally.
 
-If multiple scopes have content, ask the user which one Codex should review.
-If exactly one has content, use it and announce the selected scope.
+### 3. Prompt and run
 
-### 2. Determine base branch
+Run `python3 $S/local-review-post.py ensure-review`. If it fails, report its error and stop.
 
-Never assume `main` or `master`.
-
-If a PR exists, the PR base is authoritative:
-
-```bash
-gh pr view --json baseRefName -q '.baseRefName'
-```
-
-Otherwise use the branch below this one in a stack, if any:
-
-```bash
-"$(git rev-parse --show-toplevel)/.claude/scripts/stack-parent"
-```
-
-Otherwise use the remote's default branch:
-
-```bash
-git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's|^origin/||' \
-  || gh repo view --json defaultBranchRef -q .defaultBranchRef.name
-```
-
-If the branch was cut from something else (a release line),
-ask the user which base to use.
-
-### 3. Gather context
-
-Collect concise context for Codex:
-
-- the goal of the change or the issue it solves
-- tests, builds, or CI already run and their results (with CI failure URLs or
-  log excerpts, if relevant)
-- **assumptions and decisions**, only when this session wrote or changed the
-  code under review: the things taken for granted without checking, and the
-  design choices made. Write each as a concrete, checkable claim about the
-  code ("`parse` is only ever called with trimmed input", "kept the cache
-  write synchronous so readers never see a stale entry"). If this session did
-  not write the code (a fresh session, someone else's PR), leave this out
-  rather than guess.
-
-Do not add your own opinions of what looks risky, and do not list the changed
-files: Codex enumerates the changes itself, and its value is an independent
-read. Do not paste the full diff unless the user is asking to review an
-external PR that Codex cannot inspect locally.
-
-Useful commands:
-
-```bash
-git branch --show-current
-git status --short
-git diff --name-only <base>...HEAD
-git diff --name-only
-git diff --cached --name-only
-git ls-files --others --exclude-standard
-```
-
-For PR scope:
-
-```bash
-gh pr view <number> --json number,title,url,baseRefName,headRefName,state
-gh pr diff <number> --name-only
-```
-
-### 4. Hand off to Codex
-
-Make sure a Local Review is active for step 5 to post to, and if this fails,
-report its error and stop, so a Codex run is never spent on findings with
-nowhere to go:
-```bash
-python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" ensure-review
-```
-
-Resolve the repository root dynamically and run Codex from that directory:
-
-```bash
-repo_root=$(git rev-parse --show-toplevel)
-```
-
-If a Codex CLI is available and the user wants Claude to invoke it, run
-`codex exec` from `$repo_root` with the prompt as the positional argument.
-Otherwise print the prompt for the user to paste into Codex.
-
-Use `codex exec`, not `codex review`: review mode prints its findings in its
-own fixed text format, ignoring both the prompt's output instructions and
-`--output-schema`. `codex exec --output-schema` constrains Codex's final
-message to the findings JSON, and `-o` writes that message alone to a file.
-`codex exec` has no scope flags, so the prompt states which changes to review
-and how to enumerate them. Redirect its stdin from `/dev/null`: with stdin open
-it waits to read more prompt from it and never starts.
-
-Create a fresh file for Codex's findings (`mktemp -t codex-findings.XXXXXX`)
-and use the path it prints, written out literally, as `<findings>`.
-
-Model and reasoning effort, without asking the user:
-
-- `<codex_model>` is `gpt-6-astra`, unless the user names a Codex model in the
-  arguments (`sol`, `astra`, `luna`, `gpt-6.1-sol`, ...). Resolve a short name
-  to the newest matching slug that `codex debug models` lists with
-  `"visibility": "list"` (for example `sol` → `gpt-6.1-sol`).
-- `<codex_effort>` is `xhigh`, unless the user names an effort level (`low`,
-  `medium`, `high`, `xhigh`, `max`, `ultra`). The model's own default can be as
-  low as no reasoning at all, so always pass it.
-
-Always pass `--sandbox read-only`: the review only reads.
-
-```bash
-codex exec --sandbox read-only -m <codex_model> -c 'model_reasoning_effort="<codex_effort>"' \
-  --output-schema "$repo_root/.claude/skills/review-as-codex/findings-schema.json" \
-  -o <findings> "$PROMPT" < /dev/null
-```
-
-Build `$PROMPT` from the template below, with `<repo_root>` set to `$repo_root`
-and `<output spec>` replaced by review-as-team step 4's output spec, which
-`findings-schema.json` mirrors. The first paragraph states the scope:
-use the uncommitted form shown, or for branch/PR scope "Review the changes on
-this branch against `<base>` in the repository at <repo_root>; enumerate them
-there with `git diff <base>...HEAD`."
-Omit the Goal or Already-run line when there is nothing concrete for it, and
-omit the whole assumptions section when step 3 left it out.
+Build `$PROMPT` from the template below, with `<output spec>` replaced by review-as-team's output spec. The first paragraph states the scope: the uncommitted form shown, or for a branch or PR "Review the changes on this branch against `<base>` in the repository at <repo_root>; enumerate them there with `git diff <base>...HEAD`." Leave out the Goal or Already-run line when there is nothing concrete for it, and the assumptions section when step 2 left it out. For an external PR or branch that is not checked out here, add exact fetch instructions or the diff's location.
 
 ```text
 Review the current UNCOMMITTED changes in the repository at <repo_root>
@@ -177,32 +54,23 @@ Do not modify files.
 Set "rule" to null and "flagged_by" to [].
 ```
 
-If the review target is an external PR or branch that is not checked out
-locally, include exact checkout/fetch instructions or the PR diff location in
-the prompt.
+If the Codex CLI is available and the user wants Claude to run it, run this from `<repo_root>`, with `<findings>` a fresh `mktemp -t codex-findings.XXXXXX` file. Otherwise print the prompt for the user to paste into Codex.
 
-### 5. Integrate Codex results
+```bash
+codex exec --sandbox read-only -m <codex_model> -c 'model_reasoning_effort="<codex_effort>"' \
+  --output-schema "<repo_root>/.claude/skills/review-as-codex/findings-schema.json" \
+  -o <findings> "$PROMPT" < /dev/null
+```
 
-After Codex replies, post its findings as inline threads:
-- Read the `findings` array from `<findings>`. For each, build
-  `{ "file", "line", "endLine": <end_line, or line when null>, "author": "codex", "body" }`.
-  `body` = `"[<category>] (codex)\n\n<body>"`,
-  plus — when the finding has a `suggestion` `{before, after}` — a verbatim-applicable block
-  (`/address-review` applies it as-is):
-  ````
-  💡 **Suggestion:**
+- Use `codex exec`, not `codex review`: review mode ignores the prompt's output format and `--output-schema`. `codex exec` has no scope flags, so the prompt names the changes. With stdin open, Codex waits for more prompt and never starts.
+- `<codex_model>` is `gpt-6-astra`, unless the arguments name a Codex model. Resolve a short name such as `sol` to the newest matching slug that `codex debug models` lists with `"visibility": "list"`.
+- `<codex_effort>` is `xhigh`, unless the arguments name an effort (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`). Always pass it: a model's default can be no reasoning at all.
 
-  ```diff
-  - <before>
-  + <after>
-  ```
-  ````
-- Discard a finding only if it is clearly invalid after checking the file.
-- Post: `printf '%s' "$FINDINGS_JSON" | python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" post`
-- Tell the user: "Posted N Codex findings to Local Review — run **Local Review:
-  Refresh**, go through To do, then `/address-review`."
+### 4. Post
 
-Do not post to GitHub unless the user explicitly asks.
+`/start-review` posts Codex's findings itself and skips this step. Discard a finding only if checking the file shows it is clearly invalid. Post the rest with `python3 $S/local-review-post.py post --findings --author codex`, which reads Codex's `{ "findings": [...] }` file or a plain array of the findings kept. Then tell the user: "Posted N Codex findings to Local Review — run **Local Review: Refresh**, go through To do, then `/address-review`."
+
+Never post to GitHub unless the user asks.
 
 ---
 

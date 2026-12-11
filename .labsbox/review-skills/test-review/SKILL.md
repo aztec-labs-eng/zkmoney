@@ -1,6 +1,6 @@
 ---
 name: test-review
-description: LabsBox review pass. Applies the wallet guidelines' Testing strategy and the write-tests rules to the tests a pull request adds or changes.
+description: LabsBox pass: checks the tests a PR adds or changes against the wallet Testing strategy and write-tests rules.
 ---
 
 # Test review

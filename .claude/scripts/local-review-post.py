@@ -19,6 +19,10 @@ Subcommands:
                  thread to the active review's comments.json (preserving existing
                  threads), skipping findings already posted against the same code.
                  Prints the id of each finding's thread, in input order.
+                 With --findings, stdin holds findings in the review output spec instead
+                 (an array, or Codex's { "findings": [...] }), and each thread's body,
+                 author and passes are built from them; --author NAME names the reviewer
+                 of findings no pass flagged (default "team").
   add-passes     Read [{ "id", "passes" }] from stdin and add those passes to each
                  thread's, for a finding another pass raised too.
   list-actionable  Emit the threads with Claude, sorted by file then line.
@@ -40,6 +44,10 @@ Findings (stdin to `post`) is a JSON array; each item:
     "author"?: str (default "team"),
     "passes"?: [str] (the review passes that raised it, e.g. "team" or "codex";
                       default [author]) }
+
+With --findings, each item is a finding in the review output spec (review-as-codex's
+findings-schema.json), optionally with "author", "passes" and "label" (the text in the
+body's leading parentheses, such as "claude, codex agree").
 """
 
 import getpass
@@ -345,7 +353,56 @@ def cmd_archive():
     return 0
 
 
-def cmd_post():
+# The passes that review against one rule file of their own. A finding only one of them raised
+# is authored by that pass; a finding any other reviewer flagged is authored by "team".
+RULE_PASSES = ("learnings", "guidelines", "scope")
+
+
+def _suggestion_block(suggestion):
+    """The extension's Suggest a Change block, which /address-review applies verbatim."""
+    lines = ["💡 **Suggestion:**", "", "```diff"]
+    lines += [f"- {line}" for line in suggestion["before"].split("\n")]
+    lines += [f"+ {line}" for line in suggestion["after"].split("\n")]
+    lines.append("```")
+    return "\n".join(lines)
+
+
+def _from_spec(finding, author):
+    """A `post` item from a finding in the review output spec."""
+    flagged = finding.get("flagged_by") or []
+    own = [p for p in flagged if p in RULE_PASSES]
+    if finding.get("author"):
+        who = finding["author"]
+    elif len(flagged) == 1 and own:
+        who = own[0]
+    elif flagged:
+        who = "team"
+    else:
+        who = author
+    rule = finding.get("rule")
+    if finding.get("label"):
+        label = finding["label"]
+    elif who == "team" and flagged:
+        label = f"team, flagged by {', '.join(flagged)}: {rule}"
+    elif rule:
+        label = f"{who}: {rule}"
+    else:
+        label = who
+    body = f"[{finding['category']}] ({label})\n\n{finding['body'].strip()}"
+    if finding.get("suggestion"):
+        body += "\n\n" + _suggestion_block(finding["suggestion"])
+    passes = finding.get("passes") or (own + (["team"] if len(own) < len(flagged) else [])) or [who]
+    return {
+        "file": finding["file"],
+        "line": finding["line"],
+        "endLine": finding.get("end_line") or finding["line"],
+        "author": who,
+        "body": body,
+        "passes": passes,
+    }
+
+
+def cmd_post(args):
     root = _repo_root()
     review, comments_path, data = _load_active(root)
     if not review:
@@ -358,9 +415,19 @@ def cmd_post():
     except Exception as e:
         sys.stderr.write(f"local-review-post: bad findings JSON on stdin: {e}\n")
         return 2
+    if "--findings" in args and isinstance(findings, dict):
+        findings = findings.get("findings")
     if not isinstance(findings, list):
         sys.stderr.write("local-review-post: stdin must be a JSON array.\n")
         return 2
+    if "--findings" in args:
+        i = args.index("--author") if "--author" in args else -1
+        author = args[i + 1] if 0 <= i < len(args) - 1 else "team"
+        try:
+            findings = [_from_spec(f, author) for f in findings]
+        except (KeyError, TypeError, AttributeError) as e:
+            sys.stderr.write(f"local-review-post: a finding lacks a field of the output spec: {e}\n")
+            return 2
     # A finding is skipped when an existing thread, in any state, already raises it
     # on the same code: a pass posting in several batches never doubles a thread,
     # and a finding the user discarded stays settled for the rest of the review.
@@ -635,7 +702,7 @@ def main():
         return cmd_add_passes()
     if cmd == "stats":
         return cmd_stats()
-    return cmd_post()
+    return cmd_post(sys.argv[2:])
 
 
 if __name__ == "__main__":

@@ -1,109 +1,26 @@
 ---
 name: review-as-team
-description: Review current changes through the lens of teammate review patterns before submitting a PR.
+description: Review current changes against the team's reviewer patterns. start-review runs it too.
 argument-hint: "[PR-number | branch-name] [claude-model] [effort]"
 ---
 
 # Review As Team
 
-Apply learned reviewer patterns to the current branch's changes with one
-reviewer agent that carries all patterns. Findings are posted as threads in the
-Local Review extension.
+One `code-reviewer` agent reviews the diff against every teammate pattern in `<repo_root>/.claude/review/team-rules.md`, and its findings become Local Review threads. `<repo_root>` is `git rev-parse --show-toplevel`, and `$S` is `<repo_root>/.claude/scripts`. Never read the rules file or the diff into this context. The agent reads them.
 
-## Paths
+### 1. Scope and model
 
-- Team rules: `<repo_root>/.claude/review/team-rules.md`, where `<repo_root>` is
-  `git rev-parse --show-toplevel`
-- Diff file: a fresh file per run, created in step 3
+- A PR number in the arguments is the scope. Otherwise run `node $S/review-scope.mjs scopes`. If several scopes have content, ask with `AskUserQuestion` (header "Scope"; options Uncommitted / All unpushed / PR #N: <title> / Full branch, limited to scopes with content). If only one has content, use it and say so.
+- The model is `opus` and the effort `xhigh`, unless the arguments name a Claude model (`fable`, `opus`, `sonnet`, `haiku`) or an effort (`low`, `medium`, `high`, `xhigh`, `max`). Never ask.
+- Run `python3 $S/local-review-post.py ensure-review`. If it fails, report its error and stop.
 
-**Do NOT read the team rules file or diff content into main context.**
-The reviewer agent reads them itself.
+### 2. Diff
 
-## Workflow
+Run `node $S/review-scope.mjs diff <uncommitted | unpushed | branch | PR number>`. It writes the diff to a fresh file and prints its path, `<diff>`. If `node $S/review-scope.mjs passes <diff>` reports `"team": false`, the rules file holds no rules: say so and stop.
 
-### 1. Team rules file
+### 3. Reviewer
 
-If the team rules file holds no rules (`awk '/^```/{f=!f; next} !f && /^- \*\*/' <file> | wc -l` prints `0`, so the
-example in a code block does not count), tell the user it is empty and stop. Under `/start-review`, skip the team pass.
-
-### 2. Scope + model
-
-If a PR number was passed as argument, scope = that external PR.
-Skip scope detection.
-
-Otherwise detect scopes in parallel:
-```bash
-[ -z "$(git status --porcelain)" ]                 # exit 1 = uncommitted (includes untracked)
-git log @{u}..HEAD --oneline 2>/dev/null           # non-empty = unpushed
-gh pr view --json number,title,url --jq '"\(.number) \(.title)"'  # ok = branch PR exists
-```
-
-If multiple scopes have content, ask which one with `AskUserQuestion`
-(header="Scope", multiSelect=false), with options limited to scopes with
-content: Uncommitted / All unpushed / PR #N: <title> / Full branch. If exactly
-one scope has content, use it automatically and announce the selection.
-
-Model and effort for step 4, without asking the user:
-
-- `<model>` is `opus`, unless the user names a Claude model in the arguments
-  (`fable`, `opus`, `sonnet`, `haiku`).
-- `<effort>` is `xhigh`, unless the user names an effort level (`low`,
-  `medium`, `high`, `xhigh`, `max`).
-
-Make sure a Local Review is active for step 6 to post to, and if this fails,
-report its error and stop, so the reviewer agent never runs for findings with
-nowhere to go:
-```bash
-python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" ensure-review
-```
-
-### 3. Write the diff
-
-Create a fresh file for this run's diff, so reviews running at the same time in
-other worktrees don't overwrite each other's. Use the path it prints, written
-out literally, wherever `<diff>` appears below:
-
-```bash
-mktemp -t review-diff.XXXXXX
-```
-
-"Uncommitted" means unstaged + staged + untracked. Define these helpers once
-before running any of the commands below. `show_untracked` surfaces untracked
-files as new-file diffs against `/dev/null` (the `|| true` tolerates
-`git diff`'s nonzero exit when content differs). `base_branch` is the branch
-the work will merge into: the PR's base if the branch has a PR, otherwise the
-branch below it in a stack, otherwise the remote's default branch.
-
-```bash
-show_untracked() { git ls-files --others --exclude-standard | while IFS= read -r f; do git diff -U1 --no-index -- /dev/null "$f" || true; done; }
-base_branch() {
-  gh pr view --json baseRefName -q .baseRefName 2>/dev/null && return
-  local p; p=$("$(git rev-parse --show-toplevel)/.claude/scripts/stack-parent") && [ -n "$p" ] && { echo "$p"; return; }
-  local h; h=$(git symbolic-ref -q --short refs/remotes/origin/HEAD) && { echo "${h#origin/}"; return; }
-  gh repo view --json defaultBranchRef -q .defaultBranchRef.name
-}
-```
-
-Each tracked-scope command diffs the working tree against a single base
-(`HEAD`, or the merge-base with the upstream / base branch) rather than
-concatenating separate `git diff` + `git diff --cached` outputs. A single
-net diff cancels an add-then-delete regardless of which side of the index
-each lands on, so code the session added and later removed never reaches
-the reviewer as a phantom `+` finding.
-
-| Scope        | Command |
-|--------------|---------|
-| Uncommitted  | `{ git diff -U1 HEAD; show_untracked; } > <diff>` |
-| All unpushed | `{ git diff -U1 --merge-base @{u}; show_untracked; } > <diff>` (fall back to `--merge-base "origin/$(base_branch)"` if no upstream) |
-| PR / external PR | `gh pr diff <N> > <diff>` |
-| Full branch  | `BASE=$(git merge-base "origin/$(base_branch)" HEAD); { git diff -U1 $BASE; show_untracked; } > <diff>` |
-
-### 4. Run the reviewer agent
-
-Single Agent call, `subagent_type: "code-reviewer"`, with `model: "<model>"`
-and `effort: "<effort>"` from step 2. Its prompt is the template below, with
-`<diff>`, `<repo_root>` (`git rev-parse --show-toplevel`) and the output spec
-filled in:
+`/start-review` enters here. Make one Agent call with `subagent_type: "code-reviewer"` and the model and effort from step 1. Its prompt is this template, with `<output spec>` replaced by the output spec below:
 
 ```text
 Review the diff in <diff> the way the user's teammates would, using the review
@@ -124,9 +41,7 @@ Set "rule" to the bold headline of the pattern matched, and "flagged_by" to
 every reviewer whose pattern it matches.
 ```
 
-**Output spec**, pasted where a template says `<output spec>`. Every review
-pass uses it: this one, the learnings pass in `/start-review`, and the general
-review prompt in `review-as-codex` that Codex and the claude agent get:
+**Output spec.** Every review pass uses it, and `review-as-codex/findings-schema.json` mirrors it:
 
 ```text
 Output only a fenced ```json array. Each finding:
@@ -148,40 +63,11 @@ has one `### PR` section per worktree. Read each section's files in the
 worktree it names, and give "file" relative to that worktree.
 ```
 
-### 5. Merge + sort
+### 4. Post
 
-- If two findings share `(file, line)` and the issues look equivalent,
-  merge them and union their `flagged_by` arrays.
-- Sort by priority (Security/Correctness > ApiDesign > Architecture >
-  Clarity > Naming > Style), then file path, then line number.
+Merge findings on the same file and line that raise an equivalent issue, with the union of their `flagged_by`. Post them with `printf '%s' "$FINDINGS_JSON" | python3 $S/local-review-post.py post --findings`, which builds each thread's body, suggestion block and passes. Then tell the user: "Posted N findings to Local Review — run **Local Review: Refresh**, go through To do, then `/address-review`."
 
-### 6. Post the findings
-
-Post the findings as inline threads:
-- Build a JSON array; each item `{ "file": <path>, "line": <line>, "endLine":
-  <end_line, or line when absent>, "author": "team", "body": <markdown> }`.
-- `body` starts `"[<category>] (team, flagged by <names>: <rule>)\n\n<body>"`. When the
-  finding has a `suggestion`, append a suggestion block (the extension's format;
-  `/address-review` applies it verbatim), with one `- ` line per line of `before` and
-  one `+ ` line per line of `after`:
-  ````
-  💡 **Suggestion:**
-
-  ```diff
-  - <before>
-  + <after>
-  ```
-  ````
-  Copy `before` unchanged so the verbatim edit matches.
-- Post: `printf '%s' "$FINDINGS_JSON" | python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" post`
-- Tell the user: "Posted N findings to Local Review — run **Local Review:
-  Refresh**, go through To do, then `/address-review`."
-
-## Guidelines
-
-- Priority order: Security/Correctness > ApiDesign > Architecture > Clarity > Naming > Style.
-- Only flag patterns documented in the team rules file. Don't invent concerns.
-- Do NOT post to GitHub.
+Never post to GitHub.
 
 ---
 
