@@ -217,7 +217,7 @@ function needsApproval(error: unknown): boolean {
 /**
  * Advance at most one transaction action per invocation. Reconcile before acting, including after
  * a restart or a rejected RPC response. An unknown submission is never treated as a free retry.
- * A completed migration is observed again, since funds can reach the source after it.
+ * Background recovery stops at `done`. A new start can pick up funds that arrived later.
  *
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
  * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
