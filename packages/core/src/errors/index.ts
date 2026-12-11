@@ -440,6 +440,8 @@ export type ErrorCode =
    * many nonces of each day it checked, and where it resumes.
    */
   | "recovery.searchIncomplete"
+  /** The current version's resolver search stopped short of every nonce, as `recovery.searchIncomplete`. */
+  | "recovery.currentSearchIncomplete"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
   | "recovery.passkeyNotInstalled"

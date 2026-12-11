@@ -422,6 +422,12 @@ export const errorCatalog = {
     report: null,
     words: copy["recovery.searchIncomplete"],
   },
+  "recovery.currentSearchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.currentSearchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],

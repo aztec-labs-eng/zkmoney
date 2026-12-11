@@ -61,10 +61,12 @@ export type StrandedSession = FrozenDepositSession &
   }
 
 /**
- * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the
- * account's chain on a retired tuple. Its resolver search starts at daily nonce `resolverFrom`,
- * and one that stops short fails with `recovery.searchIncomplete`, whose `data.searched` is where
- * it resumes.
+ * Without `previousVersion`, searches the resolver's addresses on this version from daily nonce
+ * `resolverFrom`, and a search that stops short fails with `recovery.currentSearchIncomplete`.
+ * `previousVersion` instead looks on the previous Aztec generation, as this account: it opens the
+ * account's chain on a retired tuple. Its resolver search starts at `resolverFrom`, and one that
+ * stops short fails with `recovery.searchIncomplete`. Either failure's `data.searched` is where the
+ * search resumes.
  */
 export async function readStrandedToken(
   session: StrandedSession,
@@ -102,12 +104,18 @@ export async function readStrandedToken(
   if (!record) record = await stored()
   // A locked account cannot search: its addresses read as unchecked, not as no deposit.
   const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
-  const searched =
-    record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
-  if (!record) record = await stored()
+  const from = resolverFrom ?? 0
   let resume: number | undefined
+  // A later band follows a first search, from 0, that read the account's own addresses already.
+  // An address from before this version is not one its resolver handed out.
+  const search = async (slots: SipaAddresses) => {
+    if (from === 0 && (await slots.recordShown(sipa))) return
+    if (!previousVersion) resume = await slots.searchResolverShown(sipa, from)
+  }
+  const searched = record !== null || (!!ownSlots && (await search(ownSlots).then(ok, failed)))
+  if (!record) record = await stored()
   if (!record && previousVersion) {
-    resume = await findPreviousVersionDeposit(session, sipa, previousVersion, resolverFrom).catch(
+    resume = await findPreviousVersionDeposit(session, sipa, previousVersion, from).catch(
       (error: unknown) => {
         console.warn("[sipaRecovery] previous version lookup failed:", error)
         throw new WalletError("recovery.previousVersionUnreadable")
@@ -119,9 +127,11 @@ export async function readStrandedToken(
     const checked = healed && rederived && searched
     // An address at a nonce the search has not reached may still be this account's.
     if (checked && resume !== undefined)
-      throw new WalletError("recovery.searchIncomplete", undefined, {
-        data: { searched: String(resume) },
-      })
+      throw new WalletError(
+        previousVersion ? "recovery.searchIncomplete" : "recovery.currentSearchIncomplete",
+        undefined,
+        { data: { searched: String(resume) } },
+      )
     throw new WalletError(
       !checked
         ? "recovery.addressesUnchecked"

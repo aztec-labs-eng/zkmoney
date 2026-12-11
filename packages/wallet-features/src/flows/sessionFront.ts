@@ -916,6 +916,7 @@ export function sessionFront(
       discovery: sipaDiscovery,
       identity: session.identity,
       railPending,
+      deployments,
       wakeBroadcasts,
       wake,
     })

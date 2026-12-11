@@ -161,6 +161,9 @@ export default {
   // Proposed copy, pending review.
   "recovery.searchIncomplete":
     "This wallet hasn't found that address in the first {searched} v5 deposit addresses of each day. Choose Continue to check more.",
+  // Proposed copy, pending review: the current version's twin of recovery.searchIncomplete.
+  "recovery.currentSearchIncomplete":
+    "This wallet hasn't found that address in the first {searched} deposit addresses of each day. Choose Continue to check more.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
   "recovery.passkeyNotInstalled": "This passkey is not installed on the recovery account",
