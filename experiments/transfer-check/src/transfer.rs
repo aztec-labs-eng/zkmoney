@@ -3,9 +3,8 @@
 use ark_ff::PrimeField;
 use serde_json::{json, Value};
 
-use crate::field::{fr_be, fr_to_hex, Fr};
-
-const PRIVATE_EVENT_MSG_TYPE_ID: u64 = 2;
+use crate::event;
+use crate::field::{fr_to_hex, Fr};
 
 pub struct Transfer {
     pub from: Fr,
@@ -17,15 +16,8 @@ pub struct Transfer {
 impl Transfer {
     /// The event in a decrypted message, or `None` for a note or another event.
     pub fn decode(msg: &[Fr], selector: Fr) -> Option<Self> {
-        // aztec-nr decode_message: msg[0] = msg_type << 64 | msg_metadata (< 2^128).
-        let head = fr_be(msg.first()?);
-        let msg_type = u64::from_be_bytes(head[16..24].try_into().unwrap());
-        let metadata = u64::from_be_bytes(head[24..32].try_into().unwrap());
-        if msg_type != PRIVATE_EVENT_MSG_TYPE_ID || Fr::from(metadata) != selector {
-            return None;
-        }
-        // Content: [randomness, from, to, amount, meta[7]].
-        let c = msg.get(2..12)?;
+        // [from, to, amount, meta[7]].
+        let c = event::fields(msg, selector)?.get(..10)?;
         Some(Self {
             from: c[0],
             to: c[1],
@@ -33,7 +25,6 @@ impl Transfer {
             meta: c[3..].to_vec(),
         })
     }
-
     pub fn to_json(&self) -> Value {
         json!({
             "from": fr_to_hex(&self.from),
