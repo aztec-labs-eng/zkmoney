@@ -17,6 +17,11 @@ import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
+import {
+  decodeExecutorBridgeOut,
+  type ExecutorBridgeOutRoute,
+} from "../../oxide/withdrawal/executorBridgeOut.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   decodeWithdrawalMemo,
@@ -53,6 +58,8 @@ export interface ScannedWithdrawEvent {
   bridge?: BridgeWithdrawalMemo
   /** A payout the stablecoin withdrawal executor swaps at release, with the nonce its memo names. */
   stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
+  /** A bridge-out the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
+  executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
 }
 
 /**
@@ -115,6 +122,8 @@ export async function readRecoveredWithdrawals(
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
+    /** The deployment's `MultiStepExecutor`: the only executor whose bridge-outs the scan reads. */
+    multiStepExecutor?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
      * leaves out, and one the scan could not read. It changes nothing the scan returns.
@@ -134,6 +143,34 @@ export async function readRecoveredWithdrawals(
       continue
     }
     const address = getAddress(finalizationData.executor.toString())
+    if (decoded.executorBridge) {
+      const { multiStepExecutor } = deps
+      if (!multiStepExecutor || !isAddressEqual(address, multiStepExecutor)) continue
+      const payload = decodeMultiStepPayload(finalizationData.userPayload)
+      const route = decodeExecutorBridgeOut(payload)
+      if (!route) {
+        log.warn(`burn ${txHash.toString()} names a bridge-out its payload does not run`)
+        continue
+      }
+      const { blockNumber } = await node.getTxReceipt(txHash)
+      if (blockNumber === undefined) {
+        unread.push(txHash.toString())
+        continue
+      }
+      scanned.push({
+        txHash: txHash.toString(),
+        blockNumber: Number(blockNumber),
+        withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+        executor: address,
+        withdrawalFee: route.fee,
+        l1Recipient: address,
+        amount: finalizationData.amount,
+        proverTip: finalizationData.proverTip,
+        relayerTip: payload.relayerTip,
+        executorBridge: { ...route, nonce: decoded.executorBridge.nonce },
+      })
+      continue
+    }
     let read = executors.get(address)
     if (!read) {
       read = deps.readExecutor(address).catch((error: unknown) => {
@@ -192,6 +229,8 @@ export function createWithdrawEventSource(deps: {
   accountAddress: string
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
+  /** The deployment's `MultiStepExecutor`, whose bridge-outs the scan reads. */
+  multiStepExecutor?: Address
   onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -210,7 +249,13 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       }),
-      { node, portal, readExecutor: deps.readExecutor, onSighted: deps.onSighted },
+      {
+        node,
+        portal,
+        readExecutor: deps.readExecutor,
+        multiStepExecutor: deps.multiStepExecutor,
+        onSighted: deps.onSighted,
+      },
     )
   return {
     headBlock: async () => Number(await node.getBlockNumber()),

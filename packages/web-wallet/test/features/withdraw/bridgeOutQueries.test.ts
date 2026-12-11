@@ -22,7 +22,13 @@ const ASK: BridgeOutAsk = {
   amount: 10n ** 19n,
   proverTip: 3n,
 }
-const priced = { withdrawalFee: 100n, proverTip: 3n, acrossFee: 2n, tip: { relayerTip: 50n } }
+const priced = {
+  withdrawalFee: 100n,
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+  proverTip: 3n,
+  acrossFee: 2n,
+  tip: { relayerTip: 50n },
+}
 
 const queries = (quote: (ask: BridgeOutAsk) => Promise<BridgeOutPriced>) =>
   bridgeOutQueries(
@@ -117,7 +123,47 @@ describe("acrossBridgeOut", () => {
   }
   const RETIRED_FEE = 7n * 10n ** 16n
 
-  it("prices a link's bridge-out on the executor fee and escrow factory of the link's deployment", async () => {
+  it("prices a link's bridge-out on the MultiStepExecutor and fee jar of the link's deployment", async () => {
+    const executor = {
+      id: "fea-multistep-v6",
+      address: `0x${"e0".repeat(20)}`,
+      adapters: { makerPsm: "0xa1", curve: "0xa2", across: "0xa3" },
+    }
+    const deployment = { ...RETIRED, bridgeKey: "dai", feeJar: `0x${"6a".repeat(20)}` }
+    const multiStepExecutor = vi.fn(async (_tuple: typeof deployment) => executor)
+    const facts = {
+      config: { ...defaultConfig, features: { across: ACROSS } },
+      chain: { multiStepExecutor },
+    }
+    const priceOnExecutor = vi.fn(async () => ({
+      acrossFee: 1n,
+      minReceived: 2n,
+      tip: { relayerTip: 3n },
+    }))
+    const across = acrossBridgeOut(facts as never, {
+      tupleOf: async () => deployment,
+      client: () => ({} as never),
+      priceOnExecutor: priceOnExecutor as never,
+    })
+
+    const quote = await across.quote({ ...ASK, l2Token: RETIRED.l2Token })
+
+    // The fee jar takes the bridge's fee, and no withdrawal relayer is paid.
+    expect(quote).toMatchObject({
+      withdrawalFee: 10n ** 17n,
+      withdrawalRelayerTip: 0n,
+      proverTip: ASK.proverTip,
+    })
+    expect(multiStepExecutor).toHaveBeenCalledWith(deployment)
+    expect(priceOnExecutor).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      { executor, portal: RETIRED.portal, dai: RETIRED.token, feeJar: deployment.feeJar },
+      expect.objectContaining({ fee: 10n ** 17n }),
+    )
+  })
+
+  it("prices a link's bridge-out on the escrow factory of a deployment whose executor lacks Across", async () => {
     const executorAt = vi.fn((address: string) => ({
       read: async () => ({ address, fee: RETIRED_FEE, portal: RETIRED.portal }),
     }))
@@ -125,7 +171,11 @@ describe("acrossBridgeOut", () => {
     const escrowFactory = vi.fn(async (tuple: typeof RETIRED) => tuple.acrossBridgeEscrowFactory)
     const facts = {
       config: { ...defaultConfig, features: { across: ACROSS } },
-      chain: { withdrawalExecutorAt: executorAt, acrossEscrowFactory: escrowFactory },
+      chain: {
+        withdrawalExecutorAt: executorAt,
+        acrossEscrowFactory: escrowFactory,
+        multiStepExecutor: async () => undefined,
+      },
     }
     const price = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n, tip: { relayerTip: 3n } }))
     const tupleOf = vi.fn(async () => RETIRED)

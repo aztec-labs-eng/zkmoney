@@ -204,26 +204,12 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
-   * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
+   * A bridge-out: the burn pays the DAI into `swapOutput`, deposited to Across for `recipient` on
+   * `chainId`. With `executor`, the burn pays the deployment's `MultiStepExecutor`, whose release
+   * converts and deposits. Without it, the burn pays `swapEscrow`, an Across escrow from
+   * `swapEscrowFactory`, which a later L1 tx runs.
    */
-  bridgeOut?: {
-    /** The bridge that carries it. */
-    provider: BridgeOutProviderId
-    chainId: number
-    chainName: string
-    /** Output-token units the recipient receives at the swap floor (bigint as string). */
-    minReceived: string
-    /** Input-token units Across keeps (bigint as string). */
-    acrossFee: string
-    nonce: Hex
-    recoveryCommitment: Hex
-    relayerTip: string
-    /** The Across fill on `chainId`, once it lands. */
-    fillTxHash?: Hex
-    /** Output-token units the fill paid the recipient (bigint as string), once read. */
-    filledAmount?: string
-  }
+  bridgeOut?: BridgeOutRecord
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
@@ -401,6 +387,42 @@ export interface WithdrawalRecord {
    * write "unknown"; read sites default to "unknown" for legacy records.
    */
   walletProvider?: string
+}
+
+/** A bridge-out's record: its Across deposit, and the rail that made it. */
+export type BridgeOutRecord = BridgeOutDeposit & (BridgeOutOnEscrow | BridgeOutOnExecutor)
+
+interface BridgeOutDeposit {
+  /** The bridge that carries it. */
+  provider: BridgeOutProviderId
+  chainId: number
+  chainName: string
+  /** Output-token units the recipient receives at the swap floor (bigint as string). */
+  minReceived: string
+  /** Input-token units Across keeps (bigint as string). */
+  acrossFee: string
+  nonce: Hex
+  relayerTip: string
+  /** The Across fill on `chainId`, once it lands. */
+  fillTxHash?: Hex
+  /** Output-token units the fill paid the recipient (bigint as string), once read. */
+  filledAmount?: string
+}
+
+/** A bridge-out through an Across escrow, which commits to its recovery. */
+interface BridgeOutOnEscrow {
+  recoveryCommitment: Hex
+  executor?: never
+  refundTo?: never
+}
+
+/** A bridge-out on the deployment's `MultiStepExecutor`, whose payload commits to its recovery. */
+interface BridgeOutOnExecutor {
+  /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
+  executor: Address
+  /** Who Across refunds an unfilled deposit to: the burn's recovery account. */
+  refundTo: Address
+  recoveryCommitment?: never
 }
 
 /** Phases that stop watching and stamp `endTime`. */

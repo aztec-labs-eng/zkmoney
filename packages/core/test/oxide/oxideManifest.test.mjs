@@ -167,6 +167,30 @@ test("loadOxideManifestTuple reads a schema v5 bridge with its deployment's fiel
   assert.equal(tuple.version, "v1")
 })
 
+test("loadOxideManifestTuple reads the deployment's fee jar, and refuses a zero one", async () => {
+  const DAI_BRIDGE = {
+    key: "dai",
+    portal: PORTAL,
+    token: DAI,
+    l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",
+  }
+  const load = (fees) => {
+    const body = manifestV5([DAI_BRIDGE])
+    body.deployments[0].fees = fees
+    const fetchImpl = jsonFetch(body)
+    return loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.TESTNET,
+      fetchImpl,
+    })
+  }
+  const JAR = "0x65b63f30380bccb1b9ba8594e71dcb32a2a0b8f8"
+  assert.equal((await load({ jar: JAR, feePool: FORWARDING_TABLE })).feeJar, JAR)
+  assert.equal((await load(undefined)).feeJar, undefined)
+  await assert.rejects(load({ jar: `0x${"0".repeat(40)}` }), /fees\.jar/)
+})
+
 test("loadOxideManifestTuple rejects a schema v5 deployment without bridges", async () => {
   await assert.rejects(
     loadOxideManifestTuple({

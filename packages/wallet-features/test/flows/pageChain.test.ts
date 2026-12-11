@@ -298,6 +298,7 @@ describe("createPageChain", () => {
         | keyof typeof services
         | "teeSignerOfToken"
         | "acrossEscrowFactory"
+        | "multiStepExecutor"
         | "resolveTag"
       >,
       QueryEntry<unknown>

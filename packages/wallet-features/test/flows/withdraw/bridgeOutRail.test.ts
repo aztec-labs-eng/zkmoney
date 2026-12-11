@@ -1,0 +1,165 @@
+// A bridge-out runs on the deployment's MultiStepExecutor where it can, paying the fee jar, and
+// on the Across escrow elsewhere.
+import { describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@obsidion/front-core/headless"
+import { getAddress } from "viem"
+import { planBridgeLeg } from "../../../src/flows/withdraw/bridgeOut"
+import { burnCharges } from "../../../src/flows/withdraw/withdrawGateway"
+import {
+  bridgeOutRail,
+  quoteBridgeOut,
+  type BridgeOutPriced,
+} from "../../../src/flows/withdraw/bridgeOutQuote"
+
+const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
+const ADAPTERS = { makerPsm: at(0xa1), curve: at(0xa2), across: at(0xa3) }
+const EXECUTOR = { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS }
+const FACTORY = at(0xfa)
+const TUPLE = {
+  bridgeKey: "dai",
+  portal: at(0xb0),
+  token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+  feeJar: at(0x6a),
+} as OxideEnvTuple
+const reads = (executor: typeof EXECUTOR | undefined) => ({
+  multiStepExecutor: async () => executor,
+  acrossEscrowFactory: async () => FACTORY,
+})
+
+describe("bridgeOutRail", () => {
+  const ESCROW = { kind: "escrow", factory: FACTORY }
+  it.each([
+    [
+      "the executor, paying the token's withdrawal fee to the fee jar",
+      EXECUTOR,
+      {
+        kind: "executor",
+        fee: WITHDRAWAL_FEES.dai,
+        deployment: {
+          executor: EXECUTOR,
+          portal: TUPLE.portal,
+          dai: TUPLE.token,
+          feeJar: at(0x6a),
+        },
+      },
+    ],
+    ["the escrow with no executor", undefined, ESCROW],
+    [
+      "the escrow with an executor without the Across adapter",
+      { ...EXECUTOR, adapters: { curve: at(0xa2) } },
+      ESCROW,
+    ],
+  ])("takes %s", async (_, executor, rail) => {
+    expect(await bridgeOutRail(reads(executor as never), TUPLE)).toEqual(rail)
+  })
+
+  it.each([
+    ["a fee jar", { feeJar: undefined }],
+    ["a fee for its token", { bridgeKey: "usds" }],
+  ])("refuses an executor's deployment without %s", async (_, missing) => {
+    await expect(bridgeOutRail(reads(EXECUTOR), { ...TUPLE, ...missing })).rejects.toMatchObject({
+      code: "config.invalid",
+    })
+  })
+})
+
+describe("quoteBridgeOut on the executor", () => {
+  const ask = {
+    provider: "across" as const,
+    l2Token: "0x00",
+    chainId: 8453,
+    token: "USDC" as const,
+    amount: 100n * 10n ** 18n,
+    proverTip: 3n,
+  }
+  const facts = {
+    config: { l1ChainId: 1, l1RpcUrl: "http://l1.example", features: {} },
+    chain: reads(EXECUTOR),
+  } as never
+
+  it("prices the route on the fee jar's fee, with no withdrawal relayer", async () => {
+    const priceOnExecutor = vi.fn(async () => ({
+      acrossFee: 1n,
+      minReceived: 2n,
+      tip: { relayerTip: 4n },
+    }))
+    const quote = await quoteBridgeOut(facts, TUPLE, ask, undefined, priceOnExecutor as never)
+    expect(quote).toMatchObject({
+      withdrawalFee: WITHDRAWAL_FEES.dai,
+      withdrawalRelayerTip: 0n,
+      proverTip: 3n,
+    })
+    expect(priceOnExecutor).toHaveBeenCalledWith(
+      expect.anything(),
+      { chainId: 1n },
+      expect.objectContaining({ executor: EXECUTOR }),
+      expect.objectContaining({ amount: ask.amount, fee: WITHDRAWAL_FEES.dai }),
+    )
+  })
+
+  it("names a floor without a withdrawal relayer's tip when Across refuses the amount", async () => {
+    const priceOnExecutor = async () => {
+      throw new Error("the deposit at the swap floor (1) is below the Across minDeposit (2000000)")
+    }
+    const refused = await quoteBridgeOut(facts, TUPLE, ask, undefined, priceOnExecutor).catch(
+      (e: unknown) => e,
+    )
+    expect(refused).toBeInstanceOf(WalletError)
+    expect((refused as WalletError).data).toEqual({
+      floor: (WITHDRAWAL_FEES.dai + 3n + 2n * 10n ** 18n).toString(),
+    })
+  })
+})
+
+describe("planBridgeLeg on the executor", () => {
+  it("refunds Across to the recoverer's account and records the executor that runs it", async () => {
+    const quote: BridgeOutPriced = {
+      acrossFee: 500_000n,
+      minReceived: 97_000_000n,
+      tip: { relayerTip: 2n * 10n ** 18n } as BridgeOutPriced["tip"],
+      withdrawalFee: WITHDRAWAL_FEES.dai,
+      withdrawalRelayerTip: 0n,
+      proverTip: 0n,
+    }
+    const recoverer = { account: at(0x5a), secret: "0x09" as never }
+    const leg = await planBridgeLeg(
+      { chain: reads(EXECUTOR) as never },
+      {} as never,
+      { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) },
+      {
+        chain: { chainId: 8453, name: "Base" } as never,
+        token: "USDC",
+        quote,
+        from: AztecAddress.fromBigIntUnsafe(20n),
+        amount: 100n * 10n ** 18n,
+        recipient: at(0xb1),
+        recoverer,
+      },
+    )
+    expect(leg.options.multiStep?.executor).toBe(EXECUTOR)
+    expect(leg.record).toMatchObject({
+      deployment: { executor: EXECUTOR.address },
+      relayerTip: "0",
+      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+      bridgeOut: {
+        executor: EXECUTOR.address,
+        refundTo: recoverer.account,
+        minReceived: "97000000",
+        relayerTip: quote.tip.relayerTip.toString(),
+      },
+    })
+    // A link's burn on this leg pays the fee jar, not the plain executor, and no relayer tip.
+    const plainFee = 3n
+    expect(burnCharges(leg, plainFee)).toEqual({
+      withdrawalFee: WITHDRAWAL_FEES.dai,
+      relayerTip: 0n,
+    })
+    expect(burnCharges(undefined, plainFee)).toEqual({
+      withdrawalFee: plainFee,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+    })
+  })
+})

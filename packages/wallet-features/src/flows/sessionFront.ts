@@ -682,6 +682,7 @@ export function sessionFront(
       l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
+      multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,

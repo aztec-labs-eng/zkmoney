@@ -109,6 +109,7 @@ const bridgeQuotes = () => {
             priorityFee: 0n,
           },
           withdrawalFee: dai("0.05"),
+          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
           proverTip: ask.proverTip,
         },
       }

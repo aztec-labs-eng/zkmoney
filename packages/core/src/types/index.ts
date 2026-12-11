@@ -306,6 +306,8 @@ export interface OxideEnvTuple {
   fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
+  /** The deployment's fee jar (`fees.jar`): what a withdrawal's protocol fee pays. */
+  feeJar?: string
   /** The SIPA contract sets earlier publishes of this entry served, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
 }

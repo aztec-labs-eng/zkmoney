@@ -70,10 +70,12 @@ export async function readHoldingDeployment(
 /**
  * Throws `move.routeMismatch` unless the withdrawal pays the manifest's executor and its route pays
  * and calls only the executor's adapters, so a stale or foreign deployment never receives a move.
+ * A transfer may also pay `feeJar`, the deployment's fee jar, which takes a bridge-out's fee.
  */
 export function assertRouteOnExecutor(
   withdrawal: { executor: Address; payload: MultiStepPayload },
   executor: MultiStepExecutor,
+  feeJar: Address | undefined,
 ): void {
   if (!isAddressEqual(withdrawal.executor, getAddress(executor.address))) {
     throw new WalletError(
@@ -85,7 +87,9 @@ export function assertRouteOnExecutor(
   const { payload } = withdrawal
   const paid = [
     payload.remainderRecipient,
-    ...payload.transfers.map((transfer) => transfer.recipient),
+    ...payload.transfers
+      .map((transfer) => transfer.recipient)
+      .filter((recipient) => !feeJar || !isAddressEqual(recipient, feeJar)),
     ...payload.steps.map((step) => step.target),
   ]
   const stranger = paid.find((address) => !adapters.some((a) => isAddressEqual(a, address)))

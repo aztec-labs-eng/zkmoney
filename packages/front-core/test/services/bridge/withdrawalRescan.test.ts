@@ -356,6 +356,58 @@ describe("rebuildWithdrawals", () => {
     expect(escrowLeg(record)).toMatchObject({ kind: "bridge", escrow })
   })
 
+  it("rebuilds an executor's bridge-out released to the executor, with no escrow leg", async () => {
+    const store = await newStore()
+    const BRIDGE_TX = `0x${"67".repeat(32)}` as Hash
+    const refundTo = RECOVERY.account
+    const executorBridge = {
+      token: "USDC" as const,
+      chainId: 8453,
+      recipient: RECIPIENT,
+      acrossFee: 300_000n,
+      minReceived: 97_000_000n,
+      refundTo,
+      fee: 10n ** 17n,
+      nonce: NONCE,
+    }
+    const source = makeSource([
+      { ...EVENTS[0]!, txHash: BRIDGE_TX, l1Recipient: EXECUTOR, proverTip: 0n, executorBridge },
+    ])
+
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+    })
+
+    const record = (await store.byHash(BRIDGE_TX))!
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: "0",
+      swapOutput: "USDC",
+      deployment: { executor: EXECUTOR },
+      bridgeOut: {
+        chainId: 8453,
+        chainName: "8453",
+        minReceived: "97000000",
+        acrossFee: "300000",
+        relayerTip: TIP.toString(),
+        executor: EXECUTOR,
+        refundTo,
+      },
+    })
+    expect(withdrawalRecipients(record)).toEqual({
+      release: EXECUTOR,
+      final: RECIPIENT,
+      viaEscrow: false,
+    })
+    expect(escrowLeg(record)).toBeUndefined()
+  })
+
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
     const SKY_TX = `0x${"55".repeat(32)}` as Hash
@@ -476,6 +528,8 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn(plain, holdings)).toBe(false)
     expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
     expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
+    // A bridge-out on the move executor is no move.
+    expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
   })

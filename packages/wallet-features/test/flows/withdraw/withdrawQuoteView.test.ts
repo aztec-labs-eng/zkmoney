@@ -92,6 +92,7 @@ const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
     priorityFee: 500_000_000n,
   },
   withdrawalFee: dai("0.05"),
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   proverTip,
 })
 
@@ -255,6 +256,29 @@ describe("selectWithdrawQuote", () => {
     })
     expect(bridged.etaMinutes).toBe(30 + ROUTE.chain.etaMinutes)
     expect(bridged.plan()?.etaMinutes).toBe(bridged.etaMinutes)
+  })
+
+  it("lets Faster through a bridge-out on the executor, which pays no withdrawal relayer", () => {
+    // From covers the fee and the prover tip, but not the relayer tip an escrow pays too.
+    const amount = dai("0.55")
+    const quote = { ...bridgeQuote("0.3"), withdrawalFee: dai("0.1"), withdrawalRelayerTip: 0n }
+    const offer = {
+      proverTip: dai("0.4"),
+      standardEtaSeconds: 1800,
+      tippedEtaSeconds: 480,
+      worstSpeedupSeconds: 1320,
+      measured: true,
+    }
+    const s = typed("0.55", {
+      speed: "faster",
+      route: { chainId: BASE, coin: "USDC" },
+      bridge: { key: bridgeKey({ chainId: BASE, token: "USDC", amount }), answer: { quote } },
+    })
+    const v = selectWithdrawQuote(s, quotes({ offer, bridge: { status: "answered" } }), {
+      wallet: wallet(),
+    })
+    expect(v.blocked).toBe(false)
+    expect(v.proverTip).toBe(dai("0.4"))
   })
 
   it("names no bridge choice until the answer is priced at the tip the burn carries", () => {

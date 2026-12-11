@@ -69,7 +69,7 @@ describe("buildMove", () => {
     expect(built.operation.recoveryMemo).toEqual(Buffer.from([1, 2, 3]))
     expect(built.payload.relayerTip).toBe(2n)
     expect(() =>
-      assertRouteOnExecutor({ executor: EXECUTOR, payload: built.payload }, MULTI_STEP),
+      assertRouteOnExecutor({ executor: EXECUTOR, payload: built.payload }, MULTI_STEP, undefined),
     ).not.toThrow()
     expect(built.recoveryChunks).toBeLessThanOrEqual(MOVE_RECOVERY_CHUNKS)
   })

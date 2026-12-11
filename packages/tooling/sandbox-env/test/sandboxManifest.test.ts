@@ -117,6 +117,7 @@ const META = {
   accountServiceUrl: "http://localhost:5060",
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),
+  feeJar: L1("f"),
 }
 
 /** The bridge of a deployment as the wallet reads it: the deployment's fields beside its own. Default: the last. */
@@ -426,9 +427,11 @@ describe("a deployment with two bridges", () => {
       enclaveUrl: dai.enclaveUrl,
       l2Broadcaster: dai.l2Broadcaster,
       plainWithdrawalExecutor: A("5a"),
+      bridgeKey: "susds",
       bridgeId: "brg-susds-sandbox",
       features: dai.features,
     })
+    expect(dai.bridgeKey).toBe("dai")
     expect(sky.skyEscrowFactory).toBeUndefined()
     expect(sky.features).toEqual([
       {
