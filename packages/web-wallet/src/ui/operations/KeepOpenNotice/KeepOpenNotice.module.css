@@ -86,19 +86,33 @@
   color: var(--accent-pink);
 }
 
-/* A phone has no room for one line: the words wrap under each other. */
+/* On a phone the two messages share a line where they fit, else the second wraps under the first.
+   The dot sits in the second's left margin, so where it wraps the dot falls outside and is clipped. */
 .phone {
   max-width: calc(100vw - 24px);
   white-space: normal;
 }
 .phone .text {
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
   gap: 0;
+  overflow: hidden;
 }
 .phone strong {
   flex: initial;
+  margin-right: 16px;
   overflow-wrap: anywhere;
+}
+.phone .ask {
+  position: relative;
+  margin-left: -16px;
+  padding-left: 16px;
+}
+.phone .ask::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  width: 16px;
+  text-align: center;
 }
 
 /* Blinks, and glances up at the tab strip now and then. Smiles once it is sent. */
