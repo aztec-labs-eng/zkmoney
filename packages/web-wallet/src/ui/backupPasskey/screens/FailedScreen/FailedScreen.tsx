@@ -38,6 +38,8 @@ function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title"
     }
     case "changed":
       return copy.changed
+    case "addedAfterAll":
+      return copy.addedAfterAll
     case "fees":
       return copy.fees
     case "damaged":

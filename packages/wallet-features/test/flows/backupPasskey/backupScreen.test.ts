@@ -17,7 +17,7 @@ import {
   type ResumeAnswer,
   type FasterWithdrawal,
 } from "@obsidion/front-core/headless"
-import { RotationRouteNotLiveError } from "@obsidion/sdk"
+import { BackupSetConflictError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/flows/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
@@ -644,6 +644,26 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
       id: "failed",
       failure: { kind: "changed", charged: "nothing" },
       canCancel: true,
+    })
+  })
+
+  it("says a conflict is the backup added after all once the keys list one cancelled here", () => {
+    const keys: KeysRead = {
+      keys: [...KEYS.keys, { pubkeyHex: "0xBB", role: "backup", signsHere: false }],
+      count: 2,
+    }
+    const cancelledApprovals = [{ owner: "0xowner", keys: ["bb"] }]
+    expect(at(signedRecord({ phase: "conflict" }), {}, { keys, cancelledApprovals })).toMatchObject(
+      { id: "failed", failure: { kind: "added-after-all", charged: "nothing" } },
+    )
+    expect(
+      at(signedRecord({ phase: "conflict" }), {}, { keys, cancelledApprovals: [] }),
+    ).toMatchObject({ id: "failed", failure: { kind: "changed" } })
+    // The setup that a replay overtook fails its add the same way.
+    const conflict = new BackupSetConflictError("the nonce is 1, the intent's is 0", [], [])
+    expect(select({ keys, cancelledApprovals, failure: tapped(conflict, "add") })).toMatchObject({
+      id: "failed",
+      failure: { kind: "added-after-all", step: "add" },
     })
   })
 

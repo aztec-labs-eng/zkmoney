@@ -22,6 +22,7 @@ import {
   withOperation,
 } from "../../../src/engine/operations/operations"
 import type { OperationEvent } from "../../../src/engine/operations/operationTransition"
+import { createCancelledApprovals } from "../../../src/engine/backup/cancelledApprovals"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
@@ -134,8 +135,10 @@ export function harness(over: Partial<World> = {}) {
     { getTxReceipt: receiptOf },
     () => world.clock.t,
   )
+  const cancelledApprovals = createCancelledApprovals({ db: openDatabase(memoryBackend(storage)) })
   const deps: RotationFlowDeps = {
     store,
+    cancelledApprovals,
     now: () => world.clock.t,
     mintAttemptId: () => `attempt-${++minted}`,
     activeSince: 1000,
@@ -223,6 +226,7 @@ export function harness(over: Partial<World> = {}) {
     fundingInFlight(record, operationIndex(await loadRecords(operations.view)))
   return {
     deps,
+    cancelledApprovals,
     world,
     fundingsNow,
     landing,

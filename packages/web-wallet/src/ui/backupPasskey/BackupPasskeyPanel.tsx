@@ -324,11 +324,11 @@ function SecondaryButton({
   )
 }
 
-/** An attempt the user dropped: its passkey stays on the device. */
+/** An attempt the user dropped: its passkey stays on the device, and an approval can still add it. */
 function CancelledLine() {
   return (
     <p className="ww-sheet__note" data-testid="backup-cancelled">
-      {panelCopy.cancelled} {panelCopy.leftoverPasskey}
+      {panelCopy.cancelled} {panelCopy.cancelledPasskey}
     </p>
   )
 }

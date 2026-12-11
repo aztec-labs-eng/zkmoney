@@ -118,6 +118,7 @@ type WebCatchUpSession = Pick<
   | "backupRotations"
   | "accountRecord"
   | "rotationMarks"
+  | "cancelledApprovals"
   | "sessionLock"
 >
 
@@ -332,9 +333,24 @@ describe("catchUpMovedAccount", () => {
     await run()
 
     expect(await loadRecords(rotationMarks.view)).toEqual([
-      { to: NEW.toLowerCase(), from: OLD.toLowerCase() },
+      { to: NEW.toLowerCase(), from: OLD.toLowerCase(), left: "elsewhere" },
     ])
     expect(retiredSourceSettled({ page, rotationMarks }, NEW, source)).toBe(true)
+  })
+
+  it("an add this device cancelled after approving it that ran anyway still switches, marked as added after all", async () => {
+    const { rotationMarks, cancelledApprovals } = session
+    await cancelledApprovals.ready
+    await cancelledApprovals.cancelled(ACCOUNT, `0x${BACKUP}`)
+    h.saveIdentity.mockImplementationOnce(saveIdentity)
+
+    await run()
+
+    expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+    expect(stash.get(MARK)).toBe(NEW)
+    expect(await loadRecords(rotationMarks.view)).toEqual([
+      { to: NEW.toLowerCase(), from: OLD.toLowerCase(), left: "afterAll" },
+    ])
   })
 
   it("an identity write that failed is finished by a later run, with no second commit", async () => {

@@ -18,13 +18,14 @@ export type SheetMove =
   | "close"
 
 /**
- * C1 closed, C2 refused, C4 changed, C5 failed, C8 fees, a damaged record, and a session key this
- * browser recorded wrong, which no retry signs with.
+ * C1 closed, C2 refused, C4 changed or an add cancelled here added after all, C5 failed, C8 fees, a
+ * damaged record, and a session key this browser recorded wrong, which no retry signs with.
  */
 export type SheetKind =
   | "closed"
   | "refused"
   | "changed"
+  | "addedAfterAll"
   | "failed"
   | "fees"
   | "damaged"
@@ -81,6 +82,8 @@ export function failedSheet({
       return { kind: "refused", primary: back }
     case "changed":
       return { kind: "changed", primary: "keys" }
+    case "added-after-all":
+      return { kind: "addedAfterAll", primary: "keys" }
     case "route":
       return { kind: "fees", primary: "check", secondary: back }
     case "corrupt":

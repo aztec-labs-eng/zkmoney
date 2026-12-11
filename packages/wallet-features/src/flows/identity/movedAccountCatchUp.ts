@@ -8,6 +8,7 @@ import type { PrfSlot } from "@obsidion/core/types"
 import {
   deriveBootstrapKey,
   generationAddresses,
+  holdsCancelledKey,
   rerootPending,
   resolveOxideIdentity,
   task,
@@ -19,6 +20,7 @@ import {
   type Page,
   type ReadonlyStore,
   type RegistrationPage,
+  type RotationMark,
   type Service,
   type Session,
   type Task,
@@ -74,7 +76,10 @@ export interface CatchUpAuth
 
 /** What the catch-up reads and writes of its session; a front passes its own, with more. */
 export interface CatchUpSession
-  extends Pick<Session, "identity" | "backupRotations" | "accountRecord" | "rotationMarks"> {
+  extends Pick<
+    Session,
+    "identity" | "backupRotations" | "accountRecord" | "rotationMarks" | "cancelledApprovals"
+  > {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
   page: Session["page"] &
@@ -223,9 +228,10 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
   })
   if (!moved) return
+  const left = await leftOf(session, moved.passkeys)
   // The session already holds the moved account: a run before committed it and failed to record it.
   if (sameAddress(moved.address, current)) {
-    return finishSwitch(session, deps, keys, record, slot, owns, moved.passkeys)
+    return finishSwitch(session, deps, keys, record, slot, owns, moved.passkeys, left)
   }
   const { held, session: committed } = await adoptRecoveredAccount(
     wallet,
@@ -255,7 +261,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   try {
     await committed.sessionLock(async () => {
       if (!held()) throw sessionChanged()
-      await moveIdentity(session, deps, moved.address, held)
+      await moveIdentity(session, deps, moved.address, held, left)
       if (!held()) throw sessionChanged()
     })
   } catch (err) {
@@ -263,6 +269,21 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   }
   markMovedAccount(session.page.platform.storage, moved.address)
   deps.reload(session, moved.address)
+}
+
+/**
+ * What the switch's mark says stays at the address before: the catch-up moves no money. An account
+ * that lists the key of an add cancelled here got that add after all.
+ */
+async function leftOf(
+  session: CatchUpSession,
+  passkeys: readonly string[],
+): Promise<NonNullable<RotationMark["left"]>> {
+  const { cancelledApprovals } = session
+  await cancelledApprovals.ready
+  return holdsCancelledKey(cancelledApprovals.view.get().records, passkeys)
+    ? "afterAll"
+    : "elsewhere"
 }
 
 /**
@@ -274,6 +295,7 @@ async function moveIdentity<S extends CatchUpSession>(
   deps: Pick<CatchUpDeps<S>, "saveIdentity">,
   address: string,
   stillOwns?: () => boolean,
+  left?: RotationMark["left"],
 ): Promise<void> {
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
@@ -282,7 +304,7 @@ async function moveIdentity<S extends CatchUpSession>(
   await deps.saveIdentity(
     session.page,
     { ...identity, address },
-    (w) => rotationMarks.moved(identity.address, address, w),
+    (w) => rotationMarks.moved(identity.address, address, w, left),
     stillOwns,
   )
 }
@@ -301,6 +323,7 @@ async function finishSwitch<S extends CatchUpSession>(
   slot: PrfSlot,
   owns: () => boolean,
   passkeys?: readonly string[],
+  left?: RotationMark["left"],
 ): Promise<void> {
   const address = keys.account.getAddress().toString()
   const snapshot = accountSaved(keys.account, record.credentialId, record.pubkey)
@@ -318,7 +341,7 @@ async function finishSwitch<S extends CatchUpSession>(
       )
     }
     if (staleSnapshot) await deps.applySnapshot(session, snapshot)
-    if (staleIdentity) await moveIdentity(session, deps, address, owns)
+    if (staleIdentity) await moveIdentity(session, deps, address, owns, left)
     if (!owns()) throw sessionChanged()
   })
   if (passkeys) markMovedAccount(session.page.platform.storage, address)

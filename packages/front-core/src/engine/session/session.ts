@@ -25,6 +25,7 @@ import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
 import { createRotationMarks } from "../account/rotationMarks"
 import { createBackupFunnel } from "../backup/backupFunnel"
+import { createCancelledApprovals } from "../backup/cancelledApprovals"
 import {
   createBackupRotations,
   unreadableRow,
@@ -296,6 +297,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
     rotationMarks: createRotationMarks({ db }),
+    cancelledApprovals: createCancelledApprovals({ db }),
     accountRecord,
     contacts,
     backupRotations,
@@ -425,6 +427,8 @@ export function openSession(deps: SessionDeps): Session {
     savedPreviousAccount: core.savedPreviousAccount,
     /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
     rotationMarks: core.rotationMarks,
+    /** The backup keys of adds cancelled here after their approval was signed. */
+    cancelledApprovals: core.cancelledApprovals,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()

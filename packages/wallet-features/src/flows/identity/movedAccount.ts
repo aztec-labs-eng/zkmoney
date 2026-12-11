@@ -10,6 +10,7 @@ import {
   resolveOxideIdentity,
   type AnchoredKey,
   type BoundedAuthKeys,
+  type RotationMark,
   type OxideIdentityDeps,
   type VerifiedOxideIdentity,
   type WalletPlatform,
@@ -98,4 +99,27 @@ export function movedAccountMark(storage: Storage): string | undefined {
 
 export function clearMovedAccountMark(storage: Storage): void {
   bestEffortSync("storage.unavailable", () => storage.tabStash.remove(MARK), undefined)
+}
+
+/**
+ * What Home's moved-account line says: the switch, on the load it reloaded into, as an add cancelled
+ * here that ran after all where it was one; and whether money may wait at the address before.
+ */
+export interface MovedLine {
+  notice?: "moved" | "afterAll"
+  left: boolean
+}
+
+/**
+ * Home's line after a switch: its notice once (`once`), and the money line while the catch-up's
+ * mark says money stays at the address before, which a check that finds none there settles.
+ */
+export function selectMovedLine(
+  once: boolean,
+  mark: RotationMark | undefined,
+): MovedLine | undefined {
+  const left = mark?.left !== undefined
+  if (!once && !left) return undefined
+  if (!once) return { left }
+  return { notice: mark?.left === "afterAll" ? "afterAll" : "moved", left }
 }

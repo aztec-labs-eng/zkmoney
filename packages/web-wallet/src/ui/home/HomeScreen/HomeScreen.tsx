@@ -548,7 +548,9 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      <MovedAccountLine />
+      <MovedAccountLine
+        onMove={() => navigate("/settings", { state: { openAccountHistory: true } })}
+      />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
