@@ -37,7 +37,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { shortL1Addr, usdAtomicFloor } from "../parts/format"
+import { shortL1Addr } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -58,11 +58,12 @@ import {
   recoverSwapWithdrawal,
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
-import type { SwapExitReason } from "@obsidion/front-core"
+import type { HoldingPrice, SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldSymbol,
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
+import { moveRecoveryPays } from "@obsidion/wallet-features/flows/withdraw/moveRecoveryPays"
 import { fmt, fmtNodes } from "../../lib/fmt"
 import type { WalletPromptToken } from "@obsidion/front-core"
 import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -104,9 +105,10 @@ export function SwapExitModal({
       record?: WithdrawalRecord
       /**
        * A stalled Savings move: `run` once its release funded the escrow, which goes on to the
-       * move's destination; recovery sends the escrow's DAI back to L1.
+       * move's destination; recovery sends what its burn released back to L1. `price`: the moved
+       * holding's, once read.
        */
-      move: { record: MoveRecord; run: boolean }
+      move: { record: MoveRecord; run: boolean; price?: HoldingPrice }
     }
 )) {
   const analytics = useAnalytics()
@@ -122,10 +124,10 @@ export function SwapExitModal({
   const canExecute = move ? move.run : reason === "stuck" && swap?.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
   const moveTo = moved?.direction === "in" ? exitCopy.savings : exitCopy.mainAccount
-  const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
+  const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
-  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
+  const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -149,9 +151,7 @@ export function SwapExitModal({
   const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const amount = swap
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
-    : moveValue !== undefined
-    ? usdAtomicFloor(moveValue)
-    : exitCopy.moveFunds
+    : pays?.amount ?? exitCopy.moveFunds
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
@@ -290,7 +290,7 @@ export function SwapExitModal({
               {move
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
-                  : exitCopy.moveRecover
+                  : fmt(exitCopy.moveRecover, { symbol: held })
                 : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
             </p>
 

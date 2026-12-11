@@ -320,7 +320,7 @@ export default {
   "withdraw.notFinalizable": "This withdrawal can't be finalized yet. Try again in a little while.",
   "withdraw.enclaveUnreachable": "The signing service is unreachable. Try again in a little while.",
   "withdraw.finalizeReverted":
-    "Finalization transaction {hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.",
+    "The money in this withdrawal hasn't moved. Try again in a little while.",
   "withdraw.finalizeUnavailable": "Finalizing by hand isn't available on this network.",
   "withdraw.linkRelayerOnly":
     "A relayer releases a link's withdrawal. Try again in a little while.",
