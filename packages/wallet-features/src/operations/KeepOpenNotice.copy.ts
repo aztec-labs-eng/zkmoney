@@ -36,6 +36,25 @@ export default {
     "split-update": "Updated",
     "split-cancel": "Cancelled",
     "pay-details": "Saved",
+    "migration": "Upgraded",
+  } as Readonly<Record<string, string>>,
+  /** Once it failed, beside the flow's failed title: whether money moved, or what to do next. */
+  failed: {
+    "send": "The amount is still in your balance",
+    "withdraw": "The amount is still in your balance",
+    "savings": "The amount is still where it was",
+    "backup-move": "The amount is still in your previous account",
+    "paylink-create": "The amount is still in your balance",
+    "paylink-claim": "The money is still in the paylink",
+    "paylink-claim-l1": "The money is still in the paylink",
+    "paylink-reclaim": "The money is still in the paylink",
+    "request-link": "Try again to create a new link",
+    "split": "Try again to create a new link",
+    "split-update": "The link still shows the earlier details",
+    "split-cancel": "The link is still open",
+    "pay-details": "Nothing changed",
+    "migration": "Anything not moved is still in the old version",
+    "migration-arrival": "Nothing moved",
   } as Readonly<Record<string, string>>,
   /** The browser tab's title, read off the tab strip. */
   tabTitle: {

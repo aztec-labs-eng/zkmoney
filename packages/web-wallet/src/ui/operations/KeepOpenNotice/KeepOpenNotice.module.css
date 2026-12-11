@@ -82,6 +82,9 @@
 .tab[data-line="safe"] strong {
   color: var(--accent-green);
 }
+.tab[data-line="failed"] strong {
+  color: var(--accent-pink);
+}
 
 /* A phone has no room for one line: the words wrap under each other. */
 .phone {
@@ -146,8 +149,17 @@
   right: 5px;
 }
 
-/* Sent: it lifts up and fades away as its moment ends. */
-.tab[data-line="safe"] {
+/* Paper 56T-1: failed, the buddy turns pink and holds still. */
+.tab[data-line="failed"] .buddy {
+  background: var(--accent-pink);
+}
+.tab[data-line="failed"] .buddy::before,
+.tab[data-line="failed"] .buddy::after {
+  animation: none;
+}
+
+/* Sent or failed: it lifts up and fades away as its moment ends. */
+.tab:is([data-line="safe"], [data-line="failed"]) {
   animation: pull-down 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
     tab-leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
@@ -196,7 +208,7 @@
   flex: none;
   overflow: visible;
 }
-.tab.inline[data-line="safe"] {
+.tab.inline:is([data-line="safe"], [data-line="failed"]) {
   animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
     tab-lift 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
@@ -211,7 +223,7 @@
   width: 100%;
   padding: 4px 8px 8px;
 }
-.tab.inline.phone[data-line="safe"] {
+.tab.inline.phone:is([data-line="safe"], [data-line="failed"]) {
   animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both,
     leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
@@ -295,8 +307,8 @@
   .progress {
     display: none;
   }
-  .tab[data-line="safe"],
-  .tab.inline[data-line="safe"] {
+  .tab:is([data-line="safe"], [data-line="failed"]),
+  .tab.inline:is([data-line="safe"], [data-line="failed"]) {
     animation: fade-out 400ms ease-in calc(var(--shown) - 400ms) forwards;
   }
 }

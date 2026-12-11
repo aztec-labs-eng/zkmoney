@@ -30,7 +30,7 @@ export default {
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",
-      failed: "Paylink failed",
+      failed: "Paylink not created",
       busy: "Waiting for your new paylink to be created",
     },
     "paylink-claim": {

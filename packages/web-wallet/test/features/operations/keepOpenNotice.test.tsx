@@ -194,11 +194,25 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBeNull()
   })
 
-  it("leaves a failure to the flow and the bell", async () => {
-    await start("op-fail")
-    await apply({ type: "proving", at: Date.now() })
+  it("says a failure for a moment, without a way to try again, then leaves it to the bell", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await start("op-fail", { flow: "send", summary: "$24 to @ada" })
     await fail(new WalletError("unknown", "proof failed"))
+    expect(line()).toBe("failed")
+    const said = notice()!.querySelector("strong")!
+    expect(said.textContent).toBe(flowCopy("send").failed)
+    expect(said.nextElementSibling?.textContent).toBe(copy.failed.send)
+    expect(notice()!.querySelector("button")).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(SAFE_SHOWN_MS + 1_000)))
     expect(line()).toBeNull()
+  })
+
+  it.each(TAB_BOUND)("names what a failed %s left behind", async (_name, kind, summary) => {
+    await start(`op-${kind}-failed`, { flow: kind, summary })
+    await fail(new WalletError("unknown", "proof failed"))
+    expect(line()).toBe("failed")
+    expect(notice()!.querySelector("strong")!.textContent).toBe(flowCopy(kind).failed)
+    expect(copy.failed[kind]).toBeTruthy()
   })
 
   // ZKM-2173: the line is the flow's verb, then the operation's summary, so the verb is one word and

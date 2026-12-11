@@ -18,7 +18,7 @@ const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
  * The one place that says to keep the tab open while a transaction is made here, then that it is
  * sent and the tab may close. It hangs from the window's top edge. Under the shell it sits in
  * `slot`, the room its top bar leaves; over an open sheet it rises into the top layer above it. The
- * browser tab's title says it too. A failure is the bell's to report.
+ * browser tab's title says it too. A failure shows for the same moment, then the bell keeps it.
  */
 export function KeepOpenNotice({ slot = null }: { slot?: HTMLElement | null }) {
   return useOpenSession() ? <Notice slot={slot} /> : null
@@ -31,10 +31,11 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const phone = usePhoneLayout()
   const place: TabPlace = useSession().account ? "tab" : "page"
   const keep = notice?.line === "keep"
+  const failed = notice?.line === "failed"
   const flow = notice?.operation.flow ?? ""
   const live = notice ? flowCopy(notice.operation.flow).live : ""
   const summary = notice?.operation.summary ?? ""
-  const title = notice && (keep ? fmt(copy.tabTitle.keep, { live }) : copy.tabTitle.safe)
+  const title = notice && !failed && (keep ? fmt(copy.tabTitle.keep, { live }) : copy.tabTitle.safe)
   useDomEffect(() => {
     if (!title) return
     const was = document.title
@@ -47,11 +48,15 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const plural = copy.plural[flow]
   const subject = keep
     ? plural?.doing ?? fmt(copy.doing, { live, summary }).trim()
+    : failed
+    ? flowCopy(flow).failed
     : copy.done[flow] ?? copy.sent
   const until = copy.until[flow] ?? copy.untilSent
   const keepLine = phone ? plural?.keepPhone ?? copy.keepPhone : plural?.keep ?? copy.keep
   const hint = keep
     ? fmt(keepLine as typeof copy.keep, { place, until })
+    : failed
+    ? copy.failed[flow] ?? ""
     : plural?.safe ?? fmt(copy.safe, { summary })
   // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
