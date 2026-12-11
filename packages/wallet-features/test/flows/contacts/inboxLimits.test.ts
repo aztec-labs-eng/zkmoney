@@ -177,7 +177,6 @@ function preload(backend: MemoryBackend, rows: StoredRequest[]) {
 const old = (n: number, tag: string): StoredRequest => ({
   id: requestId(n),
   contactTag: tag,
-  amount: 1,
   asset: "USDC",
   direction: "incoming",
   status: "pending",
@@ -275,7 +274,8 @@ describe("incoming request limits", () => {
     const declined: StoredRequest = {
       id: requestId(1),
       contactTag: "stranger",
-      amount: 0,
+      amountAtomic: "0",
+      tokenDecimals: 6,
       asset: "USDC",
       direction: "incoming",
       status: "declined",

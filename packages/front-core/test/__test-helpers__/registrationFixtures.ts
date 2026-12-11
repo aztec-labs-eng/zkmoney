@@ -43,7 +43,7 @@ export function sipaDeposit(over: Partial<SipaDeposit> = {}): SipaDeposit {
     recipientHash: `0x${"02".repeat(32)}`,
     recoveryAddress: ACCOUNT,
     l1ChainId: REG.l1ChainId,
-    amount: "5",
+    amountAtomic: (5n * 10n ** 18n).toString(),
     tokenSymbol: "USDC",
     phase: "broadcast",
     startTime: 1_700_000_000_000,

@@ -201,7 +201,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         recoveryAddress: "",
         l1ChainId: 1,
         networkId: NETWORK,
-        amount: "0",
+        amountAtomic: "0",
         tokenSymbol: "DAI",
         tokenAddress: DAI,
         startTime: Date.now(),

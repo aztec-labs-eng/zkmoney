@@ -7,7 +7,8 @@ const request = (id: string, ts: number, split?: { index: number; share: number 
   const row: PaymentRequest = {
     id,
     contactTag: "",
-    amount: 0,
+    amountAtomic: "0",
+    tokenDecimals: 6,
     asset: "USDC",
     direction: "outgoing",
     status: "pending",

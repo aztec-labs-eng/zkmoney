@@ -7,11 +7,9 @@ import type { IncomingRequestInput } from "./requestReceiverTypes.js"
  * time, clamped to `now` so a skewed sender clock cannot date it ahead.
  */
 export function incomingRequestToRow(input: IncomingRequestInput, now: number): StoredRequest {
-  const amount = Number(input.amountAtomic) / 10 ** input.decimals
   return {
     id: input.requestId,
     contactTag: input.requesterTag,
-    amount: Number.isFinite(amount) ? amount : 0,
     asset: input.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
     direction: "incoming",
     status: "pending",

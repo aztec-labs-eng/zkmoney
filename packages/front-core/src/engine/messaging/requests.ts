@@ -35,8 +35,6 @@ export interface StoredRequest {
   id: string
   /** Bare tag (no leading `@`, no `.zk.money`); empty for a link. */
   contactTag: string
-  /** USD amount as a number. */
-  amount: number
   asset: string
   direction: RequestDirection
   status: StoredStatus
@@ -45,9 +43,9 @@ export interface StoredRequest {
   kind?: RequestKind
   tokenAddress?: string
   /** Base units, stringified. `"0"` is any amount. */
-  amountAtomic?: string
+  amountAtomic: string
   /** The exponent `amountAtomic` was scaled by. */
-  tokenDecimals?: number
+  tokenDecimals: number
   expiresAt?: number
   networkId?: string
   /** Requester's tag at mint time, preferred when re-minting a share URL. */
@@ -139,7 +137,7 @@ type SipaEvidence = Pick<
   SipaDeposit,
   | "phase"
   | "sipaAddress"
-  | "amount"
+  | "amountAtomic"
   | "netAmount"
   | "fee"
   | "sweepTxHash"
@@ -164,7 +162,7 @@ function sipaPayments(record: SipaEvidence): SipaEvidence[] {
     .map((sweep) => ({
       phase: "claimed" as const,
       sipaAddress: record.sipaAddress,
-      amount: "0",
+      amountAtomic: sweep.netAmount,
       netAmount: sweep.netAmount,
       sweepTxHash: sweep.sweepTxHash,
       inboxIndex: sweep.inboxIndex,
@@ -257,7 +255,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
-    version: 4,
+    version: 5,
     id: (request) => request.id,
     migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",

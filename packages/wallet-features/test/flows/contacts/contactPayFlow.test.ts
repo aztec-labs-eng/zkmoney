@@ -83,7 +83,6 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   }
   const inputs: ContactPayInputs = {
     amount: "5",
-    parsed: 5,
     note: "  dinner ",
     outcome: {
       start: () => {},

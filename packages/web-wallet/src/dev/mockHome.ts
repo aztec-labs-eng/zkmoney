@@ -92,7 +92,7 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
           l1ChainId: config.l1ChainId,
           tokenAddress: DEMO_L1_TOKEN,
           tokenSymbol: "DAI",
-          amount: deposit,
+          amountAtomic: DAI(deposit),
           heldBalance: DAI(deposit),
           phase: "funded",
           startTime: now,

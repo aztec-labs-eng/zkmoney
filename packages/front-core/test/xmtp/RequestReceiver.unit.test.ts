@@ -226,7 +226,7 @@ describe("RequestReceiver", () => {
 
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
-      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
+      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing", amountAtomic: "0" }
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
@@ -338,40 +338,25 @@ describe("RequestReceiver", () => {
     const tx = receiveTx()
 
     it("matches token addresses, skipping the check when the row has none", () => {
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, tx)).toBe(
-        true,
-      )
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, tx)).toBe(true)
       expect(
         fulfillmentSatisfiesRequest(
-          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: "0x" + "11".repeat(32) },
+          { amountAtomic: "1000000", tokenAddress: "0x" + "11".repeat(32) },
           tx,
         ),
       ).toBe(false)
     })
 
     it('treats amountAtomic "0" as any-amount', () => {
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "0", tokenDecimals: 6 }, tx)).toBe(true)
-    })
-
-    it.each([
-      ["above the payment", 2, 1_000_000n, false],
-      ["equal to the payment", 1, 1_000_000n, true],
-      ["within float drift of the payment", 1.0000000001, 1_000_000n, true],
-      ["one base unit above the payment", 1, 999_999n, false],
-    ])("compares a display-only request %s", (_, amount, paid, met) => {
-      expect(fulfillmentSatisfiesRequest({ amount }, { ...tx, amountAtomic: paid })).toBe(met)
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "0" }, tx)).toBe(true)
     })
 
     it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {
       // A payer asserting decimals:0 makes 1 base unit read as 1 whole token.
       const dust: TokenTransaction = { ...receiveTx({ decimals: 0 }), amountAtomic: 1n }
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, dust)).toBe(
-        false,
-      )
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, dust)).toBe(false)
       const exact: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }
-      expect(
-        fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
-      ).toBe(true)
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, exact)).toBe(true)
     })
   })
 })

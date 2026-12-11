@@ -70,7 +70,7 @@ const deposit: SipaDeposit = {
   recipientHash: nameHash,
   recoveryAddress: owner,
   l1ChainId: 31337,
-  amount: "1",
+  amountAtomic: "1000000000000000000",
   tokenSymbol: "DAI",
   phase: "recoverable",
   startTime: 1,

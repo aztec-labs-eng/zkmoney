@@ -38,7 +38,7 @@ export function provideFakeDepositRail(opts: {
           sipaAddress: address as Address,
           phase: "resolved",
           networkId: "0xnet",
-          amount: "0",
+          amountAtomic: "0",
           startTime: Date.now(),
           ...seen,
         } as never)

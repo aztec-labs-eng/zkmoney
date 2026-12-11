@@ -54,7 +54,6 @@ export const link = (over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
 export const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
   id: "req",
   contactTag: "ada",
-  amount: 10,
   amountAtomic: (10n * E18).toString(),
   tokenDecimals: 18,
   asset: "DAI",
@@ -69,7 +68,7 @@ export const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: addr("d1"),
     phase: "claimed",
-    amount: "20",
+    amountAtomic: (20n * E18).toString(),
     netAmount: (20n * E18).toString(),
     fee: "0",
     startTime: NOW - 3 * HOUR,

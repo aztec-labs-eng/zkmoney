@@ -196,7 +196,7 @@ describe("selectFeed", () => {
     const empty = deposit({
       sipaAddress: addr("04"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
     })
     const feed = feedOf({
@@ -230,7 +230,7 @@ describe("selectFeed", () => {
     const arrival = deposit({
       sipaAddress: addr("0a"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
       startTime: NOW - 9 * HOUR,
     })
@@ -371,7 +371,7 @@ describe("selectFeed", () => {
       status,
       startTime: NOW - HOUR,
     })
-    const unfunded = deposit({ phase: "broadcast", amount: "0", netAmount: undefined })
+    const unfunded = deposit({ phase: "broadcast", amountAtomic: "0", netAmount: undefined })
 
     it("lists a bridge-in while it bridges, and once it comes back", () => {
       const [pending] = feedOf({ bridgeIns: [bridged("pending")] }).items

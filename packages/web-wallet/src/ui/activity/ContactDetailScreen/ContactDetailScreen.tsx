@@ -307,7 +307,7 @@ function ContactDetail() {
       await session.requests.add(row)
       analytics.fireEvent("request_created", {
         source: "contact",
-        amount_bucket: requestAmountBucket(row.amount),
+        amount_bucket: requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals),
       })
       setRequestDraft(undefined)
       const broadcaster = requestBroadcaster(session)

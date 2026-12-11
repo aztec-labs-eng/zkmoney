@@ -4,7 +4,7 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { WalletError, type PaymentRequest } from "@obsidion/front-core"
+import { requestMoney, WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
   GradientInitialAvatar,
@@ -97,7 +97,7 @@ function RequestRow({
           {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
         </span>
       </span>
-      <span className="ww-noncontacts__amount">{requestAmountLabel(request.amount)}</span>
+      <span className="ww-noncontacts__amount">{requestAmountLabel(requestMoney(request))}</span>
       <span className="ww-noncontacts__actions">
         <button
           type="button"

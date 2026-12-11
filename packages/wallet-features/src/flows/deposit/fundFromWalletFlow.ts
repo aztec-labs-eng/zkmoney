@@ -195,7 +195,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           latest().onSent({
             address: deposit.address,
             txHash,
-            amount: transfer.charged,
+            amountAtomic: sent,
             tokenSymbol: token.symbol,
             tokenAddress: token.address as Address,
             tokenDecimals: token.decimals,

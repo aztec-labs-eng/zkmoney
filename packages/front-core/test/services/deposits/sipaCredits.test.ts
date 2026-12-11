@@ -29,7 +29,7 @@ function record(over: Partial<SipaDeposit>): SipaDeposit {
     recipientHash: "0x03",
     recoveryAddress: "",
     l1ChainId: 1,
-    amount: "5",
+    amountAtomic: "5000000000000000000",
     tokenSymbol: "USDC",
     phase: "sweeping",
     startTime: 1,
@@ -52,7 +52,7 @@ describe("sipaCredits", () => {
     expect(credits[0]!.record).toMatchObject({
       phase: "claimed",
       tokenSymbol: "DAI",
-      amount: "0.99",
+      amountAtomic: "990000000000000000",
     })
     expect(credits[1]!.record).toBe(paidAgain)
   })
@@ -63,7 +63,7 @@ describe("sipaCredits", () => {
     expect(credits[0]!.record).toMatchObject({
       phase: "claimed",
       tokenSymbol: "DAI",
-      amount: "0.99",
+      amountAtomic: "990000000000000000",
     })
   })
 
@@ -72,7 +72,7 @@ describe("sipaCredits", () => {
       phase: "claimed",
       tokenAddress: DAI,
       tokenSymbol: "DAI",
-      amount: "6.75",
+      amountAtomic: "6750000000000000000",
       netAmount: "6750000000000000000",
       inboxIndex: "8",
       claimedInboxIndexes: ["7", "8"],
@@ -84,9 +84,9 @@ describe("sipaCredits", () => {
       ],
     })
     const credits = sipaCredits(twice)
-    expect(credits.map((c) => [c.payment, c.record.amount, c.record.startTime])).toEqual([
-      ["7", "9.75", 200],
-      [undefined, "6.75", 800],
+    expect(credits.map((c) => [c.payment, c.record.amountAtomic, c.record.startTime])).toEqual([
+      ["7", "9750000000000000000", 200],
+      [undefined, "6750000000000000000", 800],
     ])
     expect(credits[0]!.record).toMatchObject({
       phase: "claimed",

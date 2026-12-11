@@ -2,7 +2,7 @@
  * A pending deposit's processing reason from one capacity eligibility of its own portal. Pure, so the activity row,
  * the detail sheet and the notification derive the same answer from the same read.
  */
-import { parseUnits, type Address } from "viem"
+import type { Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 import type { SipaProcessingReason } from "../core/services/deposits/sipaProcessing"
@@ -18,7 +18,7 @@ import type { CapacityEligibility, RequiredCredit } from "./portalCapacityEligib
 export function sipaRequiredCredit(
   record: Pick<
     SipaDeposit,
-    "amount" | "tokenAddress" | "tokenDecimals" | "intent" | "registrationFee"
+    "amountAtomic" | "tokenAddress" | "tokenDecimals" | "intent" | "registrationFee"
   >,
   terms: SipaPortalTerms,
 ): RequiredCredit {
@@ -34,13 +34,7 @@ export function sipaRequiredCredit(
     // Below the deposit fee the sweep reverts before the portal is reached.
     if (routeFee < terms.depositFee) return unknown
   }
-  let gross: bigint
-  try {
-    gross = parseUnits(record.amount, record.tokenDecimals)
-  } catch {
-    return unknown
-  }
-  const atomic = gross - routeFee
+  const atomic = BigInt(record.amountAtomic) - routeFee
   return atomic > 0n
     ? { status: "known", atomic, token: terms.token as Address, decimals: record.tokenDecimals }
     : unknown

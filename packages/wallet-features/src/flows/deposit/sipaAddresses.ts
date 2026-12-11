@@ -202,7 +202,7 @@ export async function deriveSipa(
     l1ChainId: config.l1ChainId,
     networkId: wallet.networkId,
     tokenAddress: meta.address,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: meta.symbol,
     startTime: page.now(),
   }

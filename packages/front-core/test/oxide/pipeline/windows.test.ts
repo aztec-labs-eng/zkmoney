@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
-import { erc20Abi, formatUnits, type Abi } from "viem"
+import { erc20Abi, type Abi } from "viem"
 import type { WalletError } from "@obsidion/core/errors"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDepositTransition"
@@ -137,13 +137,16 @@ describe("observation windows", () => {
     await w.pass({ scan: { historyStartBlock: async () => START } })
 
     expect(w.l2.claims).toHaveLength(1)
-    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", amount: "0.9" })
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      amountAtomic: "900000000000000000",
+    })
   })
 
   it("reads a record added after the cursor from the start, beside one that rides the cursor", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 10n)
-    await observed(w, 2, { phase: "claimed", endTime: 1, amount: "1" })
+    await observed(w, 2, { phase: "claimed", endTime: 1, amountAtomic: "1000000000000000000" })
     await w.announced(1)
 
     await w.scan({ historyStartBlock: async () => START })
@@ -163,7 +166,7 @@ describe("observation windows", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7"],
       endTime: 1,
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
       fee: FEE.toString(),
       sweeps: [{ inboxIndex: "7", sweepTxHash: `0x${"5e".repeat(32)}`, netAmount: "900" }],
     })
@@ -184,7 +187,7 @@ describe("observation windows", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7"],
       endTime: 1,
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
       fee: FEE.toString(),
       inboxIndex: "7",
       heldBalance: "0",
@@ -474,7 +477,7 @@ describe("observation windows", () => {
         inboxIndex: "7",
         netAmount: first!.netAmount,
         sweepTxHash: first!.sweepTxHash,
-        amount: formatUnits(BigInt(first!.netAmount), first!.tokenDecimals!),
+        amountAtomic: first!.netAmount,
       })
     },
   )

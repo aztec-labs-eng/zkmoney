@@ -156,7 +156,7 @@ describe("a session's detection", () => {
     await flush()
     expect(runs).toBe(2)
     // Its address's first funds, as a SIPA pass saves them, and not a later rise.
-    const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amount: "0" }
+    const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amountAtomic: "0" }
     await session.sipaDeposits.adopt({
       ...fields,
       phase: "resolved",
@@ -303,7 +303,10 @@ describe("registrationRederive", () => {
       recipientL2Address: "0xa1",
       registrationFee: 5n,
     })
-    await deposits.apply(tracked, { type: "observed", fields: { phase: "claimed", amount: "5" } })
+    await deposits.apply(tracked, {
+      type: "observed",
+      fields: { phase: "claimed", amountAtomic: "5000000000000000000" },
+    })
     const before = await deposits.get(tracked)
     const derive = vi.fn(
       async ({ fee, sharedSecretSalt }: { fee: bigint; sharedSecretSalt?: Hex }) => ({

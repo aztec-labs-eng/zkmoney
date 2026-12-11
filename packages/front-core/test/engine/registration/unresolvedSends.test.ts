@@ -137,13 +137,15 @@ describe("depositsOffered", () => {
 
 describe("holdArrival", () => {
   const record = (over: Partial<SipaDeposit>) =>
-    ({ sipaAddress: "0xab", phase: "broadcast", amount: "0", ...over } as SipaDeposit)
+    ({ sipaAddress: "0xab", phase: "broadcast", amountAtomic: "0", ...over } as SipaDeposit)
   it("ends a hold once funds reach its address, not on the address's unfunded record", () => {
     const unfunded = record({})
-    const funded = record({ amount: "5" })
+    const funded = record({ amountAtomic: "5000000000000000000" })
     expect(holdArrival(send, [unfunded])).toBeUndefined()
     expect(holdArrival(send, [unfunded, funded])).toBe(funded)
-    expect(holdArrival(send, [record({ sipaAddress: "0xcd", amount: "5" })])).toBeUndefined()
+    expect(
+      holdArrival(send, [record({ sipaAddress: "0xcd", amountAtomic: "5000000000000000000" })]),
+    ).toBeUndefined()
     expect(holdArrival(undefined, [funded])).toBeUndefined()
   })
 })

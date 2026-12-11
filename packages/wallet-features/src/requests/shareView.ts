@@ -1,4 +1,4 @@
-import type { PaymentRequest } from "@obsidion/front-core/headless"
+import type { Money, PaymentRequest } from "@obsidion/front-core/headless"
 import { requestAmountLabel } from "../format"
 
 const MS_PER_DAY = 86_400_000
@@ -37,8 +37,8 @@ export function linkExpiryLabel(expiresAt: number | undefined, now: number): str
 }
 
 /** The message a shared request link travels with, so the chat shows a sentence and not a bare URL. */
-export function requestShareText(amount: number): string {
-  return amount > 0
+export function requestShareText(amount: Money): string {
+  return amount.atomic > 0n
     ? `Requesting ${requestAmountLabel(amount)} on zk.money`
     : "Requesting a payment on zk.money"
 }

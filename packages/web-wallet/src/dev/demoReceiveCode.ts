@@ -33,11 +33,14 @@ export function demoCodeDeps(tag: string, codes: ReceiveCodes, now: () => number
   }
 }
 
+/** What a mock code was paid: $12.50. */
+const PAID = { atomic: 12_500_000_000_000_000_000n, decimals: 18 }
+
 /** `?mock=paid` or `?mock=onchain` shows a paid code, for reviewing frames 5 and 6. */
 export function demoPayment(search: string): CodePayment | undefined {
   const mock = new URLSearchParams(search).get("mock")
   if (mock === "paid")
-    return { via: "private", amount: 12.5, payer: "@bob", added: true, hadAddress: true }
-  if (mock === "onchain") return { via: "ethereum", amount: 12.5, hadAddress: true }
+    return { via: "private", amount: PAID, payer: "@bob", added: true, hadAddress: true }
+  if (mock === "onchain") return { via: "ethereum", amount: PAID, hadAddress: true }
   return undefined
 }

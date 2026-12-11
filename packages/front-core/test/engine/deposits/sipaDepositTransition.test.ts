@@ -37,7 +37,7 @@ const record = (over: Partial<SipaDeposit> = {}): SipaDeposit => ({
   recoveryAddress: "0xrecovery",
   l1ChainId: 1,
   networkId: NETWORK.toLowerCase(),
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,
@@ -84,7 +84,7 @@ const TABLE: [
   ],
   [
     "observed, new funds",
-    { type: "observed", fields: { phase: "sweeping", amount: "3" } },
+    { type: "observed", fields: { phase: "sweeping", amountAtomic: "3000000000000000000" } },
     () => "sweeping",
   ],
   ["misfiled", { type: "misfiled" }, () => undefined],
@@ -290,7 +290,7 @@ describe("sipaDepositTransition", () => {
       sipaDepositTransition(sent, { type: "sweepSent", txHash: OTHER_HASH }, NOW),
     ).toBeUndefined()
     expect(sipaDepositTransition(record(), { type: "shown", at: NOW }, NOW)?.startTime).toBe(NOW)
-    const funded = record({ amount: "5" })
+    const funded = record({ amountAtomic: "5000000000000000000" })
     expect(sipaDepositTransition(funded, { type: "shown", at: NOW }, NOW)).toBeUndefined()
   })
 

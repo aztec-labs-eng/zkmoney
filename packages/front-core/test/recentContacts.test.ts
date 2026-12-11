@@ -37,7 +37,8 @@ const request = (
   createdAt,
   direction: "outgoing",
   status: "pending",
-  amount: 1,
+  amountAtomic: "1000000000000000000",
+  tokenDecimals: 18,
   asset: "DAI",
   ...overrides,
 })
@@ -188,7 +189,7 @@ describe("recentContacts", () => {
     const deposit = {
       walletAddress: "0xABC",
       startTime: 10,
-      amount: "0",
+      amountAtomic: "0",
       phase: "resolved",
     } as NonNullable<ContactActivitySources["sipaDeposits"]>[number]
     expect(recentContacts(contacts, { sipaDeposits: [deposit] })).toEqual([])

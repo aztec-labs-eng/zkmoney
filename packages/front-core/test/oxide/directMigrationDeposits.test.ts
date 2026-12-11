@@ -118,7 +118,7 @@ describe("ensureDirectMigrationDepositRecords", () => {
       recipientL2Address: RECIPIENT,
       recipientHash: COMMITMENT,
       direct: { recipientCommitment: COMMITMENT, executor: EXECUTOR, expected: AMOUNT },
-      amount: "0",
+      amountAtomic: "0",
       fee: "0",
       tokenSymbol: "sUSDS",
       tokenAddress: ROWS[1]!.token.address,

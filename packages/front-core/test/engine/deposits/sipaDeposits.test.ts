@@ -24,6 +24,12 @@ const OTHER_SIPA = "0x00000000000000000000000000000000000000c3" as Address
 const LEGACY_ERROR = "sweep reverted"
 const CORRUPT = "{not json"
 
+/** A record as builds before version 6 saved it: a decimal `amount`, no base units. */
+const legacyFields = (over: Record<string, unknown>) => {
+  const { amountAtomic: _, ...kept } = fields()
+  return { ...kept, ...over }
+}
+
 const fields = (over: Partial<SipaDeposit> = {}): SipaDepositFields => ({
   sipaAddress: A,
   recipientL2Address: RECIPIENT,
@@ -32,7 +38,7 @@ const fields = (over: Partial<SipaDeposit> = {}): SipaDepositFields => ({
   recoveryAddress: "",
   l1ChainId: 1,
   networkId: NETWORK,
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,
@@ -51,7 +57,7 @@ describe("createSipaDeposits migration", () => {
       KEY_SIPA_DEPOSITS,
       JSON.stringify({
         [A.toLowerCase()]: {
-          ...fields(),
+          ...legacyFields({ amount: "12.5" }),
           lastScannedBlock: "9",
           unresolvedSweepBlocks: ["1"],
           historyScanned: true,
@@ -68,8 +74,10 @@ describe("createSipaDeposits migration", () => {
     expect(a).toMatchObject({
       phase: "failed",
       failure: { code: "unknown", detail: LEGACY_ERROR },
+      amountAtomic: "12500000000000000000",
     })
     for (const dead of [
+      "amount",
       "error",
       "lastScannedBlock",
       "unresolvedSweepBlocks",
@@ -171,7 +179,7 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(await store.byRecipient(RECIPIENT)).toHaveLength(1)
   })
 
-  it("opens a store saved at version 1 at version 5, folding its broadcasts once", async () => {
+  it("opens a store saved at version 1 at version 6, folding its broadcasts once", async () => {
     const backend = memoryBackend()
     await openAccount(backend).ready
     backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "1")
@@ -179,7 +187,7 @@ describe("createSipaDeposits broadcast migration", () => {
     const store = openAccount(backend)
 
     expect((await loadRecords(store.view)).map((r) => r.broadcast?.kind)).toEqual(["deposit"])
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
   })
 
   it("opens a store saved at version 3 with its bridge fills unread and its transfers plain", async () => {
@@ -202,7 +210,37 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(a).toMatchObject({ fundingFromAddress: relayer })
     expect(a).not.toHaveProperty("broadcast")
     expect(b).toMatchObject({ funding: "plain" })
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
+  })
+
+  it("opens a store saved at version 5 with each amount in base units of its decimals, and its sent broadcasts sent", async () => {
+    const backend = memoryBackend()
+    await openAccount(backend).ready
+    backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "5")
+    const sent = {
+      kind: "deposit",
+      source: { type: "slot" },
+      createdAt: 7,
+      failures: 0,
+      state: "sent",
+      operationId: "op1",
+    }
+    const saved = [
+      legacyFields({ amount: "12.5", tokenDecimals: 6, broadcast: sent }),
+      legacyFields({ sipaAddress: B, amount: "12.5" }),
+      legacyFields({ sipaAddress: OTHER_SIPA, amount: "not a number" }),
+    ]
+    for (const record of saved)
+      backend.entries.set(
+        `${ACCOUNT}acct/sipaDeposits/${String(record.sipaAddress).toLowerCase()}`,
+        encodeRecord(record),
+      )
+    const store = openAccount(backend)
+
+    const records = await loadRecords(store.view)
+    expect(records.map((r) => r.amountAtomic)).toEqual(["12500000", "12500000000000000000", "0"])
+    for (const record of records) expect(record).not.toHaveProperty("amount")
+    expect(records[0]!.broadcast).toEqual(sent)
   })
 
   it("opens a store saved at version 4 with each hash the chain decides on its broadcast's Operation", async () => {
@@ -286,7 +324,7 @@ describe("createSipaDeposits broadcast migration", () => {
         background: true,
       })
     expect(await operations.get("op3")).toMatchObject({ state: "failed" })
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("6")
   })
 
   it("opens with no broadcasts over a blob that does not parse", async () => {
@@ -478,11 +516,11 @@ describe("createSipaDeposits", () => {
   it("saves a record whole, keyed by its lowercase address, and adopts a record once", async () => {
     const { backend, store } = open()
     expect(await store.adopt(fields())).toBe(true)
-    expect(await store.adopt(fields({ amount: "9" }))).toBe(false)
+    expect(await store.adopt(fields({ amountAtomic: "9" }))).toBe(false)
 
     const raw = backend.entries.get(`acct/sipaDeposits/${A.toLowerCase()}`)!
-    expect(decodeRecord(raw)).toMatchObject({ sipaAddress: A, amount: "0" })
-    expect(await store.get(A.toLowerCase())).toMatchObject({ amount: "0" })
+    expect(decodeRecord(raw)).toMatchObject({ sipaAddress: A, amountAtomic: "0" })
+    expect(await store.get(A.toLowerCase())).toMatchObject({ amountAtomic: "0" })
   })
 
   it("removes a misfiled record with its index entry", async () => {

@@ -153,7 +153,6 @@ describe("a request id and the send that paid it", () => {
     const request: StoredRequest = {
       id,
       contactTag: "alice",
-      amount: 1,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",

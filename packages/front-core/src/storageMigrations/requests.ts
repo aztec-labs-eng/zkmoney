@@ -1,13 +1,15 @@
 /**
  * Storage migration: older builds' payment requests, from the legacy blob or an older store. Remove
- * when no supported build older than the one that writes `acct/requests` v4 remains.
+ * when no supported build older than the one that writes `acct/requests` v5 remains.
  */
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { Database, Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import type { RequestStatus, StoredRequest } from "../engine/messaging/requests"
 import { declinedIncoming } from "../engine/messaging/requestRetention"
+import { floatToAtomic } from "./displayAmounts"
 import { LEGACY_UNLISTED_KEY } from "./receiveCodes"
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
@@ -61,13 +63,51 @@ function withUnlisted(
   ])
 }
 
+/** A row as older builds saved it: a dollar `amount`, some with no `amountAtomic` or decimals. */
+type SavedRequest = Omit<StoredRequest, "amountAtomic" | "tokenDecimals"> &
+  Partial<Pick<StoredRequest, "amountAtomic" | "tokenDecimals">> & { amount?: unknown }
+
+/** The decimals the wallet token had: 18, and 6 on mainnet before its 18-decimal token. */
+const WALLET_TOKEN_DECIMALS = [DEFAULT_DECIMALS, 6]
+
+/**
+ * The row with its amount in base units only. A row with base units but no decimals keeps them, at
+ * the wallet token's decimals that its dollar figure scales to. A row with no base units is scaled
+ * from its dollar figure at its decimals, else the wallet token's.
+ */
+function inBaseUnits(row: SavedRequest): StoredRequest {
+  const { amount, amountAtomic, tokenDecimals, ...kept } = row
+  if (amountAtomic !== undefined) {
+    const decimals =
+      tokenDecimals ??
+      WALLET_TOKEN_DECIMALS.find((d) => floatToAtomic(amount, d).toString() === amountAtomic) ??
+      DEFAULT_DECIMALS
+    return { ...kept, amountAtomic, tokenDecimals: decimals }
+  }
+  const decimals = tokenDecimals ?? DEFAULT_DECIMALS
+  return {
+    ...kept,
+    amountAtomic: floatToAtomic(amount, decimals).toString(),
+    tokenDecimals: decimals,
+  }
+}
+
+/**
+ * Version 4 keeps only the id, requester and date of a declined incoming request. Version 5 keeps
+ * each request's amount in base units only.
+ */
 export async function migrateRequests(
   from: number | undefined,
   w: Write,
   { db, prefix, legacy }: { db: Database; prefix: string; legacy?: Pick<Reads, "get"> },
 ): Promise<void> {
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3) {
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4) {
     throw new WalletError("invariant", `requests: unknown version ${from}`)
+  }
+  if (from === 4) {
+    for (const [key, raw] of await db.range(`${prefix}/`))
+      w.put(key, encodeRecord(inBaseUnits(decodeRecord(raw) as SavedRequest)))
+    return
   }
   const records =
     from === undefined ? legacyRequests((await w.get(REQUEST_STORAGE_KEY)) ?? null) : []
@@ -81,7 +121,8 @@ export async function migrateRequests(
   const upgraded = from === 3 ? records : withUnlisted(approved, await legacyUnlisted(legacy))
   // v4: a declined incoming request keeps only its id, requester and date. The budgets drop the
   // unpaid ones too large to keep once the history is at the chain head.
-  for (const [id, row] of upgraded) {
+  for (const [id, saved] of upgraded) {
+    const row = inBaseUnits(saved)
     const kept =
       row.direction === "incoming" && row.status === "declined" ? declinedIncoming(row) : row
     w.put(`${prefix}/${id}`, encodeRecord(kept))

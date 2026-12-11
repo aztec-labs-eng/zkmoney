@@ -19,8 +19,7 @@ export function amountBucket(amount: bigint, decimals: number): AmountRange {
   return ">=1k"
 }
 
-/** Bucket for a display-unit USD amount; 0 means an any-amount request link. */
-export function requestAmountBucket(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "any"
-  return amountBucket(BigInt(Math.floor(amount)), 0)
+/** Bucket for a request's amount; 0 means an any-amount request link. */
+export function requestAmountBucket(amount: bigint, decimals: number): string {
+  return amount > 0n ? amountBucket(amount, decimals) : "any"
 }

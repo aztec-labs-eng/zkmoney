@@ -37,7 +37,7 @@ const stuck = {
   recipientHash: `0x${"02".repeat(32)}`,
   recoveryAddress: "0x000000000000000000000000000000000000b0b0",
   l1ChainId: 11155111,
-  amount: "18",
+  amountAtomic: "18000000000000000000",
   tokenSymbol: "DAI",
   phase: "sweeping",
   startTime: NOW - 10 * 60_000,
@@ -126,7 +126,7 @@ describe("depositDetailOffer", () => {
     expect(
       depositDetailOffer({ ...fresh, phase: "pendingClaim", inboxIndex: "7", netAmount: "17" }, at),
     ).toBeNull()
-    expect(depositDetailOffer({ ...stuck, phase: "broadcast", amount: "0" }, at)).toBeNull()
+    expect(depositDetailOffer({ ...stuck, phase: "broadcast", amountAtomic: "0" }, at)).toBeNull()
   })
 
   it("offers nothing on a backup passkey's deposit address, whose panel recovers it", () => {
@@ -432,7 +432,12 @@ describe("backupFee", () => {
 
   // The address cannot be swept twice, so later money reopens its record for recovery.
   it("keeps the price when money reaches the address after its sweep", () => {
-    const reopened = { ...credit, phase: "recoverable", amount: "0.3", fee: cents(5n) } as const
+    const reopened = {
+      ...credit,
+      phase: "recoverable",
+      amountAtomic: cents(30n),
+      fee: cents(5n),
+    } as const
     expect(backupFee(funding, [], reopened)).toEqual(returned)
   })
 

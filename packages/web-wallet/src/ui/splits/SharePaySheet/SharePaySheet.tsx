@@ -112,7 +112,7 @@ function ShareSheet({
   const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
-  const overspent = exceedsBalance(balance, BigInt(share.amountAtomic ?? 0))
+  const overspent = exceedsBalance(balance, BigInt(share.amountAtomic))
   const main = balance.main
 
   return (

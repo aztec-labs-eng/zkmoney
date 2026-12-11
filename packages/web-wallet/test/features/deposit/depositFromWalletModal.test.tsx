@@ -487,7 +487,9 @@ describe("DepositFromWalletModal", () => {
     await act(async () => button("Review").click())
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     // The charged amount is the whole figure the caller needs; the fee is already inside it.
-    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ txHash: "0xabc", amount: "2.5" }))
+    expect(onSent).toHaveBeenCalledWith(
+      expect.objectContaining({ txHash: "0xabc", amountAtomic: 2_500_000_000_000_000_000n }),
+    )
     expect(onSendFailed).toHaveBeenCalled()
     // A reverted confirmation is a failure, never a funded funnel step.
     expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())

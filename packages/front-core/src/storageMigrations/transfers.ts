@@ -3,7 +3,6 @@
  * Remove when no supported build older than the one that writes `acct/transfers` v5 remains and
  * the rollup migration (ZKM-1625) reads no legacy rows.
  */
-import { parseUnits } from "viem"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { Database, Write } from "../engine/store/database"
@@ -11,7 +10,7 @@ import { WalletError, type Failure } from "../engine/errors"
 import { moveLinksOut } from "../engine/paylinks/paylinks"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { transferTransition } from "../engine/transfers/transferTransition"
-import { dropDisplayAmount } from "./displayAmounts"
+import { dropDisplayAmount, floatToAtomic } from "./displayAmounts"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
 /** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
@@ -90,17 +89,6 @@ function failureOf(error: string): Failure {
   return INTERRUPTED_TEXTS.has(error)
     ? { code: "tx.interrupted" }
     : { code: "tx.failed", detail: error }
-}
-
-/** The stored display float at the token's decimals: the precision it already had, no less. */
-function floatToAtomic(amount: number, decimals: number): bigint {
-  if (!Number.isFinite(amount)) return 0n
-  const text = String(amount)
-  try {
-    return parseUnits(/e/i.test(text) ? amount.toFixed(decimals) : text, decimals)
-  } catch {
-    return 0n
-  }
 }
 
 /** Paylink rows from before `flavor` existed: an email recipient makes it an email link. */

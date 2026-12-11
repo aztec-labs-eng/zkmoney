@@ -43,7 +43,7 @@ export async function declineRequestById(session: RequestSession, id: string): P
   if (declined) {
     session.page.platform.telemetry.event("request_declined", {
       source: "contact",
-      amount_bucket: requestAmountBucket(row?.amount ?? 0),
+      amount_bucket: row ? requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals) : "any",
     })
   }
   return declined
