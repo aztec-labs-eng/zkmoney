@@ -22,7 +22,7 @@ internal class UnlockPrompt(private val activity: FragmentActivity) {
   }
 
   suspend fun check(cipher: Cipher, tag: String?): UnlockCheck {
-    resumed()
+    if (!awaitInFront(activity)) return UnlockCheck.CANCELLED
     return suspendCancellableCoroutine { done ->
       val prompt = BiometricPrompt(
         activity,
@@ -59,20 +59,26 @@ internal class UnlockPrompt(private val activity: FragmentActivity) {
     BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> UnlockCheck.UNAVAILABLE
     else -> UnlockCheck.CANCELLED
   }
+}
 
-  private suspend fun resumed() {
-    val lifecycle = activity.lifecycle
-    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-    suspendCancellableCoroutine { done ->
-      val observer = object : LifecycleEventObserver {
-        override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) {
-          if (event != Lifecycle.Event.ON_RESUME) return
-          lifecycle.removeObserver(this)
-          if (done.isActive) done.resume(Unit)
-        }
+/**
+ * Whether `activity` comes to the front, where a fingerprint or face sheet comes up: at once when it
+ * is, and otherwise at its next resume, as when Android replaced the page while the app was away.
+ * False once Android destroyed it, which no sheet comes up in. Called on the main thread.
+ */
+internal suspend fun awaitInFront(activity: FragmentActivity): Boolean {
+  val lifecycle = activity.lifecycle
+  if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return true
+  if (lifecycle.currentState == Lifecycle.State.DESTROYED) return false
+  return suspendCancellableCoroutine { done ->
+    val observer = object : LifecycleEventObserver {
+      override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) {
+        if (event != Lifecycle.Event.ON_RESUME && event != Lifecycle.Event.ON_DESTROY) return
+        lifecycle.removeObserver(this)
+        if (done.isActive) done.resume(event == Lifecycle.Event.ON_RESUME)
       }
-      lifecycle.addObserver(observer)
-      done.invokeOnCancellation { activity.runOnUiThread { lifecycle.removeObserver(observer) } }
     }
+    lifecycle.addObserver(observer)
+    done.invokeOnCancellation { activity.runOnUiThread { lifecycle.removeObserver(observer) } }
   }
 }
