@@ -1,3 +1,4 @@
+import { TxRejectedError } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { ApprovalGate } from "../../src/core/migration/savedApprovals"
@@ -63,6 +64,23 @@ describe("MetadataMigrationController durability", () => {
     await restarted.advance()
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["Existing nullifier", "Invalid proof"])(
+    "keeps watching the saved setup after a matching %s refusal",
+    async (reason) => {
+      const { make, steps } = fixture()
+      const hash = "tx-hash"
+      const broadcast = vi.fn<MetadataMigrationSteps["broadcast"]>(async (_plan, saveHash) => {
+        await saveHash(hash)
+        throw new TxRejectedError(hash, new Error(`Invalid tx: ${reason}`), [reason])
+      })
+      steps.broadcast = broadcast
+      await make().advance(true)
+      const reopened = make()
+      expect(await reopened.advance(true)).toMatchObject({ phase: "waiting", bootstrapTx: hash })
+      expect(broadcast).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it("loads an earlier version's words as codes, and its next save keeps the codes", async () => {
     const { make, storage } = fixture()
