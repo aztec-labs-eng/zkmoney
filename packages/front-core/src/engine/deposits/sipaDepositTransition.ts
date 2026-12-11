@@ -482,8 +482,11 @@ export function sipaDepositTransition(
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
-      // The record reads as its latest sweep: a newer one still pending keeps it pending.
-      const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
+      // The record reads as its latest sweep: a newer one still pending keeps it pending, and one
+      // already claimed keeps its fields.
+      const newer =
+        record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index)) ||
+        record.claimedInboxIndexes?.some((i) => BigInt(i) > BigInt(index))
       const next: SipaDeposit = newer
         ? ledgered
         : {
