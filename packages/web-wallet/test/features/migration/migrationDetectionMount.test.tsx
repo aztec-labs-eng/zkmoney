@@ -2273,6 +2273,45 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(upgradeStatus().state).not.toBe("offered")
   })
 
+  it("releases the lock when the background check finishes a stop from the user's own run", async () => {
+    h.railPending = false
+    await render()
+    const inventory = await h.probe.mock.results[0]!.value
+    const stopped = {
+      id: "migration-test",
+      phase: "needsAttention",
+      fundsSent: true,
+      error: { code: "migration.stepUnfinished" },
+    }
+    prepares()
+    h.runMetadata.mockImplementationOnce(async () => {
+      await webStorage.setItem("migration-test", JSON.stringify(stopped))
+      snapshot = { ...stopped, plan: "p" }
+      publish()
+      return snapshot
+    })
+    let land!: () => void
+    h.runMetadata.mockImplementationOnce(async (_controller, opts) => {
+      expect(opts.promptless).toBe(true)
+      await new Promise<void>((resolve) => (land = resolve))
+      const done = { ...stopped, phase: "done" }
+      await webStorage.setItem("migration-test", JSON.stringify(done))
+      return done
+    })
+    h.probe.mockResolvedValue({ ...inventory, historic: [...inventory.historic] })
+    try {
+      await startUpgrade()
+      expect(upgradeLock(lockSession(), "0xabc").state).toBe("held")
+      h.probe.mockResolvedValue({ ...inventory, historic: [...inventory.historic], residuals: [] })
+      await act(async () => land())
+      expect(upgradeStatus().state).toBe("none")
+      expect(screen("cutover-upgrade-done")).not.toBeNull()
+      expect(upgradeLock(lockSession(), "0xabc").state).toBe("released")
+    } finally {
+      await webStorage.removeItem("migration-test")
+    }
+  })
+
   it("offers to restart a submitted run only after checking what went through", async () => {
     const stopped = {
       phase: "needsAttention",
@@ -2292,8 +2331,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       ["Deposit to new wallet", "active"],
     ])
     await act(async () => button("Restart upgrade")!.click())
-    expect(h.runMetadata).toHaveBeenCalled()
-    expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
+    expect(screen("cutover-upgrading")).not.toBeNull()
   })
 
   it("opens a bug report from S3 for a run that sent no funds, and returns to S3 when it closes", async () => {

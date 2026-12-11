@@ -260,8 +260,12 @@ export function MigrationDetectionMount({
   const losesTransaction = useLeavingLosesTransaction(useOpenSession())
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
-  const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
-  const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
+  const [dialogRun, setDialogRun] = useState<{
+    source: OxideEnvTuple
+    record: MetadataMigrationRecord | null
+  } | null>(null)
+  const resumeSource = dialogRun?.source ?? null
+  const metadataRecord = dialogRun?.record ?? null
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
   const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
   // Every queued run's record while a queue runs; the ring is drawn over all of them.
@@ -576,8 +580,7 @@ export function MigrationDetectionMount({
         const unsubscribe = shown
           ? migration.controller.subscribe(() => {
               if (observing.signal.aborted || stoppedForUser) return
-              setResumeSource(source)
-              setMetadataRecord(migration.controller.getSnapshot())
+              setDialogRun({ source, record: migration.controller.getSnapshot() })
             })
           : () => {}
         try {
@@ -601,15 +604,14 @@ export function MigrationDetectionMount({
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
-            if (shown && !stoppedForUser) setResumeSource(null)
+            setDialogRun((held) => (held?.source.portal.toLowerCase() === portal ? null : held))
             await session.refreshTransfers?.()
             await refresh()
             return
           }
           stoppedForUser = true
           if (record.halt === "submission") checkedSubmissions.current.add(record.id)
-          setResumeSource(source)
-          setMetadataRecord(record)
+          setDialogRun({ source, record })
         } finally {
           unsubscribe()
         }
@@ -624,8 +626,7 @@ export function MigrationDetectionMount({
         if (cancelled) return
         // Not known to be paused: the failed check's retry reads the run again.
         if ((shown ?? promptless) && !stoppedForUser) {
-          setResumeSource(null)
-          setMetadataRecord(null)
+          setDialogRun(null)
         }
         setCheckFailed(true)
       })
@@ -671,8 +672,7 @@ export function MigrationDetectionMount({
           !migrationRun.current && !resume && isCurrent(run.source),
         )
       if (resume) {
-        setResumeSource(resume.source)
-        setMetadataRecord(resume.record)
+        setDialogRun(resume)
         setUpgradeCount(upgradeApprovals(saved))
       } else {
         setRecordChecked(true)
@@ -1031,8 +1031,7 @@ export function MigrationDetectionMount({
   useEffect(() => {
     if (migrating || !resumeSource) return
     if (!featurePending.split(",").includes(resumeSource.portal.toLowerCase())) return
-    setResumeSource(null)
-    setMetadataRecord(null)
+    setDialogRun(null)
   }, [migrating, resumeSource, featurePending])
   // Every movable source is frozen and moves only funds, through its destination's migration
   // executor. None updates the record: the registration run does.
@@ -1755,18 +1754,19 @@ export function MigrationDetectionMount({
                 approved = true
                 setPrepared(true)
               },
-              onRecord: (_job, record) => {
+              onRecord: (job, record) => {
                 if (run.signal.aborted) return
-                setMetadataRecord(record)
+                setDialogRun({ source: (approved ? job : jobs[0]!).tuple, record })
                 count()
               },
               onActive: (job) => {
                 // Until every source is approved, a retry starts again from the first source.
-                setResumeSource((approved ? job : jobs[0]!).tuple)
+                const source = (approved ? job : jobs[0]!).tuple
+                setDialogRun({ source, record: job.controller.getSnapshot() })
                 count()
                 return job.controller.subscribe(() => {
                   if (run.signal.aborted) return
-                  setMetadataRecord(job.controller.getSnapshot())
+                  setDialogRun({ source, record: job.controller.getSnapshot() })
                   count()
                 })
               },
@@ -1795,8 +1795,7 @@ export function MigrationDetectionMount({
             },
           )
           if (sent) {
-            setResumeSource(null)
-            setMetadataRecord(null)
+            setDialogRun(null)
             if (jobs.some((job) => job.controller.getSnapshot()?.phase === "done"))
               await session.refreshTransfers?.()
           }
@@ -1832,11 +1831,11 @@ export function MigrationDetectionMount({
         run.signal,
       )
       const unsubscribe = migration.controller.subscribe(() => {
-        if (!run.signal.aborted) setMetadataRecord(migration.controller.getSnapshot())
+        if (!run.signal.aborted) setDialogRun({ source, record: migration.controller.getSnapshot() })
       })
       try {
         await migration.controller.load()
-        setResumeSource(source)
+        setDialogRun({ source, record: migration.controller.getSnapshot() })
         const progress = {
           signal: run.signal,
           page: session.page,
@@ -1903,7 +1902,7 @@ export function MigrationDetectionMount({
             : sent
         if (run.signal.aborted) return
         if (record?.phase === "done") {
-          setResumeSource(null)
+          setDialogRun(null)
           await session.refreshTransfers?.()
         }
       } finally {

@@ -111,6 +111,28 @@ export function submittedMigrationRunCases(
     expect(screen("cutover-upgrading")).not.toBeNull()
   })
 
+  it("keeps the account's stop when a different source finishes in the background", async () => {
+    const setup = registration({ phase: "needsApproval", bootstrapTx: undefined })
+    const moving = { ...oldRun, phase: "arriving", fundsSent: true }
+    both(setup, moving)
+    let land!: () => void
+    h.runMetadata.mockImplementationOnce(async (_controller, opts) => {
+      expect(opts.observeOnly).toBe(true)
+      await new Promise<void>((resolve) => (land = resolve))
+      moving.phase = "done"
+      return moving
+    })
+    await render({ request: false })
+    expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
+    const inventory = await h.probe.mock.results[0]!.value
+    let finishScan!: (result: typeof inventory) => void
+    h.probe.mockImplementationOnce(() => new Promise((resolve) => (finishScan = resolve)))
+    await act(async () => land())
+    expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
+    expect(screen("cutover-start-again")).not.toBeNull()
+    await act(async () => finishScan(inventory))
+  })
+
   it("keeps a live waiting leg with its queue when another leg settles and rescans", async () => {
     const setup = registration({ phase: "needsApproval", bootstrapTx: undefined })
     const moving = { ...oldRun }
