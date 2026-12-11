@@ -602,6 +602,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     pending: new Set<string>(),
     /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
     unproven: new Set<string>(),
+    /** The releases the account sent itself, as built. */
+    sentReleases: [] as L1Call[],
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
     inTransit: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
@@ -1180,6 +1182,10 @@ export function fakeAccount(
       send: async (call) => (await l1.send(call)).txHash,
     },
     runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
+    sendRelease: async (build) => {
+      l1.sentReleases.push(await build(RECOVERY_ACCOUNT))
+      return stub(0xe1, l1.sentReleases.length, 32)
+    },
     salts: (nonce, rail) => {
       const saltKey = `${nonce}:${rail}`
       const known = salts.get(saltKey)
@@ -1269,7 +1275,7 @@ export function fakeAccount(
       if (!made) throw new Error(`the fake L2 holds no burn ${txHash}`)
       if (!isAddressEqual(made.executor, executor))
         throw new Error(`${txHash} does not withdraw through executor ${executor}`)
-      if (l1.unproven.has(txHash)) throw new WalletError("move.noRecovery", `${txHash}: unproven`)
+      if (l1.unproven.has(txHash)) throw new WalletError("move.notProven", `${txHash}: unproven`)
       const { amount, withdrawalId } = made.burn
       return releaseArgsOf({ executor, amount, withdrawalId, tipRecipient })
     },
