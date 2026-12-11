@@ -46,21 +46,9 @@ run("Card client on the dev stack", () => {
     }
     await chain.setAccount({ oxideAccount, l2Address, passkeys: [publicKey.export({ format: "jwk" })] })
 
-    // The backend does not yet put `provider_card_id` in `GET /card`, so the test reads it from the simulator.
-    const cardIds = async () =>
-      ((await (await fetch(`${sim}/sim/state`)).json()) as { cards: { id: string }[] }).cards.map((c) => c.id)
-    const fetchWithCardId = (async (url: string, init?: RequestInit) => {
-      const res = await fetch(url, init)
-      if (!url.endsWith("/card") || init?.method !== "GET") return res
-      const body = (await res.json()) as { cards: Record<string, unknown>[] }
-      const ids = await cardIds()
-      body.cards.forEach((c, i) => (c.provider_card_id = c.status === "cancelled" ? null : (ids[i] ?? null)))
-      return new Response(JSON.stringify(body), { status: res.status })
-    }) as typeof fetch
-
     const makeClient = () =>
       new CardClient({
-        api: new CardApi(gateway, fetchWithCardId),
+        api: new CardApi(gateway),
         chain,
         msk,
         oxideAccount,

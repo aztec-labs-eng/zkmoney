@@ -89,11 +89,11 @@ export class CardClient {
   }
 
   /** Scans Vault indexes 0, 1, 2 ... until no Vault exists. */
-  async discoverVaults(): Promise<FoundVault[]> {
+  async discoverVaults(probeCards?: bigint[]): Promise<FoundVault[]> {
     const found: FoundVault[] = []
     for (let index = 0; ; index++) {
       const secrets = await deriveVaultSecrets(this.o.msk, index)
-      const view = await this.o.chain.read(secrets.secret)
+      const view = await this.o.chain.read(secrets, probeCards)
       if (view === undefined) return found
       found.push({ secrets, view })
     }
@@ -109,7 +109,7 @@ export class CardClient {
     const controller = this.controller
     const live = await this.liveIssuedCard()
     const cardHash = await this.cardHash(live)
-    const found = await this.discoverVaults()
+    const found = await this.discoverVaults([cardHash])
     let vault = found.find(
       (v) => v.view.controller !== "" && BigInt(v.view.controller) === BigInt(controller),
     )
@@ -121,11 +121,11 @@ export class CardClient {
         recoveryKey: secrets.recoveryKey,
         policy: opts.caps ?? DEFAULT_CAPS,
       })
-      vault = { secrets, view: (await this.o.chain.read(secrets.secret)) as VaultView }
+      vault = { secrets, view: (await this.o.chain.read(secrets, [cardHash])) as VaultView }
     }
     if (!vault.view.cards.includes(cardHash)) {
       await this.o.chain.addCard(vault.view.address, cardHash, 0n)
-      vault = { ...vault, view: (await this.o.chain.read(vault.secrets.secret)) as VaultView }
+      vault = { ...vault, view: (await this.o.chain.read(vault.secrets, [cardHash])) as VaultView }
     }
     await this.o.api.registerVault({
       address: vault.view.address,

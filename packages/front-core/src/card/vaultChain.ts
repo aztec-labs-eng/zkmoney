@@ -37,13 +37,22 @@ export interface WithdrawCosignature {
   signature: { s: string; e: string }
 }
 
+/** What a Vault's address depends on: its secret and its recovery key. */
+export interface VaultKeys {
+  secret: string
+  recoveryKey: { x: bigint; y: bigint }
+}
+
 export interface VaultChain {
-  /** The Vault address that `secret` gives. */
-  addressOf(secret: string): Promise<string>
+  /** The Vault address that the keys give. */
+  addressOf(keys: VaultKeys): Promise<string>
   /** Deploys the Vault. */
   deploy(vault: DeployVault): Promise<{ address: string }>
-  /** Reads the Vault, or `undefined` when no Vault is deployed for `secret`. */
-  read(secret: string): Promise<VaultView | undefined>
+  /**
+   * Reads the Vault, or `undefined` when none is deployed for the keys. The Vault cannot list its cards, so
+   * `cards` and `retired` hold those of `probeCards` that the Vault has.
+   */
+  read(keys: VaultKeys, probeCards?: bigint[]): Promise<VaultView | undefined>
   /** Sends a private token transfer from the account to the Vault. */
   deposit(address: string, amount: bigint): Promise<void>
   /** `set_policy`: takes effect after the policy delay. */

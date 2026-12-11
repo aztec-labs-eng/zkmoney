@@ -13,7 +13,7 @@ function memoryChain() {
   const vaults = new Map<string, VaultView>()
   const log: string[] = []
   const chain: VaultChain = {
-    addressOf: async (s) => fakeVaultAddress(s),
+    addressOf: async (k) => fakeVaultAddress(k.secret),
     deploy: async (v) => {
       const address = fakeVaultAddress(v.secret)
       vaults.set(v.secret, {
@@ -31,7 +31,7 @@ function memoryChain() {
       })
       return { address }
     },
-    read: async (s) => vaults.get(s),
+    read: async (k) => vaults.get(k.secret),
     deposit: async (a, n) => {
       for (const v of vaults.values()) if (v.address === a) v.tokensFinal += n
     },

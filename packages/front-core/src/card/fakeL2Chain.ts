@@ -4,6 +4,7 @@ import { fakeVaultAddress } from "./cardKeys"
 import { WalletError } from "@obsidion/core/errors"
 import type {
   DeployVault,
+  VaultKeys,
   VaultChain,
   VaultPolicy,
   VaultView,
@@ -46,8 +47,8 @@ export class FakeL2Chain implements VaultChain {
     return out
   }
 
-  async addressOf(secret: string) {
-    return fakeVaultAddress(secret)
+  async addressOf(keys: VaultKeys) {
+    return fakeVaultAddress(keys.secret)
   }
 
   async deploy(v: DeployVault) {
@@ -62,7 +63,7 @@ export class FakeL2Chain implements VaultChain {
     return { address }
   }
 
-  async read(secret: string): Promise<VaultView | undefined> {
+  async read({ secret }: VaultKeys): Promise<VaultView | undefined> {
     const address = fakeVaultAddress(secret)
     try {
       return parseVault(
@@ -103,19 +104,20 @@ export class FakeL2Chain implements VaultChain {
     await this.write(`/vaults/${address}/request-withdrawal`, { amount })
   }
 
-  async repayShortfall(): Promise<void> {
-    throw new WalletError("card.chainFailed", "the dev stack's fake L2 has no repay route")
+  async repayShortfall(address: string, amount: bigint) {
+    await this.write(`/vaults/${address}/repay`, { amount })
   }
 
-  async setController(): Promise<void> {
-    throw new WalletError("card.chainFailed", "the dev stack's fake L2 has no set-controller route")
+  async setController(address: string, newController: string) {
+    await this.write(`/vaults/${address}/set-controller`, { controller: newController })
   }
 
-  async recoverControl(): Promise<void> {
-    throw new WalletError(
-      "card.chainFailed",
-      "the dev stack's fake L2 has no recover-control route",
-    )
+  async recoverControl(address: string, r: { newController: string; nonce: bigint }) {
+    // The fake L2 does not check the signature.
+    await this.write(`/vaults/${address}/recover-control`, {
+      controller: r.newController,
+      nonce: r.nonce,
+    })
   }
 
   /** Puts the pending transactions in a block. Only the fake L2 has this. */
