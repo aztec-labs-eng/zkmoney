@@ -280,21 +280,26 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     await store.ready
     return db.write(fn)
   }
-  /** The payments, once they and the saved requests are read; rejects when a read failed. */
-  const readPayments = async (): Promise<RequestPayments> => {
-    const [read] = await loadRecords(
-      derived([resolved, payments] as const, (saved, paid) => ({ ...saved, records: [paid] })),
-    )
-    return read
+  /** Keeps the payments read while `fn` runs, so a write inside it sees every committed payment. */
+  const holdingPayments = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const off = payments.subscribe(() => {})
+    try {
+      return await fn()
+    } finally {
+      off()
+    }
   }
   /**
-   * The ids among `rows` a payment in `paid` fulfilled, once the history is read to the chain head.
-   * Undefined before then, when a paid request may still read unpaid.
+   * The ids among `rows` a payment fulfilled, by the payments as they are now. Undefined until the
+   * history is read to the chain head, when a paid request may still read unpaid, and while the
+   * payments are not read.
    */
-  const paidAmong = (rows: readonly StoredRequest[], paid: RequestPayments) =>
-    milestones.reached("historyAtHead")
+  const paidAmong = (rows: readonly StoredRequest[]) => {
+    const paid = payments.get()
+    return milestones.reached("historyAtHead") && paid.loaded && !paid.failed
       ? new Set(resolve(rows, paid).flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
       : undefined
+  }
   const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
@@ -326,31 +331,33 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
         await store.put(request, w)
         return { inserted: true }
       }),
-    addIncoming: async (request) => {
-      // A payments read that fails keeps the request and drops nothing.
-      const read = await bestEffort("storage.unavailable", readPayments())
-      return writing(undefined, async (w) => {
-        if (await store.get(request.id, w)) return { inserted: false }
-        // Every row held now is judged, one saved since the read included.
-        const rows = [...store.view.get().records, request]
-        const paid = read && paidAmong(rows, read)
-        const dropped = paid ? overBudget(rows, paid) : []
-        for (const id of dropped) if (id !== request.id) await store.remove(id, w)
-        if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
-        await store.put(request, w)
-        return { inserted: true }
-      })
-    },
-    trimIncoming: async () => {
-      const read = await readPayments()
-      return writing(undefined, async (w) => {
-        const rows = store.view.get().records
-        const paid = paidAmong(rows, read)
-        if (!paid) return false
-        for (const id of overBudget(rows, paid)) await store.remove(id, w)
-        return true
-      })
-    },
+    addIncoming: (request) =>
+      holdingPayments(async () => {
+        // A payments read that fails keeps the request and drops nothing.
+        await bestEffort("storage.unavailable", all())
+        return writing(undefined, async (w) => {
+          if (await store.get(request.id, w)) return { inserted: false }
+          // Every row held now is judged by every payment committed before this write.
+          const rows = [...store.view.get().records, request]
+          const paid = paidAmong(rows)
+          const dropped = paid ? overBudget(rows, paid) : []
+          for (const id of dropped) if (id !== request.id) await store.remove(id, w)
+          if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
+          await store.put(request, w)
+          return { inserted: true }
+        })
+      }),
+    trimIncoming: () =>
+      holdingPayments(async () => {
+        await all()
+        return writing(undefined, async (w) => {
+          const rows = store.view.get().records
+          const paid = paidAmong(rows)
+          if (!paid) return false
+          for (const id of overBudget(rows, paid)) await store.remove(id, w)
+          return true
+        })
+      }),
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id, w) => apply(id, { type: "cancel" }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),

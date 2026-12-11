@@ -9,6 +9,7 @@ import {
   createRequests,
   incomingRequestTrim,
   type RequestPayments,
+  type Requests,
   type StoredRequest,
 } from "../../../src/engine/messaging/requests"
 import { startRuntime } from "../../../src/engine/runtime/runtime"
@@ -108,7 +109,7 @@ async function open(
     milestones: { reached: (m) => m === "historyAtHead" && head.get() },
   })
   await requests.ready
-  return { requests, head, db }
+  return { requests, head, db, payments }
 }
 
 /** The incoming requests saved under `backend`, as the next load reads them. */
@@ -312,6 +313,28 @@ describe("the once-a-session trim", () => {
     expect(await added).toEqual({ inserted: true })
     expect(await trimmed).toBe(true)
     expect(saved(backend).ids).toEqual(range(1, SENDER.count + 1).map(id))
+  })
+
+  it.each([
+    { waits: "save", rows: SENDER.count, run: (r: Requests) => r.addIncoming(incoming(99)) },
+    { waits: "trim", rows: SENDER.count + 1, run: (r: Requests) => r.trimIncoming() },
+  ])("judges by a payment that landed while the $waits waited to write", async ({ rows, run }) => {
+    const backend = memoryBackend()
+    preload(
+      backend,
+      range(1, rows).map((n) => incoming(n)),
+    )
+    const { requests, db, payments } = await open(backend)
+    let release = () => {}
+    const holding = db.write(() => new Promise<void>((resolve) => (release = resolve)))
+    const done = run(requests)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    payments.set({ rows: [paying(1)], deposits: [], loaded: true, failed: false })
+    release()
+    await holding
+    await done
+
+    expect(saved(backend).ids).toContain(id(1))
   })
 
   it("tries again on its backoff while the history is not at head, then trims", async () => {
