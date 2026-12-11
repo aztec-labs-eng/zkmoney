@@ -146,8 +146,8 @@ export async function migrateTransfers(
   w: Write,
   { db, prefix }: { db: Database; prefix: string },
 ): Promise<void> {
-  // Version 6 only adds the `unfinalized` index, which the open rebuilds.
-  if (saved === 5) return
+  // Versions 6 and 7 only add the `unfinalized` and `reorged` indexes, which the open rebuilds.
+  if (saved === 5 || saved === 6) return
   if (saved !== undefined) throw new WalletError("invariant", `transfers: unknown version ${saved}`)
   const moved = await moveActivity(db, prefix, w)
   const { from } = moved

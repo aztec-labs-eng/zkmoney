@@ -102,8 +102,11 @@ export interface WithdrawalRecord {
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
 
+  /** The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it. */
+  revivedFrom?: number
+
   /**
-   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean

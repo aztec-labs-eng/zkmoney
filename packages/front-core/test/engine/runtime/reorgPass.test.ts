@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
+import { createTransfers, REORGED, type Transfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../../src/engine/transfers/transferEvents"
@@ -10,11 +10,18 @@ import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../.
 import {
   REORG_BACKLOG,
   REORG_MARGIN_MS,
-  ReorgMonitor,
-  type ConfirmationOutcome,
+  reorgPass,
   type ReorgChain,
-  type ReorgMonitorDeps,
+  type ReorgPassDeps,
 } from "../../../src/engine/runtime/reorgPass"
+import {
+  REORG_GRACE_MS,
+  reorgEvents,
+  reorgFailedId,
+} from "../../../src/engine/notifications/notificationFeed"
+import type { NotificationEvent } from "../../../src/engine/notifications/notifications"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
 import type { TokenTransaction } from "../../../src/types/transactions"
@@ -22,7 +29,7 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 const TX = "0x" + "ab".repeat(32)
 const TX2 = "0x" + "cd".repeat(32)
 const NET = "net-A"
-/** The monitor's settle window for a withdrawal burn that reads dropped. */
+/** The pass's settle window for a withdrawal burn that reads dropped. */
 const BURN_SETTLE_MS = 5 * 60_000
 
 const sampleToken = (): TokenInTxService => ({
@@ -98,34 +105,57 @@ const setTier = async (txHash: string, tier: TxStatus) =>
   transfers.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
-  transfers = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const db = openDatabase(memoryBackend())
+  transfers = createTransfers({ db, now: () => Date.now() })
   const chain = makeNode()
-  const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
     now: () => Date.now(),
     node: chain.node,
     networkId: NET,
     transactionStorage: transfers,
-    onOutcome: (o) => outcomes.push(o),
   }
-  return { chain, outcomes, deps }
+  return { chain, deps, db }
 }
 
-type Deps = ReorgMonitorDeps & ReorgChain
+type Deps = ReorgPassDeps & ReorgChain
 
-/** A monitor whose passes read `deps`' chain. */
-function monitorOver(deps: Deps) {
-  const monitor = new ReorgMonitor(deps)
-  return { runPass: () => monitor.runPass(deps) }
+/** A pass whose calls read `deps`' chain, resuming where the last call stopped. */
+function passOver(deps: Deps) {
+  const pass = reorgPass(deps)
+  return { runPass: () => pass(deps) }
 }
 
-const runPass = (deps: Deps) => monitorOver(deps).runPass()
+const runPass = (deps: Deps) => passOver(deps).runPass()
 
-describe("ReorgMonitor.runPass", () => {
+/**
+ * What the bell would file at `at` from the reorged rows and `withdrawals`, with the ids in `held`
+ * already filed: each event's id and data.
+ */
+async function bell(
+  at = Date.now(),
+  held: readonly string[] = [],
+  withdrawals: readonly WithdrawalRecord[] = [],
+) {
+  const rows = await loadRecords(transfers.where("reorged", REORGED))
+  const events = new Map(held.map((id) => [id, { id } as NotificationEvent]))
+  return reorgEvents(rows, withdrawals, events, at).map(({ id, data }) => ({ id, data }))
+}
+
+const failedAlert = (txHash: string, epoch: number, incoming = false) => ({
+  id: reorgFailedId(txHash, epoch),
+  data: { outcome: "failed", txHash, incoming },
+})
+
+const reconfirmedAlert = (txHash: string, epoch: number, withdrawal = false) => ({
+  id: `reorg:reconfirmed:${txHash}:${epoch}`,
+  data: { outcome: "reconfirmed", txHash, withdrawal },
+})
+
+describe("reorgPass", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("confirmed payment dropped while app closed → failed on open, alert outcome", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "dropped" })
 
@@ -136,11 +166,11 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.detailedStatus).toBe(QueueStatus.FAILED)
     expect(row.reorgEpoch).toBe(1)
     expect(summary).toMatchObject({ checked: 1, failed: 1, demoted: 0, reConfirmed: 0 })
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+    expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 
   it("a received payment that fails is flagged incoming", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await transfers.record(
       scannedRow({
         amountAtomic: 0n,
@@ -159,7 +189,7 @@ describe("ReorgMonitor.runPass", () => {
     await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("failed")
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+    expect(await bell()).toEqual([failedAlert(TX, 1, true)])
   })
 
   /** One of `TX`'s transfers to this account, as the scan files it. */
@@ -177,7 +207,7 @@ describe("ReorgMonitor.runPass", () => {
     })
 
   it("moves a transaction's transfers together, reading its receipt once", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await transfers.record(received(1n))
     await transfers.record(received(2n), { event: 1 })
     const read = async () =>
@@ -194,7 +224,7 @@ describe("ReorgMonitor.runPass", () => {
       [1n, "failed", 1, 42, undefined],
       [2n, "failed", 1, 42, undefined],
     ])
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+    expect(await bell()).toEqual([failedAlert(TX, 1, true)])
 
     // A transfer a registry outage held back files only now, as a success beside the failed rows.
     await transfers.record(received(3n), { event: 2 })
@@ -242,7 +272,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("previously-failed row found re-included → re-confirmed with anchor", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "failed" })
     chain.script(TX, {
       status: "proposed",
@@ -259,11 +289,12 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.blockHash).toBe("0xb50")
     expect(row.tier).toBe("proposed")
     expect(summary.reConfirmed).toBe(1)
-    expect(outcomes).toEqual([{ type: "re-confirmed", txHash: TX, hadAlerted: true }])
+    // The bell reported no failure, so it has nothing to answer.
+    expect(await bell()).toEqual([])
   })
 
   it("healthy confirmed rows are left unchanged", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     await setTier(TX, TxStatus.PROPOSED)
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
@@ -274,11 +305,11 @@ describe("ReorgMonitor.runPass", () => {
 
     expect(await rowByHash(TX)).toEqual(before)
     expect(summary).toMatchObject({ checked: 1, demoted: 0, failed: 0, reConfirmed: 0 })
-    expect(outcomes).toEqual([])
+    expect(await bell()).toEqual([])
   })
 
   it("confirmed row regressed to the mempool → demoted, grace window armed", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
@@ -288,11 +319,12 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.status).toBe("pending")
     expect(row.reorgEpoch).toBe(1)
     expect(summary.demoted).toBe(1)
-    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+    expect(await bell(row.demotedAt! + REORG_GRACE_MS - 1)).toEqual([])
+    expect(await bell(row.demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
   })
 
   it("confirmed row re-included at the same height with a new hash → demoted", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42b" })
 
@@ -302,7 +334,7 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.status).toBe("pending")
     expect(row.reorgEpoch).toBe(1)
     expect(summary.demoted).toBe(1)
-    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+    expect(await bell()).toEqual([])
   })
 
   it("rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
@@ -340,7 +372,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("reads a row the chain has not finalized at any age", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     const TX3 = "0x" + "ef".repeat(32)
     const TX5 = "0x" + "34".repeat(32)
     const old = Date.now() - REORG_MARGIN_MS - 1
@@ -372,8 +404,9 @@ describe("ReorgMonitor.runPass", () => {
     expect([...chain.calls].sort()).toEqual([TX, TX2, TX5].sort())
     expect((await rowByHash(TX)).status).toBe("failed")
     expect((await rowByHash(TX5)).status).toBe("pending")
-    expect(outcomes).toContainEqual(expect.objectContaining({ type: "failed", txHash: TX }))
-    expect(outcomes).toContainEqual({ type: "demoted", txHash: TX5 })
+    expect(await bell(Date.now() + REORG_GRACE_MS)).toEqual(
+      expect.arrayContaining([failedAlert(TX, 1), failedAlert(TX5, 1)]),
+    )
   })
 
   it("reads at most REORG_BACKLOG rows older than its margin a pass, oldest first", async () => {
@@ -430,12 +463,12 @@ describe("ReorgMonitor.runPass", () => {
       chain.script(txHash, i < REORG_BACKLOG ? "throw" : { status: TxStatus.FINALIZED })
     }
     const last = hashes[REORG_BACKLOG]
-    const monitor = monitorOver(deps)
+    const reorg = passOver(deps)
 
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await rowByHash(last)).tier).toBeUndefined()
 
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await rowByHash(last)).tier).toBe(TxStatus.FINALIZED)
   })
 
@@ -491,7 +524,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("a throwing receipt lookup skips the row, leaving it unchanged", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42 })
     await seedRow(TX2, { status: "success", blockNumber: 43 })
     chain.script(TX, "throw")
@@ -502,18 +535,17 @@ describe("ReorgMonitor.runPass", () => {
     expect((await rowByHash(TX)).status).toBe("success")
     expect((await rowByHash(TX2)).status).toBe("failed")
     expect(summary).toMatchObject({ checked: 2, failed: 1 })
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX2, reorgEpoch: 1 }])
+    expect(await bell()).toEqual([failedAlert(TX2, 1)])
   })
 
-  it("finalized receipt marks the tier finalized and emits finalized; the row leaves the walk", async () => {
-    const { chain, outcomes, deps } = setup()
+  it("finalized receipt marks the tier finalized; the row leaves the walk", async () => {
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "finalized", blockNumber: 42, blockHash: "0xb42" })
 
     await runPass(deps)
 
     expect((await rowByHash(TX)).tier).toBe("finalized")
-    expect(outcomes).toEqual([{ type: "finalized", txHash: TX }])
 
     // finalized rows are excluded from later walks — no more receipt reads
     chain.calls.length = 0
@@ -522,7 +554,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("reverted included receipt fails a confirmed row — never SUCCESS", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, {
       status: "proposed",
@@ -538,22 +570,22 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.reorgEpoch).toBe(1)
     expect(summary.failed).toBe(1)
     expect(summary.reConfirmed).toBe(0)
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+    expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 
   it("reverted finalized receipt fails the row — no SUCCESS write", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "pending" })
     chain.script(TX, { status: "finalized", blockNumber: 42, executionResult: "reverted" })
 
     await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("failed")
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+    expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 
   it("undefined executionResult never flips a failed row to SUCCESS (included or finalized)", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX, { status: "failed" })
     await seedRow(TX2, { status: "failed" })
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
@@ -564,67 +596,95 @@ describe("ReorgMonitor.runPass", () => {
     expect((await rowByHash(TX)).status).toBe("failed")
     expect((await rowByHash(TX2)).status).toBe("failed")
     expect(summary.reConfirmed).toBe(0)
-    expect(outcomes).toEqual([])
+    expect(await bell()).toEqual([])
   })
 
   it("demote then re-inclusion inside grace re-confirms quietly across passes", async () => {
-    const { chain, outcomes, deps } = setup()
-    const monitor = monitorOver(deps)
+    const { chain, deps } = setup()
+    const reorg = passOver(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await rowByHash(TX)).status).toBe("pending")
 
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
-    await monitor.runPass()
+    await reorg.runPass()
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("success")
     expect(row.blockNumber).toBe(50)
     expect(row.reorgEpoch).toBe(1)
-    expect(outcomes).toEqual([
-      { type: "demoted", txHash: TX },
-      { type: "re-confirmed", txHash: TX, hadAlerted: false, reorgEpoch: 1 },
-    ])
+    expect(row.demotedAt).toBeUndefined()
+    expect(await bell(Date.now() + REORG_GRACE_MS)).toEqual([])
   })
 
   it("grace expiry alerts once, then a late re-inclusion issues the corrective", async () => {
-    const { chain, outcomes, deps } = setup()
-    let clock = 1_000
-    const monitor = monitorOver({ ...deps, graceWindowMs: 500, now: () => clock })
+    const { chain, deps } = setup()
+    const reorg = passOver(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
-    await monitor.runPass() // demote; grace deadline = 1_500
-    clock = 2_000
-    await monitor.runPass() // still pending past deadline → grace-expired
-    await monitor.runPass() // no duplicate alert
-    expect(outcomes).toEqual([
-      { type: "demoted", txHash: TX },
-      { type: "grace-expired", txHash: TX, reorgEpoch: 1 },
-    ])
+    await reorg.runPass()
+    await reorg.runPass()
+    const expiry = (await rowByHash(TX)).demotedAt! + REORG_GRACE_MS
+    expect(await bell(expiry - 1)).toEqual([])
+    expect(await bell(expiry)).toEqual([failedAlert(TX, 1)])
+    expect(await bell(expiry, [reorgFailedId(TX, 1)])).toEqual([])
     expect((await rowByHash(TX)).status).toBe("pending")
 
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await rowByHash(TX)).status).toBe("success")
-    expect(outcomes.at(-1)).toEqual({
-      type: "re-confirmed",
+    expect(await bell(expiry, [reorgFailedId(TX, 1)])).toEqual([reconfirmedAlert(TX, 1)])
+  })
+
+  it("keeps a demoted row's grace window across a reload", async () => {
+    const { chain, deps, db } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    chain.script(TX, { status: "pending" })
+    await runPass(deps)
+    const { demotedAt } = await rowByHash(TX)
+
+    transfers = createTransfers({ db, now: () => Date.now() + 60_000 })
+    await runPass({ ...deps, transactionStorage: transfers })
+
+    expect((await rowByHash(TX)).demotedAt).toBe(demotedAt)
+    expect(await bell(demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
+  })
+
+  it("starts the grace window of a row an older build demoted when it first reads it", async () => {
+    const { chain, deps } = setup()
+    await transfers.record({
+      id: TX,
+      action: "send",
+      token: sampleToken(),
+      amountAtomic: 0n,
+      timestamp: Date.now(),
+      status: "pending",
       txHash: TX,
-      hadAlerted: true,
+      to: "0xr",
+      networkId: NET,
       reorgEpoch: 1,
     })
+    chain.script(TX, { status: "pending" })
+    const before = Date.now()
+
+    await runPass(deps)
+
+    const { demotedAt } = await rowByHash(TX)
+    expect(demotedAt).toBeGreaterThanOrEqual(before)
+    expect(await bell(demotedAt! + REORG_GRACE_MS)).toEqual([failedAlert(TX, 1)])
   })
 
   // An older build's own row: its send ended with that build's page, so a dropped reading is final.
   it("fails an older build's pending row that reads dropped at once", async () => {
-    const { chain, outcomes, deps } = setup()
+    const { chain, deps } = setup()
     await seedRow(TX)
     chain.script(TX, { status: "dropped" })
     await runPass(deps)
     expect((await rowByHash(TX)).status).toBe("failed")
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+    expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 
   it("confirms an older build's pending row the node includes", async () => {
@@ -636,26 +696,23 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("a demoted row whose receipt reads dropped terminal-fails with the alert", async () => {
-    const { chain, outcomes, deps } = setup()
-    const monitor = monitorOver(deps)
+    const { chain, deps } = setup()
+    const reorg = passOver(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
-    await monitor.runPass()
+    await reorg.runPass()
 
     chain.script(TX, { status: "dropped" })
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect((await rowByHash(TX)).status).toBe("failed")
     // the failure stays inside the demote's episode: same epoch, so its alert id
-    // dedupes against any grace-expired alert already minted for this reorg
-    expect(outcomes).toEqual([
-      { type: "demoted", txHash: TX },
-      { type: "failed", txHash: TX, reorgEpoch: 1 },
-    ])
+    // dedupes against any grace-expired alert already filed for this reorg
+    expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 })
 
-describe("ReorgMonitor withdrawal burns", () => {
+describe("reorgPass withdrawal burns", () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -670,7 +727,7 @@ describe("ReorgMonitor withdrawal burns", () => {
     executionResult: "success",
   }
 
-  /** One mined withdrawal and a monitor over it on a hand-driven clock. */
+  /** One mined withdrawal and a pass over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
     const withdrawals = createWithdrawals({
@@ -700,35 +757,36 @@ describe("ReorgMonitor withdrawal burns", () => {
       now: () => clock.now,
     }
     const record = async () => (await withdrawals.get("wdraw_1"))!
-    return { ...base, deps, withdrawals, clock, record, monitor: monitorOver(deps) }
+    const alerts = async () => bell(Date.now(), [], await withdrawals.all())
+    return { ...base, deps, withdrawals, clock, record, alerts, reorg: passOver(deps) }
   }
 
   it("a first dropped answer leaves the withdrawal tracking", async () => {
-    const { chain, outcomes, monitor, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
 
-    const summary = await monitor.runPass()
+    const summary = await reorg.runPass()
 
     expect((await record()).phase).toBe("l2_mined")
     expect((await record()).reorgEpoch).toBeUndefined()
     expect(summary?.failed).toBe(0)
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it.each(["l2_mined", "awaiting_proven", "finalizing_l1"] as const)(
     "a burn at %s still dropped a settle window later fails",
     async (phase) => {
-      const { chain, outcomes, monitor, withdrawals, clock, record } = await setupWithdrawal()
+      const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
       await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase } })
       chain.script(BURN, { status: "dropped" })
 
-      await monitor.runPass()
+      await reorg.runPass()
       clock.now += BURN_SETTLE_MS - 1
-      await monitor.runPass()
+      await reorg.runPass()
       expect((await record()).phase).toBe(phase)
 
       clock.now += 1
-      const summary = await monitor.runPass()
+      const summary = await reorg.runPass()
 
       expect(await record()).toMatchObject({
         phase: "failed",
@@ -737,96 +795,93 @@ describe("ReorgMonitor withdrawal burns", () => {
         failure: DROPPED,
       })
       expect(summary?.failed).toBe(1)
-      expect(outcomes).toEqual([
-        { type: "failed", txHash: BURN, reorgEpoch: 1, source: "withdrawal" },
-      ])
+      // The record reports its own failure.
+      expect(await alerts()).toEqual([])
     },
   )
 
-  it("the settle window spans monitor instances", async () => {
+  it("the settle window spans pass instances", async () => {
     const { chain, deps, clock, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
 
-    await monitorOver(deps).runPass()
+    await passOver(deps).runPass()
     clock.now += BURN_SETTLE_MS - 1
-    await monitorOver(deps).runPass()
+    await passOver(deps).runPass()
     expect((await record()).phase).toBe("l2_mined")
 
     clock.now += 1
-    await monitorOver(deps).runPass()
+    await passOver(deps).runPass()
 
     expect((await record()).phase).toBe("failed")
   })
 
   it("a receipt read that throws is not a look", async () => {
-    const { chain, outcomes, monitor, clock, record } = await setupWithdrawal()
-    await monitor.runPass() // nothing scripted: the read throws
+    const { chain, alerts, reorg, clock, record } = await setupWithdrawal()
+    await reorg.runPass() // nothing scripted: the read throws
 
     chain.script(BURN, { status: "dropped" })
     clock.now += BURN_SETTLE_MS
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect((await record()).phase).toBe("l2_mined")
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("an included answer inside the window clears the pending failure", async () => {
-    const { chain, outcomes, monitor, clock, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, clock, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
-    await monitor.runPass()
+    await reorg.runPass()
 
     chain.script(BURN, INCLUDED)
     clock.now += 30_000
-    await monitor.runPass()
+    await reorg.runPass()
 
     // Past the first window: this dropped answer opens a new one.
     chain.script(BURN, { status: "dropped" })
     clock.now += BURN_SETTLE_MS
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect((await record()).phase).toBe("l2_mined")
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("a pending answer inside the window clears the pending failure", async () => {
-    const { chain, outcomes, monitor, clock, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, clock, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
-    await monitor.runPass()
+    await reorg.runPass()
 
     chain.script(BURN, { status: "pending" })
     clock.now += 30_000
-    await monitor.runPass()
+    await reorg.runPass()
 
     chain.script(BURN, { status: "dropped" })
     clock.now += BURN_SETTLE_MS
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect((await record()).phase).toBe("l2_mined")
-    expect(outcomes).toEqual([{ type: "demoted", txHash: BURN }])
+    expect(await alerts()).toEqual([])
   })
 
   it("a reverted inclusion fails at once", async () => {
-    const { chain, outcomes, monitor, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, record } = await setupWithdrawal()
     chain.script(BURN, { ...INCLUDED, executionResult: "reverted" })
 
-    const summary = await monitor.runPass()
+    const summary = await reorg.runPass()
 
     expect(await record()).toMatchObject({ phase: "failed", droppedBurn: true, failure: DROPPED })
     expect(summary?.failed).toBe(1)
-    expect(outcomes).toEqual([
-      { type: "failed", txHash: BURN, reorgEpoch: 1, source: "withdrawal" },
-    ])
+    expect(await alerts()).toEqual([])
   })
 
   it.each(["proposed", "checkpointed", "proven", "finalized"] as const)(
     "a dropped-burn failure whose burn reads %s and succeeded returns to l2_mined",
     async (status) => {
-      const { chain, outcomes, monitor, withdrawals, record } = await setupWithdrawal()
+      const { chain, alerts, reorg, withdrawals, record } = await setupWithdrawal()
       await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
       chain.script(BURN, { ...INCLUDED, status })
       const before = Date.now()
 
-      const summary = await monitor.runPass()
+      const summary = await reorg.runPass()
 
       expect((await record()).phase).toBe("l2_mined")
       expect((await record()).reorgEpoch).toBe(2)
@@ -836,79 +891,72 @@ describe("ReorgMonitor withdrawal burns", () => {
       expect((await record()).droppedBurn).toBeUndefined()
       expect(summary?.reConfirmed).toBe(1)
       // the corrective carries the failure's epoch, pairing it with the alert it answers
-      expect(outcomes).toEqual([
-        {
-          type: "re-confirmed",
-          txHash: BURN,
-          hadAlerted: true,
-          reorgEpoch: 1,
-          source: "withdrawal",
-        },
-      ])
+      expect((await record()).revivedFrom).toBe(1)
+      expect(await alerts()).toEqual([reconfirmedAlert(BURN, 1, true)])
     },
   )
 
   it("a revived withdrawal gets two looks again", async () => {
-    const { chain, monitor, clock, record } = await setupWithdrawal()
+    const { chain, reorg, clock, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
-    await monitor.runPass()
+    await reorg.runPass()
     clock.now += BURN_SETTLE_MS
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await record()).phase).toBe("failed")
 
     chain.script(BURN, INCLUDED)
-    await monitor.runPass()
+    await reorg.runPass()
     expect((await record()).phase).toBe("l2_mined")
 
     chain.script(BURN, { status: "dropped" })
     clock.now += 30_000
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect((await record()).phase).toBe("l2_mined")
   })
 
   it("a dropped-burn failure that still reads dropped stays failed and quiet", async () => {
-    const { chain, outcomes, monitor, withdrawals, clock, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, { status: "dropped" })
 
-    await monitor.runPass()
+    await reorg.runPass()
     clock.now += BURN_SETTLE_MS
-    const summary = await monitor.runPass()
+    const summary = await reorg.runPass()
 
     expect(await record()).toMatchObject({ phase: "failed", droppedBurn: true, reorgEpoch: 1 })
     expect(summary).toMatchObject({ failed: 0, reConfirmed: 0 })
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it.each([
     ["reverted", { ...INCLUDED, executionResult: "reverted" }],
     ["pending", { status: "pending", executionResult: "success" }],
   ] as const)("a %s receipt does not revive a dropped-burn failure", async (_, receipt) => {
-    const { chain, outcomes, monitor, withdrawals, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, receipt)
 
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect(await record()).toMatchObject({ phase: "failed", droppedBurn: true, reorgEpoch: 1 })
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("a revival the store refuses raises nothing", async () => {
-    const { chain, outcomes, deps, withdrawals } = await setupWithdrawal()
+    const { chain, alerts, deps, withdrawals } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
-    const refusing: ReorgMonitorDeps["withdrawalStorage"] = {
+    const refusing: ReorgPassDeps["withdrawalStorage"] = {
       all: withdrawals.all,
       apply: async (key, event) =>
         event.type === "revived" ? undefined : withdrawals.apply(key, event),
     }
 
-    const summary = await monitorOver({ ...deps, withdrawalStorage: refusing }).runPass()
+    const summary = await passOver({ ...deps, withdrawalStorage: refusing }).runPass()
 
     expect(summary?.reConfirmed).toBe(0)
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it.each([
@@ -916,58 +964,58 @@ describe("ReorgMonitor withdrawal burns", () => {
     ["reverted", { ...INCLUDED, executionResult: "reverted" }],
     ["pending", { status: "pending" }],
   ] as const)("a released withdrawal whose burn reads %s raises nothing", async (_, receipt) => {
-    const { chain, outcomes, monitor, withdrawals, clock, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase: "swapping" } })
     const released = await record()
     chain.script(BURN, receipt)
 
-    await monitor.runPass()
+    await reorg.runPass()
     clock.now += BURN_SETTLE_MS
-    const summary = await monitor.runPass()
+    const summary = await reorg.runPass()
 
     expect(await record()).toEqual(released)
     expect(summary).toMatchObject({ failed: 0, demoted: 0 })
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("a failure that was not a dropped burn is never revived", async () => {
-    const { chain, outcomes, monitor, withdrawals, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", {
       type: "patch",
       fields: { phase: "failed", failure: { code: "withdrawal.failed" } },
     })
     chain.script(BURN, INCLUDED)
 
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect(await record()).toMatchObject({
       phase: "failed",
       failure: { code: "withdrawal.failed" },
     })
     expect(chain.calls).toEqual([])
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("an included answer without executionResult does not revive", async () => {
-    const { chain, outcomes, monitor, withdrawals, record } = await setupWithdrawal()
+    const { chain, alerts, reorg, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
 
-    const summary = await monitor.runPass()
+    const summary = await reorg.runPass()
 
     expect(await record()).toMatchObject({ phase: "failed", droppedBurn: true, reorgEpoch: 1 })
     expect(summary?.reConfirmed).toBe(0)
-    expect(outcomes).toEqual([])
+    expect(await alerts()).toEqual([])
   })
 
   it("a live withdrawal on another network is skipped", async () => {
     const { chain, deps, clock, record } = await setupWithdrawal({ networkId: "net-B" })
     chain.script(BURN, { status: "dropped" })
-    const monitor = monitorOver({ ...deps, networkId: "net-A" })
+    const reorg = passOver({ ...deps, networkId: "net-A" })
 
-    await monitor.runPass()
+    await reorg.runPass()
     clock.now += BURN_SETTLE_MS
-    await monitor.runPass()
+    await reorg.runPass()
 
     expect(chain.calls).toEqual([])
     expect((await record()).phase).toBe("l2_mined")
@@ -978,14 +1026,14 @@ describe("ReorgMonitor withdrawal burns", () => {
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
 
-    await monitorOver({ ...deps, networkId: "net-A" }).runPass()
+    await passOver({ ...deps, networkId: "net-A" }).runPass()
 
     expect(chain.calls).toEqual([])
     expect((await record()).phase).toBe("failed")
   })
 
   it("a revived withdrawal advances on the tracker's next tick", async () => {
-    const { chain, monitor, withdrawals, record } = await setupWithdrawal()
+    const { chain, reorg, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", {
       type: "patch",
       fields: {
@@ -1007,7 +1055,7 @@ describe("ReorgMonitor withdrawal burns", () => {
     )
     await pass() // while the only record is failed
 
-    await monitor.runPass()
+    await reorg.runPass()
     void pass()
 
     await vi.waitFor(async () =>

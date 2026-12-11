@@ -3,7 +3,8 @@ import type { Transaction, TransactionStatus } from "../../types/transactions"
 
 /**
  * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
- * `demoted` and `anchored`; the v4 migration writes `interrupted` on an older build's own row that
+ * `demoted` and `anchored`; the reorg pass writes `demoteSeen` on a row an older build demoted
+ * without `demotedAt`; the v4 migration writes `interrupted` on an older build's own row that
  * never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
  * where every row starts.
  */
@@ -16,6 +17,7 @@ export type TransferEvent =
       epoch?: number
     }
   | { type: "demoted"; at: number; terminal?: "failed" }
+  | { type: "demoteSeen"; at: number }
   | { type: "anchored"; tier: Transaction["tier"]; blockNumber?: number; blockHash?: string }
 
 /**
@@ -48,17 +50,22 @@ export function transferTransition(
       return {
         ...row,
         ...ended(event.status === QueueStatus.SUCCESS ? "success" : "failed", event.at),
+        demotedAt: undefined,
       }
     case "demoted":
       return event.terminal === "failed"
-        ? { ...row, ...ended("failed", event.at), reorgEpoch: epoch + 1 }
+        ? { ...row, ...ended("failed", event.at), reorgEpoch: epoch + 1, demotedAt: undefined }
         : {
             ...row,
             status: "pending",
             detailedStatus: QueueStatus.PENDING,
             endTime: undefined,
             reorgEpoch: epoch + 1,
+            demotedAt: event.at,
           }
+    case "demoteSeen":
+      if (row.status !== "pending" || epoch === 0 || row.demotedAt !== undefined) return undefined
+      return { ...row, demotedAt: event.at }
     case "anchored":
       return {
         ...row,
@@ -80,6 +87,7 @@ const OWNED = [
   "failure",
   "txHash",
   "reorgEpoch",
+  "demotedAt",
   "tier",
   "blockNumber",
   "blockHash",

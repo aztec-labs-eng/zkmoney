@@ -41,6 +41,11 @@ export type BaseTransaction = {
   tier?: TxStatus
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
+  /**
+   * When a reorg last sent the row back to pending, while it waits there. The bell reports it
+   * failed once the grace window after it passes.
+   */
+  demotedAt?: number
 }
 
 // Token-related transaction.

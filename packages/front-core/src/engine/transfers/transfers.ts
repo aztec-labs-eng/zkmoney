@@ -38,10 +38,19 @@ export const RECENT_ROWS = 10
  * - `unfinalized`: a row with a hash and a network whose fate the chain can still change, under its
  *   network and time, so the reorg pass reads it at any age. A row leaves once its tier is FINALIZED,
  *   or DROPPED for a failed one the chain can no longer include.
+ * - `reorged`: every row a reorg demoted or failed, under `REORGED`, which the bell reports.
  */
-export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending" | "unfinalized"
+export type TransferIndex =
+  | "time"
+  | "hash"
+  | "request"
+  | "peer"
+  | "pending"
+  | "unfinalized"
+  | "reorged"
 
 export const PENDING = "1"
+export const REORGED = "1"
 
 export type Recorded<T extends Transaction> =
   | { tx: T; inserted: true }
@@ -186,6 +195,7 @@ const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = 
     row.networkId
       ? values(`${row.networkId}:${timeKey(row.timestamp)}`)
       : [],
+  reorged: (row) => ((row.reorgEpoch ?? 0) > 0 ? [REORGED] : []),
 }
 
 /**
@@ -235,7 +245,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 6,
+    version: 7,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,

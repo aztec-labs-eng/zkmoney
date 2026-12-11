@@ -11,7 +11,8 @@ import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
   notificationsStamped,
-  reorgEvent,
+  reorgEvents,
+  reorgFailedId,
   retiredNotifications,
   selectNotifications,
   type NotificationSources,
@@ -517,8 +518,12 @@ describe("the join", () => {
 })
 
 describe("reorg notices", () => {
-  const none = () => false
-  const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW, none)!
+  const failed: NotificationEvent = {
+    id: reorgFailedId("0xS1", 1),
+    at: NOW,
+    kind: "reorg",
+    data: { outcome: "failed", txHash: "0xS1", incoming: true },
+  }
 
   it("stays quiet on a reorg of a move from a rotated wallet's previous account", () => {
     const previous = `0x${"0d".repeat(32)}`
@@ -528,24 +533,27 @@ describe("reorg notices", () => {
     expect(ids(sources({ rows }), events)).toEqual(["transfer:receive:0xs1", failed.id])
   })
 
-  it("keys an outcome per episode and stays quiet where the record reports it", () => {
-    expect(failed.id).toBe("reorg:failed:0xs1:1")
-    expect(
-      reorgEvent({ type: "failed", txHash: "0xS1", source: "withdrawal" }, NOW, none),
-    ).toBeNull()
-    expect(
-      reorgEvent({ type: "re-confirmed", txHash: "0xS1", hadAlerted: false }, NOW, none),
-    ).toBeNull()
+  it("keys a failure per episode, and leaves out one from before the window", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      )
+    expect(at(NOW)).toEqual([failed])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
-  it("answers a failure the bell holds, though the monitor that reported it was another page's", () => {
-    const reconfirmed = { type: "re-confirmed", txHash: "0xS1", hadAlerted: false, reorgEpoch: 1 }
-    const held = new Set([failed.id])
-    expect(reorgEvent(reconfirmed as never, NOW, (id) => held.has(id))?.id).toBe(
+  it("answers a failure the bell holds, though another page's pass reported it", () => {
+    const rows = (reorgEpoch: number) => [
+      receive({ txHash: "0xS1", status: "success", reorgEpoch, endTime: NOW }),
+    ]
+    expect(reorgEvents(rows(1), [], eventMap(failed), NOW).map((e) => e.id)).toEqual([
       "reorg:reconfirmed:0xs1:1",
-    )
-    const otherEpoch = { ...reconfirmed, reorgEpoch: 2 }
-    expect(reorgEvent(otherEpoch as never, NOW, (id) => held.has(id))).toBeNull()
+    ])
+    expect(reorgEvents(rows(1), [], new Map(), NOW)).toEqual([])
+    expect(reorgEvents(rows(2), [], eventMap(failed), NOW)).toEqual([])
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {

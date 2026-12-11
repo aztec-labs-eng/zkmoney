@@ -7,6 +7,7 @@ import {
   PENDING,
   storedTransfers,
   unfinalizedBefore,
+  REORGED,
   type Transfers,
 } from "../../../src/engine/transfers/transfers"
 import { openDatabase, type DatabaseBackend } from "../../../src/engine/store/database"
@@ -408,7 +409,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/transfers")).toBe("6")
+    expect(backend.entries.get("acct/meta/transfers")).toBe("7")
     expect((await transfers.byHash("0xc"))?.id).toBe("0xc")
   })
 
@@ -449,7 +450,7 @@ describe("activity: migration", () => {
       expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
       const keys = [...backend.entries.keys()]
       expect(keys.filter((k) => k.includes("activity"))).toEqual([])
-      expect(backend.entries.get("acct/meta/transfers")).toBe("6")
+      expect(backend.entries.get("acct/meta/transfers")).toBe("7")
       const moved = new Map(backend.entries)
       await open(backend).ready
       expect(new Map(backend.entries)).toEqual(moved)
@@ -556,5 +557,35 @@ describe("activity: unfinalized rows", () => {
     expect(await unfinalized(3)).toEqual(["0xd", "0xb"])
     await transfers.apply("0xa", { type: "anchored", tier: TxStatus.FINALIZED })
     expect(await unfinalized(10)).toEqual(["0xd", "0xb"])
+  })
+})
+
+describe("activity: reorged rows", () => {
+  it("a version 6 store indexes the rows a reorg demoted or failed", async () => {
+    const backend = memoryBackend()
+    backend.entries.set("acct/meta/transfers", "6")
+    const rows = [
+      { id: "0xa", status: "failed", reorgEpoch: 1 },
+      { id: "0xb", status: "pending", reorgEpoch: 2 },
+      { id: "0xc", status: "success" },
+    ]
+    for (const row of rows) {
+      const saved = {
+        action: "receive",
+        token,
+        amountAtomic: 0n,
+        txHash: row.id,
+        timestamp: 1,
+        ...row,
+      }
+      backend.entries.set(`acct/transfers/${row.id}`, encodeRecord(saved))
+    }
+    const transfers = open(backend)
+    const reorged = async () =>
+      (await loadRecords(transfers.where("reorged", REORGED))).map((row) => row.id).sort()
+
+    expect(await reorged()).toEqual(["0xa", "0xb"])
+    await transfers.apply("0xc", { type: "demoted", at: 2 })
+    expect(await reorged()).toEqual(["0xa", "0xb", "0xc"])
   })
 })

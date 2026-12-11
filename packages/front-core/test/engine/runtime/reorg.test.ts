@@ -62,7 +62,6 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
         apply: vi.fn(),
       },
       tracker,
-      onOutcome: () => {},
       now: () => Date.now(),
     }),
   )
