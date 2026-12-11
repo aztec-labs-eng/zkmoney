@@ -149,13 +149,27 @@
   right: 5px;
 }
 
-/* Paper 56T-1: failed, the buddy turns pink and holds still. */
+/* Paper 56T-1: failed, the buddy turns pink and its eyes droop, the smile's arches upside down. */
 .tab[data-line="failed"] .buddy {
   background: var(--accent-pink);
 }
 .tab[data-line="failed"] .buddy::before,
 .tab[data-line="failed"] .buddy::after {
+  box-sizing: border-box;
+  top: 11px;
+  width: 7px;
+  height: 4px;
+  border: 2px solid var(--on-brand-text-primary);
+  border-top: 0;
+  border-radius: 0 0 4px 4px;
+  background: none;
   animation: none;
+}
+.tab[data-line="failed"] .buddy::before {
+  left: 5px;
+}
+.tab[data-line="failed"] .buddy::after {
+  right: 5px;
 }
 
 /* Sent or failed: it lifts up and fades away as its moment ends. */
