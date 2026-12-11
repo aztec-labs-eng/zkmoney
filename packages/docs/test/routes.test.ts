@@ -29,6 +29,7 @@ const EXPECTED_ROUTES = [
   "/docs/trust",
   "/docs/privacy",
   "/docs/exit",
+  "/docs/upgrades",
   "/docs/glossary",
   "/docs/download",
   "/docs/desktop",
@@ -55,7 +56,7 @@ const EXPECTED_NAV = [
   },
   {
     group: "About the system",
-    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Upgrades", "Glossary"],
   },
   {
     group: "Run zk.money locally",

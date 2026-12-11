@@ -201,7 +201,7 @@ KeyValueStore, so changing it needs no deploy.
 
 | Host                                                 | KeyValueStore (in `us-east-1`)                   | Key                  |
 | ---------------------------------------------------- | ------------------------------------------------ | -------------------- |
-| `wallet.<zone>` and staging `wallet-pr-<n>` previews | `obsidion-<env>-web-wallet-auth`                 | `basic-auth`         |
+| `wallet.<zone>` and its `wallet-pr-<n>` previews     | `obsidion-<env>-web-wallet-auth`                 | `basic-auth`         |
 | `*.preview.zk.money` (staging account)               | `obsidion-staging-web-wallet-prod-previews-auth` | `preview-basic-auth` |
 
 With the key present, the site asks for credentials. With it absent, the site is public, except on a tier that requires the key (below).
