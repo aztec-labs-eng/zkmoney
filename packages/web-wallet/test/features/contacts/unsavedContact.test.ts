@@ -81,9 +81,7 @@ describe("lookUpUnsavedContact", () => {
       name: "DAI",
       symbol: "DAI",
       decimals: 6,
-      amount: 5,
       logo: "",
-      price: 1,
     }
     const payload = { networkId: "0xnet", token, amountAtomic: "5", to: ADDRESS, toTag: "Grace" }
     await operations.apply("op-grace", { type: "transfer", transfer: { kind: "send", payload } })

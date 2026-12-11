@@ -82,7 +82,7 @@ const sent = (requestId: string): Transaction =>
     kind: "send",
     payload: {
       networkId: "net",
-      token: { ...TOKEN, name: "DAI", logo: "", amount: 1, price: 1 },
+      token: { ...TOKEN, name: "DAI", logo: "" },
       amountAtomic: AMOUNT,
       to: ALICE,
       toTag: "alice",

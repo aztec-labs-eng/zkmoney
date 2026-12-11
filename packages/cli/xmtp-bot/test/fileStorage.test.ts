@@ -28,7 +28,7 @@ describe("bot activity", () => {
         from: "@alice",
         senderL2Address: "0xa",
         to: "@bot",
-        token: { address: "0xt", name: "USD", symbol: "USD", decimals: 6, logo: "", amount: 1, price: 1 },
+        token: { address: "0xt", name: "USD", symbol: "USD", decimals: 6, logo: "" },
         amountAtomic: 1_000_000n,
         timestamp: 1,
         networkId: "0xnet",

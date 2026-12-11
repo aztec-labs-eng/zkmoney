@@ -69,8 +69,6 @@ describe("notUpgradedTags", () => {
       symbol: "USD",
       decimals: 6,
       logo: "",
-      amount: 0,
-      price: 1,
     }
 
     async function book(alice: Contact) {
