@@ -353,15 +353,13 @@ describe("RequestReceiver", () => {
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "0", tokenDecimals: 6 }, tx)).toBe(true)
     })
 
-    it("falls back to the display amount when atomic fields are absent", () => {
-      expect(fulfillmentSatisfiesRequest({ amount: 2 }, tx)).toBe(false)
-      expect(fulfillmentSatisfiesRequest({ amount: 1 }, tx)).toBe(true)
-    })
-
-    it("tolerates float drift in a display amount, but not a short payment", () => {
-      expect(fulfillmentSatisfiesRequest({ amount: 1.0000000001 }, receiveTx())).toBe(true)
-      const short: TokenTransaction = { ...receiveTx(), amountAtomic: 999_999n }
-      expect(fulfillmentSatisfiesRequest({ amount: 1 }, short)).toBe(false)
+    it.each([
+      ["above the payment", 2, 1_000_000n, false],
+      ["equal to the payment", 1, 1_000_000n, true],
+      ["within float drift of the payment", 1.0000000001, 1_000_000n, true],
+      ["one base unit above the payment", 1, 999_999n, false],
+    ])("compares a display-only request %s", (_, amount, paid, met) => {
+      expect(fulfillmentSatisfiesRequest({ amount }, { ...tx, amountAtomic: paid })).toBe(met)
     })
 
     it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {

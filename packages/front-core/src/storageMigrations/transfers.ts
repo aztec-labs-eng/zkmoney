@@ -83,7 +83,7 @@ function convert(legacy: LegacyRow, index: number): Transaction {
     amountAtomic: atomic,
     ...(error ? { failure: failureOf(error) } : {}),
   } as Transaction
-  return withFlavor(converted)
+  return dropDisplayAmount(withFlavor(converted))
 }
 
 function failureOf(error: string): Failure {
