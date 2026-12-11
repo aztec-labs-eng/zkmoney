@@ -254,6 +254,7 @@ export function linkShare(split: Split, seed: Uint8Array, share: number): LinkSh
       contactTag: requester.tag,
       amountAtomic: split.shares[share]!.amountAtomic.toString(),
       tokenDecimals: token.decimals,
+      splitShare: true,
       ...(note && { note }),
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },

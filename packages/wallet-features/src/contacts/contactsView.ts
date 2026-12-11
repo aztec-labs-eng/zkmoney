@@ -262,6 +262,14 @@ export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | u
   return name
 }
 
+/** A payee as a pay sheet names them: the name the user saved for their tag, else the @tag. */
+export function payeeName(entries: readonly Contact[], tag: string): string {
+  const saved = entries.find(
+    (e) => e.tag !== undefined && normalizeTag(e.tag) === normalizeTag(tag),
+  )
+  return (saved && l2ContactLabel(saved)) ?? `@${tag}`
+}
+
 /** How Activity and other lists name a saved contact: its rename, else its @tag; an Ethereum
  *  wallet by its label. */
 export function contactDisplayName(

@@ -106,7 +106,6 @@ import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDet
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
-import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   contactLookupFlowDeps,
   openContactLookupFlow,
@@ -382,22 +381,7 @@ function ContactDetail() {
   const payRequest = async (m: ChatMessage) => {
     // Read once loaded: a request paid since may still show as pending.
     const row = (await session.requests.all()).find((r) => r.id === m.id)
-    if (row?.status !== "pending") return
-    guard("send", () =>
-      navigate(`/contacts/${idOrTag}/send`, {
-        state: {
-          request: {
-            id: row.id,
-            tag: entry?.tag,
-            amount: savedRequestAmountDisplay(row),
-            note: row.note,
-          },
-          from: "detail",
-          contact: entry,
-          saved,
-        },
-      }),
-    )
+    if (row?.status === "pending") host.send(row)
   }
 
   const { remind, stateOf: remindStateOf } = useRemind(
@@ -409,8 +393,13 @@ function ContactDetail() {
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
     const { source } = m.item
-    if (source.kind === "chatRequest")
-      return setRequestDetail({ id: source.request.id, step: "detail" })
+    if (source.kind === "chatRequest") {
+      const { request } = source
+      // An open request to the account opens its pay sheet, until its payment is signed.
+      if (m.role === "request-in" && request.status === "pending" && !notUpgraded)
+        return host.openReceived(request)
+      return setRequestDetail({ id: request.id, step: "detail" })
+    }
     if (source.kind === "deposit")
       return setDepositDetail({ record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
@@ -425,9 +414,9 @@ function ContactDetail() {
     })
   }
 
-  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
+  // Open-request buttons: incoming → Decline / Pay, outgoing → Cancel / Remind. Cancel runs
   // through the detail modal's confirm step.
-  const requestActions = (m: ChatMessage, amount: string): PaymentBubbleAction[] | undefined => {
+  const requestActions = (m: ChatMessage): PaymentBubbleAction[] | undefined => {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
@@ -443,7 +432,7 @@ function ContactDetail() {
       return [
         decline,
         {
-          label: fmt(copy.actions.pay, { amount }),
+          label: copy.actions.pay,
           primary: true,
           onClick: () =>
             void payRequest(m).catch((cause: unknown) =>
@@ -682,7 +671,7 @@ function ContactDetail() {
                 key={item.key}
                 {...view}
                 note={item.message.memo}
-                actions={requestActions(item.message, view.amount)}
+                actions={requestActions(item.message)}
                 onOpen={() => openMessage(item.message)}
                 openLabel={
                   item.message.role.startsWith("request-")

@@ -1,4 +1,4 @@
-/** A split share's words, as the bell and the share's pay sheet show them. */
+/** A request's words, a split share or not, as the bell and its pay sheet show them. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { PaymentRequest } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
@@ -6,7 +6,10 @@ import { toCents, usdFromCents } from "../format"
 import landingCopy from "./SplitLandingScreen/SplitLandingScreen.copy"
 import copy from "./SharePaySheet/SharePaySheet.copy"
 
-type Share = Pick<PaymentRequest, "contactTag" | "note" | "amountAtomic" | "tokenDecimals">
+type Share = Pick<
+  PaymentRequest,
+  "contactTag" | "note" | "amountAtomic" | "tokenDecimals" | "splitShare"
+>
 
 /** The share's amount in dollars, its cents rounded up so the payer never sends short. */
 export const shareRequestAmount = (share: Pick<Share, "amountAtomic" | "tokenDecimals">): string =>
@@ -14,19 +17,28 @@ export const shareRequestAmount = (share: Pick<Share, "amountAtomic" | "tokenDec
     toCents(BigInt(share.amountAtomic ?? 0), share.tokenDecimals ?? DEFAULT_DECIMALS, true),
   )
 
-/** The pay sheet's words, from the share it pays. */
-export function sharePayWords(share: Share) {
+/**
+ * The pay sheet's words, from the request it pays. `name` is the requester as the payer knows
+ * them: the name they saved, else the @tag. A split share reads as the payer's share of its bill.
+ */
+export function sharePayWords(share: Share, name: string) {
   const amount = shareRequestAmount(share)
-  const tag = share.contactTag
+  const { note } = share
   return {
-    title: fmt(landingCopy.payTag, { tag }),
-    caption: share.note
-      ? fmt(landingCopy.yourShareOf, { note: share.note })
-      : landingCopy.yourShare,
+    title: fmt(copy.payName, { name }),
+    caption: share.splitShare
+      ? note
+        ? fmt(landingCopy.yourShareOf, { note })
+        : landingCopy.yourShare
+      : note ?? null,
     amount,
     pay: landingCopy.pay,
     paid: fmt(copy.paid, { amount }),
-    seen: share.note ? fmt(copy.seen, { tag, note: share.note }) : fmt(copy.seenUntitled, { tag }),
+    seen: !share.splitShare
+      ? fmt(copy.seenRequest, { name })
+      : note
+      ? fmt(copy.seen, { name, note })
+      : fmt(copy.seenUntitled, { name }),
   }
 }
 

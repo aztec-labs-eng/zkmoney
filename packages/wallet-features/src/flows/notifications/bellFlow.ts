@@ -129,8 +129,8 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
     dismiss,
     /**
      * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
-     * waiting upgrade's, which stay while those do, and a split share's, which stays to say once
-     * it is paid. Any other is cleared.
+     * waiting upgrade's, which stay while those do, and a contact's request, which stays to say
+     * once it is paid. Any other is cleared.
      */
     opened(entry: NotificationEntry) {
       const operationId = operationIdOf(entry.id)
@@ -138,7 +138,7 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
       else if (
         entry.target.type === "migration.residuals" ||
         entry.target.type === "migration.run" ||
-        entry.target.type === "split.share"
+        entry.target.type === "request.pay"
       )
         void bestEffort("unknown", notifications.markRead([entry.id]))
       else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))

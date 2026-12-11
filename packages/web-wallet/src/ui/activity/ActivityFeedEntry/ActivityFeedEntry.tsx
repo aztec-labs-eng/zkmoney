@@ -168,12 +168,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const today = useStore(useSession().page.wallClock, localDay)
   const { open, link, tag, counterparty, status, amount, anyAmount } = row
   const compact = useCompactLayout()
-  const actions =
-    item.role === "incoming"
-      ? row.actions.map((action, i) =>
-          i === 1 ? { ...action, title: copy.view, onClick: open } : action,
-        )
-      : row.actions
+  const { actions } = row
   return (
     <ActivityFeedRow
       title={rowTitle(counterparty)}

@@ -181,8 +181,8 @@ function EntryRow({
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const { title, description } = notificationText(entry, acrossBridge(session.page.config), claims)
-  // A split share names its requester, and an owed one is paid from its row.
-  const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
+  // A contact's request names its requester, and an owed one is paid from its row.
+  const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
   return (
     <NotificationRow
@@ -209,7 +209,7 @@ function EntryRow({
             className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
             onClick={() => onOpen(entry)}
           >
-            {copy.splitShare.pay}
+            {copy.incomingRequest.pay}
           </button>
         )
       }

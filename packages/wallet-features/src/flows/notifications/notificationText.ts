@@ -40,7 +40,6 @@ import copy from "../../notifications/notifications.copy"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
-import landingCopy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { taggedPayerName } from "../../splits/splitPayer"
 import { payWayInline } from "../payDetails/payWays"
 
@@ -487,15 +486,15 @@ export function notificationText(
           from: receiveFrom(about.tx),
         }),
       }
-    case "splitShare": {
+    case "incomingRequest": {
       const { request } = about
       const amount = shareRequestAmount(request)
       return {
-        title: request.note || landingCopy.yourShare,
-        description:
+        title:
           request.status === "fulfilled"
             ? fmt(shareCopy.paid, { amount })
-            : fmt(copy.splitShare.asked, { tag: request.contactTag, amount }),
+            : fmt(copy.incomingRequest.asked, { tag: request.contactTag, amount }),
+        description: request.note ?? "",
       }
     }
     case "claimedPaid":

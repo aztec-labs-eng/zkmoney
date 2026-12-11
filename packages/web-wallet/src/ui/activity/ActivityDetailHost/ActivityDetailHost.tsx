@@ -120,7 +120,7 @@ import {
 } from "@obsidion/wallet-features/flows/activity/routedDetail"
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import { Opened } from "../../parts/useScreenFlow"
-import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { linkSharePaid } from "@obsidion/wallet-features/splits/sharePay"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 
 export function detailNoticeFor(
@@ -161,8 +161,8 @@ type Sheet =
    * it reopens the sheet it came from, if any.
    */
   | { passkeys: { back?: DetailTarget } }
-  /** A split share's pay sheet, which its Send opens in place of the contact send screen. */
-  | { sharePay: string }
+  /** A request's pay sheet, a split share or not. */
+  | { payRequest: string }
   /** The share a signed-in payer took on its split's link, paid here as E2.Z2 draws it. */
   | { linkShare: LinkShare }
   | null
@@ -178,6 +178,11 @@ export interface ActivityHost {
   checkAgain(l2TxHash: string): void
   decline(id: string): void
   send(request: PaymentRequest): void
+  /**
+   * A request to the account opened from its row or bubble: its pay sheet, or once its payment is
+   * signed, its detail.
+   */
+  openReceived(request: PaymentRequest): void
   remind(id: string): void
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
@@ -331,22 +336,13 @@ export function ActivityDetailHost({
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const { details: payWays } = usePayWays(session)
   const send = (request: PaymentRequest) =>
-    // A split share pays in its own sheet. ContactPayScreen prefills the amount, works for an
-    // unsaved requester tag, and the send's meta pays the request.
-    guard("send", () =>
-      request.splitShare
-        ? setSheet({ sharePay: request.id })
-        : navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
-            state: {
-              request: {
-                id: request.id,
-                tag: request.contactTag,
-                amount: savedRequestAmountDisplay(request),
-                note: request.note,
-              },
-            },
-          }),
-    )
+    guard("send", () => setSheet({ payRequest: request.id }))
+  const sending = useStore(session.reads.transfers)
+  const paying = useStore(session.reads.paying)
+  const openReceived = (request: PaymentRequest) =>
+    linkSharePaid(request, [sending, paying], request.id)
+      ? open({ kind: "paidRequest", id: request.id })
+      : send(request)
   const decline = (id: string) =>
     void declineRequestById(session, id).catch((cause: unknown) =>
       session.page.platform.errors.report(
@@ -407,6 +403,7 @@ export function ActivityDetailHost({
     checkAgain: (hash) => void checkAgain(hash),
     decline,
     send,
+    openReceived,
     remind,
     remindState: stateOf,
     shareLink: (url, text) =>
@@ -454,8 +451,8 @@ export function ActivityDetailHost({
       close()
       addMoneyFor(sheet, amountAtomic)
     }
-    if (sheet && "sharePay" in sheet)
-      return <SharePaySheet requestId={sheet.sharePay} onClose={close} onAddMoney={addMoney} />
+    if (sheet && "payRequest" in sheet)
+      return <SharePaySheet requestId={sheet.payRequest} onClose={close} onAddMoney={addMoney} />
     if (sheet && "linkShare" in sheet)
       return <SharePaySheet linkShare={sheet.linkShare} onClose={close} onAddMoney={addMoney} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
@@ -704,6 +701,8 @@ export function ActivityDetailHost({
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":
         return <RequestDetailModal requestId={detail.id} initialStep="confirm" onClose={close} />
+      case "paidRequest":
+        return <RequestDetailModal requestId={detail.id} onClose={close} />
       case "sentRequest":
         return (
           <RequestDetailModal

@@ -267,6 +267,7 @@ describe("picking a share", () => {
         contactTag: "honktheg00se",
         amountAtomic: "31000000",
         tokenDecimals: 6,
+        splitShare: true,
         note: NOTE,
       },
       link: { requesterPin: SPLIT.requester.address },

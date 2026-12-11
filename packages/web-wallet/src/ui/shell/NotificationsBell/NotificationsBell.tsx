@@ -87,13 +87,13 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
     },
     openActionGuard,
   ).press
-  /** The split share whose pay sheet is open over the page. */
+  /** The contact's request whose pay sheet is open over the page. */
   const [share, setShare] = useState<string>()
   const addMoneyFor = useAddMoneyFor<string>(setShare)
-  // A split share opens its pay sheet here, through the send's guard while it is owed.
+  // A contact's request opens its pay sheet here, through the send's guard while it is owed.
   const opener: EntryOpener = (entry) => {
     const { about } = entry
-    if (about.kind !== "splitShare") return (openEntry ?? byRoute)(entry)
+    if (about.kind !== "incomingRequest") return (openEntry ?? byRoute)(entry)
     const { id, status } = about.request
     return () => (status === "pending" ? guard("send", () => setShare(id)) : setShare(id))
   }

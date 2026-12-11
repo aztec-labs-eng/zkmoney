@@ -66,7 +66,7 @@ export type NotificationTarget =
   | { type: "registration.pending"; tag: string }
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
-  | { type: "split.share"; requestId: string }
+  | { type: "request.pay"; requestId: string }
   | { type: "split.detail"; index: number }
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
@@ -103,8 +103,8 @@ export type NotificationAbout =
     }
   /** Funds at the account's earlier address: moving, left to move, or moved. */
   | { kind: "previousMove"; state: PreviousMove["state"] }
-  /** A share of someone's split bill this account was tagged in: owed, then paid. */
-  | { kind: "splitShare"; request: PaymentRequest }
+  /** A contact's request of this account, a split share or not: owed, then paid. */
+  | { kind: "incomingRequest"; request: PaymentRequest }
   /** A payer said they paid one of the account's request links or split shares another way. */
   | { kind: "claimedPaid"; request: PaymentRequest }
   /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
@@ -139,7 +139,7 @@ export interface NotificationSources extends BridgeSources {
   previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
   bridgeIns: Loaded<BridgeInRecord>
-  /** The account's requests: the bell lists the split shares it was tagged in. */
+  /** The account's requests: the bell lists those its contacts made of it. */
   requests: readonly PaymentRequest[]
   /**
    * Lowercased tags of the contacts the user added: the bell lists only the shares they sent, and a
@@ -390,25 +390,25 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
 }
 
 /**
- * One entry per share of a contact's split this account was tagged in, under one id while it is
- * owed and once it is paid. A share first listed paid after the window, as a restored device reads
- * one, never rings.
+ * One entry per request a contact made of this account, a split share or not, under one id while
+ * it is owed and once it is paid. A request first listed paid after the window, as a restored
+ * device reads one, never rings.
  */
-function splitShareEntries(sources: NotificationSources): DerivedNotification[] {
+function incomingRequestEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.requests.flatMap((request): DerivedNotification[] => {
-    if (request.direction !== "incoming" || !request.splitShare) return []
+    if (request.direction !== "incoming") return []
     if (isFromNonContact(request, sources.contactTags)) return []
     if (request.status !== "pending" && request.status !== "fulfilled") return []
     const paid = request.status === "fulfilled"
     return [
       {
-        id: `split-share:${lower(request.id)}`,
-        about: { kind: "splitShare", request },
+        id: `${request.splitShare ? "split-share" : "incoming-request"}:${lower(request.id)}`,
+        about: { kind: "incomingRequest", request },
         timestampMs: request.createdAt,
         severity: paid ? "success" : "info",
         icon: paid ? "checkmark.circle.fill" : "arrow.up.right",
         pending: false,
-        target: { type: "split.share", requestId: request.id },
+        target: { type: "request.pay", requestId: request.id },
         ...(paid && { settledAt: request.createdAt }),
       },
     ]
@@ -563,7 +563,7 @@ export function deriveNotifications(
     ...previousMoveEntries(sources),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
-    ...splitShareEntries(sources),
+    ...incomingRequestEntries(sources),
     ...claimedPaidEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]

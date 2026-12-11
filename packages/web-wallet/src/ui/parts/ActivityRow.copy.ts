@@ -67,7 +67,7 @@ export default {
     copied: "Copied",
     copyLink: "Copy link",
     decline: "Decline",
-    send: "Send",
+    pay: "Pay",
     cancel: "Cancel",
   },
   shareText: "I sent you {amount} on zk.money",

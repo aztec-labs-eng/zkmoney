@@ -70,6 +70,11 @@ test("short request link: published on Copy, paid by another wallet, the request
   const confirm = payer.getByRole("dialog").getByRole("button", { name: "Pay", exact: true })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
+  // The pay sheet stays up on its paid page until Done.
+  await payer
+    .getByRole("dialog")
+    .getByRole("button", { name: "Done", exact: true })
+    .click({ timeout: FLOW_TIMEOUT })
 
   await navigateTo(payer, "Home")
   await pollBalance(payer).toBeLessThanOrEqual(before - REQUEST_AMOUNT)

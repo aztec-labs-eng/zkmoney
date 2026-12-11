@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { fmtNodes } from "../../lib/fmt"
 import { GradientInitialAvatar, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
 
 /** Back + close + avatar header shared by the pay modal and the activity tx detail sheet. */
@@ -12,7 +13,7 @@ export function PayModalChrome({
   onAvatar,
   avatarLabel,
 }: {
-  title: string
+  title: ReactNode
   subtitle: ReactNode
   onClose: () => void
   onBack?: () => void
@@ -48,6 +49,26 @@ export function PayModalChrome({
   )
 }
 
+/** A pay sheet's title, its payee's name a button that opens their chat. */
+export function PayeeTitle({
+  template,
+  name,
+  onOpen,
+}: {
+  /** The title, with `{name}` where the payee's name goes. */
+  template: "Pay {name}"
+  name: string
+  onOpen: () => void
+}) {
+  return fmtNodes(template, {
+    name: (
+      <button type="button" className="zkm-btn-reset ww-pay__name" onClick={onOpen}>
+        {name}
+      </button>
+    ),
+  })
+}
+
 /** A sheet's avatar, title and handle, centered; the avatar is a button when `onAvatar` is set. */
 function PayHead({
   avatar,
@@ -57,7 +78,7 @@ function PayHead({
   avatarLabel,
 }: {
   avatar: ReactNode
-  title: string
+  title: ReactNode
   subtitle: ReactNode
   onAvatar?: () => void
   avatarLabel?: string

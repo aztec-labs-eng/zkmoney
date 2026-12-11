@@ -5655,6 +5655,14 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 35px;
   color: var(--text-primary);
 }
+.ww-pay__name {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ww-pay__name:hover {
+  text-decoration: underline;
+}
 .ww-pay__handle,
 .ww-pay__available {
   font-size: 12px;

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
@@ -25,9 +26,15 @@ import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { PayWorking } from "../../contacts/PayWorking"
+import {
+  SponsoredActionNotice,
+  useSponsoredActionBlock,
+} from "../../allowance/SponsoredActionNotice"
+import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import balanceCopy from "../../parts/balance.copy"
 import { Modal } from "../../parts/Modal"
-import { PayModalChrome } from "../../parts/PayModalChrome"
+import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
+import { payeeName } from "@obsidion/wallet-features/contacts/contactsView"
 import { useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDomEffect } from "../../parts/useDomEffect"
@@ -39,9 +46,10 @@ import { fmt } from "../../../lib/fmt"
 import styles from "./SharePaySheet.module.css"
 
 /**
- * A split share paid in one tap over the page. The bell's Pay and Activity's Send open a share the
- * account was tagged in, by its request id. A split's link opens the share its signed-in payer took
- * there, as E2.Z2 draws it. A share already paid opens on its paid page.
+ * A request paid in one tap over the page, a split share or not: the Pay sheet. The bell, Requests
+ * and the chat open a contact's request by its request id. A request's or split's link opens the
+ * request its signed-in payer took there, as E2.Z2 draws it. A request already paid opens on its
+ * paid page.
  */
 export function SharePaySheet(
   props: ({ requestId: string } | { linkShare: LinkShare }) & {
@@ -118,12 +126,28 @@ function ShareSheet({
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
 
-  const words = sharePayWords(share)
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const contacts = useStore(contactBook(session)).records
+  const name = payeeName(contacts, share.contactTag)
+  const words = sharePayWords(share, name)
+  const chatPath = `/contacts/${encodeURIComponent(share.contactTag)}`
+  // On the chat page itself, closing the sheet is the way there.
+  const openChat = () => {
+    onClose()
+    if (pathname !== chatPath) navigate(chatPath)
+  }
   const paying = s.phase === "paying"
   const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
   const overspent = exceedsBalance(balance, BigInt(share.amountAtomic ?? 0))
+  // A request over the limit is one no send can pay.
+  const limitError = sendLimitError(
+    BigInt(share.amountAtomic ?? 0),
+    share.tokenDecimals ?? DEFAULT_DECIMALS,
+  )
+  const unsponsored = useSponsoredActionBlock(true)
   const main = balance.main
 
   return (
@@ -159,7 +183,11 @@ function ShareSheet({
         </>
       ) : (
         <>
-          <PayModalChrome title={words.title} subtitle={words.caption} onClose={onClose} />
+          <PayModalChrome
+            title={<PayeeTitle template={copy.payName} name={name} onOpen={openChat} />}
+            subtitle={words.caption}
+            onClose={onClose}
+          />
           <div className="ww-pay__form">
             <div className="ww-paylink-summary">
               <span className="ww-paylink-summary__amount">{words.amount}</span>
@@ -175,11 +203,14 @@ function ShareSheet({
                 {fmt(payCopy.savesContact, { tag: share.contactTag })}
               </p>
             )}
-            {s.phase === "failed" && (
+            {s.phase === "failed" ? (
               <span className="ww-pay__error" role="alert">
                 {errorMessage(s.error)}
               </span>
+            ) : (
+              limitError && <span className="ww-pay__error">{limitError}</span>
             )}
+            <SponsoredActionNotice reason={unsponsored} />
             {overspent && !checking && !busy && onAddMoney ? (
               <PrimaryGradientButton
                 title={copy.addMoney}
@@ -196,7 +227,9 @@ function ShareSheet({
                     ? balanceCopy.checking
                     : words.pay
                 }
-                isDisabled={!ready || checking || overspent || busy}
+                isDisabled={
+                  !ready || checking || overspent || busy || !!limitError || !!unsponsored
+                }
                 onClick={() => void flow.pay()}
               />
             )}

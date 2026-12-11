@@ -107,7 +107,7 @@ export function bellRows(
 
 /**
  * The records the bell's entries are read from: `rows` are the activity rows and links read,
- * `requests` hold the split shares the account was tagged in, and `contacts` say whose it lists.
+ * `requests` hold the requests the account's contacts made of it, and `contacts` say whose it lists.
  */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,

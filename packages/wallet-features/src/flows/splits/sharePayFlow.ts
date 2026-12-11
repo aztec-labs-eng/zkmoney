@@ -61,10 +61,10 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
   }
 }
 
-/** A share as the flow pays it: a request the account holds, or a share on a split's link. */
+/** A request as the flow pays it: one the account holds, or one on a request's or split's link. */
 export type PayableShare = Pick<
   PaymentRequest,
-  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals"
+  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals" | "splitShare"
 >
 
 /**

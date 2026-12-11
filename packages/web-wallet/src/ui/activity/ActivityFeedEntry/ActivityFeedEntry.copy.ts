@@ -25,7 +25,5 @@ export default {
   /** A request row's lead: who asked whom. */
   askedYou: "Asked you",
   youAsked: "You asked",
-  // Proposed copy, pending review.
-  view: "View",
   ethereum: "Ethereum",
 } as const

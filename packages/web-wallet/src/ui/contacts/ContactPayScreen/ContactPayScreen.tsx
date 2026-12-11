@@ -15,7 +15,7 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon } from "@obsidion/web-ds"
 import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
-import { PayModalChrome } from "../../parts/PayModalChrome"
+import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
@@ -123,9 +123,16 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Paying a request or a pay page.
   const paying = isSend && !!request
   const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
-  const payTitle = paying
-    ? fmt(copy.payRequest, { name: (entry && l2ContactLabel(entry)) ?? `@${handle}` })
-    : title
+  const payee = (entry && l2ContactLabel(entry)) ?? `@${handle}`
+  const payTitle = paying ? (
+    <PayeeTitle
+      template={copy.payRequest}
+      name={payee}
+      onOpen={() => navigate(`/contacts/${encodeURIComponent(handle)}`, { replace: true })}
+    />
+  ) : (
+    title
+  )
 
   // Hosted, so a sheet it replaces on the page's overlay, as the request it pays, slides away.
   return (

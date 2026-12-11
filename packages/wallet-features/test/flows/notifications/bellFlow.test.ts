@@ -154,7 +154,7 @@ describe("openBellFlow", () => {
     expect(w.unread()).toEqual([])
   })
 
-  it("keeps an opened split share listed and read, where any other opened entry is cleared", async () => {
+  it("keeps an opened contact's request listed and read, where any other opened entry is cleared", async () => {
     const w = await world()
     const contact = await w.add("0x1")
     const share = "split-share:0xab"
@@ -162,7 +162,7 @@ describe("openBellFlow", () => {
     const opened = (id: string, target: NotificationEntry["target"]) =>
       w.flow.opened({ id, target, pending: false } as NotificationEntry)
     opened(contact, { type: "contact.added", contactId: "0x1" })
-    opened(share, { type: "split.share", requestId: "0xab" })
+    opened(share, { type: "request.pay", requestId: "0xab" })
     await w.pass(0)
     const state = w.notifications.state.get()
     expect(state.get(contact)?.dismissedAt).toBeDefined()

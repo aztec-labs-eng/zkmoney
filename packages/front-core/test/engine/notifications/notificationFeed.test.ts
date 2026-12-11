@@ -407,7 +407,7 @@ describe("row entries", () => {
   })
 })
 
-describe("split share entries", () => {
+describe("incoming request entries", () => {
   const share = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
     id: "0xAB",
     contactTag: "honk",
@@ -421,7 +421,6 @@ describe("split share entries", () => {
     ...over,
   })
   const others = [
-    share({ id: "0xC1", splitShare: undefined }),
     share({ id: "0xC2", direction: "outgoing" }),
     share({ id: "0xC3", status: "declined" }),
   ]
@@ -429,13 +428,22 @@ describe("split share entries", () => {
   const listed = (request: PaymentRequest) =>
     deriveNotifications(sources({ requests: [request, ...others], contactTags }), new Map(), NOW)
 
-  it("lists a share it was tagged in while owed and once paid under one id, and no other request", () => {
+  it("lists a share it was tagged in while owed and once paid under one id, and no request it made or declined", () => {
     const owed = listed(share())
     const paid = listed(share({ status: "fulfilled" }))
     expect(owed).toHaveLength(1)
     expect(paid.map((e) => e.id)).toEqual(owed.map((e) => e.id))
-    expect(owed[0]!.target).toEqual({ type: "split.share", requestId: "0xAB" })
-    expect(paid[0]!.about).toEqual({ kind: "splitShare", request: share({ status: "fulfilled" }) })
+    expect(owed[0]!.target).toEqual({ type: "request.pay", requestId: "0xAB" })
+    expect(paid[0]!.about).toEqual({
+      kind: "incomingRequest",
+      request: share({ status: "fulfilled" }),
+    })
+  })
+
+  it("lists a contact's request that is no split share, under its own id", () => {
+    const entries = listed(share({ splitShare: undefined }))
+    expect(entries.map((e) => e.id)).toEqual(["incoming-request:0xab"])
+    expect(entries[0]!.target).toEqual({ type: "request.pay", requestId: "0xAB" })
   })
 
   it("lists a contact's share, whatever its tag's case, and none from anyone else", () => {

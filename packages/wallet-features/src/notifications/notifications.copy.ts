@@ -108,9 +108,9 @@ export default {
     faucet: "Faucet",
     unknown: "Unknown",
   },
-  /** A split share the account was tagged in; once paid, its line is the pay sheet's. */
-  splitShare: {
-    asked: "{tag} asked for {amount}",
+  /** A contact's request of the account, a split share or not; once paid, its line is the pay sheet's. */
+  incomingRequest: {
+    asked: "@{tag} asked for {amount}",
     pay: "Pay",
   },
   /** A payer said they paid a request link or split share of the account's another way. */

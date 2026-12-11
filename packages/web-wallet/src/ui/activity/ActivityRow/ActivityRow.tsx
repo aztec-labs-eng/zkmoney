@@ -209,13 +209,11 @@ export function useRowBehavior(item: FeedItem): {
     case "request":
       return {
         open: () =>
-          host.open(
-            item.role === "outgoingLink"
-              ? { kind: "requestLink", id: item.request.id }
-              : item.role === "incoming"
-              ? { kind: "incomingRequest", id: item.request.id }
-              : { kind: "sentRequest", id: item.request.id },
-          ),
+          item.role === "outgoingLink"
+            ? host.open({ kind: "requestLink", id: item.request.id })
+            : item.role === "incoming"
+            ? host.openReceived(item.request)
+            : host.open({ kind: "sentRequest", id: item.request.id }),
         actions: [],
       }
     case "paidLink":
@@ -239,18 +237,16 @@ export function useRequestRow(item: Of<"request">) {
   const tag = request.contactTag
   const remind = host.remindState(request.id, request.remindedAt)
   const open = () =>
-    host.open(
-      link
-        ? { kind: "requestLink", id: request.id }
-        : role === "incoming"
-        ? { kind: "incomingRequest", id: request.id }
-        : { kind: "sentRequest", id: request.id },
-    )
+    link
+      ? host.open({ kind: "requestLink", id: request.id })
+      : role === "incoming"
+      ? host.openReceived(request)
+      : host.open({ kind: "sentRequest", id: request.id })
   const actions: TransactionRowAction[] =
     role === "incoming"
       ? [
           { title: copy.action.decline, onClick: () => host.decline(request.id) },
-          { title: copy.action.send, actionStyle: gradient, onClick: () => host.send(request) },
+          { title: copy.action.pay, actionStyle: gradient, onClick: () => host.send(request) },
         ]
       : role === "outgoingContact"
       ? [

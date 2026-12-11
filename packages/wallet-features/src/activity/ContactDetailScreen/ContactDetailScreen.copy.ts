@@ -8,7 +8,7 @@ export default {
   },
   actions: {
     decline: "Decline",
-    pay: "Pay {amount}",
+    pay: "Pay",
     send: "Send",
     cancel: "Cancel",
     request: "Request",
