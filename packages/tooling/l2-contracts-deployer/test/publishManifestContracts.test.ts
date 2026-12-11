@@ -22,18 +22,23 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."
 const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile")
 
 const TARGET = "staging"
-const NETWORK = "testnet"
+const STAGING = JSON.parse(readFileSync(join(REPO_ROOT, "targets/staging.json"), "utf8"))
+const NETWORK = STAGING.network
 const SLOT = "0.0.3"
 const SHA = "a".repeat(40)
 const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
-const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+// The Portals the staging target names: DAI, Sky's savings and the Steakhouse vault's.
+const stagingSavings = (conversion: string) =>
+  STAGING.portals.savings.find((entry: { conversion: string }) => entry.conversion === conversion)
+const PORTAL = STAGING.portals.main[0]
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
-const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
+const SKY_PORTAL = stagingSavings("DaiUsds").portal
+const VAULT_PORTAL = stagingSavings("Psm").portal
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+const STEAKUSDC = "0xbeef088055857739C12CD3765F20b7679Def0f51"
 const OXIDE_SHA = "d".repeat(40)
-const STAGING = JSON.parse(readFileSync(join(REPO_ROOT, "targets/staging.json"), "utf8"))
 
 const address = (byte: string) => "0x" + byte.repeat(20)
 const bridge = (key: string, portal: string, token: string) => ({
@@ -48,6 +53,19 @@ const SKY_FEATURE = {
   project: "sky",
   bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
   contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
+}
+// The executor a vault holding moves through.
+const MULTISTEP_FEATURE = {
+  project: "multistep",
+  bridges: {},
+  contracts: {
+    multiStepExecutor: address("e7"),
+    erc4626Adapter: address("a1"),
+    portalDepositAdapter: address("a2"),
+    skyConverterAdapter: address("a3"),
+    makerPsmAdapter: address("a4"),
+    uniswapV3Adapter: address("a5"),
+  },
 }
 /** A manifest of one deployment, as Oxide publishes it, written to `file`. */
 const writeManifest = (
@@ -144,13 +162,19 @@ beforeEach(() => {
 
 /**
  * Serves the staging target's manifest, which the publish reads to check the target's holdings:
- * the DAI entry as the deploy read it, and Sky's savings under `features`, by default keyed by
- * the Sky feature the target words.
+ * the DAI entry as the deploy read it, the savings Portals the target names, and under `features`
+ * Sky's savings, by default keyed by the Sky feature the target words, and the vault's executor.
  */
 const serveStaging = (
-  features: Record<string, unknown> = Object.fromEntries(
-    Object.keys(STAGING.holdingCopy).map((id) => [id, SKY_FEATURE]),
-  ),
+  features: Record<string, unknown> = {
+    ...Object.fromEntries(
+      Object.keys(STAGING.holdingCopy)
+        .filter((id) => id.startsWith("fea-sky-"))
+        .map((id) => [id, SKY_FEATURE]),
+    ),
+    "fea-multistep": MULTISTEP_FEATURE,
+  },
+  target = STAGING,
 ) => {
   const manifest = join(dir, "staging.json")
   writeManifest(
@@ -158,10 +182,14 @@ const serveStaging = (
     {
       label: "v12",
       updatedAt: TIMESTAMP,
-      rollupVersion: STAGING.shared.rollupVersion,
-      chainId: String(STAGING.l1ChainId),
+      rollupVersion: target.shared.rollupVersion,
+      chainId: String(target.l1ChainId),
     },
-    [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
+    [
+      bridge("dai", PORTAL, DAI),
+      bridge("susds", SKY_PORTAL, SUSDS),
+      bridge("steakusdc", VAULT_PORTAL, STEAKUSDC),
+    ],
     features,
   )
   stub(
@@ -261,7 +289,7 @@ describe("contracts publish: the envelope must have contracts in it", () => {
 
 describe("contracts publish: the envelope must describe this deployment", () => {
   const foreign: Array<[string, Record<string, unknown>]> = [
-    ["network", { network: "mainnet" }],
+    ["network", { network: NETWORK === "mainnet" ? "testnet" : "mainnet" }],
     ["slot", { slot: "0.0.2" }],
     ["gitSha", { gitSha: "b".repeat(40) }],
     [
@@ -306,9 +334,11 @@ describe("contracts publish: composition", () => {
   })
 
   it("refuses a target with no words for the Sky holding its manifest lists", () => {
-    serveStaging({ "fea-sky-unworded": SKY_FEATURE })
-    write(envelope())
-    const { status, stderr } = runPublish()
+    // Dev names no holdings, so its holding is the manifest's first Sky feature.
+    const dev = JSON.parse(readFileSync(join(REPO_ROOT, "targets/dev.json"), "utf8"))
+    serveStaging({ "fea-sky-unworded": SKY_FEATURE }, dev)
+    write(envelope({ network: dev.network }))
+    const { status, stderr } = runPublish({}, "dev")
     expect(status).toBe(1)
     expect(stderr).toContain("holding fea-sky-unworded has no words in holdingCopy")
   })
@@ -350,15 +380,20 @@ describe("contracts publish: composition", () => {
     const version = composed().versions["0.1.0"]
     expect(version).not.toHaveProperty("network")
     expect(version).not.toHaveProperty("slot")
-    expect(Object.keys(version).sort()).toEqual([
-      "assets",
-      "contracts",
-      "deployedAt",
-      "gitSha",
-      "holdingCopy",
-      "oxide",
-      "schemaVersion",
-    ])
+    // The target's own portals and holdings are profile fields, not envelope metadata.
+    const fromTarget = ["holdings", "portals"].filter((field) => field in STAGING)
+    expect(Object.keys(version).sort()).toEqual(
+      [
+        "assets",
+        "contracts",
+        "deployedAt",
+        "gitSha",
+        "holdingCopy",
+        "oxide",
+        "schemaVersion",
+        ...fromTarget,
+      ].sort(),
+    )
   })
 })
 
@@ -383,18 +418,7 @@ describe("contracts publish: the target's portals and holdings", () => {
   const BRIDGES = Object.entries(LIVE).map(([key, { portal, token }]) => bridge(key, portal, token))
   const FEATURES = {
     [SKY]: SKY_FEATURE,
-    "fea-multistep-v6": {
-      project: "multistep",
-      bridges: {},
-      contracts: {
-        multiStepExecutor: address("e7"),
-        erc4626Adapter: address("a1"),
-        portalDepositAdapter: address("a2"),
-        skyConverterAdapter: address("a3"),
-        makerPsmAdapter: address("a4"),
-        uniswapV3Adapter: address("a5"),
-      },
-    },
+    "fea-multistep-v6": MULTISTEP_FEATURE,
   }
   const serve = ({
     bridges = BRIDGES,
@@ -550,9 +574,11 @@ describe("publish: the store accepts only what the validator accepts", () => {
   describe("the store protocol: version objects are create-only, current.json is a copy", () => {
     const VERSION_KEY = "profiles/v5/0.1.0.json"
     const CURRENT_KEY = "profiles/v5/current.json"
+    // A testnet profile: the store protocol does not depend on the network, and a mainnet profile
+    // would make the publish probe its L1 RPC live.
     const fullProfile = () => ({
       profileId: `${TARGET}-v5`,
-      network: NETWORK,
+      network: "testnet",
       publishedAt: "2026-08-13T00:00:00Z",
       shared: { l1ChainId: 11155111, xmtpEnv: "dev", rollupVersion: "1821665230" },
       current: "0.1.0",
