@@ -217,6 +217,27 @@ describe("selectAccountHistory", () => {
     expect(status({ claimsIncomplete: true })).toEqual(found)
   })
 
+  it("offers a move for the open paylinks it made alone, and says why it leaves one", () => {
+    const empty = { holdings: [main(0n)] }
+    expect(status({ ...empty, links: 2, linkHold: { kind: "cancel" } })).toEqual({
+      kind: "found",
+      held: [],
+      links: 2,
+      linkHold: { kind: "cancel" },
+      action: "move",
+    })
+    // A link it only leaves is no reason to move.
+    expect(status({ ...empty, links: 0, linkHold: { kind: "creating" } })).toEqual({
+      kind: "empty",
+    })
+    expect(
+      status({
+        moving: true,
+        run: { rows: [{ kind: "links", count: 2, moved: 1, phase: "confirming" }], approvals: 2 },
+      }),
+    ).toMatchObject({ rows: [{ kind: "links", count: 2, state: "confirming" }] })
+  })
+
   it("offers no move on a session signed with the backup passkey", () => {
     expect(status({ signs: false })).toMatchObject({ note: "backupSession" })
     expect(status({ signs: false })).not.toHaveProperty("action")

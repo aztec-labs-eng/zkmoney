@@ -25,6 +25,7 @@ import {
   reportMoveEnded,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+import { usePaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
@@ -41,6 +42,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useScreenFlow({}, (latest) => openScreenAttempt(latest))
+  const links = usePaylinkKit(session)
   // A check's failure is its outcome, published in the watcher's state.
   const check =
     walletBuilt && watcher
@@ -61,7 +63,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
         ? history.status.forecast?.approvals
         : undefined
     void watcher
-      ?.move({ signal: leave.begin() })
+      ?.move({ signal: leave.begin(), links })
       .then((outcome) =>
         reportMoveEnded(
           session.page.platform.telemetry,
@@ -111,9 +113,15 @@ function Busy({ title }: { title: string }) {
   )
 }
 
-/** A balance's row: it turns while the move works on it, and says how far a paused move got. */
-function stepRow({ kind, state }: MoveRowView, paused: boolean): MoveStepRow {
-  const label = kind === "main" ? copy.main : copy.savings
+/** A step's row: it turns while the move works on it, and says how far a paused move got. */
+function stepRow(row: MoveRowView, paused: boolean): MoveStepRow {
+  const { state } = row
+  const label =
+    row.kind === "links"
+      ? fmt(row.count === 1 ? copy.steps.link : copy.steps.links, { count: row.count })
+      : row.kind === "main"
+      ? copy.main
+      : copy.savings
   switch (state) {
     case "moved":
       return { label, state: "done" }
@@ -238,7 +246,7 @@ function Status({
               rows={status.rows.map((row) => stepRow(row, true))}
             />
           )}
-          {total !== undefined && (
+          {total !== undefined && status.held.length > 0 && (
             <div className={styles.status}>
               <GradientText gradient="title" size={40} weight={700}>
                 {amount(total)}
@@ -260,7 +268,13 @@ function Status({
                 }
               />
             ))}
+            {status.links && (
+              <ConfirmationSheetDetailRow label={copy.links} value={String(status.links)} />
+            )}
           </div>
+          {status.linkHold && (
+            <p className={`ww-sheet__note ${styles.note}`}>{copy.linkHold[status.linkHold.kind]}</p>
+          )}
           {status.note && (
             <p className={`ww-sheet__note ${styles.note}`}>{copy.note[status.note]}</p>
           )}
