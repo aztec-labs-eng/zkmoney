@@ -14,7 +14,7 @@ The tier's websites: the marketing site at the zone apex and `www`, the download
 | staging | `zkmoney-staging` | `obsidion-tfstate-staging` | `iac/envs/staging/websites/terraform.tfstate` |
 | prod | `zkmoney-prod` | `obsidion-tfstate-prod` | `iac/envs/prod/websites/terraform.tfstate` |
 
-Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by `Deploy Websites` (`.github/workflows/deploy-websites.yml`), which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/*`, `/obsidion/<env>/facts/static-sites/desktop-download-web/*` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/*`. It publishes staging and prod only, so dev's apex bucket stays empty.
+Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by `Deploy Websites` (`.github/workflows/deploy-websites.yml`), which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/*`, `/obsidion/<env>/facts/static-sites/desktop-download-web/*` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/*`. It publishes staging and prod only, so dev's apex bucket stays empty: `/` and the donation card's files under `/xcard/` answer 404 there, so a `/d` page on dev shows no card in chat previews.
 
 ## Apex behavior
 
