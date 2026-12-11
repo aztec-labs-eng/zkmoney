@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { hexToBytes, type Hex } from "viem"
 
 interface SealedLink {
@@ -51,11 +51,13 @@ export class PgPastUserLinkStore {
   }
 
   /**
-   * The link `address` holds, taking a free one on its first call. Undefined when the address holds
-   * none and none is free. Calls for one address run one at a time, so a repeat waits for the first
-   * and returns its link.
+   * Return the link the address holds. A new assignment commits with its viewer window.
+   * An empty supply or a refused window leaves the address without a link.
    */
-  async assign(address: Hex, viewerIpHash?: Buffer): Promise<string | undefined> {
+  async assign(
+    address: Hex,
+    claimViewer?: (client: PoolClient) => Promise<boolean>,
+  ): Promise<string | undefined> {
     const held = Buffer.from(hexToBytes(address))
     const client = await this.pool.connect()
     try {
@@ -70,23 +72,20 @@ export class PgPastUserLinkStore {
       const { rows } = own.rows[0]
         ? own
         : await client.query<SealedLink>(
-            `UPDATE past_user_links SET address = $1, viewer_ip_hash = $2
+            `UPDATE past_user_links SET address = $1
              WHERE id = (SELECT id FROM past_user_links WHERE address IS NULL
                          ORDER BY random() LIMIT 1 FOR UPDATE SKIP LOCKED)
              RETURNING iv, ciphertext, auth_tag`,
-            [held, viewerIpHash ?? null],
+            [held],
           )
+      if (!own.rows[0] && rows[0] && claimViewer && !(await claimViewer(client))) {
+        await client.query("ROLLBACK")
+        return undefined
+      }
       await client.query("COMMIT")
       return rows[0] && this.open(rows[0])
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined)
-      const violation = err as { code?: string; constraint?: string } | null
-      if (
-        violation?.code === "23505" &&
-        violation.constraint === "past_user_links_viewer_ip_hash_key"
-      ) {
-        return undefined
-      }
       throw err
     } finally {
       client.release()

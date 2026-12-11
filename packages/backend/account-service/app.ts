@@ -318,8 +318,15 @@ export async function createApp(
         holdsGrant: (nameHash, nullifier) => service.holdsEarnedGrant(nameHash, nullifier),
         listed,
         links: pastUserLinks,
-        linkViewerHash: (req) =>
-          identityHasher.hash("past-user-links:viewer-ip", Buffer.from(linkViewerIp(req))),
+        claimLinkViewer: rateLimitStore
+          ? (req, client) =>
+              rateLimitStore.claim(
+                "past-user-link-assignment",
+                linkViewerIp(req),
+                24 * 60 * 60 * 1000,
+                client,
+              )
+          : undefined,
       }),
     )
   }

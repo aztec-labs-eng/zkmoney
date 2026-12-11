@@ -13,6 +13,7 @@
  *                                    signature is never stored. No key or no supply answers no paylink.
  */
 import { Router, type Request, type RequestHandler } from "express"
+import type { PoolClient } from "pg"
 import { z } from "zod"
 import { recoverMessageAddress, type Hex } from "viem"
 import {
@@ -82,7 +83,8 @@ export interface PastUserDeps {
   listed: (address: Hex) => Promise<boolean>
   /** The paylink supply. Absent without the link key, and then the link route answers none. */
   links?: Pick<PgPastUserLinkStore, "assign">
-  linkViewerHash?: (req: Request) => Buffer
+  /** Reserves the viewer window in the new assignment transaction. */
+  claimLinkViewer?: (req: Request, client: PoolClient) => Promise<boolean>
 }
 
 /** A subject `/grant` spends a proof on: a name hash, not an account. */
@@ -123,7 +125,7 @@ export function createPastUserRouter(
     holdsGrant,
     listed,
     links,
-    linkViewerHash,
+    claimLinkViewer,
   }: PastUserDeps,
 ): Router {
   const router = Router()
@@ -170,7 +172,10 @@ export function createPastUserRouter(
         const onName = typeof spentOn === "string" && NAME_HASH.test(spentOn)
         const spent =
           spentOn !== undefined && !(onName && (await holdsGrant?.(spentOn as Hex, nullifier)))
-        const link = await links?.assign(address, linkViewerHash?.(req))
+        const link = await links?.assign(
+          address,
+          claimLinkViewer && ((client) => claimLinkViewer(req, client)),
+        )
         res.json({ ...(link === undefined ? {} : { link }), ...(spent ? { spent: true } : {}) })
       } catch (err) {
         respondHttpError(res, err, "domain/eligibility/link")
