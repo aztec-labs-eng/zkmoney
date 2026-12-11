@@ -1,12 +1,13 @@
 /**
  * Storage migration: older builds' payment requests, from the legacy blob or an older store. Remove
- * when no supported build older than the one that writes `acct/requests` v3 remains.
+ * when no supported build older than the one that writes `acct/requests` v4 remains.
  */
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { Database, Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import type { RequestStatus, StoredRequest } from "../engine/messaging/requests"
+import { declinedIncoming } from "../engine/messaging/requestRetention"
 import { LEGACY_UNLISTED_KEY } from "./receiveCodes"
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
@@ -65,7 +66,7 @@ export async function migrateRequests(
   w: Write,
   { db, prefix, legacy }: { db: Database; prefix: string; legacy?: Pick<Reads, "get"> },
 ): Promise<void> {
-  if (from !== undefined && from !== 1 && from !== 2) {
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3) {
     throw new WalletError("invariant", `requests: unknown version ${from}`)
   }
   const records =
@@ -77,6 +78,12 @@ export async function migrateRequests(
     id,
     row.status === "paid" ? { ...row, payerApproved: true } : row,
   ])
-  for (const [id, row] of withUnlisted(approved, await legacyUnlisted(legacy)))
-    w.put(`${prefix}/${id}`, encodeRecord(row))
+  const upgraded = from === 3 ? records : withUnlisted(approved, await legacyUnlisted(legacy))
+  // v4: a declined incoming request keeps only its id, requester and date. The budgets drop the
+  // unpaid ones too large to keep once the history is at the chain head.
+  for (const [id, row] of upgraded) {
+    const kept =
+      row.direction === "incoming" && row.status === "declined" ? declinedIncoming(row) : row
+    w.put(`${prefix}/${id}`, encodeRecord(kept))
+  }
 }
