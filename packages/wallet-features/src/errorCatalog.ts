@@ -599,6 +599,7 @@ export const errorCatalog = {
   "holding.rateUnread": failure,
   "holding.noRoute": { ...failure, words: copy["holding.noRoute"] },
   "move.noRecovery": { ...failure, words: copy["move.noRecovery"] },
+  "move.notProven": { ...failure, words: copy["move.notProven"] },
   "move.exitOnly": { ...failure, words: copy["move.exitOnly"] },
   "move.noVaultSwap": failure,
   "move.routeMismatch": { ...failure, words: copy["move.routeMismatch"] },
