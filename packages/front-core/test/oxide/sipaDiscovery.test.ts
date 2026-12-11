@@ -247,40 +247,63 @@ describe("setupSipaDiscovery", () => {
   })
 
   // A SIPA-set replacement moves the operator's record and republishes the manifest one after the
-  // other. The scan waits on this setup, so it must not stop in between.
-  const OLD_TABLE = TUPLE.forwardingTable!
-  const NEW_TABLE = "0x7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
-  it.each([
-    [
-      "the manifest moved first",
-      { forwardingTable: NEW_TABLE, priorSipaGenerations: [{ forwardingTable: OLD_TABLE }] },
-      OLD_TABLE,
-    ],
-    ["the operator record moved first", { forwardingTable: OLD_TABLE }, NEW_TABLE],
-  ])(
-    "registers the named operator while its record and the manifest name different tables: %s",
-    async (_, manifest, recordTable) => {
+  // other, in either order. The scan waits on this setup, so it must not stop in between, and the
+  // manifest's operator must still be the only one it takes.
+  describe("while the operator's record and the manifest name different tables", () => {
+    const NEW_TABLE = "0x7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
+    const SQUATTER = "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    const moved = {
+      ...RESOLVER_RECORD,
+      l2Address: "0x" + "34".repeat(32),
+      forwardingTable: NEW_TABLE,
+    }
+    const squatter = { ...RESOLVER_RECORD, owner: SQUATTER, l2Address: "0x" + "56".repeat(32) }
+    const setUp = (records: (typeof RESOLVER_RECORD)[], tuple: OxideEnvTuple = TUPLE) => {
+      fetchRecordsMock.mockResolvedValue(
+        records.map((record, logIndex) => ({ record, blockNumber: DEPLOY_BLOCK, logIndex })),
+      )
+      const pxe = makePxe()
+      const result = setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple })
+      return { pxe, result }
+    }
+
+    beforeEach(async () => {
       const actual = await vi.importActual<typeof import("@obsidion/sdk")>("@obsidion/sdk")
       selectResolverMock.mockImplementation(actual.selectManifestResolverOperator)
-      const record = { ...RESOLVER_RECORD, forwardingTable: recordTable }
-      fetchRecordsMock.mockResolvedValue([{ record, blockNumber: DEPLOY_BLOCK, logIndex: 0 }])
-      const pxe = makePxe()
+    })
 
-      const result = await setupSipaDiscovery({
-        pxe,
-        node: makeNode(),
-        publicClient: CLIENT,
-        tuple: { ...TUPLE, ...manifest } as OxideEnvTuple,
-      })
+    it.each([
+      ["alone", [moved]],
+      ["beside a squatter's record on the manifest's table", [squatter, moved]],
+    ])(
+      "registers the operator the manifest names, on its record's table, %s",
+      async (_, records) => {
+        const { pxe, result } = setUp(records)
 
-      expect(result.resolver).toEqual(record)
-      expect(
-        (
-          pxe.registerTaggingSecretSource.mock.calls[0]![0] as { sender: { toString(): string } }
-        ).sender.toString(),
-      ).toBe(record.l2Address)
-    },
-  )
+        expect((await result).resolver).toEqual(moved)
+        expect(
+          (
+            pxe.registerTaggingSecretSource.mock.calls[0]![0] as { sender: { toString(): string } }
+          ).sender.toString(),
+        ).toBe(moved.l2Address)
+      },
+    )
+
+    it.each([
+      [
+        "a squatter's record on another table, with none of the named operator",
+        [{ ...squatter, forwardingTable: NEW_TABLE }],
+        TUPLE,
+      ],
+      ["a manifest that names no operator", [moved], { ...TUPLE, resolverOperator: undefined }],
+    ])("rejects %s", async (_, records, tuple) => {
+      const { pxe, result } = setUp(records, tuple as OxideEnvTuple)
+
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
+      await expect(result).rejects.toThrow(/no resolver-operator record/)
+      expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
+    })
+  })
 
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
     for (const missing of ["accountMetadataRegistry", "portal", "l2Broadcaster"]) {

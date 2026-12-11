@@ -122,16 +122,18 @@ const sameKey = (a: SipaK1Point, b: SipaK1Point) => a.x === b.x && a.y === b.y
 /**
  * The deployments whose resolver can hand out addresses for `recoveryAccount`: per metadata
  * registry, the account's user record names one operator, and that operator's forwarding table names
- * the deployment its addresses route through. Read the way the resolver gateway reads them, so the
- * derivation agrees with it. A record bound to another key or L2 account derives addresses this
- * wallet could never claim, so it is skipped.
+ * the profile deployment its addresses route through. A record bound to another key or L2 account
+ * derives addresses this wallet could never claim, so it is skipped.
  *
- * Every SIPA set of that deployment is served, not only the one the table names. An address handed
- * out before the set was replaced in place still commits to the earlier set, and while the operator
- * record and the manifest name different tables, in either order, the resolver still hands out on
- * one of the sets the manifest lists. A table outside the profile serves every set of the
- * registry's deployments. Each set is served on its factory's deposit implementation and on the one
- * the manifest pins, which differ after an implementation-only re-point.
+ * Every SIPA set the manifest lists for that deployment is served, not only the one the table names:
+ * an address handed out before the set was replaced in place still commits to the earlier set. A
+ * table outside the profile serves every set of the registry's deployments, so an address on a set
+ * the manifest lists late is found once it is listed, within the look-back. Each set is served on
+ * its factory's deposit implementation and on the one the manifest pins, which differ after an
+ * implementation-only re-point.
+ *
+ * A failed implementation read throws only for the set the table names. Another set is served on
+ * its pinned implementation alone, or skipped, so one retired factory cannot hide the current set.
  */
 export async function readResolverDeployments(deps: {
   publicClient: PublicClient
@@ -152,7 +154,7 @@ export async function readResolverDeployments(deps: {
     sipaGenerations(source.tuple).map((generation) => ({ source, generation })),
   )
   // Each set's deposit implementation is read beside the account's records rather than after them,
-  // which name the sets. Only the sets served are awaited, and only their failures count.
+  // which name the table. Only the sets served are awaited.
   const implementations = sets.map(({ generation }) =>
     readDepositSIPAImplementation(deps.publicClient, generation).then(
       (value) => ({ ok: true as const, value }),
@@ -165,6 +167,7 @@ export async function readResolverDeployments(deps: {
     ),
   )
   const out: ResolverDeployment[] = []
+  const served = new Set<string>()
   for (const [i, registry] of registries.entries()) {
     const resolution = resolutions[i]
     if (!resolution) continue
@@ -190,14 +193,19 @@ export async function readResolverDeployments(deps: {
       const { accountFactory } = source.tuple
       if (!sipaFactory || !generation.forwardingTable || !accountFactory) continue
       const pointer = await implementations[index]!
-      if (!pointer.ok) throw pointer.reason
-      const pinned = generation.depositSIPAImplementation
-      for (const implementation of [pointer.value, ...(pinned ? [pinned as Address] : [])]) {
-        const served = (d: ResolverDeployment) =>
-          d.sipaFactory.toLowerCase() === sipaFactory.toLowerCase() &&
-          d.forwardingTable.toLowerCase() === generation.forwardingTable!.toLowerCase() &&
-          d.implementation.toLowerCase() === implementation.toLowerCase()
-        if (out.some(served)) continue
+      if (!pointer.ok && named?.generation === generation) throw pointer.reason
+      if (!pointer.ok)
+        logger.warn(`[resolverPayments] the implementation read of ${sipaFactory} failed`)
+      const pinned = generation.depositSIPAImplementation as Address | undefined
+      for (const implementation of [
+        ...(pointer.ok ? [pointer.value] : []),
+        ...(pinned ? [pinned] : []),
+      ]) {
+        const key = [sipaFactory, generation.forwardingTable, implementation]
+          .join(":")
+          .toLowerCase()
+        if (served.has(key)) continue
+        served.add(key)
         out.push({
           portal: source.tuple.portal as Address,
           sipaFactory: sipaFactory as Address,

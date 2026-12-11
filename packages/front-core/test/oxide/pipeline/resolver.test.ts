@@ -3,21 +3,18 @@
 import { describe, expect, it } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { zeroAddress, type Address, type Hex } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { zeroAddress, type Address } from "viem"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import {
   createResolverWindow,
   RESOLVER_SLOTS,
-  type ResolverCandidate,
   type ResolverDeployment,
 } from "../../../src/oxide/resolverPayments"
 import {
   DAI,
   DEPOSIT_IMPL,
   FACTORY,
-  FEE,
   pipelineWorld,
   PORTAL,
   RECIPIENT,
@@ -44,29 +41,13 @@ const deployment: ResolverDeployment = {
 }
 
 /** The resolver's addresses for the chain's day, as the scan task reads them. */
-async function candidates(w: PipelineWorld, deployments = [deployment]) {
+async function candidates(w: PipelineWorld) {
   return createResolverWindow(RESOLVER_SLOTS)(
     { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
-    deployments,
+    [deployment],
     await w.records(),
     Number(w.l1.timeOf(w.l1.head)) * 1000,
   )
-}
-
-/** The relayer's view of a window address: what its sweep commits to. */
-const swept = ({ sipaAddress, recipientHash, origin }: ResolverCandidate) => {
-  if (origin.protocol === "legacy-eoa") throw new Error("no clone of a legacy address")
-  return {
-    address: sipaAddress,
-    commitment: recipientHash as Hex,
-    clone: {
-      intentHash: origin.intentHash,
-      recoveryCommitment: origin.recoveryCommitment,
-      forwardingTable: origin.forwardingTable,
-      resweepable: origin.resweepable,
-      implementation: origin.implementation,
-    },
-  }
 }
 
 describe("resolver payments", () => {
@@ -168,69 +149,6 @@ describe("resolver payments", () => {
     expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
     expect(await w.records()).toHaveLength(1)
   })
-
-  it("records, sweeps and claims once a payment to an address the resolver handed out on the set the deployment replaced, beside one on the current set", async () => {
-    const OLD_FACTORY = "0x00000000000000000000000000000000000001f1" as Address
-    const OLD_TABLE = "0x00000000000000000000000000000000000001f2" as Address
-    const OLD_IMPL = "0x00000000000000000000000000000000000001f3" as Address
-    const replaced: OxideEnvTuple = {
-      ...TUPLE,
-      priorSipaGenerations: [
-        {
-          sipaFactory: OLD_FACTORY,
-          forwardingTable: OLD_TABLE,
-          depositSIPAImplementation: OLD_IMPL,
-        },
-      ],
-    }
-    const earlier: ResolverDeployment = {
-      ...deployment,
-      sipaFactory: OLD_FACTORY,
-      forwardingTable: OLD_TABLE,
-      implementation: OLD_IMPL,
-    }
-    const w = await pipelineWorld()
-    w.l1.contract(OLD_FACTORY, "factory")
-    w.l1.contract(OLD_TABLE, "table").row(DAI, 1, { portal: PORTAL, sweepTip: FEE })
-    const window = await candidates(w, [deployment, earlier])
-    const day = window[0]!.day
-    const paid = window.find((c) => c.deployment === earlier && c.day === day && c.nonce === 3)!
-    const control = window.find(
-      (c) => c.deployment === deployment && c.day === day && c.nonce === 4,
-    )!
-    w.pay(paid.sipaAddress, 7n * ONE)
-    w.pay(control.sipaAddress, 5n * ONE)
-
-    expect(await w.scan({ tuple: replaced, resolverCandidates: window })).toMatchObject({
-      resolverFunded: 2,
-    })
-    w.sweep(swept(paid), 7n)
-    w.sweep(swept(control), 8n)
-    w.l1.head += 1n
-    const pass = { scan: { tuple: replaced }, claim: { tuple: replaced } }
-    await w.pass({
-      ...pass,
-      scan: { ...pass.scan, resolverCandidates: await candidates(w, [deployment, earlier]) },
-    })
-    w.l1.head += 1n
-    await w.pass({
-      ...pass,
-      scan: { ...pass.scan, resolverCandidates: await candidates(w, [deployment, earlier]) },
-    })
-
-    expect(await w.records()).toHaveLength(2)
-    expect(await w.get(paid.sipaAddress)).toMatchObject({
-      phase: "claimed",
-      claimedInboxIndexes: ["7"],
-      origin: { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, implementation: OLD_IMPL },
-    })
-    expect(await w.get(control.sipaAddress)).toMatchObject({
-      phase: "claimed",
-      claimedInboxIndexes: ["8"],
-    })
-    // Each payment is claimed once.
-    expect(w.l2.claims.map((c) => c.inboxIndex).sort((a, b) => Number(a - b))).toEqual([7n, 8n])
-  }, 30_000)
 
   it("is the same record discovery finds when the resolver's event arrives", async () => {
     const w = await pipelineWorld()

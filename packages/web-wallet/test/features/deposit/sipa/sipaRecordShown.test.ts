@@ -89,7 +89,10 @@ afterEach(() => {
 })
 
 /** The account's addresses on a fake L2 whose head is `timestamp`, with `deployments` the resolver's. */
-function sipaAddresses(timestamp: bigint, deployments: ResolverDeployment[] = []) {
+function sipaAddresses(
+  timestamp: bigint,
+  deployments: () => Promise<ResolverDeployment[]> = async () => [],
+) {
   const store = createSipaDeposits({
     db: openDatabase(memoryBackend()),
     account: true,
@@ -109,7 +112,7 @@ function sipaAddresses(timestamp: bigint, deployments: ResolverDeployment[] = []
     } as never),
     keys: fixed("keys", KEYS),
     discovery: () => fixed("discovery", {} as never),
-    deployments: () => ({ read: async () => deployments } as never),
+    deployments: () => ({ read: deployments } as never),
     identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
     railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
     wakeBroadcasts: () => {},
@@ -119,6 +122,21 @@ function sipaAddresses(timestamp: bigint, deployments: ResolverDeployment[] = []
 }
 
 describe("recordShown", () => {
+  const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
+  const current: ResolverDeployment = {
+    ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
+      { address: TOKEN, symbol: "DAI", decimals: 18 },
+    ])!,
+    resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
+  }
+  const earlier: ResolverDeployment = {
+    ...current,
+    sipaFactory: "0x00000000000000000000000000000000000000f0",
+    forwardingTable: "0x00000000000000000000000000000000000000fa",
+    implementation: "0x00000000000000000000000000000000000000e0",
+  }
+  const HEAD = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
+
   it("finds an address shown on today's chain day while the device clock is still on yesterday", async () => {
     const deployment = selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [])!
     const shown = (
@@ -136,19 +154,6 @@ describe("recordShown", () => {
   })
 
   it("finds a name payment to an address the resolver handed out on a set the deployment replaced", async () => {
-    const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
-    const current: ResolverDeployment = {
-      ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
-        { address: TOKEN, symbol: "DAI", decimals: 18 },
-      ])!,
-      resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
-    }
-    const earlier: ResolverDeployment = {
-      ...current,
-      sipaFactory: "0x00000000000000000000000000000000000000f0",
-      forwardingTable: "0x00000000000000000000000000000000000000fa",
-      implementation: "0x00000000000000000000000000000000000000e0",
-    }
     const paid = (
       await createResolverWindow(RESOLVER_SLOTS)(
         windowKeys(KEYS),
@@ -158,10 +163,7 @@ describe("recordShown", () => {
       )
     ).find((c) => c.day === CHAIN_DAY - 1 && c.nonce === 2)!
     fakeL1(paid.sipaAddress)
-    const { store, addresses } = sipaAddresses(BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000), [
-      current,
-      earlier,
-    ])
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
 
     expect(await addresses.recordShown(paid.sipaAddress)).toBe(true)
     const [record] = await loadRecords(store.view)
@@ -172,5 +174,26 @@ describe("recordShown", () => {
       origin: { sipaFactory: earlier.sipaFactory, forwardingTable: earlier.forwardingTable },
       broadcast: { kind: "deposit", state: "queued" },
     })
+  })
+
+  it("answers false and records nothing for an address on none of the account's sets", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
+
+    expect(await addresses.recordShown(foreign)).toBe(false)
+    expect(await loadRecords(store.view)).toEqual([])
+  })
+
+  it("fails, recording nothing, when the resolver's sets cannot be read", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const rpcDown = new Error("rpc down")
+    const { store, addresses } = sipaAddresses(HEAD, async () => {
+      throw rpcDown
+    })
+
+    await expect(addresses.recordShown(foreign)).rejects.toBe(rpcDown)
+    expect(await loadRecords(store.view)).toEqual([])
   })
 })
