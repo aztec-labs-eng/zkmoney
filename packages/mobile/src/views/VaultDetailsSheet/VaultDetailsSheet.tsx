@@ -30,7 +30,10 @@ interface Props {
   moveEta?: string
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
-  /** Savings is still reading this session's figures, so the figure shimmers as its row does. */
+  /**
+   * Savings is still reading this session's figures, so the figure shimmers as its row does and
+   * both moves stay off, as on the Savings head.
+   */
   incomplete: boolean
   /** Opens Add to Savings and Move to Wallet through this vault. Absent with no account open. */
   moves?: SavingsMoves
@@ -92,7 +95,14 @@ export function VaultDetailsSheet({ line, moveEta, hidden, incomplete, moves, on
             </View>
           </View>
         )}
-        {moves && <MoveButtons moves={moves} add={line.open} outDisabled={!line.held} />}
+        {moves && (
+          <MoveButtons
+            moves={moves}
+            add={line.open}
+            outDisabled={!line.held}
+            disabled={incomplete}
+          />
+        )}
       </View>
     </Sheet>
   )
