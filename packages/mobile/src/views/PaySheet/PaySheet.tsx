@@ -536,8 +536,8 @@ export function Wait({
 }
 
 /**
- * The last payment failed while this one waited for it. Wallet keeps that failure, and this payment
- * goes only if the person sends it anyway.
+ * The last payment failed while this one waited for it. The payment notice keeps that failure, and
+ * this payment goes only if the person sends it anyway.
  */
 export function Held({
   what,
@@ -578,7 +578,7 @@ export function Held({
 
 /**
  * The paylink whose link showed, then didn't go through, in its proof, on its way or in its block:
- * it holds nothing, and the money stayed in the balance. Wallet's notice says the same once the
+ * it holds nothing, and the money stayed in the balance. The payment notice says the same once the
  * sheet closes.
  */
 function Unsent({

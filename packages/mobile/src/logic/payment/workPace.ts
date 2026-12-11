@@ -43,7 +43,7 @@ export const NEWEST = 0.3
 export const LONGEST_S = 300
 
 /**
- * Wallet's notice shows a proving payment's progress as a ring. Off unless
+ * The payment notice shows a proving payment's progress as a ring. Off unless
  * `EXPO_PUBLIC_PAYMENT_PROGRESS=true` at build time.
  */
 export const PROGRESS = process.env.EXPO_PUBLIC_PAYMENT_PROGRESS === "true"

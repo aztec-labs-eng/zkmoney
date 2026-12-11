@@ -69,7 +69,7 @@ import { VaultPicker } from "../VaultPicker/VaultPicker"
 interface Props {
   engine: EngineClient
   direction: MoveDirection
-  /** The figure it opens with, as Try again on Wallet's notice or a typed move gives it. */
+  /** The figure it opens with, as Try again on the payment notice or a typed move gives it. */
   amount?: string
   /** The vault it opens on, as Try again gives it. Absent: the page picks it. */
   holding?: string

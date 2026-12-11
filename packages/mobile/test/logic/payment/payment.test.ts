@@ -207,7 +207,7 @@ test("a payment whose last one failed while it waited holds, and goes only if se
     const { queue, asked } = confirmed()
     assert.equal(queue.hear(at("proving"), true), false)
     assert.equal(queue.hear(lost, true), true)
-    // The state comes again, and the app leaves and returns: Wallet keeps the failure.
+    // The state comes again, and the app leaves and returns: the payment notice keeps the failure.
     queue.hear(lost, true)
     queue.hear(lost, false)
     assert.equal(queue.hear(lost, true), true)
@@ -354,7 +354,7 @@ test("a slow Preparing says how long it has run, from 20 s on", () => {
   assert.equal(slowFor("passkey", since, NOW), undefined)
 })
 
-test("Wallet's notice names the beat while the page proves and sends", () => {
+test("the payment notice names the beat while the page proves and sends", () => {
   assert.deepEqual(paymentNotice(at("proving"), NOTHING, false, NOW), {
     kind: "running",
     beat: "proving",
@@ -384,7 +384,7 @@ test("Wallet's notice names the beat while the page proves and sends", () => {
   assert.equal(paymentNotice(large, NOTHING, false, NOW)?.amount, "$1,234.50")
 })
 
-test("Wallet's notice says the send went for a few seconds, then goes until the block", () => {
+test("the payment notice says the send went for a few seconds, then goes until the block", () => {
   const sent = at("sent", { txHash: HASH, since: NOW })
   assert.equal(paymentNotice(sent, NOTHING, false, NOW + SENT_NOTE_MS - 1)?.kind, "sent")
   assert.equal(paymentNotice(sent, NOTHING, false, NOW + SENT_NOTE_MS), undefined)
@@ -393,20 +393,20 @@ test("Wallet's notice says the send went for a few seconds, then goes until the 
   assert.equal(paymentNotice(link, NOTHING, false, NOW), undefined)
 })
 
-test("Wallet's notice goes once the payment is in a block, and stays when the page gave up", () => {
+test("the payment notice goes once the payment is in a block, and stays when the page gave up", () => {
   assert.equal(paymentNotice(MINED, NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(GAVE_UP, NOTHING, false, NOW)?.kind, "unconfirmed")
   // Until the page lists the transfer, which settles what the page could not.
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a paylink's cancel to its own sheet", () => {
+test("the payment notice leaves a paylink's cancel to its own sheet", () => {
   const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
   assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
 })
 
-test("Wallet's notice words a Savings move as a move, never as a paylink", () => {
+test("the payment notice words a Savings move as a move, never as a paylink", () => {
   const ran = { kind: "moveSavings", amount: "25", move: "in", since: NOW - 1_000 }
   assert.deepEqual(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), {
     kind: "running",
@@ -422,7 +422,7 @@ test("Wallet's notice words a Savings move as a move, never as a paylink", () =>
   })
 })
 
-test("Wallet's notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
+test("the payment notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
   const claim = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 } as const
   assert.equal(paymentNotice(at("passkey", {}, claim), NOTHING, false, NOW), undefined)
   assert.deepEqual(paymentNotice(at("proving", {}, claim), NOTHING, false, NOW), {
@@ -442,7 +442,7 @@ test("Wallet's notice carries a paylink's claim until its money is in, then says
   assert.equal(paymentNotice(failed("proving", claim), NOTHING, false, NOW)?.kind, "failed")
 })
 
-test("Wallet's notice says a payment it carried failed", () => {
+test("the payment notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
@@ -457,7 +457,7 @@ test("Wallet's notice says a payment it carried failed", () => {
   })
 })
 
-test("Wallet's notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
+test("the payment notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
   const felt = (payment: EnginePayment | undefined, now: number) =>
     noticeHaptic(payment, paymentNotice(payment, NOTHING, false, now))
   const first = { ...SEND, operationId: "op-1" }
@@ -488,7 +488,7 @@ test("Wallet's notice keys its haptic on the payment: success once the node has 
   )
 })
 
-test("Wallet's notice says a queued payment a restart dropped, a send's or a paylink's", () => {
+test("the payment notice says a queued payment a restart dropped, a send's or a paylink's", () => {
   assert.equal(droppedNotice(undefined), undefined)
   assert.deepEqual(droppedNotice({ kind: "send", amount: "5", tag: "bob" }), {
     amount: "$5.00",
@@ -786,7 +786,7 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({}), undefined)
 })
 
-test("a payment waiting on a paylink's claim or cancel holds when it fails, so Wallet keeps that failure", () => {
+test("a payment waiting on a paylink's claim or cancel holds when it fails, so the payment notice keeps that failure", () => {
   for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
     const { queue, asked } = confirmed()
     queue.hear({ ...at("proving"), kind }, true)

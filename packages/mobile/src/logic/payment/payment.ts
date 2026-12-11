@@ -18,13 +18,16 @@ import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 
-/** How long Wallet says a send went before the notice goes. */
+/** How long the payment notice says a send went before it goes. */
 export const SENT_NOTE_MS = 4_000
 
 /** How long Preparing runs before its sheet says so. */
 export const SLOW_PREPARING_MS = 20_000
 
-/** How long after the node has a payment Wallet stops waiting for its block, and says so. */
+/**
+ * How long after the node has a payment the payment notice stops waiting for its block, and says
+ * so.
+ */
 export const INCLUDED_WAIT_MS = 5 * 60_000
 
 /**
@@ -401,7 +404,7 @@ const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => 
   }),
 })
 
-/** What Wallet's notice says of the payment it carries, under Receive and Send. */
+/** What the payment notice says of the payment the app carries, under each tab's balance. */
 export type PaymentNotice = PaymentAbout &
   /** The page proves or sends. `paused` when the phone ended the app's background time on the way. */
   (| { kind: "running"; beat: "proving" | "sending"; paused: boolean }
@@ -419,11 +422,11 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
- * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
- * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
- * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
- * phone ended the app's background time while the payment ran.
+ * The payment notice on the payment the app carries, at `now`, or none: none for a paylink's
+ * cancel, which its own sheet follows, none before the payment reaches Wallet, none from a few
+ * seconds after the node has it, and none once it is in a block. A claim's money is in only once a
+ * block has it, so its notice runs until then and says so for a few seconds after. `paused` is the
+ * page's word that the phone ended the app's background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -462,8 +465,8 @@ export function paymentNotice(
 }
 
 /**
- * The haptic Wallet's notice plays as it turns to a payment's outcome: success once the node has it,
- * failure once it failed. Its key names the outcome and the payment, so each plays once.
+ * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has
+ * it, failure once it failed. Its key names the outcome and the payment, so each plays once.
  */
 export function noticeHaptic(
   payment: EnginePayment | undefined,
@@ -477,9 +480,9 @@ export function noticeHaptic(
 }
 
 /**
- * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
- * A send that paid a contact's request, or a request link, pays that request again, for the amount
- * it sent, and a request link's is checked against the account it was made for again.
+ * Where Try again on the payment notice opens the pay sheet: to the same payee, with the same
+ * amount. A send that paid a contact's request, or a request link, pays that request again, for the
+ * amount it sent, and a request link's is checked against the account it was made for again.
  */
 export const retryOf = ({
   amount,
@@ -502,8 +505,8 @@ export const retryOf = ({
     : ({ kind: "link", amount } as const)
 
 /**
- * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
- * or the app dropped before it went, as the web wallet drops one on a reload.
+ * The payment notice on a payment the person queued behind the last one, which a restart of the
+ * page or the app dropped before it went, as the web wallet drops one on a reload.
  */
 export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice | undefined {
   if (!dropped) return undefined

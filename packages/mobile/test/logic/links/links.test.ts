@@ -88,7 +88,7 @@ test("a paylink whose claim Wallet carries leaves the sheet, and the page keeps 
   links.carry("a")
   assert.equal(links.get()?.carried, true)
   assert.deepEqual(dropped, [])
-  // Try again on Wallet shows the sheet again on the link the page still holds.
+  // Try again on the payment notice shows the sheet again on the link the page still holds.
   links.show({ kind: "paylink", id: "a" })
   assert.equal(links.get()?.carried, undefined)
   links.carry("a")

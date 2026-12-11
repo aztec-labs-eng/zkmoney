@@ -26,6 +26,13 @@ export const isBarTab = (tab: Tab): tab is BarTab =>
 /** The tab bar's tabs, in order. They never change: Android's bar draws a tab added later blank. */
 export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings"]
 
+/**
+ * Whether `on`'s own page is on screen, with no page over it and no sheet or scanner (`covered`).
+ * Each tab bar tab holds a copy of the payment notice, and only the open one plays its haptic.
+ */
+export const tabOpen = (on: BarTab, { tab, person }: Where, covered: boolean): boolean =>
+  tab === on && !person && !covered
+
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
 
