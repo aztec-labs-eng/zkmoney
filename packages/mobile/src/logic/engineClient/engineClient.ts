@@ -399,7 +399,12 @@ export function createEngineClient(native: EngineNative): EngineClient {
     phoneKeyAvailable: () => native.phoneKeyAvailable(),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
-    payment: followPayment(store("paymentRun"), store("operations")),
+    payment: followPayment(
+      store("paymentRun"),
+      store("operations"),
+      Date.now,
+      () => native.unlockMethod() ?? undefined,
+    ),
     reports: createReports((params) => ask("request", "sendReport", params)),
     async signInWithPasskey(credentialId) {
       try {

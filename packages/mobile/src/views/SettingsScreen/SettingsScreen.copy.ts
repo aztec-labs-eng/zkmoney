@@ -25,9 +25,12 @@ export const copy = {
     touchID: "Unlock with Touch ID",
     biometrics: "Unlock with fingerprint or face",
   } satisfies Record<UnlockMethod["kind"], string>,
-  /** Under the switch: what it does, and what still asks for the passkey. */
+  /**
+   * Under the switch: what it does, and what still asks. Proposed copy, pending review: a phone key
+   * approves payments in the passkey's place.
+   */
   unlockNote:
-    "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
+    "Opens your wallet on this phone without your passkey. Sending money still asks you to confirm.",
   /** Under the switch, off, while the phone has none set up. */
   unlockSetUp: {
     faceID: "Set up Face ID in your iPhone's Settings to use this.",
