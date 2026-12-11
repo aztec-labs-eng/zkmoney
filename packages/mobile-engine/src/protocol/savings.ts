@@ -33,13 +33,16 @@ export interface EngineSavingsLine {
 
 /** The account's Savings, as the web wallet's Savings view reads it. */
 export interface EngineSavings {
-  /** Savings shows: the first balance is in, and the profile lists a vault or the account holds one. */
+  /**
+   * Savings shows: this session's first balance is read, or the balance store holds Savings' shares
+   * from an earlier session, and the profile lists a vault or the account holds one.
+   */
   shown: boolean
-  /** Every line's shares are read and the first price read has answered. */
+  /** This session read every line's shares, not only an earlier one, and a price read answered. */
   complete: boolean
   /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never
-   * drops while a move lands. Absent until every line is read.
+   * drops while a move lands. Absent until every line's shares are stored or read, and priced.
    */
   balance?: EngineDollars
   /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
@@ -56,7 +59,7 @@ export interface EngineSavings {
   offeredText?: string
   /**
    * In the profile's order, then each vault the profile no longer lists that the account holds.
-   * Empty until every line is read.
+   * Empty until every line's shares are stored or read and the first price read answered.
    */
   lines: EngineSavingsLine[]
 }

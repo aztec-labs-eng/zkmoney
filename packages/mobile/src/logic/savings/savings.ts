@@ -4,7 +4,10 @@ import { dollars, type Figure } from "../amount/amount.ts"
 /** A move between the wallet and Savings, as Activity lists it. */
 export type SavingsMove = Extract<ActivityItem, { kind: "savingsMove" }>
 
-/** What Savings holds, which can still climb until every vault is read. Absent until then. */
+/**
+ * What Savings holds, which can still change until this session reads every vault's shares. Absent
+ * until every vault's shares and price are known.
+ */
 export function savingsFigure(savings: EngineSavings | undefined): Figure | undefined {
   const balance = savings?.balance
   return balance && { ...balance, complete: savings.complete }
