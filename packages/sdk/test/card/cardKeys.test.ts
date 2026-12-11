@@ -27,14 +27,20 @@ describe("card keys against the Card System vectors", () => {
     const key = await recoveryKey(msk)
     expect(key.toString()).toBe(vectors.recoveryKey)
     const pub = await publicKeyOf(key)
-    expect([pub.x.toString(), pub.y.toString()]).toEqual([vectors.recoveryPub.x, vectors.recoveryPub.y])
+    expect([pub.x.toString(), pub.y.toString()]).toEqual([
+      vectors.recoveryPub.x,
+      vectors.recoveryPub.y,
+    ])
   })
 
   it("derives the session key and its public key", async () => {
     const key = await sessionKey(msk)
     expect(key.toString()).toBe(vectors.sessionKey)
     const pub = await publicKeyOf(key)
-    expect([pub.x.toString(), pub.y.toString()]).toEqual([vectors.sessionPub.x, vectors.sessionPub.y])
+    expect([pub.x.toString(), pub.y.toString()]).toEqual([
+      vectors.sessionPub.x,
+      vectors.sessionPub.y,
+    ])
   })
 
   it("commits a card under the services' provider tag", async () => {
@@ -52,7 +58,9 @@ describe("card keys against the Card System vectors", () => {
   })
 
   it("hashes the session challenge as the services do", async () => {
-    expect((await sessionMessage(BigInt(vectors.sessionNonce))).toString()).toBe(vectors.sessionMessage)
+    expect((await sessionMessage(BigInt(vectors.sessionNonce))).toString()).toBe(
+      vectors.sessionMessage,
+    )
   })
 
   it("signs the session challenge so the Card API's Schnorr check passes", async () => {
@@ -60,8 +68,14 @@ describe("card keys against the Card System vectors", () => {
     const { s, e } = await signSessionChallenge(key, vectors.sessionNonce)
     expect(s).toMatch(/^[0-9a-f]{64}$/)
     expect(e).toMatch(/^[0-9a-f]{64}$/)
-    const pub = new Point(Fr.fromString(vectors.sessionPub.x), Fr.fromString(vectors.sessionPub.y), false)
-    const signature = new SchnorrSignature(Buffer.concat([Buffer.from(s, "hex"), Buffer.from(e, "hex")]))
+    const pub = new Point(
+      Fr.fromString(vectors.sessionPub.x),
+      Fr.fromString(vectors.sessionPub.y),
+      false,
+    )
+    const signature = new SchnorrSignature(
+      Buffer.concat([Buffer.from(s, "hex"), Buffer.from(e, "hex")]),
+    )
     const message = Fr.fromString(vectors.sessionMessage)
     expect(await new Schnorr().verifySignature(message, pub, signature)).toBe(true)
   })

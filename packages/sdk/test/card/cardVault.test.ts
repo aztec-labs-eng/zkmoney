@@ -22,7 +22,9 @@ describe("splitAmount", () => {
 
   it("refuses an amount that needs more calls than a transaction holds", () => {
     expect(splitAmount(BigInt(MAX_TOKEN_CALLS) * 10n, 10n)).toHaveLength(MAX_TOKEN_CALLS)
-    expect(() => splitAmount(BigInt(MAX_TOKEN_CALLS) * 10n + 1n, 10n)).toThrow("several transactions")
+    expect(() => splitAmount(BigInt(MAX_TOKEN_CALLS) * 10n + 1n, 10n)).toThrow(
+      "several transactions",
+    )
   })
 })
 

@@ -59,6 +59,10 @@ export type ErrorCode =
   | "accountService.refused"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
   | "accountService.malformed"
+  /** The Card API or Vault API refused a request: `data` has `status`, `error`, and what the refusal adds. */
+  | "cardService.refused"
+  /** The Card API or Vault API answered with a body the wallet cannot read; `detail` names the route. */
+  | "cardService.malformed"
   /** The key owns more than one registered account; `detail` names them. */
   | "identity.ambiguous"
   /** This device cannot tell which account the key owns; `detail` says why. */
