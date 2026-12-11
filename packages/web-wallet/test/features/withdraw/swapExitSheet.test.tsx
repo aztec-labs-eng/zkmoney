@@ -21,7 +21,8 @@ import {
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
-import { escrowMoveRecord } from "../../support/moves"
+import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
+import { escrowMoveRecord, moveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const pace = createPace()
 
@@ -270,6 +271,15 @@ describe("SwapExitModal", () => {
       )
       expect(container.textContent).toContain("Withdrawal recovered")
     })
+  })
+
+  it("offers a late executor move's release, which runs its route, and recovery beside it", async () => {
+    const late = moveRecord({ direction: "out", amount: 10n })
+    await render("stuck", undefined, { record: late, run: true })
+    expect(container.textContent).toContain(exitCopy.moveRelease.replace("{to}", "Main Account"))
+    expect(button(/^Recover /)).toBeTruthy()
+    await act(async () => button(/^Run the move now$/)!.click())
+    expect(h.runMove).toHaveBeenCalledWith(late.id, expect.anything())
   })
 
   describe("a Savings move whose escrow nobody ran", () => {

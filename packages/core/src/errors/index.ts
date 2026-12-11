@@ -672,6 +672,8 @@ export type ErrorCode =
   | "holding.noRoute"
   /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
   | "move.noRecovery"
+  /** A move's burn is not proven on L1 yet, so neither its release nor its recovery can be built. */
+  | "move.notProven"
   /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
   | "move.exitOnly"
   /** The two holdings are not on one rail that swaps between its holdings; Sky's does not. */

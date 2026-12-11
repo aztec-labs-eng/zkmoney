@@ -386,14 +386,16 @@ function browserAccount(
     })
   }
 
+  /** Sends `call`, or the call `call` builds for the channel's `target`, which takes a release's tip. */
   const sendL1 = async (
-    call: L1Call,
+    call: L1Call | ((target: Address) => Promise<L1Call>),
     title: string,
     paid: { label: string; address: Address },
     watch?: MoveSendWatch,
   ) => {
     const channel = await l1ExitChannel(session, title, paid, watch)
-    const txHash = await channel.sendTransaction(call.to, call.data)
+    const { to, data } = typeof call === "function" ? await call(channel.target) : call
+    const txHash = await channel.sendTransaction(to, data)
     if (!(await channel.waitForReceipt(txHash)))
       throw new WalletError("tx.failed", `${title}: ${txHash} reverted`)
     return txHash
@@ -412,6 +414,15 @@ function browserAccount(
     },
     runRoute: (call, target, watch) =>
       sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
+    // The desktop helper page picks its account after the call is built, so the tip goes to the
+    // recovery account there.
+    sendRelease: (build, watch) =>
+      sendL1(
+        build,
+        "Release your zk.money move",
+        { label: "Tip to", address: parts.recoveryAccount },
+        watch,
+      ),
     salts: (nonce, rail) =>
       rail === "skyEscrow"
         ? deriveSkyEscrowSalts(secret, nonce)
@@ -465,7 +476,11 @@ function browserAccount(
       } catch (error) {
         if (!(error instanceof WithdrawFinalizationError)) throw error
         const code =
-          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+          error.reason === "enclave-unavailable"
+            ? "move.signerUnreachable"
+            : error.reason === "not-yet-finalizable"
+            ? "move.notProven"
+            : "move.noRecovery"
         throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
       }
     },

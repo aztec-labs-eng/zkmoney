@@ -348,6 +348,7 @@ export default {
   "move.quoteChanged": "Fees went up since your review. Nothing was sent.",
   "move.escrowRan": "This move's escrow has already run. Savings will update shortly.",
   "move.noRecovery": "This move has nothing left to recover. Savings will update shortly.",
+  "move.notProven": "This move isn't ready on Ethereum yet. Try again in a few minutes.",
   "move.escrowEmpty": "This move has nothing left to recover. Savings will update shortly.",
   "move.overNetworkLimit": "This withdrawal is over the network's maximum per withdrawal.",
   "move.overspent": "Balance not enough",
