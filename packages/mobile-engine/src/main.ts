@@ -29,6 +29,8 @@ declare const __PASSKEY_RP_ID__: string
 // A function, so the page's stores are built here and are not module state.
 async function openPage() {
   const config = readEngineConfig(import.meta.env)
+  // Test only: whether bb.js gets its threads in this web view.
+  console.log(`[boot] cross-origin isolated: ${globalThis.crossOriginIsolated === true}`)
   // What the app is, which every event and report names. The app answers at once; a page it does
   // not answer sends nothing.
   const release = nativeRelease(window)

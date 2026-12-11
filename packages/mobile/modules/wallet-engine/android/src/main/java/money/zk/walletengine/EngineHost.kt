@@ -78,7 +78,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private fun handlers(prover: Boolean, streams: Boolean) = """
+    private fun handlers(prover: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -100,7 +100,7 @@ internal class EngineHost(activity: Activity) {
           }),
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
-        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: $streams })
+        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: true })
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -230,12 +230,15 @@ internal class EngineHost(activity: Activity) {
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     setOnTouchListener { _, _ -> true }
     webViewClient = Client()
-    if (debug) webChromeClient = Console()
+    // Test only: in any build, so the page's [boot] lines and warnings reach logcat.
+    webChromeClient = Console()
     // Only frames of the page's own origin get the channel; of those, only the page is heard.
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
-    val streams = !ChonkProver.lowMemory(activity, activity.intent)
-    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams), origin)
+    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover), origin)
+    val isolated = page.isolate(this)
+    // Test only: logged in any build, beside the page's own [boot] line for crossOriginIsolated.
+    Log.i(TAG, "[wallet page] cross-origin isolation ${if (isolated) "allowed" else "not supported"}")
     loadUrl(EnginePage.START)
   }
 
@@ -352,7 +355,7 @@ internal class EngineHost(activity: Activity) {
     if (body is JSONObject) return stream(body, answer)
     val steps = decode(body as? String) ?: return answer(null, "the steps are not base64")
     respondHeld(answer) {
-      proofReply(ChonkProver.prove(activity.applicationContext, activity.intent, steps))
+      proofReply(ChonkProver.prove(activity.applicationContext, steps))
     }
   }
 
@@ -472,6 +475,9 @@ internal class EngineHost(activity: Activity) {
   /** A web view that never shows has no console, so a debug build logs the page's errors. */
   private class Console : WebChromeClient() {
     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+      // Test only: the boot's milestones reach logcat in any build, to time a first sync.
+      if (message.message().startsWith("[boot]")) Log.i(TAG, "[wallet page] ${message.message()}")
+      if (message.messageLevel() == ConsoleMessage.MessageLevel.WARNING) Log.w(TAG, "[wallet page] ${message.message()}")
       if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
         Log.w(TAG, "[wallet page] ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
       }
