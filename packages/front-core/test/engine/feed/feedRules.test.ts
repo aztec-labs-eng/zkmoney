@@ -608,7 +608,7 @@ describe("notification target -> bridge row", () => {
 })
 
 describe("moveExitOffer", () => {
-  const burned = { phase: "burned" } as const
+  const burned = { phase: "burned", rail: "skyEscrow" } as const
   const both = { recoverable: true, runnable: true }
   const recoverOnly = { recoverable: true, runnable: false }
   const neither = { recoverable: false, runnable: false }
@@ -635,13 +635,36 @@ describe("moveExitOffer", () => {
     // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
     const runOnly = { recoverable: false, runnable: true }
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
-    const ran = { phase: "released" } as const
+    const ran = { phase: "released", rail: "skyEscrow" } as const
     expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
+  })
+
+  it("offers a late executor move's run, its release, ahead of finalizing its burn", () => {
+    const late = { kind: "delayed", reason: "releaseLate", dropped: false } as const
+    const proven = {
+      localId: "w1",
+      l2TxHash: "0xburn",
+      phase: "finalizing_l1",
+      startTime: 0,
+      phaseEnteredAt: 0,
+    } as WithdrawalRecord
+    const executor = { phase: "burned", rail: "executor" } as const
+    const later = Date.now() + 365 * 24 * 3_600_000
+    expect(moveExitOffer({ state: late, move: executor, burn: proven }, both, later)).toBe("run")
+    // A replayed move holds no burn record.
+    expect(moveExitOffer({ state: late, move: executor }, both, later)).toBe("run")
+    expect(moveExitOffer({ state: late, move: executor }, recoverOnly, later)).toBeNull()
+    // Its route ran in the release, so there is nothing left to run.
+    const released = { ...proven, phase: "done", endTime: 0 } as WithdrawalRecord
+    const pending = { kind: "pending" } as const
+    expect(
+      moveExitOffer({ state: pending, move: executor, burn: released }, both, later),
+    ).toBeNull()
   })
 
   it("offers no exit for a retired version's move, as that version offered none", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const migrated = { phase: "migrated", releasedAt: 0 } as const
+    const migrated = { phase: "migrated", releasedAt: 0, rail: "skyEscrow" } as const
     expect(moveExitOffer({ state: { kind: "done" }, move: migrated }, both, later)).toBeNull()
   })
 })
