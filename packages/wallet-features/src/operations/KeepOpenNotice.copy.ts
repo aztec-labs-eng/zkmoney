@@ -37,11 +37,14 @@ export default {
     "split-cancel": "Cancelled",
     "pay-details": "Saved",
     "migration": "Upgraded",
+    "deposit-refund": "Refunded",
   } as Readonly<Record<string, string>>,
   /** Once it failed, beside the flow's failed title: whether money moved, or what to do next. */
   failed: {
     "send": "The amount is still in your balance",
     "withdraw": "The amount is still in your balance",
+    "old-version-withdraw": "The amount is still in the old version",
+    "deposit-refund": "The amount is still in your v5 deposit",
     "savings": "The amount is still where it was",
     "backup-move": "The amount is still in your previous account",
     "paylink-create": "The amount is still in your balance",

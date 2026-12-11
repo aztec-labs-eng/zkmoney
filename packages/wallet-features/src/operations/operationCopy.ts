@@ -53,6 +53,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "record",
     ...failures(true),
   },
+  "old-version-withdraw": {
+    ...flows["old-version-withdraw"],
+    icon: "arrow.up.right",
+    outcome: "record",
+    ...failures(false),
+  },
+  "deposit-refund": {
+    ...flows["deposit-refund"],
+    icon: "arrow.up.right",
+    outcome: "record",
+    ...failures(false),
+  },
   "savings": {
     ...flows.savings,
     icon: "arrow.up.right",

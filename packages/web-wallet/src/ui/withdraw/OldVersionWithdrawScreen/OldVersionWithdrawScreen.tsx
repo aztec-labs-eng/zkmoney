@@ -241,7 +241,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
-          flow: "withdraw",
+          flow: "old-version-withdraw",
           summary: withdrawingCopy.summary(
             usdBalance(formatUnits(moving ?? total, DEFAULT_DECIMALS)),
           ),
@@ -274,7 +274,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
-          flow: "withdraw",
+          flow: "old-version-withdraw",
           summary: withdrawingCopy.summary(usdBalance(formatUnits(total, DEFAULT_DECIMALS))),
         },
         async () => {

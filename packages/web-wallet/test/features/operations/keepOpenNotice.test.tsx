@@ -100,10 +100,14 @@ const sent = () => act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
 const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a send", "send", "$24 to @ada"],
   ["a withdrawal", "withdraw", "$25 to Ethereum"],
-  ["an old version's withdrawal", "withdraw", withdrawingCopy.summary(usdBalance("1280"))],
+  [
+    "an old version's withdrawal",
+    "old-version-withdraw",
+    withdrawingCopy.summary(usdBalance("1280")),
+  ],
   [
     "a v5 deposit's refund",
-    "withdraw",
+    "deposit-refund",
     fmt(refundCopy.operationSummary, { amount: tokenFigure("1250", "USDC") }),
   ],
   ["a backup passkey's funding", "withdraw", fundingSummary(2n * 10n ** 18n)],

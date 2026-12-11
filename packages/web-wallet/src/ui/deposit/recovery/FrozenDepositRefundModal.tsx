@@ -105,7 +105,7 @@ export function FrozenDepositRefundModal({
           flowCancelled(session.page.platform),
           {
             operationId: crypto.randomUUID(),
-            flow: "withdraw",
+            flow: "deposit-refund",
             summary: fmt(copy.operationSummary, {
               amount: tokenFigure(formatUnits(frozen.amount, frozen.decimals), frozen.symbol),
             }),

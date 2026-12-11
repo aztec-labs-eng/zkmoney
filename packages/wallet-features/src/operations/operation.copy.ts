@@ -16,6 +16,18 @@ export default {
       failed: "Withdrawal failed",
       busy: "Waiting for your withdrawal to finish",
     },
+    // A withdrawal of an old version's balance.
+    "old-version-withdraw": {
+      live: "Withdrawing",
+      failed: "Withdrawal failed",
+      busy: "Waiting for your withdrawal to finish",
+    },
+    // A refund of a deposit that reached v5 after it closed.
+    "deposit-refund": {
+      live: "Refunding",
+      failed: "Refund failed",
+      busy: "Waiting for your refund to finish",
+    },
     "savings": {
       live: "Moving",
       failed: "Move failed",

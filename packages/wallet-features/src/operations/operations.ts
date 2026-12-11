@@ -15,6 +15,8 @@ import type {
 export type OperationFlow =
   | "send"
   | "withdraw"
+  | "old-version-withdraw"
+  | "deposit-refund"
   | "paylink-create"
   | "paylink-claim"
   | "paylink-claim-l1"
