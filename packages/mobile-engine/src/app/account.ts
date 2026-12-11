@@ -17,6 +17,7 @@ import {
   isLogoutBlockedByRegistration,
   probeNameAvailability,
   loadedRegistrations,
+  railPendingOf,
   registrationUiState,
   sponsoredRailPending,
   within,
@@ -395,6 +396,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         isLogoutBlockedByRegistration(session),
       ),
       registrationOwed: registrationOwed(session),
+      railPending: derived([session.railPending], (rail) => {
+        const waiting = railPendingOf(rail)
+        return !!waiting && waiting.pending !== "read-error"
+      }),
       unregistered: derived([session.registrations.view, session.identity], () => {
         if (isLogoutBlockedByRegistration(session)) return false
         const address = session.identity.get().value?.address.toLowerCase()

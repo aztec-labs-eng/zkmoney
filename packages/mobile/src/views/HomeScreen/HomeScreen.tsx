@@ -16,6 +16,8 @@ interface Props {
   onHide(hidden: boolean): void
   /** What the way in, a payment, the demo or high network fees say, under Receive and Send. */
   notice?: ReactNode
+  /** What takes the balance's and its buttons' place while the account's @tag registers. */
+  hold?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
   /** Send waits for the balance. */
@@ -40,7 +42,8 @@ export function walletHead(account: WalletAccount | undefined): BalancePage {
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
  * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
- * `notice` holds the way in's and the payments' notices.
+ * `notice` holds the way in's and the payments' notices, and `hold` the steps that replace the
+ * balance and its buttons while the account's @tag registers.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */
@@ -49,6 +52,7 @@ export function HomeScreen({
   hidden,
   onHide,
   notice,
+  hold,
   receive,
   send,
   payment,
@@ -62,9 +66,11 @@ export function HomeScreen({
   useMoneyReceivedHaptic(account?.activity, open)
   return (
     <>
-      <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
-        <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
-      </BalanceHead>
+      {hold ?? (
+        <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
+          <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
+        </BalanceHead>
+      )}
       {notice}
       <HomeTransactions
         activity={account?.activity}

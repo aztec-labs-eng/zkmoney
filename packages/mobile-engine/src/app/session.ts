@@ -66,6 +66,7 @@ import {
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
+  type RailQuery,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
@@ -191,6 +192,8 @@ declare module "@obsidion/front-core/headless" {
     /** What a ticket's claim rebuilds the registration's broadcast with, from the registration's work. */
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
+    /** Whether the account can ride the sponsored rail yet, which pays every payment's fee. */
+    railPending: RailQuery
     savingsLine: ReadonlyStore<SavingsLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
@@ -567,6 +570,10 @@ const mobileFront =
     })
     // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
     // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    const railPending = sponsoredRail(
+      { wallet: core.wallet, account, contractService: core.contractService },
+      sponsored,
+    )
     const sipaAddresses = createSipaAddresses({
       page,
       store: core.sipaDeposits,
@@ -574,10 +581,7 @@ const mobileFront =
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: core.identity,
-      railPending: sponsoredRail(
-        { wallet: core.wallet, account, contractService: core.contractService },
-        sponsored,
-      ),
+      railPending,
       wakeBroadcasts,
       wake: core.wake,
     })
@@ -765,6 +769,7 @@ const mobileFront =
       parts: {
         ...registration.parts,
         moveCommands: savings.moves,
+        railPending,
         moveQuote: savings.moveQuote,
         movePrice: savings.movePrice,
         savingsLine: savings.line,

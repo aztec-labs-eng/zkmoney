@@ -125,8 +125,9 @@ export type * from "./protocol/withdraw"
  * Version 47 adds the account's `registrationOwed`, a registration that still waits for its
  * deposit, `LinkClaimRun.auto`, the account's own claim of a sign-up's link, which the claim sheet
  * follows instead of claiming itself, a claimed run's `received`, and `LinkClaim.registering`.
+ * Version 48 adds the account's `railPending`, a registration that has yet to reach the rollup.
  */
-export type ProtocolVersion = 47
+export type ProtocolVersion = 48
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -178,6 +179,12 @@ export interface EngineAccount extends SignedInAccount {
    * paylink's payment is on its way.
    */
   registrationOwed?: true
+  /**
+   * The account's registration has yet to reach the rollup, so no rail pays a payment's fee and a
+   * payment would fail: payments wait, as the web's route gate holds them. It can outlast
+   * `registering`, while the claimed @tag reaches the rollup. Absent while unread, and once it has.
+   */
+  railPending?: true
   /**
    * The account's @tag never registered, and nothing holds Log out any more: its registration
    * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while

@@ -6,7 +6,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 47,
+  protocol: 48,
   build: "b",
   network: "sandbox",
   wallet: "ready",

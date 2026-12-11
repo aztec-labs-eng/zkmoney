@@ -182,6 +182,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   registering: memoryStore(false).readonly,
   registrationOwed: memoryStore(false).readonly,
+  railPending: memoryStore(false).readonly,
   unregistered: memoryStore(false).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -251,7 +252,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 47, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 48, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1693,6 +1694,16 @@ describe("engine payments", () => {
     owed.set(true)
     registering.set(false)
     expect(page.states.at(-1)?.account).not.toHaveProperty("registrationOwed")
+  })
+
+  it("says the account's registration has yet to reach the rollup until it has", async () => {
+    const rail = memoryStore(true)
+    const page = (open = running(holding(account({ railPending: rail.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.railPending).toBe(true)
+    rail.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("railPending")
   })
 
   it("says the account's @tag never registered once nothing holds Log out", async () => {

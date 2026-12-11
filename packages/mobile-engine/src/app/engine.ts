@@ -104,6 +104,8 @@ export interface OpenedAccount extends Payments {
   registering: ReadonlyStore<boolean>
   /** The @tag's registration still waits for its deposit, which Add money takes at its address. */
   registrationOwed: ReadonlyStore<boolean>
+  /** The account's registration has yet to reach the rollup, so no rail pays a payment's fee. */
+  railPending: ReadonlyStore<boolean>
   /**
    * The account's @tag never registered and nothing holds Log out any more: each of its
    * registrations stopped, after its retries or its 48 hours, or failed. Logging out loses it.
@@ -250,7 +252,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 47
+const PROTOCOL: ProtocolVersion = 48
 
 /** The claim server's answer for a typed @tag, as the app reads it. */
 const tagStatus = (status: NameAvailability): TagStatus =>
@@ -380,6 +382,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const registering = memoryStore(false)
   /** The open account's registration still waits for its deposit, as `registering` follows its own. */
   const registrationOwed = memoryStore(false)
+  /** The open account's registration has yet to reach the rollup, as `registering` follows its own. */
+  const railPending = memoryStore(false)
   /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
   const unregistered = memoryStore(false)
   /** When this page began: an Operation begun before it is an earlier page's. */
@@ -412,6 +416,7 @@ export function createEngine(deps: EngineDeps): Engine {
       dropped,
       registering,
       registrationOwed,
+      railPending,
       unregistered,
       deps.lifecycle.busy,
       prefs,
@@ -427,6 +432,7 @@ export function createEngine(deps: EngineDeps): Engine {
       lost,
       owes,
       due,
+      rail,
       lapsed,
       busy,
       set,
@@ -456,6 +462,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(lost && { dropped: lost }),
           ...(owes && { registering: true as const }),
           ...(owes && due && { registrationOwed: true as const }),
+          ...(rail && { railPending: true as const }),
           ...(lapsed && { unregistered: true as const }),
         },
       }),
@@ -723,6 +730,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopFees = () => {}
   let stopRegistering = () => {}
   let stopOwed = () => {}
+  let stopRail = () => {}
   let stopUnregistered = () => {}
   /**
    * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
@@ -750,6 +758,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopOwed = held.registrationOwed.subscribe(() =>
       registrationOwed.set(held.registrationOwed.get()),
     )
+    railPending.set(held.railPending.get())
+    stopRail = held.railPending.subscribe(() => railPending.set(held.railPending.get()))
     unregistered.set(held.unregistered.get())
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
     fees.set(held.feesTooHigh.get())
@@ -1248,6 +1258,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopFees()
       stopRegistering()
       stopOwed()
+      stopRail()
       stopUnregistered()
       opened.get()?.close()
       joined.held?.close()

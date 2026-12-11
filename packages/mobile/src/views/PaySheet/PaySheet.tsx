@@ -188,8 +188,9 @@ export function PaySheet({
   const [last, setLast] = useState<EnginePayment>()
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
-  // Until the account's @tag registers, no rail pays a payment's fee, so it would fail.
-  const registering = !!account.registering
+  // Until the account's registration reaches the rollup, no rail pays a payment's fee, so it would
+  // fail.
+  const registering = !!account.registering || !!account.railPending
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE

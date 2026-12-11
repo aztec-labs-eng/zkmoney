@@ -1,4 +1,4 @@
-/** Proposed: the hold while the account's @tag registers. */
+/** Proposed: Wallet's page while the account's @tag registers. */
 export const copy = {
   title: "Setting up @{tag}",
   subtitle: "This can take up to 20 minutes.",

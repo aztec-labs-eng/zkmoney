@@ -103,7 +103,7 @@ import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
-import { RegisteringSheet } from "../RegisteringSheet/RegisteringSheet"
+import { RegisteringScreen } from "../RegisteringScreen/RegisteringScreen"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -163,6 +163,24 @@ type PageSheet =
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string }
+
+/** The sheets that pay or receive, which go to Wallet's steps while the account's @tag registers. */
+const HELD_SHEETS: ReadonlySet<PageSheet["kind"]> = new Set([
+  "send",
+  "receive",
+  "ask",
+  "pay",
+  "move",
+])
+/** The pages that pay or receive, which go to Wallet's steps while the account's @tag registers. */
+const HELD_PAGES: ReadonlySet<Tab> = new Set([
+  "send",
+  "request",
+  "addFunds",
+  "deposit",
+  "ask",
+  "withdraw",
+])
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -248,7 +266,8 @@ export function Root({
     sheetAfter<PageSheet>,
     NO_PAGE_SHEET,
   )
-  const openSheet = (next: PageSheet) => changeSheet({ open: next })
+  const openSheet = (next: PageSheet) =>
+    held && HELD_SHEETS.has(next.kind) ? open("wallet") : changeSheet({ open: next })
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
@@ -283,7 +302,10 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
-  /** The @tag registers on money the account has: the wallet holds every action until it has. */
+  /**
+   * The @tag registers on money the account has: until it has, Wallet shows its steps, and every
+   * way to pay or receive goes there, as the web's activation holds Home.
+   */
   const held = registrationHeld(state?.account) ? state?.account?.tag : undefined
   if (state?.account && (unfunded(state.account) || held) && setupFor !== state.account.tag)
     setSetupFor(state.account.tag)
@@ -598,7 +620,9 @@ export function Root({
     if (moving) changeSheet({ close: moving })
   }, [moving])
   /** Opens a tab's own page, or a page over the open tab's. */
-  const open = (next: Tab) => {
+  const open = (asked: Tab) => {
+    // While the @tag registers, a way to pay or receive goes to Wallet's steps, as the web's Home.
+    const next = held && HELD_PAGES.has(asked) ? "wallet" : asked
     if (isBarTab(next)) setBar(next)
     setTab(next)
     setLanding(false)
@@ -716,6 +740,7 @@ export function Root({
   }
   const pay = (to: PayTo) => {
     if (!account) return
+    if (held) return open("wallet")
     sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
@@ -802,8 +827,6 @@ export function Root({
           pay({ kind: "tag", tag: payee, request })
         }}
       />
-    ) : held ? (
-      <RegisteringSheet tag={held} />
     ) : paying ? (
       <PaySheet
         key={opens}
@@ -1065,7 +1088,10 @@ export function Root({
             )
           ) : (
             <>
-              {holds === "accounts" && (
+              {held && (holds === "accounts" || holds === "savings") && (
+                <RegisteringScreen tag={held} />
+              )}
+              {holds === "accounts" && !held && (
                 <AccountsScreen
                   account={account}
                   hidden={hidden}
@@ -1101,6 +1127,7 @@ export function Root({
                   account={account}
                   hidden={hidden}
                   onHide={onHide}
+                  hold={held ? <RegisteringScreen tag={held} /> : undefined}
                   notice={
                     page.notice ? (
                       <WayInNotice notice={page.notice} reports={engine.reports} />
@@ -1140,7 +1167,7 @@ export function Root({
                   pager={pager}
                 />
               )}
-              {holds === "savings" && (
+              {holds === "savings" && !held && (
                 <SavingsScreen
                   savings={account?.savings}
                   activity={account?.activity}
