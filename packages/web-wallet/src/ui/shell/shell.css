@@ -2799,6 +2799,36 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-lined-list .zkm-settings-row__leading {
   align-self: center;
 }
+.ww-lined-list .zkm-settings-row__description {
+  font-size: 12px;
+  line-height: 16px;
+}
+/* A clickable row's hover fill reaches the group's edges; its hairline stays inset with the others. */
+.ww-contacts__group.ww-lined-list > button.zkm-settings-row {
+  position: relative;
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  padding-inline: 12px;
+}
+.ww-contacts__group.ww-lined-list > button.zkm-settings-row:first-child {
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+.ww-contacts__group.ww-lined-list > button.zkm-settings-row:last-child {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+.ww-contacts__group.ww-lined-list > * + button.zkm-settings-row {
+  border-top: 0;
+}
+.ww-contacts__group.ww-lined-list > * + button.zkm-settings-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
 .ww-contacts__trailing {
   display: flex;
   align-items: center;

@@ -278,6 +278,7 @@ export function PayWaysEditor({
             leading={<IconCircle name="plus" size={32} glyphSize={16} square />}
             label={copy.addWay}
             labelSize={15}
+            className="zkm-hover"
             onClick={() => setAdding(true)}
           />
         </div>

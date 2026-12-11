@@ -25,6 +25,7 @@ export function AddWayModal({
           label={copy.bank}
           labelSize={16}
           trailing={<RowChevron />}
+          className="zkm-hover"
           onClick={onBank}
         />
         <SettingsRow
@@ -32,6 +33,7 @@ export function AddWayModal({
           label={copy.somethingElse}
           labelSize={16}
           trailing={<RowChevron />}
+          className="zkm-hover"
           onClick={onOther}
         />
       </div>
