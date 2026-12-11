@@ -1,10 +1,10 @@
 // A holding is a private balance on its own bridge, moved to and from its base's bridge. The
-// pinned deployment's features say which holdings exist: a `sky` feature is Sky's savings, moved
-// through an escrow per move; a `position` feature is a vault, moved through the deployment's one
-// `multistep` executor. A savings portal the profile names under its own id is a vault too. A
-// swap between Sky's savings and a vault runs on the executor too. The profile's `holdings` say
-// which the wallet shows. A profile that names none shows Sky's savings on the pinned bridge, unless
-// its savings portals leave them out.
+// pinned deployment's features say which holdings exist: a `sky` feature is Sky's savings and a
+// `position` feature is a vault, both moved through the deployment's one `multistep` executor.
+// Sky's savings move through an escrow per move where that executor lacks their adapters. A
+// savings portal the profile names under its own id is a vault too. The profile's `holdings` say
+// which the wallet shows. A profile that names none shows Sky's savings on the pinned bridge,
+// unless its savings portals leave them out.
 
 import type { Failure } from "../errors/index.js"
 import { isWellFormedNonZeroL1Address } from "./address.js"
@@ -37,14 +37,11 @@ interface HoldingCommon {
   conversion: ConversionKind
 }
 
-/** Each move runs through an escrow of `factory`; a move out's burn pays `withdrawalExecutor`. */
+/** Escrow moves run through escrows of `factory`; a move out's burn pays `withdrawalExecutor`. */
 export interface SkyEscrowHolding extends HoldingCommon {
   rail: "skyEscrow"
   escrow: { factory: string; withdrawalExecutor: string }
-  /**
-   * The holding on the deployment's executor, when it has every adapter Sky's steps need: what a
-   * swap to or from a vault runs through. Moves in and out stay on the escrow.
-   */
+  /** The holding on the deployment's executor, when it has every adapter Sky's steps need. */
   executorView?: ExecutorHolding
 }
 
@@ -308,7 +305,9 @@ export function deploymentHoldings(
   const features = [...(deployment.features ?? []), ...named]
   const holdings: Holding[] = []
   const rejected: RejectedHolding[] = []
-  const executor = features.some((feature) => feature.project === VAULT_PROJECT)
+  const executor = features.some(
+    (feature) => feature.project === VAULT_PROJECT || feature.project === SKY_PROJECT,
+  )
     ? deploymentExecutor(features, rejected)
     : undefined
   for (const feature of features) {

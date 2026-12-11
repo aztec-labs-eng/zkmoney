@@ -656,6 +656,23 @@ describe("moveExitOffer", () => {
     expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
   })
 
+  it("offers a late executor move's run, its release, ahead of finalizing its burn", () => {
+    const late = { kind: "delayed", reason: "releaseLate", dropped: false } as const
+    const executor = { phase: "burned", rail: "executor" } as const
+    const later = Date.now() + 365 * 24 * 3_600_000
+    expect(moveExitOffer({ state: late, move: executor, burn: proven }, both, later)).toBe("run")
+    // A replayed move holds no burn record.
+    expect(moveExitOffer({ state: late, move: executor }, both, later)).toBe("run")
+    // A rail that sends no release offers the recovery alone.
+    expect(moveExitOffer({ state: late, move: executor }, recoverOnly, later)).toBe("recover")
+    // Its route ran in the release, so there is nothing left to run.
+    const released = { ...proven, phase: "done", endTime: 0 } as WithdrawalRecord
+    const pending = { kind: "pending" } as const
+    expect(
+      moveExitOffer({ state: pending, move: executor, burn: released }, both, later),
+    ).toBeNull()
+  })
+
   it("offers no exit for a retired version's move, as that version offered none", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
     const migrated = { ...burned, phase: "migrated", releasedAt: 0 } as const

@@ -22,7 +22,7 @@ import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
-import type { MoveRecord } from "../../../engine/moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
 
@@ -96,6 +96,13 @@ export interface ActivityCsvSources {
   /** Created links, with their funding's state. */
   links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
+  /** The direction of the move in or out of Savings each burn funds, by the burn's local id. */
+  moveBurns: ReadonlyMap<string, MoveDirection>
+  /**
+   * Moves in or out of Savings with no stored burn: a fresh device rebuilds an executor move, but
+   * not its burn's record.
+   */
+  unburnedMoves: readonly MoveRecord[]
   requests: readonly PaymentRequest[]
   /** What paid the deposits from another chain. */
   bridgeIns: readonly BridgeInRecord[]
@@ -220,9 +227,10 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
   "savings-out": "Savings withdrawal",
 }
 
-function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
+function withdrawalKind(record: WithdrawalRecord, move?: MoveDirection): WithdrawalKind {
   if (record.intent) return record.intent
   if (record.skyMove) return `savings-${record.skyMove.direction}`
+  if (move) return `savings-${move}`
   return record.source ?? "balance"
 }
 
@@ -246,6 +254,7 @@ interface ItemContext {
   bridgeIns: readonly BridgeInRecord[]
   chainName: (chainId: number) => string
   readsFills: boolean
+  moveBurns: ReadonlyMap<string, MoveDirection>
 }
 
 const paymentKey = (address: string, inboxIndex: string | undefined) =>
@@ -253,9 +262,9 @@ const paymentKey = (address: string, inboxIndex: string | undefined) =>
 
 /** Feed items by kind. Transfer kinds are reported from the stored transactions instead. */
 const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
-  "bridge.withdrawal": (item) =>
+  "bridge.withdrawal": (item, ctx) =>
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
-      ? [withdrawalRow(item.record)]
+      ? [withdrawalRow(item.record, ctx.moveBurns.get(item.record.localId))]
       : [],
   // A past payment split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
@@ -298,6 +307,7 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     bridgeIns: sources.bridgeIns,
     chainName: sources.chainName,
     readsFills: sources.readsFills,
+    moveBurns: sources.moveBurns,
   }
   const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
   const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
@@ -309,7 +319,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     return row && TRANSACTION_SETTLED[tx.status] ? [row(tx, sources.walletToken)] : []
   })
   const itemRows = sources.items.flatMap((item) => ITEM_KIND[item.kind](item, ctx))
-  return [...txRows, ...itemRows].sort((a, b) => a.timestampMs - b.timestampMs)
+  const moveRows = sources.unburnedMoves.flatMap((move) => unburnedMoveRow(move, ctx))
+  return [...txRows, ...itemRows, ...moveRows].sort((a, b) => a.timestampMs - b.timestampMs)
 }
 
 /**
@@ -444,7 +455,7 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
   return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
 }
 
-function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
+function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
   const currency = displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
@@ -459,13 +470,38 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
       : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
-    type: WITHDRAWAL_TYPE[withdrawalKind(record)],
+    type: WITHDRAWAL_TYPE[withdrawalKind(record, move)],
     sent: money(received ?? gross, decimals, currency),
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
     counterparty: { name: record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
+}
+
+/** Main's side of a claimed move: the DAI it burned moving in, or the DAI that landed moving out. */
+function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): ActivityCsvRow[] {
+  if (move.phase !== "claimed" || !move.deposit) return []
+  const { symbol, decimals } = walletToken
+  const hashes = {
+    aztecTxHash: move.replayedFrom,
+    ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
+  }
+  return [
+    move.direction === "in"
+      ? {
+          timestampMs: move.startTime,
+          type: "Savings deposit",
+          sent: money(move.amount, decimals, symbol),
+          ...hashes,
+        }
+      : {
+          timestampMs: move.deposit.at,
+          type: "Savings withdrawal",
+          received: money(move.deposit.amount, decimals, symbol),
+          ...hashes,
+        },
+  ]
 }
 
 /** What a batch's refund took off the old version. The migration executor takes no fee. */

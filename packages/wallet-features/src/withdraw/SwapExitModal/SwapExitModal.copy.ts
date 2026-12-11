@@ -5,7 +5,10 @@ export default {
   runMove: "Run the move now",
   moveRun:
     "No relayer has run this move. You can run it yourself: the funds go on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
-  moveRecoverInstead: "Or send the DAI to an Ethereum address instead of moving it.",
+  /** A move on the multi-step executor, whose route runs in its release. */
+  moveRelease:
+    "No relayer has released this move. You can release it yourself: the funds go on to {to}, the tip this move set aside for whoever releases it comes to you, and you pay the gas. If a relayer releases it first, your transaction fails.",
+  moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
   // {symbol} is DAI or the vault's share token.

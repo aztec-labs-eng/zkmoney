@@ -160,7 +160,7 @@ export const VAULT_HOLDING: ExecutorHolding = {
   },
 }
 
-/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor: what a swap to or from a vault runs on. */
+/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor. */
 export const SKY_VIEW: ExecutorHolding = {
   id: SKY_HOLDING.id,
   kind: "yield",
@@ -445,7 +445,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
      * `ahead`: another account submits the release in a tx of its own, which logs a vault event and
      * a deposit to the commitment, each of `ahead`, before the portal's call; `forged`: that tx
      * then calls the executor's `recover` with a portal of its own, which logs `Recovered` of the
-     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment.
+     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment. `held`: the
+     * vault and the portal a move in lands in, `VAULT`'s unless given.
      */
     executorRun: async (
       direction: MoveDirection,
@@ -458,6 +459,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead,
         forged,
         behind,
+        held = { vault: VAULT, portal: VAULT_PORTAL },
       }: {
         assets: bigint[]
         deposited: bigint
@@ -466,6 +468,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead?: bigint
         forged?: Address
         behind?: bigint
+        held?: { vault: Address; portal: Address }
       },
     ) => {
       const call = ahead === undefined ? 0 : 2
@@ -475,8 +478,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       if (release) paysExecutor(tx, release.portal, call)
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
-        vaultEvents.push({ ...tx, vault: VAULT, eventName, assets: amount, logIndex })
-      const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
+        vaultEvents.push({ ...tx, vault: held.vault, eventName, assets: amount, logIndex })
+      const portal = direction === "in" ? held.portal : DAI_PORTAL
       if (ahead !== undefined) {
         vaultEvent(ahead, 0)
         logDeposit(tx, portal, recipientCommitment, ahead, 1)
@@ -599,6 +602,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     pending: new Set<string>(),
     /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
     unproven: new Set<string>(),
+    /** The releases the account sent itself, as built. */
+    sentReleases: [] as L1Call[],
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
     inTransit: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
@@ -1177,6 +1182,10 @@ export function fakeAccount(
       send: async (call) => (await l1.send(call)).txHash,
     },
     runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
+    sendRelease: async (build) => {
+      l1.sentReleases.push(await build(RECOVERY_ACCOUNT))
+      return stub(0xe1, l1.sentReleases.length, 32)
+    },
     salts: (nonce, rail) => {
       const saltKey = `${nonce}:${rail}`
       const known = salts.get(saltKey)
@@ -1266,7 +1275,7 @@ export function fakeAccount(
       if (!made) throw new Error(`the fake L2 holds no burn ${txHash}`)
       if (!isAddressEqual(made.executor, executor))
         throw new Error(`${txHash} does not withdraw through executor ${executor}`)
-      if (l1.unproven.has(txHash)) throw new WalletError("move.noRecovery", `${txHash}: unproven`)
+      if (l1.unproven.has(txHash)) throw new WalletError("move.notProven", `${txHash}: unproven`)
       const { amount, withdrawalId } = made.burn
       return releaseArgsOf({ executor, amount, withdrawalId, tipRecipient })
     },
