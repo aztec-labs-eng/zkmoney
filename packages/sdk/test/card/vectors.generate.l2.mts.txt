@@ -1,0 +1,24 @@
+import { vaultSecrets, recoveryKey, sessionKey, vaultInstance } from "./src/vault.ts";
+import { cardCommitment, publicKeyOf } from "./src/encoding.ts";
+import { Fr } from "@aztec-labs/foundation/curves/bn254";
+import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon";
+const msk = new Fr(123456789012345678901234567890n);
+const out: any = { msk: msk.toString() };
+out.vaults = [];
+for (const index of [0, 1]) {
+  const { secretKey, salt } = await vaultSecrets(msk, index);
+  const inst = await vaultInstance(secretKey, salt);
+  out.vaults.push({ index, secretKey: secretKey.toString(), salt: salt.toString(), address: inst.address.toString(), classId: inst.currentContractClassId.toString(), initializationHash: inst.initializationHash.toString() });
+}
+const rk = await recoveryKey(msk);
+const rpk = await publicKeyOf(rk);
+out.recoveryKey = rk.toString(); out.recoveryPub = { x: rpk.x.toString(), y: rpk.y.toString() };
+const sk = await sessionKey(msk);
+const spk = await publicKeyOf(sk);
+out.sessionKey = sk.toString(); out.sessionPub = { x: spk.x.toString(), y: spk.y.toString() };
+const salt0 = (await vaultSecrets(msk, 0)).salt;
+out.cardCommitmentL2Rain = (await cardCommitment("rain", "card-0001", salt0)).toString();
+const asciiRain = BigInt("0x" + Buffer.from("rain").toString("hex"));
+out.asciiRain = asciiRain.toString();
+out.userId = (await poseidon2Hash([spk.x, spk.y])).toString();
+console.log(JSON.stringify(out, null, 2));

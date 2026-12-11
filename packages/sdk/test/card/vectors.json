@@ -1,0 +1,34 @@
+{
+  "source": "Computed in the Card System repos: l2 at zkmoney-card c4-signer-1 b8a46dd, services at c4-signer-1-svc c0c4ef7. The generator scripts sit beside this file as vectors.generate.*.mts.txt.",
+  "msk": "0x00000000000000000000000000000000000000018ee90ff6c373e0ee4e3f0ad2",
+  "vaults": [
+    {
+      "index": 0,
+      "secretKey": "0x072dcca34ea1350a91881134d27f228c06a8ee7f38a5a4ac0a7aade3bb57ded2",
+      "salt": "0x26e5944ac01b472de5dabfc0a16c8cde271a66b28a3ff93229c7ea64a574c5c6",
+      "address": "0x14bacaeeb175282e55122587867a1e44e583fd973ea16e3c7ba5940ff6057916"
+    },
+    {
+      "index": 1,
+      "secretKey": "0x092088f3d6495c85e796ed5da2d1618421351032ad3207db92f277c0e2ef7c71",
+      "salt": "0x2fcab586912d5e595ee489b79cb6001ec9dbb413c1bc29ee204c2be70854c94c",
+      "address": "0x103f35f7484c5b6d124caf7c9fd5ae7f164e89a78d5caed08085efb7d3b07e8e"
+    }
+  ],
+  "recoveryKey": "0x006aef07ae1b07410334976be5b2ac4ff0a9ea7194bd9dce80687ff8d992ca9d",
+  "recoveryPub": {
+    "x": "0x2e29bf15831f8656a47819ac8ad8d9a6f0cf712c0607b4090dc45e3d727f9822",
+    "y": "0x2fb64e5972822ebe887e7f99429967a6eedbf3050845a0b22917eabf9c276c99"
+  },
+  "sessionKey": "0x152dda0a40a0bcc0d2ead49a82a39f860d1b9d09a610578d1dfba3d1d20182cd",
+  "sessionPub": {
+    "x": "0x11555db8b5a0a4c88e79740e1916625ed38e9e12efb84158d4d202ed11f4094b",
+    "y": "0x2f45fd92d5108064e7778bc18e9a15fbf2d656f7ae1ba6fbea7224bbb5a8eaf8"
+  },
+  "userId": "0x2e44b530c70cc3c6fca2b3d70e0f599c6beb289410fd3ae78089da6ee89c9e77",
+  "cardId": "card-0001",
+  "cardCommitmentServicesTag1": "0x197c8e0797c4772c751b91b55265fc9572cab39e3f2c934311627f5cb07a9722",
+  "cardCommitmentL2AsciiRain": "0x16bd174f3b8b2bd93657ea934b04cf941979390bb3a7e9b793ab1a25e7e77383",
+  "sessionNonce": "555",
+  "sessionMessage": "0x2e59b124a85efce3159e0502d087a0a49d6707047a2d3283e0e1852a34a39554"
+}

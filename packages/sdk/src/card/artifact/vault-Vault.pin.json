@@ -1,0 +1,8 @@
+{
+  "source": "zkmoney-card c4-signer-1, contracts/target/vault-Vault.json",
+  "sourceCommit": "b8a46dd422a8a0ecdcb92bc35803c83a9ccbd5d6",
+  "sourceTreeDirty": "contracts/vault/src/main.nr had uncommitted changes when the artifact was built (2026-12-11 23:25 UTC)",
+  "originalSha256": "44ab4c57ba07082801b2671b278a2533a5721e31ded63cded4c08f29d4f84db6",
+  "strippedFields": "file_map set to {} and each function's debug_symbols set to an empty string: only a stack trace reads them",
+  "contractClassId": "0x0c15e0b386f00fef6dbc4353bbca5e8ded765cbe25c78cbf0ca880a8a202aade"
+}
