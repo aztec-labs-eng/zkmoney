@@ -32,6 +32,13 @@ function makeWallet(opts: { synced?: boolean } = {}) {
   return { wallet, pxe, block: () => block }
 }
 
+/** A wallet whose session already advanced once, as the web wallet's build does. */
+async function advancedWallet() {
+  const made = makeWallet()
+  await made.wallet.advance()
+  return made
+}
+
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>((r) => (resolve = r))
@@ -39,11 +46,17 @@ function deferred() {
 }
 
 describe("ObsidionWallet anchor", () => {
-  it("a plain read on a synced PXE does not sync", async () => {
-    const { wallet, pxe } = makeWallet()
-    await wallet.executeUtility({} as never, {} as never)
-    expect(await wallet.atAnchor(async () => 7n)).toEqual({ value: 7n, anchorBlock: 100 })
-    expect(pxe.sync).not.toHaveBeenCalled()
+  it("a reloaded PXE's first read waits for the session's first advance, and later reads never sync", async () => {
+    const reloaded = makeWallet()
+    expect(await reloaded.wallet.atAnchor(async () => 7n)).toEqual({ value: 7n, anchorBlock: 101 })
+    await reloaded.wallet.executeUtility({} as never, {} as never)
+    expect(reloaded.pxe.sync).toHaveBeenCalledTimes(1)
+
+    const booting = makeWallet()
+    const early = booting.wallet.advance()
+    expect(await booting.wallet.atAnchor(async () => 7n)).toEqual({ value: 7n, anchorBlock: 101 })
+    await early
+    expect(booting.pxe.sync).toHaveBeenCalledTimes(1)
   })
 
   it("the first read on a fresh PXE advances once, and concurrent reads share it", async () => {
@@ -72,7 +85,7 @@ describe("ObsidionWallet anchor", () => {
   })
 
   it("an advance asked for during a lease waits for it, so the lease's anchor holds", async () => {
-    const { wallet, block } = makeWallet()
+    const { wallet, block } = await advancedWallet()
     const entered = deferred()
     const held = deferred()
     const lease = wallet.atAnchor(async () => {
@@ -83,15 +96,15 @@ describe("ObsidionWallet anchor", () => {
     await entered.promise
     const advanced = wallet.advance()
     await new Promise((r) => setTimeout(r, 0))
-    expect(block()).toBe(100)
-    held.resolve()
-    expect(await lease).toEqual({ value: 100, anchorBlock: 100 })
-    await advanced
     expect(block()).toBe(101)
+    held.resolve()
+    expect(await lease).toEqual({ value: 101, anchorBlock: 101 })
+    await advanced
+    expect(block()).toBe(102)
   })
 
   it("a note read waits for open leases, and a later lease waits for the note read", async () => {
-    const { wallet, block } = makeWallet()
+    const { wallet, block } = await advancedWallet()
     const entered = deferred()
     const held = deferred()
     const first = wallet.atAnchor(async () => {
@@ -103,9 +116,9 @@ describe("ObsidionWallet anchor", () => {
     const notes = wallet.getNotes({} as never)
     const second = wallet.atAnchor(async () => block())
     held.resolve()
-    expect((await first).value).toBe(100)
+    expect((await first).value).toBe(101)
     await notes
-    expect((await second).value).toBe(101)
+    expect((await second).value).toBe(102)
   })
 })
 

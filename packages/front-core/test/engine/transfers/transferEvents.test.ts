@@ -482,11 +482,11 @@ describe("transferEvents", () => {
     ])
   })
 
-  it("advances a trailing PXE once per pass, and under a hold only on the session's first and after a failure", async () => {
+  it("under a hold reads at the anchor the wallet holds, at head after a failure, and unheld advances each pass", async () => {
     let head = 25_000
     const h = harness({ head: () => head, events: [] })
-    // A reloaded PXE anchored behind head: only a fresh read moves its anchor, one sync per move.
-    const pxe = { anchor: 12_000, syncs: 0 }
+    // The wallet's build advanced it to head. Only a fresh read moves the anchor, one sync per move.
+    const pxe = { anchor: head, syncs: 0 }
     const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
       if (opts?.fresh) {
         pxe.anchor = head
@@ -496,12 +496,12 @@ describe("transferEvents", () => {
     }
     Object.assign(h.source, { readSnapshot })
     await h.pass({ holdAnchor: true })
-    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 1])
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 0])
     head = 30_000
     await h.pass({ holdAnchor: true })
-    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 1])
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 0])
     await h.pass()
-    expect([await h.cursor(), pxe.syncs]).toEqual([30_000, 2])
+    expect([await h.cursor(), pxe.syncs]).toEqual([30_000, 1])
     // A held anchor whose read failed moves to head on the next pass.
     head = 35_000
     const read = h.source.readSnapshot!
@@ -509,7 +509,9 @@ describe("transferEvents", () => {
     expect((await h.pass({ holdAnchor: true })).complete).toBe(false)
     h.source.readSnapshot = read
     await h.pass({ holdAnchor: true })
-    expect([await h.cursor(), pxe.syncs]).toEqual([35_000, 3])
+    expect([await h.cursor(), pxe.syncs]).toEqual([35_000, 2])
+    await h.pass({ holdAnchor: true })
+    expect(pxe.syncs).toBe(2)
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {

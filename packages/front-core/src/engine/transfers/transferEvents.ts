@@ -36,8 +36,9 @@
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
  * but the pass's first read advances PXE.
- * A pass given `holdAnchor` reads at the current anchor once the session's first read moved it to
- * head: the boot holds that anchor until it settles.
+ * A pass given `holdAnchor` reads at the current anchor, which the boot holds until it settles. The
+ * wallet's first read of a session waits for its first advance, so that anchor is never one an
+ * earlier session left.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
  * target, each chunk writes its snapshot's balances before event attribution and persistence, so
@@ -176,10 +177,7 @@ export interface TransferScanPass {
   signal?: AbortSignal
   /** The head the last full pass reached: while head is still there, the pass reads no events. */
   idleAt?: number
-  /**
-   * Reads at the current anchor once the session's first read advanced PXE: the boot holds that
-   * anchor until settled.
-   */
+  /** Reads at the current anchor, which the boot holds until settled, unless the last pass failed. */
   holdAnchor?: boolean
 }
 
@@ -246,11 +244,8 @@ async function writeBalances(
 export function transferEvents(deps: TransferEventsDeps): TransferEvents {
   const sourceTimeoutMs = deps.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
   const catchUpTimeoutMs = deps.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
-  /**
-   * A read this session advanced PXE: a reloaded PXE starts at the anchor the last session left. A
-   * failed pass clears it, so a held anchor that stopped reading moves to head.
-   */
-  let advanced = false
+  /** The last pass failed: the next one reads at head even under a hold. */
+  let failed = false
 
   /**
    * One pass. Incomplete when a chunk could not complete: its cursor holds for the next pass. A
@@ -274,11 +269,11 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
         if (!signal?.aborted) endCatchUp ??= (deps.catchUp ?? syncCatchUp).begin()
       })
       if (read === "deferred") return { complete: false, deferred: true, filed }
-      if (read === false) advanced = false
+      if (read === false) failed = true
       return { complete: read !== false, atHead: read || undefined, filed }
     } catch (error) {
       if (signal?.aborted) return { complete: true, filed }
-      advanced = false
+      failed = true
       return { complete: false, error, filed }
     } finally {
       signal?.removeEventListener("abort", release)
@@ -334,7 +329,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       // A pass stopped mid-way ends without counting as a failure.
       if (signal?.aborted) return undefined
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
-      const fresh = !synced && !(holdAnchor && advanced)
+      const fresh = !synced && (!holdAnchor || failed)
       const snapshot = deps.source.readSnapshot
         ? await bounded(
             deps.source.readSnapshot(from, chunkEnd + 1, { fresh }),
@@ -353,7 +348,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
             ),
             balances: undefined,
           }
-      if (fresh && deps.source.readSnapshot) advanced = true
+      if (deps.source.readSnapshot) failed = false
       synced = true
       if (signal?.aborted) return undefined
       anchor = snapshot.anchorBlock
