@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * The reorg task passes every 30 s while shown, once the wallet is ready. A woken pass then wakes
- * the withdrawal tracker and, once the first balance is in, syncs the PXE: before it, the balance
- * read's own sync brings note state up, and a sync here would move the anchor that read checks.
+ * the withdrawal tracker and, once the first balance is in, advances the PXE: before it, the first
+ * balance read advances the PXE itself.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -37,7 +37,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
           return { status: TxStatus.PROVEN, blockNumber: 7 }
         },
       },
-      pxe: { sync: async () => void order.push("sync") },
+      advance: async () => void order.push("sync"),
     } as never)
   const tracker = task("tracker", {
     needs: { wallet: wallet.service },

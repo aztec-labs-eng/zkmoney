@@ -4,7 +4,7 @@ import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { type Account, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { type AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { decodeFromAbi, type FieldLike } from "@aztec-labs/aztec.js/abi"
+import { type FieldLike } from "@aztec-labs/aztec.js/abi"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { TxHash, TxReceipt } from "@aztec-labs/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -319,15 +319,20 @@ export class TokenService extends ServiceContractBase {
     sharedSecretSalt: Fr
   }): Promise<void> {
     const tokenContract = await this.requireBridgeContract()
-    await tokenContract
-      .withWallet(this.wallet)
-      .methods.store_deposit(
-        new Fr(params.inboxIndex),
-        params.amount,
-        params.recipient,
-        params.sharedSecretSalt,
-      )
-      .simulate({ from: params.recipient })
+    // The message settles in a recent block, so the read runs at the chain head.
+    await this.wallet.atAnchor(
+      () =>
+        tokenContract
+          .withWallet(this.wallet)
+          .methods.store_deposit(
+            new Fr(params.inboxIndex),
+            params.amount,
+            params.recipient,
+            params.sharedSecretSalt,
+          )
+          .simulate({ from: params.recipient }),
+      { fresh: true },
+    )
   }
 
   /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
@@ -373,18 +378,6 @@ export class TokenService extends ServiceContractBase {
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
-  }
-
-  /**
-   * `balance_of` at the PXE's current anchor, with no sync. For the chain-sync tick, which has
-   * just synced to read events and wants the balance at that same anchor.
-   */
-  public async readBalanceAssumingSynced(userAccount: Account = this.account): Promise<bigint> {
-    const from = userAccount.getAddress()
-    const contract = await this.requireBridgeContract()
-    const call = await contract.methods.balance_of(from).getFunctionCall()
-    const { result } = await this.wallet.executeUtilityAssumingSynced(call, { scopes: [from] })
-    return BigInt(decodeFromAbi(call.returnType, result) as bigint)
   }
 
   /** The token's address, and its name, symbol and decimals from its immutables. */
@@ -565,14 +558,16 @@ export class TokenService extends ServiceContractBase {
     }
 
     try {
-      const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        OxideTokenContract.events.Transfer,
-        {
-          contractAddress: this.requireTokenAddress(),
-          txHash: claims.txHash,
-          fromBlock: eventBlock,
-          scopes: [claims.recipient],
-        },
+      // The claimed transfer is recent, so the read runs at the chain head.
+      const { value: events } = await this.wallet.atAnchor(
+        () =>
+          this.wallet.getPrivateEvents<TransferEvent>(OxideTokenContract.events.Transfer, {
+            contractAddress: this.requireTokenAddress(),
+            txHash: claims.txHash,
+            fromBlock: eventBlock,
+            scopes: [claims.recipient],
+          }),
+        { fresh: true },
       )
 
       if (events.length === 0) {

@@ -40,7 +40,7 @@ function harness() {
     account: fixed("account", { getAddress: () => "0xme" } as unknown as ObsidionAccount),
     token: fixed("token", {
       metadata: TOKEN,
-      readBalanceAssumingSynced: async () => 1n,
+      getBalance: async () => 1n,
     } as unknown as TokenService),
     tag: () => "me",
     visible: visible.readonly,

@@ -455,15 +455,19 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
       expect(messageKey).not.toBeNull()
       await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
       const before = await sandbox.tokenService.getBalance(recipient)
-      await sandbox.tokenContract
-        .withWallet(sandbox.wallet)
-        .methods.store_deposit(
-          new Fr(sweeps[0]!.index),
-          sweeps[0]!.amount,
-          recipient.getAddress(),
-          sipa.resolution.messageSecret,
-        )
-        .simulate({ from: recipient.getAddress() })
+      await sandbox.wallet.atAnchor(
+        () =>
+          sandbox.tokenContract
+            .withWallet(sandbox.wallet)
+            .methods.store_deposit(
+              new Fr(sweeps[0]!.index),
+              sweeps[0]!.amount,
+              recipient.getAddress(),
+              sipa.resolution.messageSecret,
+            )
+            .simulate({ from: recipient.getAddress() }),
+        { fresh: true },
+      )
       expect((await sandbox.tokenService.getBalance(recipient)) - before).toBe(REQUIRED)
     },
     RACE_TIMEOUT,

@@ -482,18 +482,26 @@ describe("transferEvents", () => {
     ])
   })
 
-  it("syncs a snapshot pass on its first chunk only", async () => {
-    const h = harness({ head: 25_000, events: [] })
-    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
+  it("advances a trailing PXE once per snapshot pass, and the pass reaches head", async () => {
+    let head = 25_000
+    const h = harness({ head: () => head, events: [] })
+    // A PXE anchored behind head: only a fresh read moves its anchor, and each move is one sync.
+    const pxe = { anchor: 0, syncs: 0 }
+    const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
+      if (opts?.fresh) {
+        pxe.anchor = head
+        pxe.syncs++
+      }
+      return { events: [], anchorBlock: pxe.anchor }
+    }
     Object.assign(h.source, { readSnapshot })
     await h.pass()
-    expect(readSnapshot.mock.calls).toEqual([
-      [1, 10_001, undefined],
-      [10_001, 20_001, { assumeSynced: true }],
-      [20_001, 25_001, { assumeSynced: true }],
-    ])
+    expect(await h.cursor()).toBe(25_000)
+    expect(pxe.syncs).toBe(1)
+    head = 30_000
     await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    expect(await h.cursor()).toBe(30_000)
+    expect(pxe.syncs).toBe(2)
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {

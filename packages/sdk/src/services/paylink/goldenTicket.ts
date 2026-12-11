@@ -6,7 +6,7 @@
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import type { NotesFilter, PXE } from "@aztec-labs/pxe/client/lazy"
+import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
@@ -130,7 +130,7 @@ export function goldenTicketPublicInputVector(p: GoldenTicketPublicInputs, nulli
  * still finds it after a claim or refund: `assertEscrowUnspent` is the spent check.
  */
 async function readSettledPaylinkNote(
-  pxe: PXE,
+  wallet: Pick<ObsidionWallet, "getNotes">,
   escrow: AztecAddress,
 ): Promise<NoteDao | undefined> {
   const filter: NotesFilter = {
@@ -139,7 +139,7 @@ async function readSettledPaylinkNote(
     owner: escrow,
     storageSlot: new Fr(PAYLINK_NOTE_STORAGE_SLOT),
   }
-  const notes: NoteDao[] = await pxe.debug.getNotes(filter)
+  const notes: NoteDao[] = await wallet.getNotes(filter)
   return notes[0]
 }
 
@@ -174,7 +174,7 @@ export async function prepareGoldenTicketWitness(
   const { instance, keys } = await registerEscrow(deps, params)
   const classIds = await paylinkClassIds(deps.contractService, params.paylinkType, instance)
   const escrow = instance.address
-  const dao = await readSettledPaylinkNote(deps.wallet.pxe, escrow)
+  const dao = await readSettledPaylinkNote(deps.wallet, escrow)
   if (!dao) {
     throw new GoldenTicketWitnessError(
       "The link's note is not in this wallet's view of the chain yet. Try again after the next block.",
@@ -253,7 +253,7 @@ export async function assertGoldenTicketNoteSettled(
   prepared: Pick<PreparedGoldenTicketWitness, "uniqueNoteHash">,
 ): Promise<void> {
   const { instance } = await registerEscrow(deps, params)
-  const dao = await readSettledPaylinkNote(deps.wallet.pxe, instance.address)
+  const dao = await readSettledPaylinkNote(deps.wallet, instance.address)
   const unique =
     dao &&
     (await computeUniqueNoteHash(dao.noteNonce, await siloNoteHash(instance.address, dao.noteHash)))

@@ -289,7 +289,8 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
 /**
  * Redeem funding deposits parked in wallet storage by the e2e funding helper
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
- * the create tx then claims the deposit lazily.
+ * the create tx then claims the deposit lazily. A deposit that does not redeem stays parked, and
+ * the create stops: its link would have no funds.
  */
 export async function redeemPendingDeposits(
   session: Pick<PaylinkSession, "database" | "device">,
@@ -297,30 +298,33 @@ export async function redeemPendingDeposits(
 ): Promise<void> {
   const pending = readPendingDeposits(session.device.get())
   if (pending.length === 0) return
-  const token = await deps.tokenService.getTokenContract()
-  const user = deps.account.getAddress()
   const remaining: PendingDeposit[] = []
+  let failure: unknown
   for (const dep of pending) {
-    const redeemed = await bestEffort(
-      "paylink.depositUnredeemed",
-      (async () =>
-        token.methods.store_deposit!(
-          new Fr(BigInt(dep.leafIndex)),
-          BigInt(dep.amount),
-          AztecAddress.fromStringUnsafe(dep.recipient),
-          Fr.fromHexString(dep.messageSecret),
-        ).simulate({ from: user }))().then(
+    const redeemed = await deps.tokenService
+      .claimSweptDeposit({
+        inboxIndex: BigInt(dep.leafIndex),
+        amount: BigInt(dep.amount),
+        recipient: AztecAddress.fromStringUnsafe(dep.recipient),
+        sharedSecretSalt: Fr.fromHexString(dep.messageSecret),
+      })
+      .then(
         () => true,
         (e: unknown) => {
           // A deposit an earlier create already redeemed is done with.
           if (/already|dedup/i.test(diagnosticText(e))) return true
-          throw e
+          failure ??= e
+          return false
         },
-      ),
-    )
+      )
     if (!redeemed) remaining.push(dep)
   }
   await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
+  if (failure !== undefined) {
+    throw new WalletError("paylink.depositUnredeemed", `${remaining.length} parked`, {
+      cause: failure,
+    })
+  }
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */

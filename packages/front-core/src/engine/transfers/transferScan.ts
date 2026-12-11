@@ -33,7 +33,8 @@ export const TRANSFER_SCAN_FULL_PASS_MS = 60_000
 const REFRESH_WAIT_MS = 60_000
 
 export interface BalanceReader {
-  readBalanceAssumingSynced(): Promise<bigint>
+  /** The balance at the PXE's current anchor. The scan reads it inside its own lease. */
+  getBalance(): Promise<bigint>
 }
 
 /**
@@ -169,10 +170,10 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
         balances[address] = atomic
         readAt[address] = deps.now()
       }
-      stamp(token.metadata.address, await token.readBalanceAssumingSynced(account))
+      stamp(token.metadata.address, await token.getBalance(account))
       // Another token's failed read leaves Main's standing; the next pass reads it again.
       for (const [address, reader] of others) {
-        const atomic = await bestEffort("balance.unread", reader.readBalanceAssumingSynced())
+        const atomic = await bestEffort("balance.unread", reader.getBalance())
         if (atomic !== undefined) stamp(address, atomic)
       }
       return { balances, readAt }
