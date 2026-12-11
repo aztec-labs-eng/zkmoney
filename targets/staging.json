@@ -80,7 +80,7 @@
       "registryCodeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
     },
     "allowAccountsAdoption": true,
-    "allowUnprofitableRelayer": false,
+    "allowUnprofitableRelayer": true,
     "relayerFunding": { "minimumWei": "10000000000000000", "targetWei": "30000000000000000" },
     "sharedSeeds": true,
     "nightly": {

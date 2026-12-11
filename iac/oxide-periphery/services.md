@@ -29,7 +29,7 @@ Every difference is in [`services.tf`](services.tf).
 | Resolver gateway host | `<op>.dev.zk.money` | `<op>.devnext.dev.zk.money` | `<op>.staging.zk.money` | `<op>.zk.money` |
 | Gateway reserved and provisioned concurrency | 60, 0 | 60, 0 | 60, 0 | 100, 14 |
 | Gateway API rate and burst | 5/s, 10 | 5/s, 10 | 5/s, 10 | 5/s, 50 |
-| Relayers execute unprofitable operations | yes | yes | no | no relayer |
+| Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
 | Metrics forwarded to the global Aztec collector | yes | no | yes | yes |
 | Permissions boundary on the services' IAM roles | none | none | none | the prod deploy role's |

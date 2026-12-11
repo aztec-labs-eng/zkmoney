@@ -254,7 +254,7 @@ run "staging_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
