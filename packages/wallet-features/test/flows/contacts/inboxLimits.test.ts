@@ -1,8 +1,9 @@
 /**
- * What the inbox keeps of the requests other accounts send: a request whose fields break the wire
- * caps is never stored, each sender and the whole account keep their newest requests within their
- * budgets, and a declined request keeps only what dedupes its re-delivery. Requests arrive as wire
- * bytes the codec decodes, through the real driver, receiver and stores over memory.
+ * What the inbox keeps of the requests other accounts send, one case per rule: a request whose
+ * fields break the wire caps is never stored, a sender and the whole account keep their newest
+ * requests within their budgets, and a declined request keeps only what dedupes its re-delivery.
+ * Requests arrive as wire bytes the codec decodes, through the real driver, receiver and stores over
+ * memory. The requests store's own tests cover the budgets' bytes and order.
  */
 import { describe, expect, it } from "vitest"
 import { AztecPaymentRequestCodec } from "@obsidion/sdk"
@@ -11,7 +12,6 @@ import {
   createRequests,
   createXmtpCursors,
   encodeRecord,
-  INCOMING_REQUEST_BUDGETS,
   memoryBackend,
   memoryStore,
   normalizeTag,
@@ -29,7 +29,9 @@ const NOW = 1_700_000_000_000
 const BOB: WalletIdentity = { handle: "bob", address: `0x${"22".repeat(32)}`, claimedAt: 0 }
 const TOKEN = `0x${"33".repeat(32)}`
 const PREFIX = "acct/requests/"
-const { perSender, account } = INCOMING_REQUEST_BUDGETS
+/** The approved budgets, written out so that a change to them fails here. */
+const PER_SENDER = { count: 20, bytes: 16 * 1024 }
+const ACCOUNT = { count: 500, bytes: 256 * 1024 }
 
 const codec = new AztecPaymentRequestCodec()
 const bytesOf = (text: string) => new TextEncoder().encode(text).length
@@ -53,17 +55,6 @@ const content = (n: number, tag: string, over: Record<string, unknown> = {}) => 
   ...over,
 })
 
-/** A request with every field at its cap: the largest a sender can store. */
-const atCaps = (n: number, tag: string) =>
-  content(n, tag, {
-    amountAtomic: ((1n << 128n) - 1n).toString(),
-    tokenSymbol: "S".repeat(16),
-    decimals: 36,
-    networkId: `0x${"c".repeat(64)}`,
-    note: "中".repeat(113),
-    expiresAt: NOW + 86_400_000,
-  })
-
 /** A message on the wire, sent `n` ms after NOW. The SDK reads one its codec refuses as no content. */
 function wire(n: number, body: Record<string, unknown>): InboxMessage {
   const bytes = new TextEncoder().encode(JSON.stringify(body))
@@ -81,13 +72,20 @@ function wire(n: number, body: Record<string, unknown>): InboxMessage {
   }
 }
 
-/** One DM per sender tag; `installationId` changes as a restore or a new installation does. */
+/**
+ * One DM per sender tag; `installationId` changes as a restore or a new installation does. `served`
+ * counts the messages its reads returned.
+ */
 function fakeClient(dms: Record<string, InboxMessage[]>) {
   const conversations: InboxConversation[] = Object.keys(dms).map((tag) => ({ id: `dm-${tag}` }))
   const tagOf = (c: InboxConversation) => c.id.slice(3)
-  const after = async (c: InboxConversation, sentNs: number | bigint) =>
-    (dms[tagOf(c)] ?? []).filter((m) => BigInt(m.sentNs) > BigInt(sentNs))
-  const client: InboxClient & { installationId: string } = {
+  const after = async (c: InboxConversation, sentNs: number | bigint) => {
+    const messages = (dms[tagOf(c)] ?? []).filter((m) => BigInt(m.sentNs) > BigInt(sentNs))
+    client.served += messages.length
+    return messages
+  }
+  const client: InboxClient & { installationId: string; served: number } = {
+    served: 0,
     installationId: "install-A",
     isFirstInstallation: false,
     isReady: () => true,
@@ -139,9 +137,14 @@ async function receive(backend: MemoryBackend, dms: Record<string, InboxMessage[
     allowNonContactRequests: () => true,
     now: () => NOW,
   })
+  // Polls until one reads no message: a poll stops each conversation at its request budget.
   const drain = async () => {
-    const total = Object.values(dms).reduce((sum, messages) => sum + messages.length, 0)
-    for (let i = 0; i <= total / 10 + 1; i++) await driver.pollOnce()
+    for (let polls = 0; polls < 1_000; polls++) {
+      const before = client.served
+      await driver.pollOnce()
+      if (client.served === before) return
+    }
+    throw new Error("the inbox never ran out of messages")
   }
   await drain()
   return { requests, client, driver, drain }
@@ -167,7 +170,7 @@ function preload(backend: MemoryBackend, rows: StoredRequest[]) {
 }
 
 /** A stored request from `tag`, received before any message in a test. */
-const old = (n: number, tag: string, note?: string): StoredRequest => ({
+const old = (n: number, tag: string): StoredRequest => ({
   id: requestId(n),
   contactTag: tag,
   amount: 1,
@@ -180,93 +183,78 @@ const old = (n: number, tag: string, note?: string): StoredRequest => ({
   amountAtomic: "1000000",
   tokenDecimals: 6,
   networkId: "aztec-dev",
-  ...(note && { note }),
 })
 
 describe("incoming request limits", () => {
   it("never stores a request whose fields break the wire caps, and stores a normal one from the same sender", async () => {
     const backend = memoryBackend()
     await receive(backend, {
-      r1sendera: [
+      mallory: [
         wire(1, {
-          ...content(1, "r1sendera"),
+          ...content(1, "mallory"),
           amountAtomic: "9".repeat(60_000),
           token: `0x${"a".repeat(59_998)}`,
           networkId: "n".repeat(60_000),
         }),
-        wire(2, content(2, `${" ".repeat(100_000)}r1sendera`)),
-        wire(3, content(3, "r1sendera")),
+        wire(2, content(2, `${" ".repeat(100_000)}mallory`)),
+        wire(3, content(3, "mallory")),
       ],
     })
 
     expect(saved(backend).ids).toEqual([requestId(3)])
   })
 
-  it.each([
-    { binds: "count", sent: perSender.count + 5, body: content },
-    { binds: "bytes", sent: perSender.count, body: atCaps },
-  ])(
-    "keeps one non-contact's newest requests within the per-sender $binds, after a reload too",
-    async ({ sent, body }) => {
-      const backend = memoryBackend()
-      const messages = Array.from({ length: sent }, (_, i) => wire(i + 1, body(i + 1, "spammer")))
-      await receive(backend, { spammer: messages })
+  it("keeps one non-contact's newest 20 requests, after a reload too", async () => {
+    const backend = memoryBackend()
+    const sent = PER_SENDER.count + 5
+    const messages = Array.from({ length: sent }, (_, i) => wire(i + 1, content(i + 1, "spammer")))
+    await receive(backend, { spammer: messages })
 
-      const kept = saved(backend, "spammer")
-      expect(kept.count).toBeLessThan(sent)
-      expect(kept.count).toBeLessThanOrEqual(perSender.count)
-      expect(kept.bytes).toBeLessThanOrEqual(perSender.bytes)
-      expect(kept.ids).toContain(requestId(sent))
-      expect(kept.ids).not.toContain(requestId(1))
+    const kept = saved(backend, "spammer")
+    expect(kept.ids).toEqual(
+      Array.from({ length: PER_SENDER.count }, (_, i) => requestId(i + 6)).sort(),
+    )
+    expect(kept.bytes).toBeLessThanOrEqual(PER_SENDER.bytes)
+    const reloaded = (await (await openRequests(backend)).all()).filter(
+      (r) => r.contactTag === "spammer",
+    )
+    expect(reloaded.map((r) => r.id).sort()).toEqual(kept.ids)
+  })
 
-      const reloaded = (await (await openRequests(backend)).all()).filter(
-        (r) => r.contactTag === "spammer",
-      )
-      expect(reloaded.map((r) => r.id).sort()).toEqual(kept.ids)
-    },
-  )
+  it("keeps the account's newest 500 requests from several senders, after a reload too", async () => {
+    const backend = memoryBackend()
+    const senders = 26
+    const each = 19
+    const tags = Array.from({ length: senders }, (_, s) => `sender${s}`)
+    preload(
+      backend,
+      tags.flatMap((tag, s) => Array.from({ length: each }, (_, i) => old(s * each + i + 1, tag))),
+    )
+    const late = ["late0", "late1", "late2"]
+    const first = senders * each + 1
+    await receive(
+      backend,
+      Object.fromEntries(
+        late.map((tag, s) => [
+          tag,
+          Array.from({ length: 5 }, (_, i) => wire(i + 1, content(first + s * 5 + i, tag))),
+        ]),
+      ),
+    )
 
-  it.each([
-    { binds: "count", senders: 26, each: 19, note: undefined },
-    { binds: "bytes", senders: 26, each: 15, note: "中".repeat(113) },
-  ])(
-    "keeps the account's newest requests from several senders within the account $binds, after a reload too",
-    async ({ senders, each, note }) => {
-      const backend = memoryBackend()
-      const tags = Array.from({ length: senders }, (_, s) => `sender${s}`)
-      preload(
-        backend,
-        tags.flatMap((tag, s) =>
-          Array.from({ length: each }, (_, i) => old(s * each + i + 1, tag, note)),
-        ),
-      )
-      const late = ["late0", "late1", "late2"]
-      const first = senders * each + 1
-      await receive(
-        backend,
-        Object.fromEntries(
-          late.map((tag, s) => [
-            tag,
-            Array.from({ length: 5 }, (_, i) => wire(i + 1, content(first + s * 5 + i, tag))),
-          ]),
-        ),
-      )
-
-      const kept = saved(backend)
-      expect(kept.count).toBeLessThanOrEqual(account.count)
-      expect(kept.bytes).toBeLessThanOrEqual(account.bytes)
-      for (const tag of late) expect(saved(backend, tag).count).toBe(5)
-      expect(kept.ids).not.toContain(requestId(1))
-
-      const reloaded = await (await openRequests(backend)).all()
-      expect(
-        reloaded
-          .filter((r) => r.direction === "incoming")
-          .map((r) => r.id)
-          .sort(),
-      ).toEqual(kept.ids)
-    },
-  )
+    const kept = saved(backend)
+    expect(kept.count).toBe(ACCOUNT.count)
+    expect(kept.bytes).toBeLessThanOrEqual(ACCOUNT.bytes)
+    for (const tag of late) expect(saved(backend, tag).count).toBe(5)
+    expect(kept.ids).not.toContain(requestId(1))
+    const reloaded = await (await openRequests(backend)).all()
+    expect(
+      reloaded
+        .filter((r) => r.direction === "incoming")
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(kept.ids)
+  })
 
   it("keeps only a declined request's id, sender and date, and reads its re-delivery after a replay as a duplicate", async () => {
     const backend = memoryBackend()

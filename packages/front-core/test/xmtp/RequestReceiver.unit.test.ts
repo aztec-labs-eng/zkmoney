@@ -1,7 +1,13 @@
 import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
+import { isFromNonContact } from "../../src/engine/feed/activityFeed"
+import { createRequests } from "../../src/engine/messaging/requests"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../src/engine/store/store"
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
+import { incomingRequestToRow } from "../../src/xmtp/incomingRequestRow"
 import type { TokenTransaction } from "../../src/types/transactions"
 import type {
   IncomingRequestInput,
@@ -107,27 +113,47 @@ describe("RequestReceiver", () => {
     expect(result).toEqual({ status: "ignored", reason: "over-budget" })
   })
 
-  it.each([
-    [" Alice ", "alice"],
-    ["@alice.zk.money", "alice"],
-    ["bob smith", undefined],
-  ])("binds and stores the requester tag %j as %j", async (claimed, stored) => {
+  it.each([" Alice ", "@alice.zk.money"])(
+    "binds a request from %j to alice and saves it under her tag, which her contact entry matches",
+    async (claimed) => {
+      const requests = createRequests({
+        db: openDatabase(memoryBackend()),
+        payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+      })
+      await requests.ready
+      const binding: RequestTagBindingResolver = {
+        resolveXmtpBinding: async (tag) => (tag === "alice" ? "0xalice" : null),
+      }
+      const receiver = new RequestReceiver(
+        {
+          addIncomingRequest: (input) => requests.addIncoming(incomingRequestToRow(input, 1)),
+          decline: (id) => requests.decline(id),
+          claimPaidAnotherWay: (id, method, at) =>
+            requests.claimPaidAnotherWay(id, method, at ?? 1),
+          setDepositAddress: (id, address) => requests.setDepositAddress(id, address),
+        },
+        undefined,
+        binding,
+      )
+      const result = await receiver.process({
+        content: { ...requestContent, requesterTag: claimed },
+        senderXmtpAddresses: ["0xalice"],
+      })
+
+      expect(result).toEqual({ status: "accepted", kind: "request" })
+      const [saved] = await requests.all()
+      expect(saved.contactTag).toBe("alice")
+      expect(isFromNonContact(saved, new Set(["alice"]))).toBe(false)
+    },
+  )
+
+  it("ignores a request whose requester tag is no tag, and saves nothing", async () => {
     const store = new FakeStore()
-    const bound: string[] = []
-    const binding: RequestTagBindingResolver = {
-      resolveXmtpBinding: async (tag) => (bound.push(tag), "0xalice"),
-    }
-    const receiver = new RequestReceiver(store, undefined, binding)
-    const result = await receiver.process({
-      content: { ...requestContent, requesterTag: claimed },
-      senderXmtpAddresses: ["0xalice"],
+    const result = await new RequestReceiver(store).process({
+      content: { ...requestContent, requesterTag: "bob smith" },
     })
-    if (!stored) {
-      expect(result).toEqual({ status: "ignored", reason: "invalid-requester-tag" })
-      return expect(store.added).toHaveLength(0)
-    }
-    expect(bound).toEqual([stored])
-    expect(store.added[0].requesterTag).toBe(stored)
+    expect(result).toEqual({ status: "ignored", reason: "invalid-requester-tag" })
+    expect(store.added).toHaveLength(0)
   })
 
   it("applies a declined signal", async () => {

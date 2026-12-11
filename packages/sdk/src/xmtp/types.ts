@@ -115,14 +115,15 @@ const PaymentRequestAnnouncementSchema = z.object({
   splitShare: z.boolean().optional(),
 })
 
-/** The strings of a `request` a receiver stores, each within its wire cap; any may be absent. */
-export const PaymentRequestStoredFieldsSchema = PaymentRequestAnnouncementSchema.pick({
+/**
+ * The `request` strings a saved request may hold past their caps, each within its cap; any may be
+ * absent. Every wallet sends within them, so a saved request that breaks one came from no wallet.
+ */
+export const PaymentRequestCappedFieldsSchema = PaymentRequestAnnouncementSchema.pick({
   requesterTag: true,
   amountAtomic: true,
   token: true,
-  tokenSymbol: true,
   networkId: true,
-  note: true,
 }).partial()
 
 /**

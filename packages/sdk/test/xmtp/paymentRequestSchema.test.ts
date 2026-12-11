@@ -89,7 +89,7 @@ describe("AztecPaymentRequestContentSchema", () => {
     ["a 66-character network id", { networkId: "n".repeat(66) }, true],
     ["a 67-character network id", { networkId: "n".repeat(67) }, false],
     [
-      "R1's long amount, token and network",
+      "a 60,000-character amount, token and network",
       {
         amountAtomic: "9".repeat(60_000),
         token: `0x${"a".repeat(59_998)}`,
@@ -97,17 +97,22 @@ describe("AztecPaymentRequestContentSchema", () => {
       },
       false,
     ],
-    ["R1's padded tag", { requesterTag: `${" ".repeat(100_000)}r1sendera` }, false],
+    [
+      "a tag padded to 100,007 characters",
+      { requesterTag: `${" ".repeat(100_000)}mallory` },
+      false,
+    ],
   ])("decodes a request with %s only within the field caps", (_, fields, taken) => {
     expect(decodes({ ...request(requestId), ...fields })).toBe(taken ? requestId : undefined)
   })
 
-  it("refuses a lifecycle signal whose network id breaks its cap", () => {
-    const networkId = "n".repeat(67)
-    expect(decodes({ kind: "request-declined", requestId, networkId })).toBeUndefined()
-    expect(
-      decodes({ kind: "request-paid-another-way", requestId, networkId, method: 1 }),
-    ).toBeUndefined()
+  it.each([
+    { kind: "request-declined" },
+    { kind: "request-paid-another-way", method: 1 },
+    { kind: "request-deposit-address", sipaAddress: `0x${"12".repeat(20)}` },
+  ])("decodes a $kind signal only while its network id is within its cap", (signal) => {
+    expect(decodes({ ...signal, requestId, networkId: "n".repeat(66) })).toBe(requestId)
+    expect(decodes({ ...signal, requestId, networkId: "n".repeat(67) })).toBeUndefined()
   })
 
   it("rejects a way with no id and an address that is not an L1 address", () => {

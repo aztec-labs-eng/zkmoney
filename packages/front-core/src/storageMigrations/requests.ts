@@ -79,11 +79,11 @@ export async function migrateRequests(
     row.status === "paid" ? { ...row, payerApproved: true } : row,
   ])
   const upgraded = from === 3 ? records : withUnlisted(approved, await legacyUnlisted(legacy))
-  // v4: an incoming request the wire caps refuse is dropped, and a declined one keeps only its id,
-  // requester and date.
+  // v4: an incoming request whose tag, amount, token or network breaks its wire cap is dropped, and
+  // a declined one keeps only its id, requester and date. A v3 row left as it was is not written.
   for (const [id, row] of upgraded) {
     const kept = retainedRow(row)
-    if (kept) w.put(`${prefix}/${id}`, encodeRecord(kept))
-    else w.remove(`${prefix}/${id}`)
+    if (!kept) w.remove(`${prefix}/${id}`)
+    else if (from !== 3 || kept !== row) w.put(`${prefix}/${id}`, encodeRecord(kept))
   }
 }

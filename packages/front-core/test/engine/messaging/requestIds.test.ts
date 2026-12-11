@@ -61,7 +61,7 @@ async function installation(content: AztecPaymentRequestContent) {
   })
   await requests.ready
   const receiver = new RequestReceiver({
-    addIncomingRequest: (input) => requests.addIfAbsent(incomingRequestToRow(input, 1)),
+    addIncomingRequest: (input) => requests.addIncoming(incomingRequestToRow(input, 1)),
     decline: (id) => requests.decline(id),
     claimPaidAnotherWay: (id, method, at) => requests.claimPaidAnotherWay(id, method, at ?? 1),
     setDepositAddress: (id, address) => requests.setDepositAddress(id, address),

@@ -1,4 +1,5 @@
 import { metaRequestId } from "@obsidion/sdk"
+import { bestEffort, WalletError } from "../errors"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
@@ -7,6 +8,7 @@ import type { TokenTransaction, Transaction } from "../../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../../xmtp/RequestReceiver"
 import type { Database, Reads, Write } from "../store/database"
 import { loadRecords, persistentStore } from "../store/persistentStore"
+import type { Milestones } from "../runtime/milestones"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { migrateRequests } from "../../storageMigrations/requests"
@@ -103,11 +105,16 @@ export interface Requests {
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   /**
-   * Saves a received request within `INCOMING_REQUEST_BUDGETS`, dropping the oldest unpaid incoming
-   * ones past them. `inserted: false` when a row with the id exists, and with `overBudget` when
-   * the request is itself too old to keep.
+   * Saves a received request. Once every payment is read, it keeps the incoming requests within
+   * `INCOMING_REQUEST_BUDGETS`, dropping the oldest unpaid ones past them. `inserted: false` when a
+   * row with the id exists, and with `overBudget` when the request is itself too old to keep.
    */
   addIncoming(request: StoredRequest): Promise<{ inserted: boolean; overBudget?: true }>
+  /**
+   * Drops the unpaid incoming requests past the budgets. False, dropping nothing, until every
+   * payment is read.
+   */
+  trimIncoming(): Promise<boolean>
   decline(id: string): Promise<{ applied: boolean }>
   /** With `w`, it joins that transaction. */
   cancel(id: string, w?: Write): Promise<{ applied: boolean }>
@@ -179,6 +186,11 @@ export interface RequestsDeps {
   payments: ReadonlyStore<RequestPayments & { loaded: boolean; failed: boolean }>
   /** The page's database, which holds the ids of older builds' Receive codes minted without an amount. */
   legacy?: Pick<Reads, "get">
+  /**
+   * The boot's milestones. Until the history reaches the chain head, a request this account paid may
+   * read unpaid, so the budgets drop nothing.
+   */
+  milestones?: Pick<Milestones, "reached">
 }
 
 /** What the user, or the payer, does to a request. */
@@ -239,7 +251,7 @@ export function requestTransition(
   }
 }
 
-export function createRequests({ db, payments, legacy }: RequestsDeps): Requests {
+export function createRequests({ db, payments, legacy, milestones }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
@@ -263,6 +275,14 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     await store.ready
     return db.write(fn)
   }
+  /**
+   * The requests a payment fulfilled among `records`, once every payment the account made is read
+   * to the chain head. Undefined before then, when a paid request may still read unpaid.
+   */
+  const paidAmong = (records: readonly PaymentRequest[]): ReadonlySet<string> | undefined =>
+    milestones?.reached("historyAtHead") === false
+      ? undefined
+      : new Set(records.flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
   const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
@@ -295,17 +315,34 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
         return { inserted: true }
       }),
     addIncoming: async (request) => {
-      // The chain's word on which requests are paid comes from the loaded view.
-      const paid = new Set((await all()).flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
+      // The saved requests and the arriving one as their payments read. A read that fails keeps the
+      // request and drops nothing.
+      const read = await bestEffort(
+        "storage.unavailable",
+        loadRecords(
+          derived([resolved, payments] as const, (saved, paid) => ({
+            ...saved,
+            records: [...saved.records, ...resolveRequests([request], paid)],
+          })),
+        ),
+      )
+      const paid = read && paidAmong(read)
       return writing(undefined, async (w) => {
         if (await store.get(request.id, w)) return { inserted: false }
-        const saved = store.view.get().records.filter((r) => r.id !== request.id)
-        const dropped = overBudget([...saved, request], paid)
+        const dropped = paid ? overBudget([...store.view.get().records, request], paid) : []
         for (const id of dropped) if (id !== request.id) await store.remove(id, w)
         if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
         await store.put(request, w)
         return { inserted: true }
       })
+    },
+    trimIncoming: async () => {
+      const paid = paidAmong(await all())
+      if (!paid) return false
+      await writing(undefined, async (w) => {
+        for (const id of overBudget(store.view.get().records, paid)) await store.remove(id, w)
+      })
+      return true
     },
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id, w) => apply(id, { type: "cancel" }, w),
@@ -544,6 +581,23 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
         await deps.approve(payer)
         await deps.requests.markPayerApproved(requestId)
       }
+    },
+  })
+}
+
+/**
+ * Once a session, drops the unpaid incoming requests past the budgets: those saved before every
+ * payment was read, and older builds'. It fails until the payments are read, and backs off.
+ */
+export function incomingRequestTrim(requests: Pick<Requests, "trimIncoming">): Task {
+  return task("incomingRequestTrim", {
+    needs: {},
+    after: { historyAtHead: true },
+    every: "once",
+    backoff: { baseMs: 5_000, maxMs: 60_000 },
+    run: async () => {
+      if (!(await requests.trimIncoming()))
+        throw new WalletError("timeout", "requests: payments not read to the chain head")
     },
   })
 }
