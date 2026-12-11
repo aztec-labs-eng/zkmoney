@@ -7,7 +7,6 @@ import {
   type TextStyle,
   type TextStyleName,
   type Theme,
-  type TokenName,
 } from "../core/src/tokens"
 
 /**

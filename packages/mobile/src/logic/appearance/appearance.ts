@@ -67,7 +67,7 @@ export function createAppearance(
     },
     set(next) {
       if (next.theme === choice.theme) return
-      choice = next
+      choice = { theme: next.theme }
       show(choice)
       native.setAppearance(JSON.stringify(choice))
       for (const listener of listeners) listener()

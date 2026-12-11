@@ -301,7 +301,7 @@ The phone keeps the theme as a JSON object, beside the remembered account: iOS i
 
 A launch takes the theme before React Native draws. On iOS the module sets the window's style as React Native makes its root view (`AppearanceAppDelegateSubscriber.swift`), so the held launch screen already shows in it. On Android the activity takes AppCompat's night mode before its `onCreate` (`LaunchScreen.kt`), and from Android 12 the app's night mode through `UiModeManager`, which the system's splash screen takes from the next launch on.
 
-The launch screen is one flat color per theme, design-core's `surface-launch`: #1C1C1E dark and #FCFCFC light, which iOS's storyboard and Android's splash both read from `assets/LaunchBackground.colorset`. It sits among the pages of the three backgrounds, so the step to Wallet stays small whichever background the person picked.
+The launch screen is one flat color per theme, design-core's `surface-launch`: #1C1C1E dark and #FCFCFC light, which iOS's storyboard and Android's splash both read from `assets/LaunchBackground.colorset`. It sits close to Film's page in each theme, so the step to Wallet stays small.
 
 ## Usage data and error reports
 

@@ -114,10 +114,8 @@ const sends = followSends(engine, {
 })
 
 // The theme Settings picked, shown before the first frame through React Native, which the native
-// module already gave the window at launch. Storybook keeps the phone's theme, which its story
-// backgrounds are drawn in.
+// module already gave the window at launch.
 function show({ theme }: AppearanceChoice) {
-  if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
 }
 const appearance = createAppearance(WalletEngine, show)

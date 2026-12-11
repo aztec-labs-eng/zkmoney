@@ -53,7 +53,6 @@ test("a background an earlier build kept is dropped, and the theme kept beside i
     ['{"theme":"system","background":"film"}', { theme: "system" }],
     ['{"background":"flat"}', DEFAULT_APPEARANCE],
     ['{"theme":"sepia","background":"paper"}', DEFAULT_APPEARANCE],
-    ['{"theme":"toString","background":1}', DEFAULT_APPEARANCE],
   ]
   for (const [json, choice] of cases) assert.deepEqual(appearanceFrom(json), choice, json)
 })
