@@ -10,6 +10,7 @@ import { loadRecords, persistentStore } from "../store/persistentStore"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { migrateRequests } from "../../storageMigrations/requests"
+import { declinedIncoming, overBudget } from "./requestRetention"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -101,6 +102,12 @@ export interface Requests {
   add(request: StoredRequest, w?: Write): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
+  /**
+   * Saves a received request within `INCOMING_REQUEST_BUDGETS`, dropping the oldest unpaid incoming
+   * ones past them. `inserted: false` when a row with the id exists, and with `overBudget` when
+   * the request is itself too old to keep.
+   */
+  addIncoming(request: StoredRequest): Promise<{ inserted: boolean; overBudget?: true }>
   decline(id: string): Promise<{ applied: boolean }>
   /** With `w`, it joins that transaction. */
   cancel(id: string, w?: Write): Promise<{ applied: boolean }>
@@ -193,7 +200,8 @@ export type RequestEvent =
  * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
  * A claim marks a plain request paid, since its requester checks their own bank or app; a split
  * share only records it until its requester confirms, because its paid state reaches every payer.
- * Only an outgoing split share is given the deposit address its payer was shown.
+ * Only an outgoing split share is given the deposit address its payer was shown. A declined incoming
+ * request keeps only what dedupes its re-delivery.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -209,7 +217,7 @@ export function requestTransition(
   if (resolved !== "pending") return undefined
   switch (event.type) {
     case "decline":
-      return { ...row, status: "declined" }
+      return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled" }
     case "remind":
@@ -235,7 +243,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
-    version: 3,
+    version: 4,
     id: (request) => request.id,
     migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
@@ -286,6 +294,19 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
         await store.put(request, w)
         return { inserted: true }
       }),
+    addIncoming: async (request) => {
+      // The chain's word on which requests are paid comes from the loaded view.
+      const paid = new Set((await all()).flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
+      return writing(undefined, async (w) => {
+        if (await store.get(request.id, w)) return { inserted: false }
+        const saved = store.view.get().records.filter((r) => r.id !== request.id)
+        const dropped = overBudget([...saved, request], paid)
+        for (const id of dropped) if (id !== request.id) await store.remove(id, w)
+        if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
+        await store.put(request, w)
+        return { inserted: true }
+      })
+    },
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id, w) => apply(id, { type: "cancel" }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),

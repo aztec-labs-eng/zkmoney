@@ -19,6 +19,7 @@ export {
   CONNECT_BACK_UUID_MAX_LEN,
   AztecPaymentRequestContentSchema,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
+  PaymentRequestStoredFieldsSchema,
   type ConnectBackContent,
   type AztecPaymentRequestContent,
 } from "./types.js"

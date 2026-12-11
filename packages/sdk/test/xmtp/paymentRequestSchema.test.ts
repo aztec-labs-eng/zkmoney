@@ -77,6 +77,39 @@ describe("AztecPaymentRequestContentSchema", () => {
     ).toEqual(request(requestId))
   })
 
+  const u128 = (1n << 128n) - 1n
+  it.each([
+    ["an any-amount request", { amountAtomic: "0" }, true],
+    ["the largest u128 amount", { amountAtomic: u128.toString() }, true],
+    ["an amount past u128", { amountAtomic: (u128 + 1n).toString() }, false],
+    ["a 31-character tag", { requesterTag: "a".repeat(31) }, true],
+    ["a 32-character tag", { requesterTag: "a".repeat(32) }, false],
+    ["an Aztec address token", { token: `0x${"ab".repeat(32)}` }, true],
+    ["a token past an Aztec address", { token: `0x${"ab".repeat(32)}a` }, false],
+    ["a 66-character network id", { networkId: "n".repeat(66) }, true],
+    ["a 67-character network id", { networkId: "n".repeat(67) }, false],
+    [
+      "R1's long amount, token and network",
+      {
+        amountAtomic: "9".repeat(60_000),
+        token: `0x${"a".repeat(59_998)}`,
+        networkId: "n".repeat(60_000),
+      },
+      false,
+    ],
+    ["R1's padded tag", { requesterTag: `${" ".repeat(100_000)}r1sendera` }, false],
+  ])("decodes a request with %s only within the field caps", (_, fields, taken) => {
+    expect(decodes({ ...request(requestId), ...fields })).toBe(taken ? requestId : undefined)
+  })
+
+  it("refuses a lifecycle signal whose network id breaks its cap", () => {
+    const networkId = "n".repeat(67)
+    expect(decodes({ kind: "request-declined", requestId, networkId })).toBeUndefined()
+    expect(
+      decodes({ kind: "request-paid-another-way", requestId, networkId, method: 1 }),
+    ).toBeUndefined()
+  })
+
   it("rejects a way with no id and an address that is not an L1 address", () => {
     expect(() =>
       buildPaymentRequestPaidAnotherWay({ requestId, networkId: "sandbox", method: 0 }),

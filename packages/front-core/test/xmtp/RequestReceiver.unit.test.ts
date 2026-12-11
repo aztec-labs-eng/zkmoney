@@ -17,6 +17,7 @@ class FakeStore implements RequestStoreWrites {
   claimed: string[] = []
   shown: string[] = []
   insertResult = true
+  overBudget = false
   applyResult = true
   throwOnAdd = false
   rows: Record<string, StoredRequestView> = {}
@@ -25,9 +26,12 @@ class FakeStore implements RequestStoreWrites {
     return this.rows[requestId] ?? null
   }
 
-  async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
+  async addIncomingRequest(
+    input: IncomingRequestInput,
+  ): Promise<{ inserted: boolean; overBudget?: true }> {
     if (this.throwOnAdd) throw new Error("storage down")
     this.added.push(input)
+    if (this.overBudget) return { inserted: false, overBudget: true }
     return { inserted: this.insertResult }
   }
 
@@ -94,6 +98,36 @@ describe("RequestReceiver", () => {
     store.insertResult = false
     const result = await new RequestReceiver(store).process({ content: requestContent })
     expect(result).toEqual({ status: "duplicate" })
+  })
+
+  it("ignores a request the store's budgets are too full to keep", async () => {
+    const store = new FakeStore()
+    store.overBudget = true
+    const result = await new RequestReceiver(store).process({ content: requestContent })
+    expect(result).toEqual({ status: "ignored", reason: "over-budget" })
+  })
+
+  it.each([
+    [" Alice ", "alice"],
+    ["@alice.zk.money", "alice"],
+    ["bob smith", undefined],
+  ])("binds and stores the requester tag %j as %j", async (claimed, stored) => {
+    const store = new FakeStore()
+    const bound: string[] = []
+    const binding: RequestTagBindingResolver = {
+      resolveXmtpBinding: async (tag) => (bound.push(tag), "0xalice"),
+    }
+    const receiver = new RequestReceiver(store, undefined, binding)
+    const result = await receiver.process({
+      content: { ...requestContent, requesterTag: claimed },
+      senderXmtpAddresses: ["0xalice"],
+    })
+    if (!stored) {
+      expect(result).toEqual({ status: "ignored", reason: "invalid-requester-tag" })
+      return expect(store.added).toHaveLength(0)
+    }
+    expect(bound).toEqual([stored])
+    expect(store.added[0].requesterTag).toBe(stored)
   })
 
   it("applies a declined signal", async () => {

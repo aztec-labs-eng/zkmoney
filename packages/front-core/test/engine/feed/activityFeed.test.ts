@@ -622,6 +622,7 @@ describe("nonContactInbox", () => {
       request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
       request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
       request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "padded", contactTag: "  ada" }),
       request({ id: "auto", contactTag: "bo" }),
       request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
       request({ id: "paid", contactTag: "mina", status: "fulfilled" }),

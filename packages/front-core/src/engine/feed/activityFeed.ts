@@ -395,7 +395,9 @@ export function isFromNonContact(
   request: Pick<PaymentRequest, "direction" | "contactTag">,
   contactTags: ReadonlySet<string>,
 ): boolean {
-  return request.direction === "incoming" && !contactTags.has(request.contactTag.toLowerCase())
+  return (
+    request.direction === "incoming" && !contactTags.has(request.contactTag.trim().toLowerCase())
+  )
 }
 
 /** The inbox for requests from non-contacts: pending, unexpired, unpaid, newest first. */
