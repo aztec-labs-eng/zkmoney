@@ -121,7 +121,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       },
     })
     // Only explicit passes scan, so "one poll" is literal per assertion.
-    await scanner.pass(scanContext())
+    await scanner.pass(scanContext(), { full: true })
   }, TIMEOUT)
 
   const scanContext = () => ({
@@ -166,7 +166,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const memo = "coffee ☕ thanks!"
       const sent = await pay({ senderTag: "alice", memo })
 
-      await scanner.pass(scanContext())
+      await scanner.pass(scanContext(), { full: true })
 
       const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
@@ -186,7 +186,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       await requests.add(row)
 
       const sent = await pay({ requestId: row.id })
-      await scanner.pass(scanContext())
+      await scanner.pass(scanContext(), { full: true })
 
       expect(
         ((await transactions.byHash(sent.txHash)) as TokenTransaction | undefined)?.requestId,
@@ -204,7 +204,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       contactsByAddr.clear()
       const sent = await pay({ senderTag: "mallory", memo: "it's me, mallory" })
 
-      await scanner.pass(scanContext())
+      await scanner.pass(scanContext(), { full: true })
 
       const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
