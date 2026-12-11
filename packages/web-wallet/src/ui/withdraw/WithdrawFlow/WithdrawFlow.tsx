@@ -101,6 +101,7 @@ import {
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
+import { knownDestination } from "@obsidion/wallet-features/withdraw/knownDestinations"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/front-core"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
@@ -188,6 +189,7 @@ const ETHERFI_TONE: Record<
 > = { confirmed: "success", account: "warning", rejected: "error", unknown: "warning" }
 
 const UNRATED: PrivacyRing = { linked: "unknown", activity: "unknown", identity: "unknown" }
+const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
 
 /** An address with its first and last four hex characters picked out. */
 function AddressParts({ address }: { address: Address }) {
@@ -625,9 +627,13 @@ export function WithdrawFlow({
     const summary = privacy && privacySummary(privacy.ring)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
-    // Only a high rating tints the field.
-    const high = !!target && !reading && !blocked && !failed && privacy?.level === "High"
-    const result = !reading && !blocked && !failed && privacy
+    const answered = !!target && !reading && !blocked && !failed
+    // A known destination is named in place of the rating.
+    const known = answered ? knownDestination({ etherfi: etherfiCash }) : undefined
+    const knownCopy = known && copy.address.known[known]
+    // Only a high rating or a known destination tints the field.
+    const high = answered && (!!known || privacy?.level === "High")
+    const result = answered && !known && privacy
     return card(
       copy.title,
       <>
@@ -685,17 +691,25 @@ export function WithdrawFlow({
             <div
               className={styles.privacy}
               data-level={
-                reading ? undefined : blocked ? "blocked" : failed ? "error" : privacy?.level
+                reading
+                  ? undefined
+                  : blocked
+                  ? "blocked"
+                  : failed
+                  ? "error"
+                  : known
+                  ? "High"
+                  : privacy?.level
               }
             >
               <span className={styles.privacyHead}>
                 <span className={styles.privacyIcon}>
-                  {reading || (!blocked && !failed && !privacy) ? (
+                  {reading || (!blocked && !failed && !known && !privacy) ? (
                     <Spinner size={16} />
                   ) : blocked || failed ? (
                     <Icon name="alert-triangle" size={18} color="currentColor" />
                   ) : (
-                    <PrivacyRingIcon ring={privacy?.ring ?? UNRATED} />
+                    <PrivacyRingIcon ring={known ? CLEAR : privacy?.ring ?? UNRATED} />
                   )}
                 </span>
                 {reading
@@ -704,6 +718,8 @@ export function WithdrawFlow({
                   ? screened.verdict?.reason?.message ?? copy.address.screening.blocked
                   : failed
                   ? copy.address.screening.unreachable
+                  : knownCopy
+                  ? knownCopy.title
                   : privacy
                   ? privacyCopy.meter[privacy.level]
                   : copy.address.historyChecking}
@@ -723,6 +739,7 @@ export function WithdrawFlow({
                   </button>
                 </p>
               )}
+              {knownCopy && <p>{knownCopy.body}</p>}
               {result && summary && <p>{summary}</p>}
               {result && explorer && (
                 <p>

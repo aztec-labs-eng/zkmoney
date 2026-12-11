@@ -43,7 +43,7 @@ export default {
   /** A rated address's privacy level. */
   level: { High: "High", Medium: "Medium", Low: "Low" },
   /** The privacy meter's label: a contact's level, named. */
-  meter: { High: "Privacy: high", Medium: "Privacy: medium", Low: "Privacy: low" },
+  meter: { High: "High privacy", Medium: "Medium privacy", Low: "Low privacy" },
   /** Under the explainer, for a zk.money friend. */
   friendNote: "Paid privately on zk.money: no sender, recipient or amount is public.",
   /** How the segments add up to each level. */

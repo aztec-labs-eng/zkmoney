@@ -131,6 +131,7 @@ const WITHDRAW_MOCKS = {
     about: "The address read timed out: Couldn't verify, Retry, Continue on",
   },
   "address-checking": { group: "Address", about: "Reads still running" },
+  "address-etherfi": { group: "Address", about: "Pasted ether.fi Cash address, recognized" },
   "etherfi": { group: "ether.fi", about: "Empty field, the three steps" },
   "etherfi-saved": { group: "ether.fi", about: "The saved ether.fi Cash address with Change" },
   "etherfi-confirmed": { group: "ether.fi", about: "Address confirmed" },

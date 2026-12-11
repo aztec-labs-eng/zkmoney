@@ -25,6 +25,13 @@ export default {
       retry: "Retry",
     },
     historyChecking: "Checking address activity…",
+    /** A known destination recognized in place of the privacy rating, by destination. */
+    known: {
+      etherfi: {
+        title: "ether.fi address",
+        body: "This looks like an ether.fi card. We'll save it as ether.fi for next time.",
+      },
+    },
     etherscan: "Want to check this address's onchain activity?",
     openEtherscan: "Open Etherscan",
     or: "or",

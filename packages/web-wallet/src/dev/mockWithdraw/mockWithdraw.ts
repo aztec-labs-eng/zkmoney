@@ -393,6 +393,10 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
     reads: "checking",
     start: address(),
   },
+  "address-etherfi": {
+    reads: "etherfi",
+    start: address(RECIPIENT, ""),
+  },
   "etherfi": { start: etherfi("") },
   "etherfi-saved": {
     savedEtherfi: true,
