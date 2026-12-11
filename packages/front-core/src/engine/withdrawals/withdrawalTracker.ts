@@ -264,6 +264,12 @@ export interface TrackerWiring extends TrackerRails {
   withdrawalIds?: typeof fetchWithdrawalIds
 }
 
+/** A release log's place as the record keeps it. */
+const keptRelease = (at: L1LogPosition) => ({
+  blockNumber: at.blockNumber.toString(),
+  logIndex: at.logIndex,
+})
+
 /**
  * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
  * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
@@ -468,8 +474,26 @@ export function withdrawalStepper(
     if (record.phase === "swapping" || record.phase === "recoverable") {
       await stepSwap(record)
     } else if (record.phase === "bridging") {
-      await stepBridge(record)
+      await stepBridge(await anchoredBridge(record))
     }
+  }
+
+  /**
+   * A bridge-out left bridging without its release's place, as a build that took the first run in
+   * the window left it: that run may be a stranger's, so the run after the release replaces it.
+   */
+  const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
+    const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
+    if (escrowRelease(record) || !swapEscrowReader || !record.swapEscrow || !factory) return record
+    const at = await readRelease(record)
+    if (!at) return record
+    const run = await swapEscrowReader.executedLog(factory, record.swapEscrow, at)
+    return patch(record.l2TxHash!, {
+      phase: record.phase,
+      releasedIn: keptRelease(at),
+      ...(run ? { swapExecuteTxHash: run.txHash } : {}),
+      reorgEpoch: record.reorgEpoch,
+    })
   }
 
   /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
@@ -500,16 +524,21 @@ export function withdrawalStepper(
     }
   }
 
+  /** Where the record's release logged, read from its tx. */
+  const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
+    if (!record.l1TxHash || !record.withdrawalId) return undefined
+    return bindingsFor(record).reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
+  }
+
   /** Where the record's release logged: read once from its tx, then kept on the record. */
   const releaseOf = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
     const kept = escrowRelease(record)
-    if (kept || !record.l1TxHash || !record.withdrawalId) return kept
-    const { reader } = bindingsFor(record)
-    const at = await reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
+    if (kept) return kept
+    const at = await readRelease(record)
     if (!at) return undefined
     await patch(record.l2TxHash!, {
       phase: record.phase,
-      releasedIn: { blockNumber: at.blockNumber.toString(), logIndex: at.logIndex },
+      releasedIn: keptRelease(at),
       reorgEpoch: record.reorgEpoch,
     })
     return at
