@@ -140,6 +140,21 @@ test("explicit public mode: an existing credential keeps the curtain armed", asy
   assert.equal((await handler(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
 })
 
+test("the gated X card keeps the wallet URL but serves the production image from the public site", async () => {
+  for (const [host, image] of [
+    ["wallet.zk.money", "https://zk.money/og.png"],
+    [CANONICAL, `https://${CANONICAL}/og.png`],
+  ]) {
+    const event = request(host, "/")
+    event.request.headers["user-agent"] = { value: "Twitterbot/1.0" }
+    const card = await load({ "basic-auth": CREDENTIAL }, host)(event)
+    assert.equal(card.statusCode, 200)
+    assert.ok(card.body.includes(`property="og:url" content="https://${host}/"`))
+    assert.ok(card.body.includes(`property="og:image" content="${image}"`))
+    assert.ok(card.body.includes(`name="twitter:image" content="${image}"`))
+  }
+})
+
 test("explicit public mode: an unreadable credential still fails closed", async () => {
   const handler = load(
     { "basic-auth": CREDENTIAL },
