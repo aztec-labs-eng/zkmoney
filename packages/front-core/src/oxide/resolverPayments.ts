@@ -17,6 +17,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import { MAX_NONCE } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildDepositIntent,
@@ -407,6 +408,48 @@ export async function findOwnSlot(
     days,
   )
   return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+}
+
+/**
+ * Candidates one pass of a resolver address search derives, over every deployment, day and resolver
+ * key: about a minute of derivation on a laptop. A deployment's days run to the chain head, so a
+ * pass covers fewer nonces of each day as they grow.
+ */
+export const RESOLVER_SEARCH_PASS = 18_432
+
+/** One deployment's share of a resolver address search. */
+export interface ResolverSearchSpan<R> {
+  /** Chain days times resolver keys: the candidates each daily nonce adds. */
+  slots: number
+  /** The record of the address among nonces `from` to `to - 1` of each day and key, else null. */
+  search(nonces: { from: number; to: number }): Promise<R | null>
+}
+
+/**
+ * One pass of a search for an address among every nonce a resolver may hand out in a day, up to
+ * `MAX_NONCE`. It searches the daily nonces from `from` that fit `RESOLVER_SEARCH_PASS`
+ * candidates, and at least one. It returns the record, else where the next pass starts, else null
+ * once no nonce is left or no deployment has a resolver key. A deployment whose search fails still
+ * lets the others find the address, and its failure is thrown only when none does.
+ */
+export async function searchResolverNonces<R>(
+  spans: readonly ResolverSearchSpan<R>[],
+  from: number,
+): Promise<{ record: R } | { next: number } | null> {
+  const slots = spans.reduce((sum, span) => sum + span.slots, 0)
+  if (!slots) return null
+  const to = Math.min(MAX_NONCE, from + Math.max(1, Math.floor(RESOLVER_SEARCH_PASS / slots)))
+  let failure: { error: unknown } | undefined
+  for (const span of spans) {
+    if (!span.slots) continue
+    const record = await span.search({ from, to }).catch((error: unknown) => {
+      failure ??= { error }
+      return null
+    })
+    if (record) return { record }
+  }
+  if (failure) throw failure.error
+  return to < MAX_NONCE ? { next: to } : null
 }
 
 /**
