@@ -24,7 +24,6 @@ import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
 import copy from "../../requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import type { PageLoaders } from "../pageChain"
-import type { LinkShareRoute } from "../splits/splitLanding"
 import type { resolveAccountlessRequest } from "./accountlessRequest"
 import { payAmount, requestAsk } from "./payMethods"
 import { requestAmountDisplay, validateRequestPacket } from "./requestLink"
@@ -117,7 +116,21 @@ export interface LinkRequest {
  * Where a signed-in payer's landing hands a link: a set amount to its pay sheet over Home, as a
  * split's link does; any amount to the send screen, which asks for it.
  */
-export type SignedInHandOff = LinkShareRoute | { request: LinkRequest }
+export type SignedInHandOff = LinkPayRoute | { request: LinkRequest }
+
+/** A set amount's pay sheet over Home, in the router state a split's link opens its share with. */
+export interface LinkPayRoute {
+  openLinkShare: {
+    share: {
+      id: string
+      contactTag: string
+      amountAtomic: string
+      tokenDecimals: number
+      note?: string
+    }
+    link: { requesterPin?: string }
+  }
+}
 
 export interface SignedInRequestInputs {
   navigate: (to: string, options: { replace: true; state: SignedInHandOff }) => void
