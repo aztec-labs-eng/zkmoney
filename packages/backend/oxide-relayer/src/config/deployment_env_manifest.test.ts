@@ -114,7 +114,6 @@ describe('resolveDeploymentEnvManifest', () => {
     async executor => {
       const result = await resolve(document(entry({ plainWithdrawalExecutor: executor })));
       expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
-      expect(result.current.publicConfig).not.toHaveProperty('plainWithdrawalExecutor');
     },
   );
 

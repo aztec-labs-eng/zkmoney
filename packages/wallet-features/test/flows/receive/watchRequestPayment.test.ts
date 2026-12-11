@@ -57,7 +57,11 @@ describe("watchRequestPayment", () => {
     const transfers = createTransfers({ db, now: () => Date.now() })
     await transfers.record({ ...receive, networkId: "0xnet" })
     const payments = memoryStore({ rows: [receive], deposits: [], loaded: true, failed: false })
-    const requests = createRequests({ db, payments: payments.readonly })
+    const requests = createRequests({
+      milestones: { reached: () => true },
+      db,
+      payments: payments.readonly,
+    })
     await requests.add(request)
     const off = requests.view.subscribe(() => {})
     await vi.waitFor(() => expect(requests.view.get()[0]?.status).toBe("fulfilled"))

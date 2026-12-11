@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Publish a package's dist using its existing static-site hosting facts.
+# Publish a package's dist using its existing static-site hosting facts. The optional third
+# argument names the site in those facts; it defaults to the package's directory name.
 set -euo pipefail
 TARGET="${1:?target required}"
 PACKAGE_PATH="${2:?package path required}"
 case "$TARGET" in staging | prod) ;; *) exit 1 ;; esac
 DIST="${PACKAGE_PATH%/}/dist"
-SITE="$(basename "${PACKAGE_PATH%/}")"
+SITE="${3:-$(basename "${PACKAGE_PATH%/}")}"
 [ -f "$DIST/index.html" ] || { echo "Missing build for $PACKAGE_PATH" >&2; exit 1; }
 excludes=(--exclude 'assets/*' --exclude index.html)
 json_files=()

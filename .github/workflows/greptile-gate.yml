@@ -4,6 +4,10 @@
 # place, so comment edits rerun the gate. Resolving a thread fires no workflow event: a rerun of the
 # job reads the PR afresh. Nothing from the PR runs with the write token on
 # issue_comment, which runs the default branch's workflow.
+#
+# Only PR events and Greptile's own comments and reviews on a PR run the job. Any other comment or
+# review still makes a run, which skips the job. This does not limit what Greptile does when a
+# person sends it a command.
 name: greptile-gate
 
 on:
@@ -18,15 +22,21 @@ on:
 
 permissions: {}
 
+# A run that skips the job gets a group of its own, so it cannot cancel a gate run. The condition
+# here and the job's `if` must stay the same.
 concurrency:
-  group: greptile-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: >-
+    greptile-gate-${{ github.event.pull_request.number || github.event.issue.number }}-${{
+    (github.event_name == 'pull_request' || (github.event.sender.login == 'greptile-apps[bot]' &&
+    (github.event_name != 'issue_comment' || github.event.issue.pull_request))) && 'gate' ||
+    github.run_id }}
   cancel-in-progress: true
 
 jobs:
   greptile-gate:
-    if:
-      github.event_name != 'issue_comment' || (github.event.issue.pull_request &&
-      github.event.comment.user.login == 'greptile-apps[bot]')
+    if: >-
+      github.event_name == 'pull_request' || (github.event.sender.login == 'greptile-apps[bot]' &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

@@ -70,8 +70,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import type { TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
 import assert from "assert"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec-labs/stdlib/hash"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { epochDay } from "../../utils/helper.js"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { PaylinkProcessorFactory } from "./create/PaylinkProcessorFactory.js"
@@ -112,6 +111,7 @@ import {
 import { instanceUnderClasses } from "../helpers/contractClasses.js"
 import {
   escrowInstancesForKnownClasses,
+  escrowSpentAt,
   linkEscrow,
   paylinkEscrowInstance,
   paylinkTypeOf,
@@ -1001,22 +1001,7 @@ export class PaylinkService extends ServiceBase {
     return (await linkEscrow(this.contractService, params)).instance.address
   }
 
-  /**
-   * Check if a paylink has been claimed by looking for its nullifier in the tree.
-   *
-   * The paylink contract's `_get_note` pushes a custom nullifier:
-   *   Poseidon2::hash([contract_address, storage_slot], 2)
-   * using noir stdlib's Poseidon2 (IV = message_size * 2^64).
-   *
-   * The kernel then siloes it: siloNullifier(contract_address, inner_nullifier).
-   *
-   * IMPORTANT: noir stdlib's Poseidon2::hash differs from aztec's poseidon2HashWithSeparator.
-   * Must use @zkpassport/poseidon2 (matches noir stdlib) for the inner nullifier.
-   *
-   * The storage_slot for `paylink_email_note` (first field in Storage) is 1.
-   */
-  private static readonly PAYLINK_NOTE_STORAGE_SLOT = 1n
-
+  /** Whether a claim or refund spent the link's escrow, by its spend marker in the nullifier tree. */
   public async isPaylinkClaimed(params: PaylinkParams): Promise<boolean> {
     return (await this.paylinkClaimBlock(params)) !== undefined
   }
@@ -1024,22 +1009,7 @@ export class PaylinkService extends ServiceBase {
   /** The L2 block whose transaction spent the link's escrow; undefined while it is unspent. */
   public async paylinkClaimBlock(params: PaylinkParams): Promise<number | undefined> {
     assertLinkChain(params, await linkChainInfo(this.wallet))
-    const contractAddress = await this.getContractAddress(params)
-
-    // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
-    // Uses @zkpassport/poseidon2 which matches noir stdlib's Poseidon2::hash
-    const innerNullifier = new Fr(
-      poseidon2Hash([contractAddress.toBigInt(), PaylinkService.PAYLINK_NOTE_STORAGE_SLOT]),
-    )
-    const siloedNullifier = await siloNullifier(contractAddress, innerNullifier)
-
-    const [leafIndex] = await this.wallet.node.findLeavesIndexes(
-      "latest",
-      MerkleTreeId.NULLIFIER_TREE,
-      [siloedNullifier],
-    )
-
-    return leafIndex?.data === undefined ? undefined : Number(leafIndex.l2BlockNumber)
+    return escrowSpentAt(this.wallet.node, await this.getContractAddress(params))
   }
 
   /**

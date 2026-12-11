@@ -1,3 +1,5 @@
+import { metaRequestId } from "@obsidion/sdk"
+import { bestEffort, WalletError } from "../errors"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
@@ -6,9 +8,11 @@ import type { TokenTransaction, Transaction } from "../../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../../xmtp/RequestReceiver"
 import type { Database, Reads, Write } from "../store/database"
 import { loadRecords, persistentStore } from "../store/persistentStore"
+import type { Milestones } from "../runtime/milestones"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { migrateRequests } from "../../storageMigrations/requests"
+import { declinedIncoming, overBudget } from "./requestRetention"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -62,6 +66,17 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /** A share of one of the account's split bills: the split's index, and the share's place in it. */
+  split?: { index: number; share: number }
+  /**
+   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
+   * share. It reads paid, with no payment to show.
+   */
+  paidOutside?: boolean
+  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  claimedPaid?: { method: number; at: number }
+  /** An incoming request for this account's share of someone's split bill. */
+  splitShare?: boolean
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -89,11 +104,34 @@ export interface Requests {
   add(request: StoredRequest, w?: Write): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
+  /**
+   * Saves a received request. Once the history is at the chain head, it keeps the unpaid incoming
+   * requests within `INCOMING_REQUEST_BUDGETS` and drops the rest, as `overBudget` picks them.
+   * `inserted: false` when a row with the id exists, and with `overBudget` when the request itself
+   * does not fit.
+   */
+  addIncoming(request: StoredRequest): Promise<{ inserted: boolean; overBudget?: true }>
+  /**
+   * Drops the unpaid incoming requests past the budgets. False, dropping nothing, until the history
+   * is at the chain head; rejects when the payments can't be read.
+   */
+  trimIncoming(): Promise<boolean>
   decline(id: string): Promise<{ applied: boolean }>
-  cancel(id: string): Promise<{ applied: boolean }>
+  /** With `w`, it joins that transaction. */
+  cancel(id: string, w?: Write): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** The requester confirmed a split share was paid another way. */
+  /** With `w`, it joins that transaction. */
+  markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
+  /**
+   * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
+   * request reads paid at once; a split share waits for its requester to confirm.
+   */
+  claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
+  setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -149,6 +187,12 @@ export interface RequestsDeps {
   payments: ReadonlyStore<RequestPayments & { loaded: boolean; failed: boolean }>
   /** The page's database, which holds the ids of older builds' Receive codes minted without an amount. */
   legacy?: Pick<Reads, "get">
+  /**
+   * The boot's milestones. Until the history reaches the chain head, a request this account paid may
+   * read unpaid, so the budgets drop nothing. A rotated wallet's previous account is read after
+   * that, so a request paid from it can still read unpaid and fall to the budgets.
+   */
+  milestones: Pick<Milestones, "reached">
 }
 
 /** What the user, or the payer, does to a request. */
@@ -158,12 +202,20 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "paidOutside" }
+  | { type: "claimPaid"; method: number; at: number }
+  | { type: "depositAddress"; sipaAddress: string }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
+ * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
+ * A claim marks a plain request paid, since its requester checks their own bank or app; a split
+ * share only records it until its requester confirms, because its paid state reaches every payer.
+ * Only an outgoing split share is given the deposit address its payer was shown. A declined incoming
+ * request keeps only what dedupes its re-delivery.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -179,28 +231,45 @@ export function requestTransition(
   if (resolved !== "pending") return undefined
   switch (event.type) {
     case "decline":
-      return { ...row, status: "declined" }
+      return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
   }
+  if (row.direction !== "outgoing" || row.unlisted) return undefined
+  switch (event.type) {
+    case "paidOutside":
+      return { ...row, paidOutside: true }
+    case "claimPaid": {
+      if (row.claimedPaid) return undefined
+      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
+      return row.split ? claimed : { ...claimed, paidOutside: true }
+    }
+    case "depositAddress":
+      return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
+        ? undefined
+        : { ...row, sipaAddress: event.sipaAddress }
+  }
 }
 
-export function createRequests({ db, payments, legacy }: RequestsDeps): Requests {
+export function createRequests({ db, payments, legacy, milestones }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
-    version: 3,
+    version: 4,
     id: (request) => request.id,
     migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
   })
-  const resolved = derived([store.view, payments] as const, (saved, paid) => ({
-    records: resolveRequests(
-      [...saved.records].sort((a, b) => a.createdAt - b.createdAt),
+  /** Saved rows with their status as `paid` reads it, oldest first. */
+  const resolve = (rows: readonly StoredRequest[], paid: RequestPayments) =>
+    resolveRequests(
+      [...rows].sort((a, b) => a.createdAt - b.createdAt),
       paid,
-    ),
+    )
+  const resolved = derived([store.view, payments] as const, (saved, paid) => ({
+    records: resolve(saved.records, paid),
     loaded: saved.loaded && paid.loaded,
     failed: saved.failed || paid.failed,
   }))
@@ -211,10 +280,30 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     await store.ready
     return db.write(fn)
   }
-  const apply = async (id: string, event: RequestEvent) => {
+  /** Keeps the payments read while `fn` runs, so a write inside it sees every committed payment. */
+  const holdingPayments = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const off = payments.subscribe(() => {})
+    try {
+      return await fn()
+    } finally {
+      off()
+    }
+  }
+  /**
+   * The ids among `rows` a payment fulfilled, by the payments as they are now. Undefined until the
+   * history is read to the chain head, when a paid request may still read unpaid, and while the
+   * payments are not read.
+   */
+  const paidAmong = (rows: readonly StoredRequest[]) => {
+    const paid = payments.get()
+    return milestones.reached("historyAtHead") && paid.loaded && !paid.failed
+      ? new Set(resolve(rows, paid).flatMap((r) => (r.status === "fulfilled" ? [r.id] : [])))
+      : undefined
+  }
+  const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
-    return writing(undefined, async (w) => {
+    return writing(w, async (w) => {
       const row = await store.get(id, w)
       const paid = row?.status === "paid" || fulfilled
       const next =
@@ -242,16 +331,60 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
         await store.put(request, w)
         return { inserted: true }
       }),
+    addIncoming: (request) =>
+      holdingPayments(async () => {
+        // A payments read that fails keeps the request and drops nothing.
+        await bestEffort("storage.unavailable", all())
+        return writing(undefined, async (w) => {
+          if (await store.get(request.id, w)) return { inserted: false }
+          // Every row held now is judged by every payment committed before this write.
+          const rows = [...store.view.get().records, request]
+          const paid = paidAmong(rows)
+          const dropped = paid ? overBudget(rows, paid) : []
+          for (const id of dropped) if (id !== request.id) await store.remove(id, w)
+          if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
+          await store.put(request, w)
+          return { inserted: true }
+        })
+      }),
+    trimIncoming: () =>
+      holdingPayments(async () => {
+        await all()
+        return writing(undefined, async (w) => {
+          const rows = store.view.get().records
+          const paid = paidAmong(rows)
+          if (!paid) return false
+          for (const id of overBudget(rows, paid)) await store.remove(id, w)
+          return true
+        })
+      }),
     decline: (id) => apply(id, { type: "decline" }),
-    cancel: (id) => apply(id, { type: "cancel" }),
+    cancel: (id, w) => apply(id, { type: "cancel" }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
+    claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
+    setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
     remove: store.remove,
   }
 }
 
+/**
+ * A request id as the joins compare it: the form a send's `Transfer.meta` carries back, so a stored
+ * id of any spelling meets the payment an installation read from the chain. An id the meta cannot
+ * carry compares in lowercase.
+ */
+export const requestKey = (id: string) => metaRequestId(id) ?? id.toLowerCase()
+
 const lower = (value: string | undefined) => value?.toLowerCase()
+
+/**
+ * A deposit payment's identity: its address and its sweep's hash, else its inbox index. One
+ * transaction can sweep several addresses, so its hash alone names no one payment.
+ */
+const paymentKey = (d: SipaEvidence) =>
+  `${d.sipaAddress.toLowerCase()}:${lower(d.sweepTxHash) ?? d.inboxIndex ?? ""}`
 
 /**
  * The clock skew a deposit's funding time, chain time, tolerates against a request's `createdAt`,
@@ -265,7 +398,8 @@ export const FUNDING_SKEW_MS = 2 * 60_000
  * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id, from its
  * contact when it names one, that covers the token and amount. A claimed deposit to a request
  * link's address pays one request there: the oldest live one, else the newest cancelled one, and no
- * request whose payment another already counts. An edit mints another request at the same address
+ * request whose payment another already counts. Each address's deposit is a payment of its own, even
+ * when one transaction swept several addresses. An edit mints another request at the same address
  * and cancels the one it replaces, which a paid request refuses, so two live requests there mean the
  * older was paid first. A request minted after the deposit was funded takes it only when none minted
  * before can. A request a deposit pays names that payment.
@@ -276,8 +410,9 @@ export function resolveRequests(
 ): PaymentRequest[] {
   const byRequest = new Map<string, Transaction[]>()
   for (const tx of payments.rows) {
-    const id = lower((tx as { requestId?: string }).requestId)
-    if (!id || tx.status === "failed") continue
+    const requestId = (tx as { requestId?: string }).requestId
+    if (!requestId || tx.status === "failed") continue
+    const id = requestKey(requestId)
     byRequest.set(id, [...(byRequest.get(id) ?? []), tx])
   }
   const paid = new Map<string, string | undefined>()
@@ -286,7 +421,11 @@ export function resolveRequests(
       paid.set(request.id, request.fulfillmentTxHash)
       continue
     }
-    const txs = byRequest.get(request.id.toLowerCase()) ?? []
+    if (request.paidOutside) {
+      paid.set(request.id, undefined)
+      continue
+    }
+    const txs = byRequest.get(requestKey(request.id)) ?? []
     if (request.direction === "incoming") {
       const send = txs.find((tx) => tx.action === "send")
       if (send) paid.set(request.id, send.txHash || undefined)
@@ -303,37 +442,43 @@ export function resolveRequests(
     if (receive) paid.set(request.id, receive.txHash)
   }
 
-  const used = new Set([...paid.values()].flatMap((hash) => (hash ? [hash.toLowerCase()] : [])))
   const addresses = new Set(stored.flatMap((r) => (r.sipaAddress ? [lower(r.sipaAddress)] : [])))
   const deposits = payments.deposits
     .filter((d) => addresses.has(d.sipaAddress.toLowerCase()))
     .flatMap(sipaPayments)
-  const known = new Set(
-    deposits.flatMap((d) => (d.sweepTxHash ? [d.sweepTxHash.toLowerCase()] : [])),
-  )
   const receives = new Set(
     payments.rows.flatMap((tx) =>
       tx.action === "receive" && tx.txHash ? [tx.txHash.toLowerCase()] : [],
     ),
   )
   const paidBy = new Map<string, SipaEvidence>()
-  // A migrated paid request counts the payment its hash names. One whose hash no payment here
-  // carries holds the earliest payment at its address, unless an L2 receive carries it.
-  const held = new Set<SipaEvidence>()
+  /** The deposit payments a request counts, by `paymentKey`. */
+  const counted = new Set<string>()
+  /** The migrated paid links: each counts a payment at its own address, never one elsewhere. */
+  const migratedLinks = new Set<string>()
+  // A migrated paid link counts the payment at its address that its hash names, else the earliest
+  // payment there that no other counts, unless an L2 receive carries its hash.
   for (const r of stored) {
     const hash = lower(r.fulfillmentTxHash) ?? ""
     if (r.status !== "paid" || !r.sipaAddress || receives.has(hash)) continue
+    migratedLinks.add(r.id)
     const address = r.sipaAddress.toLowerCase()
-    const payment = known.has(hash)
-      ? deposits.find((d) => lower(d.sweepTxHash) === hash)
-      : deposits.find((d) => !held.has(d) && d.sipaAddress.toLowerCase() === address)
+    const here = deposits.filter((d) => d.sipaAddress.toLowerCase() === address)
+    const payment =
+      here.find((d) => lower(d.sweepTxHash) === hash) ??
+      here.find((d) => !counted.has(paymentKey(d)))
     if (!payment) continue
-    if (!known.has(hash)) held.add(payment)
+    counted.add(paymentKey(payment))
     paidBy.set(r.id, payment)
   }
+  // Any other payment's hash: a deposit swept in that transaction is that payment.
+  const used = new Set(
+    [...paid].flatMap(([id, hash]) => (hash && !migratedLinks.has(id) ? [hash.toLowerCase()] : [])),
+  )
   const rank = (r: StoredRequest) => (r.status === "cancelled" ? 0 : 1)
   for (const record of deposits) {
-    if (held.has(record)) continue
+    const key = paymentKey(record)
+    if (counted.has(key)) continue
     const txHash = record.sweepTxHash
     const address = record.sipaAddress.toLowerCase()
     const consumed = txHash
@@ -357,7 +502,7 @@ export function resolveRequests(
     if (!request) continue
     paid.set(request.id, txHash)
     paidBy.set(request.id, record)
-    if (txHash) used.add(txHash.toLowerCase())
+    counted.add(key)
   }
 
   return stored.map(({ status, ...request }) => {
@@ -379,23 +524,27 @@ export function receivesForRequest(
   rows: readonly Transaction[],
   requestId: string,
 ): TokenTransaction[] {
-  const id = requestId.toLowerCase()
-  return rows.filter(
-    (tx): tx is TokenTransaction =>
-      tx.action === "receive" && lower((tx as TokenTransaction).requestId) === id,
-  )
+  const id = requestKey(requestId)
+  return rows.filter((tx): tx is TokenTransaction => {
+    const carried = (tx as TokenTransaction).requestId
+    return tx.action === "receive" && !!carried && requestKey(carried) === id
+  })
 }
 
-/** The receive that paid a fulfilled request, when one did. */
+/**
+ * The receive that paid a fulfilled request, when one did: of a transaction's receives, the one
+ * carrying the request's id.
+ */
 export function fulfillingReceive(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
 ): TokenTransaction | undefined {
   const hash = lower(request.fulfillmentTxHash)
   if (!hash) return undefined
-  return rows.find(
+  const paying = rows.filter(
     (row): row is TokenTransaction => row.action === "receive" && lower(row.txHash) === hash,
   )
+  return receivesForRequest(paying, request.id)[0] ?? paying[0]
 }
 
 /**
@@ -410,7 +559,8 @@ export function payersToApprove(
     if (request.direction !== "outgoing" || request.status !== "fulfilled") return []
     if (request.payerApproved) return []
     const tx = fulfillingReceive(request, rows)
-    if (!tx?.senderL2Address || lower(tx.requestId) !== lower(request.id)) return []
+    if (!tx?.senderL2Address || !tx.requestId) return []
+    if (requestKey(tx.requestId) !== requestKey(request.id)) return []
     return [{ requestId: request.id, payer: tx.senderL2Address }]
   })
 }
@@ -445,6 +595,23 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
         await deps.approve(payer)
         await deps.requests.markPayerApproved(requestId)
       }
+    },
+  })
+}
+
+/**
+ * Once a session, drops the unpaid incoming requests past the budgets: those saved before the
+ * history reached the chain head, and older builds'. It fails until then, and backs off.
+ */
+export function incomingRequestTrim(requests: Pick<Requests, "trimIncoming">): Task {
+  return task("incomingRequestTrim", {
+    needs: {},
+    after: { historyAtHead: true },
+    every: "once",
+    backoff: { baseMs: 5_000, maxMs: 60_000 },
+    run: async () => {
+      if (!(await requests.trimIncoming()))
+        throw new WalletError("scan.incomplete", "requests: the history is not at the chain head")
     },
   })
 }

@@ -1,11 +1,13 @@
 /**
  * A queued error report keeps the passkey provider from when it was raised, and a passkey sheet's
  * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy). A failure's
- * text travels in its Copy and Report too, and never shows on the sheet.
+ * text travels in its Copy and Report too, and never shows on the sheet. Copy reads Copied until
+ * the beat ends on the page's clock.
  */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import { noPrf, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
+import { memoryStore } from "@obsidion/front-core/headless"
 import { reportIncludesPasskey } from "@obsidion/wallet-features/errorCatalog.copy"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { act } from "react"
@@ -52,8 +54,12 @@ describe("the device a report says it came from", () => {
   /** What an earlier visit recorded. */
   let earlier: PasskeyEnvironment | null = null
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true } as Response))
+  /** The page's clock: the Copied beat ends on its seconds. */
+  const seconds = memoryStore(0)
+  const clock = { now: () => seconds.get(), seconds: seconds.readonly }
 
   beforeEach(() => {
+    seconds.set(0)
     vi.stubGlobal("fetch", fetchMock)
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -86,7 +92,7 @@ describe("the device a report says it came from", () => {
         <DemoModeContext.Provider value={demo}>
           <AnalyticsContext.Provider value={analytics}>
             <ErrorModalContext.Provider value={errors}>
-              <Host network={Network.SANDBOX} now={() => 0} />
+              <Host network={Network.SANDBOX} clock={clock} />
             </ErrorModalContext.Provider>
           </AnalyticsContext.Provider>
         </DemoModeContext.Provider>,
@@ -124,6 +130,31 @@ describe("the device a report says it came from", () => {
   }
   const reportedEnv = async () => (await reported()).env as Record<string, unknown>
   const reference = () => container.querySelector('[data-testid="error-report-reference"]')
+
+  it("reads Copied once the report is on the clipboard, and Copy again once the beat ends", async () => {
+    await load()
+    raise("Plain")
+    await act(async () => button("Copy")!.click())
+    expect(copied).toHaveLength(1)
+    expect(button("Copied")).toBeDefined()
+    act(() => seconds.set(3_000))
+    expect(button("Copy")).toBeDefined()
+  })
+
+  it("keeps Copy when the browser refuses the clipboard", async () => {
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: async () => {
+          throw new DOMException("Write permission denied.", "NotAllowedError")
+        },
+      },
+    })
+    await load()
+    raise("Plain")
+    await act(async () => button("Copy")!.click())
+    expect(button("Copied")).toBeUndefined()
+    expect(button("Copy")).toBeDefined()
+  })
 
   it("keeps on a queued report the AAGUID of the other provider current when it was raised", async () => {
     const unnamed = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"

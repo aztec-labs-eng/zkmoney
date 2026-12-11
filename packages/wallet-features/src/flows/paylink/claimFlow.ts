@@ -155,7 +155,8 @@ export function reviewQuote(i: {
     sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
-    ticket: !terms?.paylinkDeposit,
+    // A ticket waives the tag, and so does the signed waiver on a deposit the link pays.
+    ticket: !terms?.paylinkDeposit || terms?.feeWaived === true,
   }
   return paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }

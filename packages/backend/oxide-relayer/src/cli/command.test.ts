@@ -9,9 +9,9 @@ import { redactRunConfig } from './config.js';
 import { REQUIRED_ARGS, parseRunConfig, runHelpText } from './test_run_config.js';
 
 describe('createCliProgram', () => {
-  it('rejects the removed prover-claims mode', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'prover-claims'], {})).rejects.toThrow(
-      /invalid relayer mode/,
+  it('rejects an unknown mode', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'bogus'], {})).rejects.toThrow(
+      /invalid relayer mode 'bogus'/,
     );
   });
 
@@ -42,24 +42,10 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each([
-    '--worker-id',
-    '--lease-ttl-ms',
-    '--sqlite-path',
-    '--predicate-base-url',
-    '--predicate-timeout-ms',
-    '--l1-operations-max-retries',
-  ])('rejects removed option %s', async flag => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
-  });
+  it('defaults the max pending age to two weeks', async () => {
+    const config = await parseRunConfig(REQUIRED_ARGS, {});
 
-  it('starts with the removed max retries env var of an older configuration, and uses the max pending age', async () => {
-    const config = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES: '10' });
-
-    expect(config.l1OperationsSubmission).toEqual(
-      expect.objectContaining({ maxPendingAgeMs: 2 * 7 * 24 * 60 * 60_000 }),
-    );
-    expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
+    expect(config.l1OperationsSubmission?.maxPendingAgeMs).toBe(1_209_600_000);
   });
 
   it('reads the max pending age in seconds', async () => {
@@ -290,27 +276,8 @@ describe('createCliProgram', () => {
     ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
   });
 
-  it('rejects the removed deposits mode and its flags', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
-      /invalid relayer mode 'deposits'/,
-    );
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--resolver-scope', 'allowlist'], {})).rejects.toThrow(
-      /unknown option '--resolver-scope'/,
-    );
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--min-profit', '1'], {})).rejects.toThrow(
-      /unknown option '--min-profit'/,
-    );
-  });
-
   it('rejects unknown options through Commander', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
-  });
-
-  it('rejects the deposit subsidy manager flag', async () => {
-    const address = '0x2222222222222222222222222222222222222222';
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-subsidy-manager', address], {})).rejects.toThrow(
-      /unknown option '--deposit-subsidy-manager'/,
-    );
   });
 
   it('omits the L1 operation submission policy when the mode is off', async () => {

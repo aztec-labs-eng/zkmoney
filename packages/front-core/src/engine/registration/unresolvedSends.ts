@@ -26,9 +26,12 @@ export type UnresolvedSendEvent =
   /** With `only`, only a hold that matches every field given goes. */
   | { type: "cleared"; only?: { address?: string; submission?: string } }
 
-/** Another send's hold refused this one, or its own hold could not be saved. */
+/** Another send's hold refused this one, or its own hold could not be saved, or not durably. */
 export const isHoldRefusal = (e: unknown): e is WalletError =>
-  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
+  e instanceof WalletError &&
+  (e.code === "deposit.sendHeld" ||
+    e.code === "deposit.holdUnsaved" ||
+    e.code === "deposit.holdNotDurable")
 
 /** One hold per account. */
 const HOLD = "send"
@@ -55,7 +58,10 @@ export function unresolvedSendTransition(
 export interface UnresolvedSends {
   readonly ready: Promise<void>
   readonly view: ReadonlyStore<RecordSet<UnresolvedSend>>
-  /** Resolves once saved; a refused hold rejects `deposit.sendHeld`, an unsaved one `holdUnsaved`. */
+  /**
+   * Resolves once saved; a refused hold rejects `deposit.sendHeld`, an unsaved one `holdUnsaved`,
+   * and one on a database that does not outlive the page `holdNotDurable`.
+   */
   apply(e: UnresolvedSendEvent): Promise<void>
 }
 
@@ -112,6 +118,7 @@ export function createUnresolvedSends({
     ready: store.ready,
     view: store.view,
     apply: async (e) => {
+      if (e.type === "held" && !page.durable()) throw new WalletError("deposit.holdNotDurable")
       const saving = store.ready.then(() =>
         page.write(async (w) => {
           const next = unresolvedSendTransition(await store.get(HOLD, w), e)

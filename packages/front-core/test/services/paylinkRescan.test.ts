@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
 import { deriveNotifications } from "../../src/engine/notifications/notificationFeed"
 import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications/notifications"
@@ -620,6 +620,7 @@ describe("a rebuilt claim in the bell", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     }

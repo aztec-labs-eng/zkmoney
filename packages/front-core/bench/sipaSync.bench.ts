@@ -8,7 +8,12 @@
  *
  *   pnpm --filter @obsidion/front-core bench:sipa
  *
- * Env: SIPA_BENCH_LATENCY_MS (200), SIPA_BENCH_DEPOSITS (25), SIPA_BENCH_LABEL, SIPA_BENCH_OUT (JSON
+ * The L1 refuses a request body over SIPA_BENCH_BODY_CAP bytes with a 503, as publicnode, the
+ * production L1 RPC, refuses one over 1,000,000. The passes read this L1 through the page's own
+ * L1 client, `l1PublicClient`.
+ *
+ * Env: SIPA_BENCH_LATENCY_MS (200), SIPA_BENCH_DEPOSITS (25), SIPA_BENCH_PRIOR_SETS (earlier SIPA
+ * sets in the manifest, 0), SIPA_BENCH_BODY_CAP (1000000), SIPA_BENCH_LABEL, SIPA_BENCH_OUT (JSON
  * results), SIPA_BENCH_STATE_OUT (storage after the fresh-device run), SIPA_BENCH_STATE_IN (storage
  * to run as the previous layout).
  */
@@ -16,12 +21,10 @@ import { createServer, type Server } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, it, vi } from "vitest"
 import {
-  createPublicClient,
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
   encodeFunctionResult,
-  http,
   multicall3Abi,
   pad,
   parseAbi,
@@ -43,6 +46,8 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const LATENCY_MS = Number(process.env.SIPA_BENCH_LATENCY_MS ?? 200)
 const DEPOSITS = Number(process.env.SIPA_BENCH_DEPOSITS ?? 25)
 const LABEL = process.env.SIPA_BENCH_LABEL ?? "this checkout"
+const PRIOR_SETS = Number(process.env.SIPA_BENCH_PRIOR_SETS ?? 0)
+const BODY_CAP = Number(process.env.SIPA_BENCH_BODY_CAP ?? 1_000_000)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const l2 = vi.hoisted(() => ({ calls: 0, events: [] as unknown[] }))
@@ -64,7 +69,8 @@ import { computeStealthRecipientHash } from "@obsidion/sdk"
 import { openDatabase, type Database } from "../src/engine/store/database"
 import { memoryBackend } from "../src/engine/store/memoryBackend"
 import { createSipaDeposits, type SipaDeposits } from "../src/engine/deposits/sipaDeposits"
-import { computeAccountSIPAAddress } from "../src/core/services/deposits/sipa/sipaAddress"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
+import { l1PublicClient } from "../src/engine/page/pageChain"
 import { deriveSelfSipaKey, deriveStealthKey } from "../src/oxide/oxideAccountKeys"
 import { createResolverWindow, SELF_SLOTS } from "../src/oxide/resolverPayments"
 import { scanSipaDeposits } from "../src/oxide/sipaScan"
@@ -100,6 +106,13 @@ const TUPLE = {
   sipaRecoveryProtocol: "account",
   accountFactory: "0x00000000000000000000000000000000000000af",
   l2Token: "0x0000000000000000000000000000000000000000000000000000000000001234",
+  // Earlier SIPA sets, as a manifest lists them after an in-place replacement.
+  priorSipaGenerations: Array.from({ length: PRIOR_SETS }, (_, i) => ({
+    sipaFactory: `0x${(0xe00 + i).toString(16).padStart(40, "0")}`,
+    forwardingTable: `0x${(0xd00 + i).toString(16).padStart(40, "0")}`,
+    depositSIPAImplementation: `0x${(0xc00 + i).toString(16).padStart(40, "0")}`,
+    registrationSIPAImplementation: `0x${(0xb00 + i).toString(16).padStart(40, "0")}`,
+  })),
 } as unknown as OxideEnvTuple
 
 // ── The account's history on L1 ────────────────────────────────────────────────
@@ -120,6 +133,8 @@ const events = parseAbi([
 const logs: RpcLog[] = []
 const receipts = new Map<string, RpcLog[]>()
 const balances = new Map<string, bigint>()
+/** The SIPAs a sweep deployed. */
+const clones = new Set<string>()
 let txCounter = 0
 const nextTx = () => pad(toHex(++txCounter), { size: 32 })
 
@@ -150,17 +165,17 @@ async function buildHistory() {
     const salt = new Fr(BigInt(0x1000 + i))
     const commitment = await computeStealthRecipientHash(salt, RECIPIENT)
     const intentHash = keccak256(commitment.toBuffer())
-    const sipa = computeAccountSIPAAddress({
-      sipaFactory: EthAddress.fromString(FACTORY),
-      implementation: EthAddress.fromString(IMPLEMENTATION),
-      intentHash,
+    const sipa = computeIntentSIPAAddress(FACTORY, {
+      implementation: IMPLEMENTATION,
+      intentHash: `0x${intentHash.toString("hex")}`,
+      recoveryCommitment: deriveRecoveryCommitment(
+        salt,
+        EthAddress.fromString(RECOVERY_ACCOUNT),
+      ).toString() as Hex,
       rollupVersion: ROLLUP_VERSION,
       resweepable: true,
-      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(RECOVERY_ACCOUNT)),
-      forwardingTable: EthAddress.fromString(TABLE),
-    })
-      .toString()
-      .toLowerCase() as Address
+      forwardingTable: TABLE,
+    }).toLowerCase() as Address
     l2.events.push({
       sharedSecretSalt: salt,
       resweepable: true,
@@ -168,8 +183,9 @@ async function buildHistory() {
     })
     const gross = 100n * 10n ** 18n + BigInt(i) * 10n ** 18n
     if (i < DEPOSITS) {
-      // Funded, swept and claimed long ago.
-      const funded = DEPLOYED + 1_000n + BigInt(i) * 15_000n
+      // Funded, swept and claimed long ago, spread over the deployment's blocks.
+      clones.add(sipa)
+      const funded = DEPLOYED + 1_000n + BigInt(i) * (480_000n / BigInt(Math.max(DEPOSITS, 32)))
       emit(nextTx(), funded, DAI, "Transfer", { from: FUNDER, to: sipa }, uint(gross))
       const sweep = nextTx()
       const credited = gross - DEPOSIT_FEE
@@ -215,7 +231,7 @@ async function buildHistory() {
 // ── A JSON-RPC L1 with a fixed latency per HTTP request ───────────────────────
 
 // Answers like production's archive RPC: no limit on filter lists or ranges.
-const stats = { http: 0, calls: new Map<string, number>() }
+const stats = { http: 0, calls: new Map<string, number>(), largestBody: 0, refused: 0 }
 
 const selectors = {
   balanceOf: toFunctionSelector("balanceOf(address)"),
@@ -224,8 +240,11 @@ const selectors = {
   implementationFor: toFunctionSelector("implementationFor(uint8)"),
   rowFor: toFunctionSelector("rowFor(address,uint8)"),
   txAmountCap: toFunctionSelector("TX_AMOUNT_CAP()"),
+  sipaIntentOf: toFunctionSelector("sipaIntentOf(address)"),
+  cloneImplementation: toFunctionSelector("cloneImplementation(address)"),
 }
 const blockTime = (n: bigint) => 1_700_000_000n + n * 12n
+const NOW = Number(blockTime(HEAD)) * 1000
 const word = (hex: string) => `0x${hex.slice(2).padStart(64, "0")}` as Hex
 
 function answerCall(to: string, data: Hex): Hex {
@@ -234,6 +253,11 @@ function answerCall(to: string, data: Hex): Hex {
   if (selector === selectors.getEthBalance) return uint(0n)
   if (selector === selectors.getCurrentBlockTimestamp) return uint(blockTime(HEAD))
   if (selector === selectors.implementationFor) return word(IMPLEMENTATION)
+  // A deposit clone the factory deployed, or no clone.
+  if (selector === selectors.sipaIntentOf)
+    return uint(clones.has(`0x${data.slice(34, 74)}`) ? 1n : 0n)
+  if (selector === selectors.cloneImplementation)
+    return word(clones.has(`0x${data.slice(34, 74)}`) ? IMPLEMENTATION : zeroAddress)
   // The deposit row: the tip is the whole fee.
   if (selector === selectors.rowFor)
     return encodeAbiParameters(
@@ -374,7 +398,16 @@ beforeAll(async () => {
     req.on("data", (chunk) => (body += chunk))
     req.on("end", async () => {
       stats.http += 1
+      const bytes = Buffer.byteLength(body)
+      stats.largestBody = Math.max(stats.largestBody, bytes)
       await sleep(LATENCY_MS)
+      // publicnode refuses a body over its cap this way.
+      if (bytes > BODY_CAP) {
+        stats.refused += 1
+        res.statusCode = 503
+        res.end('{"jsonrpc":"2.0","id":-1,"error":"Request body size limit reached."}')
+        return
+      }
       const parsed = JSON.parse(body)
       const answer = (call: { id: number; method: string; params: unknown[] }) => {
         try {
@@ -411,7 +444,7 @@ async function freshStore(seed?: Record<string, string>) {
   const backend = memoryBackend()
   for (const [key, value] of Object.entries(seed ?? {})) backend.entries.set(key, value)
   const db = openDatabase(backend)
-  const store = createSipaDeposits({ db, account: true })
+  const store = createSipaDeposits({ db, account: true, now: () => NOW })
   await store.ready
   return { saved: { store, db }, storage: backend.entries }
 }
@@ -425,6 +458,11 @@ const tokenService = {
   },
 }
 const node = {
+  getBlockNumber: async () => {
+    l2.calls += 1
+    await sleep(LATENCY_MS)
+    return 100
+  },
   getL1ToL2MessageCheckpoint: async () => {
     l2.calls += 1
     await sleep(LATENCY_MS)
@@ -449,6 +487,8 @@ type Row = {
   pass: number
   ms: number
   http: number
+  largestBody: number
+  refused: number
   rpc: number
   l2: number
   result: string
@@ -462,12 +502,11 @@ async function pass(
   opts: { observeOnly?: boolean } = {},
 ) {
   stats.http = 0
+  stats.largestBody = 0
+  stats.refused = 0
   stats.calls.clear()
   l2.calls = 0
-  const publicClient = createPublicClient({
-    chain: mainnet,
-    transport: http(url, { batch: true, retryCount: 0 }),
-  })
+  const publicClient = l1PublicClient({ l1Chain: mainnet, l1RpcUrl: url })
   const rows = [
     {
       portal: PORTAL,
@@ -479,6 +518,7 @@ async function pass(
   ]
   const started = performance.now()
   const scanned = await scanSipaDeposits({
+    now: () => NOW,
     publicClient: publicClient as never,
     wallet: {} as never,
     node: node as never,
@@ -494,8 +534,7 @@ async function pass(
     l1ChainId: 1,
     networkId: "0x00000000000000000000000000000000000000e1",
     historyStartBlock: async () => DEPLOYED,
-    selfCandidates: (deployment, records, salts) =>
-      window(KEYS, [deployment], records, Number(blockTime(HEAD)) * 1000, salts),
+    selfCandidates: (deployment, records, salts) => window(KEYS, [deployment], records, NOW, salts),
     txAmountCap: (row) =>
       publicClient.readContract({
         address: row.portal,
@@ -506,6 +545,7 @@ async function pass(
   const claimed = opts.observeOnly
     ? { claimed: 0, reconciled: 0, failed: 0 }
     : await claimSipaDeposits({
+        now: () => NOW,
         store,
         node: node as never,
         recipient: RECIPIENT,
@@ -532,14 +572,16 @@ async function pass(
     pass: n,
     ms,
     http: stats.http,
+    largestBody: stats.largestBody,
+    refused: stats.refused,
     rpc,
     l2: l2.calls,
     result: summary,
   })
   console.log(
-    `[bench] ${LABEL} | ${layout} | pass ${n}: ${ms} ms, ${stats.http} HTTP, ${rpc} JSON-RPC (${[
-      ...stats.calls,
-    ]
+    `[bench] ${LABEL} | ${layout} | pass ${n}: ${ms} ms, ${stats.http} HTTP (largest ${
+      stats.largestBody
+    } bytes, ${stats.refused} refused), ${rpc} JSON-RPC (${[...stats.calls]
       .map(([m, c]) => `${m} ${c}`)
       .join(", ")}), ${l2.calls} L2 | ${summary}`,
   )

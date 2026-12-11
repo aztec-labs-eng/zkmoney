@@ -5,7 +5,6 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { decodeRecord, encodeRecord, loadRecords } from "../../../src/engine/store/persistentStore"
 import {
   createSipaDeposits,
-  sipaCursorKey,
   type SipaDeposit,
   type SipaDepositFields,
 } from "../../../src/engine/deposits/sipaDeposits"
@@ -102,15 +101,6 @@ describe("createSipaDeposits migration", () => {
 
     expect(await loadRecords(store.view)).toEqual([])
     expect(backend.entries.get(KEY_SIPA_DEPOSITS)).toBe(CORRUPT)
-  })
-
-  it("drops the legacy cursors: the first pass reads every history once", async () => {
-    const backend = memoryBackend()
-    backend.entries.set(`@obsidion/sipa-deposits/observed-through/${A}/${RECIPIENT}`, "100")
-    const { db, store } = open(backend)
-    await store.ready
-
-    expect(await db.get(sipaCursorKey(A, RECIPIENT))).toBeUndefined()
   })
 })
 

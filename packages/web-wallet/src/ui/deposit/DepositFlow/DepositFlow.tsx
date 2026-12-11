@@ -220,6 +220,7 @@ export function DepositFlow({
   const offered = coinsOn(network.chainId)
   const coin = offered.find((c) => c.symbol === symbol && !c.comingSoon) ?? offered[0]!
   const onL1 = network.chainId === l1ChainId
+  const walletOff = onL1 ? !fundReady : !bridgeReady
   const firstNetwork = firstDepositNetwork({
     intent,
     networks,
@@ -244,12 +245,18 @@ export function DepositFlow({
     return { chainId: nextChain, symbol: kept.symbol }
   }
   const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
-  /** `l1` is the network about to be picked, where it is not yet the shown one. */
-  const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
+  const walletReady = (l1: boolean) => (l1 ? fundReady : bridgeReady)
+  /**
+   * `l1` is the network about to be picked, where it is not yet the shown one. A wallet that cannot
+   * send there opens nothing, from the method row or a network change alike.
+   */
+  const toWallet = (l1 = onL1) => {
+    if (walletReady(l1)) onWallet(l1 ? "fund" : "bridge", saved)
+  }
   /** Where the first pick leads: the step the intent names when it can start, else the method. */
   const proceed = (nextChain: number) => {
     const l1 = nextChain === l1ChainId
-    if (intent === "wallet" && (l1 ? fundReady : bridgeReady)) return toWallet(l1)
+    if (intent === "wallet" && walletReady(l1)) return toWallet(l1)
     if (intent === "address" && l1 && addressReady && privacyRows) return go("privacy")
     go("method")
   }
@@ -421,16 +428,20 @@ export function DepositFlow({
               {
                 icon: <Icon name="wallet" size={20} />,
                 title: copy.method.wallet,
-                detail:
-                  (onL1 ? !fundReady : !bridgeReady) && labels?.walletBlocked
-                    ? labels.walletBlocked
-                    : fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
-                        network: network.name,
-                      }),
+                detail: fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
+                  network: network.name,
+                }),
                 onClick: () => toWallet(),
                 testId: "deposit-method-wallet",
               },
-              onL1 ? !fundReady : !bridgeReady,
+              walletOff,
+            )}
+            {walletOff && labels?.walletBlocked && (
+              // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
+              <p className={flowStyles.note} role="status" data-testid="deposit-method-wallet-off">
+                <Icon name="information-line" size={12} color="var(--text-secondary)" />
+                <span>{labels.walletBlocked}</span>
+              </p>
             )}
             {row(
               {

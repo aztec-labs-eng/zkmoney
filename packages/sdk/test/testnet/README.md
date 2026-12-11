@@ -8,9 +8,7 @@ time-to-mine.
 
 ## What's gated
 
-| File | Validates | Default |
-|---|---|---|
-| `pending-record-resume.testnet.test.ts` | (Scaffold — `it.todo`.) Process-death recovery: NO_WAIT submit → wallet discarded → fresh wallet + TxLifecycleService over same `IPendingTxStore` → `resumeAll()` reconciles. Lives here but will likely move to front-core (TxLifecycleService is front-core, SDK can't import upward). | n/a — scaffold |
+This folder holds the harness, not a gated suite: `setupTestnet.ts` and the cold-claim timers in `paylink/coldClaimTimers.ts`. The gate that runs on them is `packages/front-core/test/testnet/paylink/tee-smoke.testnet.test.ts`.
 
 ## Funding model — Obsidion `sponsorFPC`, NOT Aztec `SponsoredFPC`
 

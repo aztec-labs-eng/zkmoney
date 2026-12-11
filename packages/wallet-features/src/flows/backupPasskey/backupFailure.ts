@@ -36,7 +36,7 @@ export type BackupFailureKind =
   | "first-passkey"
   /** The network has no route that adds a backup. */
   | "route-not-live"
-  /** The route that runs the change is not paying; the attempt is parked on it. */
+  /** The sweep that runs the change would not run; the attempt is parked on it. */
   | "route"
   /** The attempt's record is damaged. */
   | "corrupt"
@@ -45,6 +45,10 @@ export type BackupFailureKind =
   | "deposit-read"
   /** An upgrade run has yet to finish; the entry's upgrade row says so. */
   | "upgrade"
+  /** A Savings move has yet to land; the switch to the two-key account waits for it. */
+  | "savings-moving"
+  /** The device has yet to read the account's Savings moves; the step's screen shows meanwhile. */
+  | "savings-unread"
   | "unknown"
 
 /** The step whose failure it is; `resume` is the driver's own run. */
@@ -97,6 +101,8 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
   "not-cancellable": () => "inline",
   "deposit-read": () => "inline",
   "upgrade": () => "entry",
+  "savings-moving": () => "inline",
+  "savings-unread": () => "entry",
   "unknown": (step, charged) => (charged === "nothing" && OPENING.has(step) ? "failed" : "inline"),
 }
 
@@ -134,6 +140,10 @@ function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
     return "upgrade"
   if (error instanceof WalletError && error.code === "backupPasskey.fundingOpen")
     return "funding-open"
+  if (error instanceof WalletError && error.code === "backupPasskey.savingsMoving")
+    return "savings-moving"
+  if (error instanceof WalletError && error.code === "backupPasskey.savingsUnread")
+    return "savings-unread"
   if (error instanceof WalletError && error.code === "backupPasskey.notCancellable")
     return "not-cancellable"
   return holds(passkey.isCancelled, error) ? "declined" : "unknown"
@@ -187,6 +197,7 @@ const LINES: Partial<Record<BackupFailureKind, string>> = {
   "funding-open": panelCopy.fundingOnItsWay,
   "not-cancellable": panelCopy.notCancellable,
   "declined": panelCopy.declined,
+  "savings-moving": panelCopy.savingsMoving,
 }
 
 /**

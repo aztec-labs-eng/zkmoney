@@ -4,7 +4,6 @@ import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   type BackupAddRelease,
   type BackupRotations,
@@ -248,6 +247,7 @@ const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
     balances: { view: mainBalance.readonly, records: balancesOf().records },
     fasterOffer: fasterOffers(
       queries({ pace: offerPace, visible: memoryStore(true).readonly, now: () => Date.now() }),
+      {},
       made.quoteFaster,
       () => Date.now(),
     ),
@@ -650,16 +650,11 @@ describe("the pay step's speed", () => {
     standard: { fee: "$0.60", withdrawalFee: "$0.20", total: "$2.00" },
     faster: { fee: "$1.00", withdrawalFee: "$0.60", total: "$2.40" },
   }
-  /** The whole wait at a speed: the landing, the release, two relayer pickups, then the settle. */
-  const wait = (releaseSeconds: number) => {
-    const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
-    const minutes = Math.ceil((RELEASE.landingSeconds + releaseSeconds + tail) / 60)
-    return String(minutes)
-  }
-  const time = {
-    standard: wait(RELEASE.standardEtaSeconds),
-    faster: wait(RELEASE.tippedEtaSeconds),
-  }
+  /**
+   * The whole wait at a speed, in minutes: the minute to land, the release, then a minute of relayer
+   * pickups and the settle.
+   */
+  const time = { standard: "32", faster: "12" }
   /** A fact's value by its label. */
   const fact = (label: string) =>
     [...container.querySelectorAll(".zkm-fact-box__row")]

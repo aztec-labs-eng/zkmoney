@@ -103,6 +103,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-no-platform-authenticator",
+    "runner": "playwright",
+    "path": "onboarding/no-platform-authenticator.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-earned-tag",
     "runner": "playwright",
     "path": "onboarding/earned-tag.spec.ts",

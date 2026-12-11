@@ -4,8 +4,10 @@
  * each factory's `Args` differ, and each kind's module owns them.
  */
 import type { SkyEscrowArgs } from "@obsidion/app-client/sky/sky_savings.js"
+import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import {
   buildEscrowRecoverCall,
+  type L1LogPosition,
   type AcrossBridgeEscrowArgs,
   type BridgeOutProviderId,
   type BridgeOutToken,
@@ -95,6 +97,14 @@ export function escrowRunPayee(leg: EscrowLeg): Address {
   return legKind(leg).payee(leg)
 }
 
+/** Where the record's release logged, when the tracker has read it. */
+export function escrowRelease(
+  record: Pick<WithdrawalRecord, "releasedIn">,
+): L1LogPosition | undefined {
+  const at = record.releasedIn
+  return at && { blockNumber: BigInt(at.blockNumber), logIndex: at.logIndex }
+}
+
 /** A bridge-out whose escrow ran: what the escrow holds is its bridge's refund. */
 export const isBridgeRefund = (record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash">) =>
   !!record.bridgeOut && !!record.swapExecuteTxHash
@@ -106,6 +116,13 @@ export function escrowHeldToken(
   dai: Address,
 ): Address {
   return leg.kind === "bridge" && isBridgeRefund(record) ? leg.args.acrossInputToken : dai
+}
+
+/** The decimals of the token a stuck escrow holds: the released DAI's, or a bridge refund's. */
+export function escrowHeldDecimals(
+  record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash" | "tokenDecimals">,
+): number {
+  return isBridgeRefund(record) ? ACROSS_INPUT_TOKEN_DECIMALS : record.tokenDecimals
 }
 
 /** `recoverERC20` of the leg's escrow, deploying the clone first when it has no code. */

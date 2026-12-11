@@ -59,6 +59,9 @@ export const INVITE_STATUS_MAX = 40
 /** Past-user claims one viewer may make per onboarding window. Each runs a proof verification. */
 export const PAST_USER_MAX = 10
 
+/** Past-user link counts one viewer may read per minute. Each is one count query. */
+export const PAST_USER_LINKS_MAX = 60
+
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
@@ -83,21 +86,21 @@ function presentedToken(req: Request, expected: string): boolean {
  * not lean on counting forwarding hops: an `x-forwarded-for` written by the campaign is appended to
  * by CloudFront and the ALB, so `trust proxy 2` resolves the campaign's Lambda, not the viewer.
  */
-const viewerKey =
-  (trustedProxyToken: string) =>
+export const viewerKey =
+  (trustedProxyToken: string, groupIpv6 = true) =>
   (req: Request): string => {
     if (trustedProxyToken && presentedToken(req, trustedProxyToken)) {
       const viewer = req.header(VIEWER_IP_HEADER)?.trim()
-      if (viewer) return viewerBucket(viewer)
+      if (viewer) return viewerBucket(viewer, groupIpv6)
     }
-    return viewerBucket(req.ip || "unknown")
+    return viewerBucket(req.ip || "unknown", groupIpv6)
   }
 
-/** One budget per IPv4 address and per IPv6 /64, the block one subscriber is routed. */
-export function viewerBucket(ip: string): string {
+/** Canonicalizes an IP. Rate limits group IPv6 by the /64 routed to a subscriber. */
+export function viewerBucket(ip: string, groupIpv6 = true): string {
   if (!ipaddr.isValid(ip)) return ip
   const address = ipaddr.process(ip)
-  if (address.kind() === "ipv4") return address.toString()
+  if (!groupIpv6 || address.kind() === "ipv4") return address.toString()
   const prefix = (address as ipaddr.IPv6).parts.slice(0, 4)
   return `${prefix.map((part) => part.toString(16)).join(":")}::/64`
 }
@@ -163,6 +166,8 @@ export interface AccountServiceLimiters {
   inviteStatus: RequestHandler
   /** `POST /domain/eligibility/claim`: its own per-viewer budget. */
   pastUser: RequestHandler
+  /** `GET /domain/eligibility/links`, unauthenticated: its own per-viewer budget. */
+  pastUserLinks: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -187,6 +192,7 @@ export function createLimiters(
       inviteAttribute: passThrough,
       inviteStatus: passThrough,
       pastUser: passThrough,
+      pastUserLinks: passThrough,
     }
   }
 
@@ -261,6 +267,13 @@ export function createLimiters(
       ONBOARDING_WINDOW_MS,
       PAST_USER_MAX,
       "Too many past-user claims",
+      byViewer,
+    ),
+    pastUserLinks: build(
+      "past-user-links",
+      60_000,
+      PAST_USER_LINKS_MAX,
+      "Too many past-user link counts",
       byViewer,
     ),
     onboardingRequests: requests,

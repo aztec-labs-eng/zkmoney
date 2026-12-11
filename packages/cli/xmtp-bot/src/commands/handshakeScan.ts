@@ -5,14 +5,9 @@ import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
 import { createXmtpClient, sendConnectBack } from "../xmtp.ts"
-import { persistScannedContact } from "../contacts.ts"
+import { saveScannedContact } from "../contacts.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
-import {
-  decodeInline,
-  isSupportedConnectVersion,
-  parseConnectLink,
-  type HandshakeInlinePacket,
-} from "../handshake.ts"
+import { makeResolveTag } from "../pipeline/mount.ts"
 
 export interface HandshakeScanOptions {
   tag: string
@@ -23,60 +18,33 @@ export interface HandshakeScanOptions {
 
 /**
  * Act as the *scanner* in the QR contact handshake: decode a handshake link (locally — no
- * server), then send the connect-back over XMTP to the sharer's handle, as the wallet's scanner
- * does. The wallet mints no handshake links, so the sharer is another bot's `handshake-generate`.
+ * server), check its tag in the Registry, save the sharer, then send the connect-back over XMTP to
+ * the sharer's handle, as the wallet's scanner does. The wallet mints no handshake links, so the
+ * sharer is another bot's `handshake-generate`.
  */
 export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void> {
-  const encoded = parseConnectLink(opts.link)
-  if (!encoded) {
-    throw new Error(
-      `Not a handshake link: "${opts.link}". Expected <host>.zk.money/connect#<packet>`,
-    )
-  }
-
   const identity = await loadExistingIdentity({
     tag: opts.tag,
     network: opts.config.network,
     home: opts.config.home,
   })
 
-  let payload: HandshakeInlinePacket
-  try {
-    payload = decodeInline(encoded)
-  } catch (err) {
-    // Fail-closed: a malformed / tampered packet (or unknown format/chain/kind).
-    throw new Error(
-      `Failed to decode handshake packet (invalid / tampered). ` +
-        `${err instanceof Error ? err.message : String(err)}`,
-    )
-  }
-
-  log.raw({
-    kind: "connect-resolved",
-    tag: payload.tag ?? null,
-    version: payload.version,
-    xmtpHandle: payload.xmtpHandle,
-    uuid: payload.uuid,
-    l2Address: payload.l2Address ?? null,
-    time: payload.time ?? null,
+  // Check and save the sharer before the connect-back: a link the Registry refuses throws here and
+  // gets no connect-back.
+  const storage = botStorage(opts.config, opts.tag)
+  const payload = await saveScannedContact({
+    link: opts.link,
+    contacts: createContacts({ db: storage.db, now: Date.now }),
+    storage,
+    resolveTag: makeResolveTag(opts.config),
+    ownXmtpAddress: identity.persisted.xmtpAddress,
   })
-
-  if (!isSupportedConnectVersion(payload.version)) {
-    throw new Error(`Unsupported connect version "${payload.version}" — refusing to connect back.`)
-  }
-
-  // Self-scan guard: scanning the bot's own connect would connect back to itself.
-  if (payload.xmtpHandle.toLowerCase() === identity.persisted.xmtpAddress.toLowerCase()) {
+  if (!payload) {
     log.warn("self-scan — this connect was minted by this bot; not sending a connect-back", {
-      xmtpHandle: payload.xmtpHandle,
+      xmtpHandle: identity.persisted.xmtpAddress,
     })
     return
   }
-
-  // Persist the peer before the connect-back: the packet is the only channel that ever hands the
-  // bot the sharer's tag and L2 address.
-  const storage = botStorage(opts.config, opts.tag)
-  await persistScannedContact(createContacts({ db: storage.db, now: Date.now }), storage, payload)
 
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

@@ -11,7 +11,7 @@ import {
   moveInLine,
   peekClaimStash,
   type SavingsAccount,
-  type SavingsDirection,
+  type MoveDirection,
   type SavingsLine,
   savingsTotal,
   selectEarnedPending,
@@ -42,7 +42,8 @@ import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../savings/AccountSwitcher/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
+import { EarningsCalculatorSheet } from "../../savings/EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
 import { SavingsCards } from "../../savings/SavingsCards/SavingsCards"
@@ -310,10 +311,10 @@ function Home() {
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
   const [sheet, setSheet] = useState<
-    | SavingsDirection
+    | MoveDirection
     | { amount: string }
     | { vault: string }
-    | { move: SavingsDirection; holdingId: string }
+    | { move: MoveDirection; holdingId: string }
     | "calculator"
     | null
   >(null)
@@ -325,11 +326,11 @@ function Home() {
     },
     openActionGuard,
   ).press
-  const openMove = (direction: SavingsDirection, amount?: string) =>
+  const openMove = (direction: MoveDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
     )
-  const openVaultMove = (move: SavingsDirection, holdingId: string) =>
+  const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
   const { feed, movePrice } = useActivityHost()

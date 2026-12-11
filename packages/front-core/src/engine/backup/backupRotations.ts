@@ -48,8 +48,8 @@ export const BACKUP_ROTATION_PHASES = [
 ] as const
 export type BackupRotationPhase = (typeof BACKUP_ROTATION_PHASES)[number]
 
-/** Why a rotation needs attention: funding held at the deposit address, the sweep route not
- *  paying, a damaged record, or part of the balance left behind. */
+/** Why a rotation needs attention: funding held at the deposit address, a sweep that would not
+ *  run, a damaged record, or part of the balance left behind. */
 export const BACKUP_ROTATION_ATTENTIONS = ["stranded", "route", "corrupt", "move"] as const
 export type BackupRotationAttention = (typeof BACKUP_ROTATION_ATTENTIONS)[number]
 

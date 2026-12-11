@@ -50,7 +50,7 @@ describe("ingest", () => {
   it("sends the apex to production and every other host to staging", () => {
     expect(ingestUrl("zk.money")).toBe("https://wallet.zk.money/svc/usage/events")
     expect(ingestUrl("www.zk.money")).toBe("https://wallet.zk.money/svc/usage/events")
-    for (const host of ["staging.zk.money", "marketing-web-abc.vercel.app", "localhost"]) {
+    for (const host of ["staging.zk.money", "marketing-preview.example.test", "localhost"]) {
       expect(ingestUrl(host)).toBe("https://wallet.staging.zk.money/svc/usage/events")
     }
   })

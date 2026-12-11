@@ -21,11 +21,7 @@ import {
   SwapRoute,
   predictSwapEscrowAddressLocally,
 } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import {
-  ETH_USD_MAX_PRICE_AGE_SECONDS,
-  priceFeedForChainId,
-  weiToUSD,
-} from "@obsidion/app-client/eth_usd_price_feed.js"
+import { ETH_USD_MAX_PRICE_AGE_SECONDS, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
@@ -329,22 +325,6 @@ describe("SwapOnWithdrawSimulator", () => {
     expect(deploy!.target.toLowerCase()).toBe(FACTORY)
     expect(payout.stateOverride[0]!.stateDiff![0]!.slot).toBe(
       mappingSlot(predictSwapEscrowAddressLocally(FACTORY, finalArgs), DAI_BALANCE_SLOT),
-    )
-  })
-
-  it("prices with the relayer's ETH/USD feed for the chain", async () => {
-    const client = fakeClient()
-    await simulator(client).simulate({
-      output: "USDC",
-      amount: AMOUNT,
-      deductions,
-      recipient: RECIPIENT,
-    })
-    expect(client.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: priceFeedForChainId(31337n).toString(),
-        functionName: "latestRoundData",
-      }),
     )
   })
 

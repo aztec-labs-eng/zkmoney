@@ -18,6 +18,19 @@ this copy comes from at commit f1f1eeb. The original license is retained in
   grouped into staged, unstaged and untracked. *Whole branch* shows the branch
   against its base, which is the remote's default branch unless the
   `localPrReview.defaultBase` setting or **Local Review: Set Review Base** says otherwise.
+- **One picker.** **Local Review: Choose What to Review…** lists each umbrella
+  issue with a row for all its PRs and a row per worktree, then the worktrees
+  no stack names. The panel header names what it reviews.
+- **Any worktree.** A worktree row reviews that worktree from this window. The
+  panel reads its branch, files and `.vscode/local-reviews`.
+- **Stacks.** A stack row reviews every worktree of a
+  change at once. `start-review` writes one stack file per umbrella issue to
+  `$(git rev-parse --git-common-dir)/local-review/stacks/<UMBRELLA-ID>.json`,
+  with the worktrees in stack order and the base each one diffs against.
+  Changed Files and Comments show a node per worktree, **Step through** walks
+  the To do threads of all of them in stack order, and each thread writes to
+  its own worktree's `.vscode/local-reviews`. A worktree whose path is gone
+  shows as missing. The same picker returns to a single worktree.
 - **Inline threads** on any line of a diff, through VS Code's native comment
   UI, with reply, **Suggest a Change** (a diff block that `/address-review`
   applies verbatim), and edit and delete on your own comments.

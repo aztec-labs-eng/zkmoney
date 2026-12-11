@@ -1,6 +1,8 @@
 import { bestEffortSync } from "@obsidion/core/errors"
+import type { PasskeyPlatformAuthenticator } from "@obsidion/core/passkeyTelemetry"
 import { currentDevicePosture } from "./devicePosture.js"
-import { IN_APP_BROWSER_REFUSAL } from "../refusals/refusalCopy.js"
+import { isBlockedPromptError } from "../ceremony/passkeyCeremony.js"
+import { IN_APP_BROWSER_REFUSAL, NO_AUTHENTICATOR_REFUSAL } from "../refusals/refusalCopy.js"
 import {
   currentUserAgentInfoSync,
   type OsFamily,
@@ -74,11 +76,6 @@ export function brandEvidence(brands: unknown): BrandEvidence {
   if (names.includes("Android WebView")) return "webview"
   if (names.includes("Google Chrome")) return "chrome"
   return names.length > 0 ? "other" : "none"
-}
-
-/** Chromium's WebView names itself in the Client Hints brands; no real browser does. */
-export function isAndroidWebViewBrand(brands: unknown): boolean {
-  return brandEvidence(brands) === "webview"
 }
 
 /**
@@ -182,11 +179,21 @@ export function currentAppDropsOpenLink(): boolean {
  * The in-app refusal a failed passkey request calls for, if any: a browser that cannot run
  * passkeys, or an iOS app's web view, whose rejection looks like a closed sheet. Matched by name,
  * because a `DOMException` is not an `Error` in every realm.
+ *
+ * `platformAuthenticator` is what the page's platform-authenticator check answered. On an iPhone
+ * or iPad it said no to, a refusal that came back before any prompt could open is one too. The
+ * check alone never decides: a browser that opened its prompt keeps the closed sheet's way back.
  */
-export function inAppBrowserRefusal(err: unknown): { name: string } | undefined {
+export function inAppBrowserRefusal(
+  err: unknown,
+  platformAuthenticator?: PasskeyPlatformAuthenticator,
+): { name: string } | undefined {
   const { name } = (err ?? {}) as { name?: unknown }
   if (name === "NotSupportedError") return { name }
   if (name === "NotAllowedError" && currentIsIosInAppBrowser())
     return { name: IN_APP_BROWSER_REFUSAL }
+  const ios = currentUserAgentInfoSync().osFamily === "ios"
+  if (platformAuthenticator === "no" && ios && isBlockedPromptError(err))
+    return { name: NO_AUTHENTICATOR_REFUSAL }
   return undefined
 }

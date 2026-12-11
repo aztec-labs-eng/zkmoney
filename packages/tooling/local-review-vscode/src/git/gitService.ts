@@ -22,6 +22,10 @@ export interface DiffHunk {
   newLines: string[];
 }
 
+// Suffix for temp blob/base files. One counter for every GitService, so the
+// worktrees of a stack never write the same file.
+let tmpCounter = 0;
+
 export class GitService {
   private repo: GitRepository | undefined;
   private workspaceRoot: string;
@@ -36,13 +40,15 @@ export class GitService {
   readonly onDidChangeState = this._onDidChangeState.event;
   private _lastBranch: string | undefined;
   private _lastCommit: string | undefined;
-  // Monotonic suffix for temp blob/base files, so concurrent writeBlob/getHunks
-  // calls within the same millisecond don't collide on a filename.
-  private tmpCounter = 0;
+  private stateListener: vscode.Disposable | undefined;
+  // Ends initialize()'s wait for the repository, when the service is disposed first.
+  private stopWaiting: (() => void) | undefined;
 
-  constructor(private context: vscode.ExtensionContext) {
-    this.workspaceRoot =
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+  constructor(
+    private context: vscode.ExtensionContext,
+    workspaceRoot: string,
+  ) {
+    this.workspaceRoot = workspaceRoot;
   }
 
   async initialize(): Promise<boolean> {
@@ -56,11 +62,19 @@ export class GitService {
       await gitExtension.activate();
     }
 
-    const api = gitExtension.exports.getAPI(1);
-
-    // If repos are already available, use them
-    if (api.repositories.length > 0) {
-      this.repo = api.repositories[0];
+    const api: GitApi = gitExtension.exports.getAPI(1);
+    // The repository whose root is the review root's top level. A repository that
+    // only contains the root, such as the main checkout around a worktree under
+    // it, is a different checkout with its own branch.
+    const top =
+      (await this.execGitAllow("rev-parse --show-toplevel")).trim() || this.workspaceRoot;
+    const holdsRoot = (repo: GitRepository) =>
+      path.resolve(repo.rootUri.fsPath) === path.resolve(top);
+    const known = api.repositories.find(holdsRoot);
+    const repo =
+      known ?? (await api.openRepository?.(vscode.Uri.file(this.workspaceRoot))) ?? undefined;
+    if (repo) {
+      this.repo = repo;
       this._trackBranchChanges();
       return true;
     }
@@ -71,15 +85,32 @@ export class GitService {
         disposable.dispose();
         resolve(false);
       }, 10000);
-
-      const disposable = api.onDidOpenRepository((repo: GitRepository) => {
+      this.stopWaiting = () => {
         clearTimeout(timeout);
         disposable.dispose();
+        resolve(false);
+      };
+
+      const disposable = api.onDidOpenRepository((repo: GitRepository) => {
+        if (!holdsRoot(repo)) {
+          return;
+        }
+        clearTimeout(timeout);
+        disposable.dispose();
+        this.stopWaiting = undefined;
         this.repo = repo;
         this._trackBranchChanges();
         resolve(true);
       });
     });
+  }
+
+  dispose(): void {
+    this.stopWaiting?.();
+    this.stateListener?.dispose();
+    this._onDidChangeBranch.dispose();
+    this._onDidChangeHead.dispose();
+    this._onDidChangeState.dispose();
   }
 
   private _trackBranchChanges(): void {
@@ -88,7 +119,7 @@ export class GitService {
     }
     this._lastBranch = this.repo.state.HEAD?.name;
     this._lastCommit = this.repo.state.HEAD?.commit;
-    this.repo.state.onDidChange(() => {
+    this.stateListener = this.repo.state.onDidChange(() => {
       const current = this.repo?.state.HEAD?.name;
       const currentCommit = this.repo?.state.HEAD?.commit;
       if (current && current !== this._lastBranch) {
@@ -386,16 +417,9 @@ export class GitService {
     );
   }
 
-  getFileUri(ref: string, filePath: string): vscode.Uri {
-    // Use git show to create a URI for the file at a specific ref
-    return vscode.Uri.parse(
-      `git-local-review://authority/${filePath}?ref=${encodeURIComponent(ref)}`,
-    );
-  }
-
   async getFileContent(ref: string, filePath: string): Promise<string> {
     try {
-      return await this.execGit(`show ${ref}:${filePath}`);
+      return await this.execGitFile(["show", `${ref}:${filePath}`]);
     } catch {
       return "";
     }
@@ -508,7 +532,7 @@ export class GitService {
   ): Promise<string> {
     const tmp = path.join(
       os.tmpdir(),
-      `lpr-blob-${process.pid}-${this.tmpCounter++}`,
+      `lpr-blob-${process.pid}-${tmpCounter++}`,
     );
     await fs.promises.writeFile(tmp, content);
     try {
@@ -540,7 +564,7 @@ export class GitService {
     }
     const tmp = path.join(
       os.tmpdir(),
-      `lpr-base-${process.pid}-${this.tmpCounter++}`,
+      `lpr-base-${process.pid}-${tmpCounter++}`,
     );
     await fs.promises.writeFile(tmp, baseContent);
     try {
@@ -599,6 +623,24 @@ export class GitService {
     });
   }
 
+  /** Like execGit, but runs git without a shell, so a ref or a path is one argument whatever it holds. */
+  private execGitFile(args: readonly string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+      cp.execFile(
+        "git",
+        args,
+        { cwd: this.workspaceRoot, maxBuffer: 10 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          if (error) {
+            reject(new Error(stderr || error.message));
+          } else {
+            resolve(stdout);
+          }
+        },
+      );
+    });
+  }
+
   /** Like execGit but resolves stdout regardless of exit code — for `git diff`,
    *  which exits non-zero merely because the inputs differ. */
   private execGitAllow(args: string): Promise<string> {
@@ -642,7 +684,7 @@ export class GitService {
     base: string,
     theirs: string,
   ): Promise<{ content: string; clean: boolean }> {
-    const stamp = `${process.pid}-${this.tmpCounter++}`;
+    const stamp = `${process.pid}-${tmpCounter++}`;
     const paths = {
       ours: path.join(os.tmpdir(), `lpr-merge-ours-${stamp}`),
       base: path.join(os.tmpdir(), `lpr-merge-base-${stamp}`),

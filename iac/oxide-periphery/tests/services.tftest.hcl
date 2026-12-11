@@ -160,6 +160,10 @@ run "dev_names_match_the_backend" {
     error_message = "The target's global metrics forwarding changed."
   }
   assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -207,6 +211,10 @@ run "devnext_names_match_the_backend" {
     error_message = "The target's global metrics forwarding changed."
   }
   assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -246,12 +254,16 @@ run "staging_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
     condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
     error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
+    condition     = local.permissions_boundary_arn == null
+    error_message = "Only prod's roles carry the prod deploy role's boundary."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -299,6 +311,10 @@ run "prod_names_match_the_backend" {
   assert {
     condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
     error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
+    condition     = local.permissions_boundary_arn == "arn:aws:iam::478111025638:policy/github-actions-oxide-periphery-prod-boundary"
+    error_message = "The prod roles no longer carry the prod deploy role's boundary, so its deploy can't create them."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"

@@ -21,6 +21,8 @@ export type OperationFlow =
   | "paylink-reclaim"
   | "deposit"
   | "request-link"
+  | "pay-details"
+  | "split"
   | "migration"
   | "migration-arrival"
   | "savings"
@@ -46,6 +48,7 @@ export function retryableFailure(code: ErrorCode | undefined): boolean {
   return (
     code === "timeout" ||
     code === "paylink.voucherUnread" ||
+    code === "paylink.tokenUnread" ||
     code === "registration.publishUnsettled"
   )
 }
@@ -103,6 +106,28 @@ export function runOperation<T>(
     await begun
     return operate(session, cancelled, input.operationId, run, txHashOf, opts)
   })
+}
+
+/** How a begun operation is sent: a `background` one is a Task's, begun as background. */
+export interface BegunOptions {
+  background?: boolean
+}
+
+/**
+ * Run `run` as an operation its caller already began, such as a link's publish begun in the write
+ * that saved it. A user's runs behind the single-flight gate. A `background` one waits its turn on
+ * the background proving reservation, behind the user's. It ends as {@link runOperation}'s does.
+ */
+export function runBegunOperation<T>(
+  session: RunSession,
+  cancelled: FlowCancelled,
+  operationId: string,
+  run: (op: OperationHandle) => Promise<T>,
+  { background = false }: BegunOptions = {},
+): Promise<T> {
+  const { prover } = session.page
+  const send = () => operate(session, cancelled, operationId, run)
+  return background ? prover.runBackground(send) : prover.runUserFlow(send)
 }
 
 /**

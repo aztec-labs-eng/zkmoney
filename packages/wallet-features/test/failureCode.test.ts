@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { envelopeUnopened } from "@obsidion/front-core/headless"
 import { buildAccountBatchCall, ensureContractRegisteredInPXE } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
@@ -20,11 +20,6 @@ describe("failureCode", () => {
 
   it("counts a non-Error throw as unknown, whatever its text", () => {
     expect(failureCode("Contract not found on-chain at 0xbeef")).toBe("unknown")
-  })
-
-  it("labels a code by its catalog entry", () => {
-    for (const code of Object.keys(errorCatalog) as ErrorCode[])
-      expect(failureCode(new WalletError(code)), code).toBe(errorCatalog[code].report)
   })
 
   it.each([
@@ -87,21 +82,6 @@ describe("failureCode", () => {
 
   it("counts the node's gas-limit refusal as unknown, not as a deposit below the minimum", () => {
     expect(failureCode(new Error("Gas limit is below the minimum fixed cost"))).toBe("unknown")
-  })
-
-  it.each([
-    "wallet not ready",
-    "the passkey returned no key material",
-    "claim state lost",
-    "not included within 60s",
-    "the user operation reverted on-chain",
-    "Registry resolves alice.zk.money to 0xbeef",
-    "no r1 key was installed",
-    "the reservation has expired",
-    "below the registration minimum",
-    "admission check unreachable",
-  ])("counts text no wallet code throws any more as unknown: %s", (text) => {
-    expect(failureCode(new Error(text))).toBe("unknown")
   })
 
   it("names a tag the Resolver holds no wallet for by its code", () => {

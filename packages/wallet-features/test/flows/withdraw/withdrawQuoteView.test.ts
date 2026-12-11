@@ -4,6 +4,7 @@ import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
+import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
 import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
@@ -152,6 +153,19 @@ describe("selectWithdrawQuote", () => {
       route: { kind: "swap", quote: { amountOut: received, relayerTip: expect.anything() } },
       fresh: true,
     })
+  })
+
+  it("sends an unverified donation with the link's provenance and no name for its address", () => {
+    const link = { recipient: RECIPIENT, title: "SEAL · Verified by zk.money" }
+    const start = donationWithdraw(link, dai("20"), 18, L1)
+    // From, so the plan needs no To solve.
+    const s = { ...withdrawInitial(start.entry, L1, start), amount: typed("20").amount }
+    const v = selectWithdrawQuote(s, quotes({ swap: quoted("0.1", dai("20")) }), {
+      wallet: wallet(),
+    })
+    const plan = v.plan()
+    expect(plan).toMatchObject({ recipient: RECIPIENT, provenance: "donation-link" })
+    expect(plan?.name).toBeUndefined()
   })
 
   it("offers no gas step to ETH, which lands as gas itself", () => {

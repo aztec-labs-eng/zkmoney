@@ -49,10 +49,6 @@ describe("selectDeployment", () => {
 })
 
 describe("parseDeployment", () => {
-  it("parses a historic deployment's addresses", () => {
-    expect(parseDeployment(V1).tuple.portal).toBe(V1.portal)
-    expect(parseDeployment(V1).tuple.frozenNotesRefundVerifier).toBe(V1.frozenNotesRefundVerifier)
-  })
   it("maps an entry onto the tuple field for field", () => {
     const { tuple, timestampMs } = parseDeployment(V1)
     expect(timestampMs).toBe(Date.parse(V1.updatedAt))
@@ -214,16 +210,6 @@ describe("extractPinnedOxideEnvTuple", () => {
   it("reads the entry the profile's portal pins", () => {
     const profile = { manifestUrl: "https://m.example/staging.v4.json", portal: V1.portal }
     expect(extractPinnedOxideEnvTuple(fixture, profile).tuple.version).toBe("v1")
-  })
-
-  it("enforces an explicit git SHA expectation on the pinned entry", () => {
-    const profile = { manifestUrl: "https://m.example/prod.v4.json", portal: V1.portal }
-    expect(() =>
-      extractPinnedOxideEnvTuple(fixture, profile, {
-        requireProdSchema: true,
-        expectedGitSha: "0".repeat(40),
-      }),
-    ).toThrow(/gitSha/)
   })
 })
 

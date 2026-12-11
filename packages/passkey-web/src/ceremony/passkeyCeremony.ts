@@ -8,7 +8,7 @@
 import { WalletError, bestEffort, bestEffortSync, diagnosticText } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { markPasskeyWritten, relatedOrigin } from "../refusals/passkeyErrors.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/passkeyTelemetry"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
 import { currentUserAgentInfoSync, iosBelowFloor } from "../browser/userAgentInfo.js"

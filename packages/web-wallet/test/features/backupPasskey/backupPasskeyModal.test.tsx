@@ -98,9 +98,9 @@ vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts
   },
 }))
 
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   credentialIdToMetadata,
+  fasterOffers,
   loadRecords,
   memoryBackend,
   memoryStore,
@@ -135,6 +135,7 @@ import {
   type SeededRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { testQuery } from "../../support/query"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import { later } from "../../../../front-core/test/engine/taskTable"
 import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -340,6 +341,13 @@ const chain = () => ({
     resolveOxideIdentity: h.resolveOxideIdentity,
     deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
   },
+  // No faster quote answers, so the add offers no Faster.
+  fasterOffer: fasterOffers(
+    testQuery(),
+    {},
+    () => Promise.reject(new Error("no quote")),
+    () => Date.now(),
+  ),
 })
 
 beforeEach(async () => {
@@ -465,10 +473,8 @@ describe("the Passkeys modal's start screens", () => {
     expect(proceed()).not.toBeNull()
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
     expect(text()).not.toContain(holdCopy.label)
-    // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
-    const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * 12
-    const minutes = Math.ceil((60 + 600 + tail) / 60)
-    expect(text()).toContain(fmt(introCopy.timeValue, { minutes }))
+    // A minute to land, a 10 minute release, then a minute of relayer pickups and the sweep's settle.
+    expect(text()).toContain(fmt(introCopy.timeValue, { minutes: 12 }))
   })
 
   it("takes a failed time read to the add's own read failure, whose Try again reads it again", async () => {
