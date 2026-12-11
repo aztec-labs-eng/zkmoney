@@ -612,26 +612,35 @@ describe("moveExitOffer", () => {
   const both = { recoverable: true, runnable: true }
   const recoverOnly = { recoverable: true, runnable: false }
   const neither = { recoverable: false, runnable: false }
+  const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
+  const proven = {
+    localId: "w1",
+    l2TxHash: "0xburn",
+    startTime: 0,
+    phaseEnteredAt: 0,
+    phase: "finalizing_l1",
+  } as WithdrawalRecord
 
   it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const burn = { localId: "w1", l2TxHash: "0xburn", startTime: 0, phaseEnteredAt: 0 }
     const pending = { kind: "pending" } as const
-    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
-    const proven = { ...burn, phase: "finalizing_l1" } as WithdrawalRecord
     const item = (state: MoveState, b?: WithdrawalRecord) => ({ state, move: burned, burn: b })
     expect(moveExitOffer(item(pending, proven), neither, later)).toBe("finalize")
     expect(moveExitOffer(item(pending, proven), both, 1)).toBeNull()
     expect(moveExitOffer(item(dropped), recoverOnly, later)).toBe("recover")
     expect(moveExitOffer(item(dropped), neither, later)).toBeNull()
+  })
+
+  it("offers a dropped vault move's recovery before its finalize, and a Sky move's finalize", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
     // A Sky escrow holds nothing to recover until the release; a vault move's recovery is the release.
-    expect(moveExitOffer(item(dropped, proven), both, later)).toBe("finalize")
-    const vaultMove = {
-      state: dropped,
-      move: { ...burned, rail: "executor" },
-      burn: proven,
-    } as const
-    expect(moveExitOffer(vaultMove, recoverOnly, later)).toBe("recover")
+    expect(moveExitOffer({ state: dropped, move: burned, burn: proven }, both, later)).toBe(
+      "finalize",
+    )
+    const vaultMove = { ...burned, rail: "executor" } as const
+    expect(
+      moveExitOffer({ state: dropped, move: vaultMove, burn: proven }, recoverOnly, later),
+    ).toBe("recover")
   })
 
   it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {

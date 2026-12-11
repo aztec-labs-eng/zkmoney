@@ -34,7 +34,7 @@ export default {
   mainAccount: "Main Account",
   moveFunds: "the move's funds",
   // Proposed copy, pending review. What a move out recovers while its share symbol is unread.
-  shares: "shares",
+  shares: "vault shares",
   failed: {
     move: "Move failed",
     swap: "Swap failed",

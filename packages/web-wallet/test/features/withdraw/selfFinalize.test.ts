@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
-import { createPublicClient, custom, type Address, type Hex } from "viem"
+import { createPublicClient, custom, UserRejectedRequestError, type Address, type Hex } from "viem"
 import {
   createClock,
   memoryBackend,
@@ -72,7 +72,6 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { injectedWalletChannel } = await import("../../../src/session/l1ExitChannels")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -181,40 +180,50 @@ describe("selfFinalizeWithdrawal", () => {
     expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
+  /** A channel that estimates the release as the injected wallet's does, against `node`. */
+  const estimating = (node: (method: string) => unknown) => {
+    const l1 = createPublicClient({
+      transport: custom({ request: async ({ method }) => node(method) }, { retryCount: 0 }),
+    })
+    return {
+      ...channel,
+      sendTransaction: async (to: Address, data: Hex) => {
+        await l1.estimateGas({ to, data, account: WALLET })
+        return L1_TX
+      },
+    }
+  }
+  // The node runs the release to estimate it, so a vault that refuses its route fails here.
+  const refusing = estimating(() => {
+    throw { code: 3, message: "execution reverted: custom error 0xd93c0665" }
+  })
+
   it.each([
-    [false, "withdraw.finalizeReverted"],
-    [true, "withdraw.alreadyReleased"],
-  ] as const)(
-    "words a release whose gas estimate reverts as a revert, released since: %s",
-    async (released, code) => {
-      // The node runs the release to estimate it, so a vault that refuses its route fails here.
-      const l1 = createPublicClient({
-        transport: custom(
-          {
-            request: async ({ method }) => {
-              if (method === "eth_getBlockByNumber") return { number: "0x1", gasLimit: "0x1c9c380" }
-              throw { code: 3, message: "execution reverted", data: "0xd93c0665" }
-            },
-          },
-          { retryCount: 0 },
-        ),
-      })
-      l1Clients.getL1Clients.mockResolvedValue({
-        walletClient: { sendTransaction: vi.fn(async () => L1_TX) },
-        account: WALLET,
-        chain: { id: 31337 },
-      })
-      const estimating = await injectedWalletChannel({ l1ChainId: 31337 } as never, {
-        pace,
-        wagmi: {} as never,
-        readClient: l1,
-      })
-      let reads = 0
-      const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: estimating }
-      await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
-      expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
-    },
-  )
+    ["withdraw.finalizeReverted", false],
+    ["withdraw.alreadyReleased", true],
+  ] as const)("words a release whose gas estimate reverts as %s", async (code, released) => {
+    let reads = 0
+    const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: refusing }
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
+    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
+  })
+
+  it("keeps the estimate's revert reason as detail, without the calldata around it", async () => {
+    const err = await selfFinalizeWithdrawal(record(), { ...deps(), channel: refusing }).catch(
+      (e: unknown) => e,
+    )
+    expect(err).toMatchObject({ code: "withdraw.finalizeReverted" })
+    const { message, cause } = err as Error
+    expect(cause).toBeUndefined()
+    expect(message).toContain("0xd93c0665")
+    expect(message).not.toContain(CALLDATA.slice(2))
+  })
+
+  it("passes on a send failure that is not a revert as it was thrown", async () => {
+    const failure = new UserRejectedRequestError(new Error("rejected"))
+    channel.sendTransaction.mockRejectedValue(failure)
+    await expect(selfFinalizeWithdrawal(record(), deps())).rejects.toBe(failure)
+  })
 
   it("keeps the revert wording when the post-revert read fails", async () => {
     channel.waitForReceipt.mockResolvedValue(false)

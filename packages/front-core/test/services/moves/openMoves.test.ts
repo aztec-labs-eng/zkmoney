@@ -334,7 +334,7 @@ describe("openMoves", () => {
     const ROUTE = { assets: 900n, deposit: 900n }
 
     it.each(["in", "out"] as const)(
-      "recovers a move %s whose route never ran, once, and no release pays it again",
+      "offers and recovers a move %s whose route never ran, once, and no release pays it again",
       async (direction) => {
         const world = await vaultWorld()
         const move = await moveOn(world, direction)

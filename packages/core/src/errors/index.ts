@@ -349,7 +349,7 @@ export type ErrorCode =
   | "withdraw.releaseUnread"
   /**
    * A finalization this wallet sent reverted, or its gas estimate did, and no release shows;
-   * `data.hash` names one that was sent.
+   * `detail` names the sent one's hash or the estimate's revert reason.
    */
   | "withdraw.finalizeReverted"
   /** No portal on this network releases the withdrawal; `detail` names the record. */

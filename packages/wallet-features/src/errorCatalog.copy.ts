@@ -321,7 +321,7 @@ export default {
   "withdraw.enclaveUnreachable": "The signing service is unreachable. Try again in a little while.",
   // Proposed copy, pending review.
   "withdraw.finalizeReverted":
-    "Finalizing didn't go through, so no money moved. Try again in a little while.",
+    "The money in this withdrawal hasn't moved. Try again in a little while.",
   "withdraw.finalizeUnavailable": "Finalizing by hand isn't available on this network.",
   "withdraw.linkRelayerOnly":
     "A relayer releases a link's withdrawal. Try again in a little while.",

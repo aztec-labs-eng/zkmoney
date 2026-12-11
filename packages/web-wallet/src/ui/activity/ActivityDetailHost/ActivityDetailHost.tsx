@@ -762,7 +762,7 @@ export function ActivityDetailHost({
             move={{
               record: moves.find((m) => m.id === sheet.move.id) ?? sheet.move,
               run: sheet.run,
-              shareSymbol: holdingPrices.get(sheet.move.holdingId)?.shareSymbol,
+              price: holdingPrices.get(sheet.move.holdingId),
             }}
             reason="stuck"
             pace={session.page.pace}

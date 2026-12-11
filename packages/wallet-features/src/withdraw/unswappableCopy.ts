@@ -4,8 +4,7 @@
  * cannot be read off the record, so the copy names both and ends on the exit that is left. A
  * bridge-out whose bridge refunded holds the refund instead.
  */
-import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/headless"
-import exitCopy from "./SwapExitModal/SwapExitModal.copy"
+import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 
 /** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
 export interface StuckEscrow {
@@ -19,17 +18,6 @@ export const escrowHeldSymbol = (
   record: WithdrawalRecord,
   { bridgeRefund }: Pick<StuckEscrow, "bridgeRefund">,
 ): string => (bridgeRefund ? record.swapOutput ?? "DAI" : "DAI")
-
-/**
- * The token a stuck move's recovery pays: what its burn released. A vault move out, or a swap out
- * of a vault, releases the vault's shares, which `shareSymbol` names once the moved holding's
- * share token is read. Every other move recovers DAI.
- */
-export const moveRecoverySymbol = (
-  move: Pick<MoveRecord, "rail" | "direction">,
-  shareSymbol: string | undefined,
-): string =>
-  move.rail === "executor" && move.direction === "out" ? shareSymbol ?? exitCopy.shares : "DAI"
 
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
   const payout = record.stablecoinPayout

@@ -162,22 +162,25 @@ export async function selfFinalizeWithdrawal(
     throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
   }
 
-  // A relayer that released it first is the likely revert, else what the release runs refused.
-  const reverted = async (hash?: Hex) =>
+  // A relayer that released it first is the likely revert, otherwise the route the release runs
+  // refused it.
+  const reverted = async (detail: string) =>
     (await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId)))
       ? new WalletError("withdraw.alreadyReleased", call.withdrawalId)
-      : new WalletError("withdraw.finalizeReverted", undefined, hash ? { data: { hash } } : {})
+      : new WalletError("withdraw.finalizeReverted", detail)
   let hash: Hex
   try {
     hash = await deps.channel.sendTransaction(call.to, call.data)
   } catch (err) {
-    // The gas estimate runs the release, so one that reverts fails here, before anything is sent.
-    // Its error carries the calldata, which the sheet's detail would show, so it is not kept.
-    if (!(err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)))
-      throw err
-    throw await reverted()
+    // The injected wallet's channel estimates gas by running the release, so one that reverts fails
+    // here, before anything is sent. Only the revert's own message is kept: the errors around it
+    // carry the calldata, which the error sheet's detail would show.
+    const revert = err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)
+    if (!(revert instanceof ExecutionRevertedError)) throw err
+    throw await reverted(revert.shortMessage)
   }
-  if (!(await deps.channel.waitForReceipt(hash))) throw await reverted(hash)
+  if (!(await deps.channel.waitForReceipt(hash)))
+    throw await reverted(`finalization ${hash} reverted`)
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
   // to see the release on chain. Read the phase and the epoch back rather than echoing the
   // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and
