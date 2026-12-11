@@ -21,6 +21,7 @@ const FORWARDED_DOCS = [
   "settings",
   "limits",
   "trust",
+  "trust-overview",
   "privacy",
   "exit",
   "upgrades",
