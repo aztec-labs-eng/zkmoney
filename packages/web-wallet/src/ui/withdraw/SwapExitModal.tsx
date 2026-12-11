@@ -163,7 +163,10 @@ export function SwapExitModal({
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
   const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
-  const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
+  // A bridge-out's recipient was chosen for another chain, so it starts at the connected wallet, an
+  // Ethereum address the user holds. Until the user types, it follows that wallet as it connects.
+  const [typed, setDestination] = useState<string>()
+  const destination = typed ?? (swap?.bridgeOut ? l1.account : swap?.recipient) ?? ""
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [action, setAction] = useState<ExitAction>(canExecute ? "execute" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
