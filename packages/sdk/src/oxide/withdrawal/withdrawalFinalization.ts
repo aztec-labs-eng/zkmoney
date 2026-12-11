@@ -18,6 +18,7 @@ import {
   isAddressEqual,
   parseAbi,
   parseEventLogs,
+  TransactionReceiptNotFoundError,
   type Address,
   type Hex,
   type PublicClient,
@@ -62,7 +63,8 @@ export interface WithdrawalFinalizationReader {
   ): Promise<WithdrawalRecovery | undefined>
   /**
    * Where release tx `txHash` logs the portal's `WithdrawalOrRefund` for `withdrawalId`; undefined when it
-   * logs none. Propagates RPC errors: an escrow's run counts only when logged after it.
+   * logs none or has no receipt, such as after a reorg dropped it. Propagates other RPC errors: an
+   * escrow's run counts only when logged after it.
    */
   releaseIn?(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined>
 }
@@ -195,7 +197,14 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   }
 
   async releaseIn(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined> {
-    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const receipt = await this.client
+      .getTransactionReceipt({ hash: txHash })
+      .catch((e: unknown) => {
+        if (e instanceof TransactionReceiptNotFoundError) return undefined
+        throw e
+      })
+    if (!receipt) return undefined
+    const { logs } = receipt
     const release = parseEventLogs({
       abi: OxidePortalAbi,
       eventName: "WithdrawalOrRefund",

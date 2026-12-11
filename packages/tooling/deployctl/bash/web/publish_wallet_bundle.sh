@@ -11,8 +11,9 @@
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
 # the distribution serves it at https://<handle>.<zone> (viewer-request host routing). Previews
-# never roll the shared svc-proxy Lambda and are refused on prod. --prod-backed targets staging's
-# prod-preview host (facts web-wallet/prod-preview/*) with a bundle built against prod's backend.
+# never roll the shared svc-proxy Lambda and are hosted on staging and dev only. --prod-backed
+# targets staging's prod-preview host (facts web-wallet/prod-preview/*) with a bundle built against
+# prod's backend.
 #
 # Usage: publish_wallet_bundle.sh <target> [wallet-pr-<n> [--prod-backed]]
 
@@ -40,8 +41,12 @@ if [ -n "${PREVIEW}" ]; then
     echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
     exit 1
   }
-  [ "${TARGET}" = staging ] || {
-    echo "previews are staging-hosted only" >&2
+  [ "${TARGET}" = staging ] || [ "${TARGET}" = dev ] || {
+    echo "previews are hosted on staging and dev only" >&2
+    exit 1
+  }
+  [ "${PROD_BACKED}" != true ] || [ "${TARGET}" = staging ] || {
+    echo "prod-backed previews are hosted on staging only" >&2
     exit 1
   }
 elif [ "${PROD_BACKED}" = true ]; then
@@ -72,11 +77,12 @@ STRAY_MAP="$(find "${DIST}" -name '*.map' -print -quit)"
   exit 1
 }
 
-# Every preview is a staging-metrics bundle, whichever backend it was built against.
+# A staging-hosted preview is a staging-metrics bundle, whichever backend it was built against. A
+# dev preview reports to dev, like the dev wallet.
 source "${DEPLOYCTL}/bash/lib/target_common.sh"
 load_target_env "${TARGET}"
 METRICS_SLOT="${TARGET_ENVIRONMENT}"
-[ -z "${PREVIEW}" ] || METRICS_SLOT=preview
+[ -z "${PREVIEW}" ] || [ "${TARGET}" != staging ] || METRICS_SLOT=preview
 node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
 REGION="$(jq -r .awsRegion "${TARGET_FILE}")"

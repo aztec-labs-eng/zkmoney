@@ -50,6 +50,7 @@ describe("readSipaFunding", () => {
       params(
         client({ [DAI.address]: 0n, [USDC.address]: new Error("rpc down"), [USDT.address]: 0n }),
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow("rpc down")
   })
 })

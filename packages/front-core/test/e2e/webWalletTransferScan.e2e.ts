@@ -9,7 +9,11 @@ import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
-import { createRequests, type Requests, type StoredRequest } from "../../src/engine/messaging/requests"
+import {
+  createRequests,
+  type Requests,
+  type StoredRequest,
+} from "../../src/engine/messaging/requests"
 import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
@@ -204,6 +208,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
       expect(row!.from?.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       expect(row!.memo).toBe("it's me, mallory")
       expect(contactsByAddr.size).toBe(0)
     },

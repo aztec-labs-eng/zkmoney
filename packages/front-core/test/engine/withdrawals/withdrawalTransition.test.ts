@@ -39,6 +39,7 @@ const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
   "patch done@1": { type: "patch", fields: { phase: "done", reorgEpoch: 1 } },
   "patch recovered": { type: "patch", fields: { phase: "recovered" } },
+  "unspent": { type: "unspent" },
   "demoted": { type: "demoted" },
   "demoted dropped": { type: "demoted", droppedBurn: true },
   "revived": { type: "revived" },
@@ -51,6 +52,7 @@ const table: Record<string, Record<string, string>> = {
   "submitting": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -61,6 +63,7 @@ const table: Record<string, Record<string, string>> = {
   "submitting+hash": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -71,6 +74,7 @@ const table: Record<string, Record<string, string>> = {
   "l2_mined": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
@@ -81,6 +85,7 @@ const table: Record<string, Record<string, string>> = {
   "awaiting_proven": {
     "patch done": "done 0 5",
     "patch done@1": "done 1 5",
+    "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
@@ -91,6 +96,7 @@ const table: Record<string, Record<string, string>> = {
   "finalizing_l1": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "finalizing_l1 0 -",
     "demoted": "awaiting_proven 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
@@ -101,6 +107,7 @@ const table: Record<string, Record<string, string>> = {
   "swapping": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -111,6 +118,7 @@ const table: Record<string, Record<string, string>> = {
   "done": {
     "patch done": "done 0 7",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -121,6 +129,7 @@ const table: Record<string, Record<string, string>> = {
   "recovered": {
     "patch done": "-",
     "patch done@1": "-",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -131,6 +140,7 @@ const table: Record<string, Record<string, string>> = {
   "failed": {
     "patch done": "done 0 7",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
@@ -141,6 +151,7 @@ const table: Record<string, Record<string, string>> = {
   "dropped": {
     "patch done": "-",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "l2_mined 2 -",
@@ -151,6 +162,7 @@ const table: Record<string, Record<string, string>> = {
   "demoted@1": {
     "patch done": "-",
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "l2_mined 2 -",
     "demoted dropped": `failed 2 ${NOW}`,
     "revived": "-",
@@ -213,19 +225,35 @@ describe("withdrawalTransition: what each event writes", () => {
     ).toThrow(/32-byte/)
   })
 
-  it("a demote drops the finalization hash and re-dates the phase", () => {
-    expect(withdrawalTransition(record("finalizing_l1"), { type: "demoted" }, NOW)).toMatchObject({
+  it("unspent stamps the first read once, and not a read from another epoch", () => {
+    const stamped = withdrawalTransition(record("finalizing_l1"), { type: "unspent" }, NOW)
+    expect(stamped?.unspentAt).toBe(NOW)
+    expect(withdrawalTransition(stamped!, { type: "unspent" }, NOW + 1)).toBeUndefined()
+    const reorged = { ...record("finalizing_l1"), reorgEpoch: 1 }
+    expect(withdrawalTransition(reorged, { type: "unspent", reorgEpoch: 0 }, NOW)).toBeUndefined()
+    expect(withdrawalTransition(reorged, { type: "unspent", reorgEpoch: 1 }, NOW)?.unspentAt).toBe(
+      NOW,
+    )
+  })
+
+  it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
+    const read = { ...record("finalizing_l1"), unspentAt: 8 }
+    expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
       finalizeTxHash: undefined,
+      unspentAt: undefined,
       phaseEnteredAt: NOW,
     })
     expect(
       withdrawalTransition(record("l2_mined"), { type: "demoted", droppedBurn: true }, NOW),
     ).toMatchObject({ droppedBurn: true, failure: { code: "withdrawal.reorged" } })
+    expect(withdrawalTransition(read, { type: "demoted", droppedBurn: true }, NOW)).toMatchObject({
+      unspentAt: undefined,
+    })
   })
 
   it("a revive clears the failure", () => {
     const revived = withdrawalTransition(
-      { ...record("dropped"), burnDroppedAt: 2 },
+      { ...record("dropped"), burnDroppedAt: 2, unspentAt: 8 },
       { type: "revived" },
       NOW,
     )
@@ -233,6 +261,7 @@ describe("withdrawalTransition: what each event writes", () => {
       failure: undefined,
       droppedBurn: undefined,
       burnDroppedAt: undefined,
+      unspentAt: undefined,
     })
   })
 

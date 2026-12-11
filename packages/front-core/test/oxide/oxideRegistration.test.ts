@@ -15,7 +15,6 @@ import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
 
 import {
   encodeRegistrationData,
-  encodeUserRecord,
   registrationCommitment,
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
@@ -207,6 +206,7 @@ describe("startOxideRegistrationSession", () => {
   ])("checkpoints %s with the record, before the consent read", async (_, over) => {
     const { deps, l1, at } = sessionDeps(over)
     l1.readAccountMetadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(startOxideRegistrationSession(deps)).rejects.toThrow("rpc down")
     const { termsOf, ...fields } = over as Record<string, unknown>
     expect(await at(SIPA)).toMatchObject({

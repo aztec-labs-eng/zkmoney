@@ -39,9 +39,9 @@
  * or from a reorg-dropped burn (a `demoted` event
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
- * `isWithdrawalDelayed`) — never a false failure notification. Every phase
- * patch here carries the record's `reorgEpoch`, so a demote racing a pass
- * fences the pass's stale write.
+ * `isWithdrawalDelayed`) — never a false failure notification. Every write
+ * here carries the record's `reorgEpoch`, so a demote racing a pass fences
+ * the pass's stale write.
  *
  * Layering: `node.getTxReceipt` and `fetchWithdrawalIds` are node RPC (fine
  * in front-core); the L1 CONTRACT read comes only through the injected
@@ -408,7 +408,10 @@ export function withdrawalStepper(
     if (record.phase === "finalizing_l1") {
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
-      if (!spent) return
+      if (!spent) {
+        await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
+        return
+      }
       // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
       // clock there: a release before that would be missed, so the reader's own look-back stands.
       // A release outside the window never blocks `done`. Through an executor a failed read

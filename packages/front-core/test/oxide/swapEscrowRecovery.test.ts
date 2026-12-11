@@ -206,6 +206,7 @@ describe("runSwapEscrowExecute", () => {
   it("refuses an emptied escrow before any wallet prompt", async () => {
     const { deps, channel, reader } = await makeDeps()
     reader.tokenBalance.mockResolvedValue(0n)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
     await expect(runSwapEscrowExecute(deps)).rejects.toThrow(/already completed/)
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
@@ -336,6 +337,7 @@ describe("runSwapEscrowRecovery", () => {
   it("refuses an emptied escrow before any wallet prompt", async () => {
     const { deps, channel, reader, signAccount } = await makeDeps()
     reader.tokenBalance.mockResolvedValue(0n)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
     await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(/already completed/)
     expect(signAccount).not.toHaveBeenCalled()
     expect(channel.sendTransaction).not.toHaveBeenCalled()
