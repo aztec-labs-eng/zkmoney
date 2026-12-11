@@ -24,5 +24,10 @@
       android:name=".WorkService"
       android:exported="false"
       android:foregroundServiceType="shortService" />
+    <!-- TEST ONLY: the background sync job (BackgroundSync.kt). -->
+    <service
+      android:name=".BackgroundSyncJob"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

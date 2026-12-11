@@ -2,6 +2,11 @@ package money.zk.walletengine
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Process
@@ -22,32 +27,27 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
 /*
  * TEST ONLY (branch test/android-background-sync, never merged). Answers one question: can a
- * WorkManager job, in a process Android started with no activity, run the wallet page in a web view
+ * JobScheduler job, in a process Android started with no activity, run the wallet page in a web view
  * with no window, open the account and sync it, and how long does that take next to a sync with the
  * app open?
  *
@@ -72,7 +72,12 @@ internal const val SYNC_TAG = "WalletEngineSync"
 
 /** Schedules the job and holds the page it runs, so the app's own page can end it. */
 internal object BackgroundSync {
-  private const val WORK = "zkm-background-sync-test"
+  /**
+   * The job's two ids. A run books the next under the other id, as JobScheduler stops a running job
+   * whose id is booked again.
+   */
+  private const val JOB_A = 0x5a4b5301
+  private const val JOB_B = 0x5a4b5302
   private const val DELAY_SECONDS = 60L
   /** The longest a run waits: JobScheduler stops a job after 10 minutes. */
   const val LIMIT_MS = 9 * 60_000L
@@ -80,7 +85,7 @@ internal object BackgroundSync {
   const val LINGER_MS = 2 * 60_000L
   /**
    * How often a run starts while the app stays away. Each run schedules the next itself, as
-   * WorkManager repeats a periodic job at most every 15 minutes.
+   * JobScheduler repeats a periodic job at most every 15 minutes.
    */
   private const val REPEAT_MS = 5 * 60_000L
   /** When the app last left the screen, in ms since 1970: the bell's entries before it were seen. */
@@ -107,21 +112,26 @@ internal object BackgroundSync {
       .putLong(LEFT_AT, System.currentTimeMillis())
       .remove(POSTED)
       .apply()
-    enqueue(context, DELAY_SECONDS * 1000, ExistingWorkPolicy.REPLACE)
+    context.getSystemService(JobScheduler::class.java).cancel(JOB_B)
+    enqueue(context, DELAY_SECONDS * 1000, JOB_A)
   }
 
-  /** A run that took `ranMs` ended with the app still away: the next starts 5 minutes after it began. */
-  fun scheduleNext(context: Context, ranMs: Long) {
-    // APPEND waits for the running job to end. REPLACE would cancel it.
-    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), ExistingWorkPolicy.APPEND_OR_REPLACE)
+  /** Job `ranId` took `ranMs` and ended with the app still away: the next starts 5 minutes after it began. */
+  fun scheduleNext(context: Context, ranMs: Long, ranId: Int) {
+    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), if (ranId == JOB_A) JOB_B else JOB_A)
   }
 
-  private fun enqueue(context: Context, delayMs: Long, policy: ExistingWorkPolicy) {
-    val request = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
-      .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+  /**
+   * Not WorkManager: while the app's process lives, as in the tray, WorkManager may start delayed
+   * work itself, outside a JobScheduler job, and Android then blocks the app's network
+   * (APP_BACKGROUND). A JobScheduler job with a network need lifts that block while it runs.
+   */
+  private fun enqueue(context: Context, delayMs: Long, id: Int) {
+    val job = JobInfo.Builder(id, ComponentName(context, BackgroundSyncJob::class.java))
+      .setMinimumLatency(delayMs)
+      .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .build()
-    WorkManager.getInstance(context).enqueueUniqueWork(WORK, policy, request)
+    context.getSystemService(JobScheduler::class.java).schedule(job)
     Log.i(SYNC_TAG, "[background] job scheduled in ${delayMs / 1000}s")
   }
 
@@ -132,24 +142,50 @@ internal object BackgroundSync {
   }
 }
 
-internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
-  CoroutineWorker(context, params) {
-  override suspend fun doWork(): Result = withContext(Dispatchers.Main) {
+internal class BackgroundSyncJob : JobService() {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+  override fun onStartJob(params: JobParameters): Boolean {
+    scope.launch {
+      try {
+        run(params.jobId)
+      } finally {
+        jobFinished(params, false)
+      }
+    }
+    return true
+  }
+
+  override fun onStopJob(params: JobParameters): Boolean {
+    scope.coroutineContext.cancelChildren()
+    return false
+  }
+
+  private suspend fun run(jobId: Int) {
     val app = applicationContext
     val processAge = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
-    if (WalletEngineModule.hostRunning()) {
-      Log.i(SYNC_TAG, "[background] skipped: the app's page is still open (process up ${processAge} ms)")
-      return@withContext Result.success()
+    // The app's next leave from the screen starts a new chain (`schedule`).
+    if (!appAway()) {
+      Log.i(SYNC_TAG, "[background] skipped: the app is on the screen")
+      return
     }
+    // Transfer-check opens no page, so the app's own page in the tray doesn't stop it.
     if (TransferCheck.selected()) {
       val started = SystemClock.elapsedRealtime()
       TransferCheck.run(app, processAge)
-      if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started)
-      return@withContext Result.success()
+      if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started, jobId)
+      return
+    }
+    // A skipped run still books the next, so the 5-minute chain goes on while the app is away.
+    if (WalletEngineModule.hostRunning()) {
+      Log.i(SYNC_TAG, "[background] skipped: the app's page is still open (process up ${processAge} ms)")
+      BackgroundSync.scheduleNext(app, 0, jobId)
+      return
     }
     val record = BackgroundRecord.read(app) ?: run {
       Log.i(SYNC_TAG, "[background] skipped: no record; open the account with a fingerprint first")
-      return@withContext Result.success()
+      BackgroundSync.scheduleNext(app, 0, jobId)
+      return
     }
     val started = SystemClock.elapsedRealtime()
     val timer = SyncTimer("background")
@@ -174,8 +210,7 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
       BackgroundSync.stop()
     }
     timer.log(outcome)
-    if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started)
-    Result.success()
+    if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started, jobId)
   }
 
   /**

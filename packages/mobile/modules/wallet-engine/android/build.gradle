@@ -35,8 +35,6 @@ dependencies {
   implementation "androidx.biometric:biometric:1.1.0"
   // When the app leaves and returns to the foreground. The version the app already resolves.
   implementation "androidx.lifecycle:lifecycle-process:2.6.2"
-  // TEST ONLY: the background sync job (BackgroundSync.kt).
-  implementation "androidx.work:work-runtime-ktx:2.10.5"
   // TEST ONLY: what the UniFFI Kotlin bindings of transfer-check call the Rust library through.
   implementation "net.java.dev.jna:jna:5.19.1@aar"
   // The launch screen, held until the app's first content, on Android 12's splash screen and before it.
