@@ -226,6 +226,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       outOfDate: chain.outOfDate,
     })
     const resolveTag = (tag: string) => chain.resolveTag(tag, { fresh: false, signIn: false })
+    const sessionStart = ctx.page.now()
     const session = await openAccountSession(ctx.page, {
       account,
       token: main,
@@ -309,6 +310,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       session.savingsLine,
       activity.arriving,
       ctx.page.config.holdingCopy,
+      sessionStart,
     )
     const contacts = openContacts({
       book,

@@ -250,10 +250,21 @@ function figures(
   }
 }
 
-const line = (lines: SavingsLineFigures[], hydrated = true): SavingsLine => ({
+/** When the Session opened: a read at or before it was stored by an earlier session. */
+const OPENED = 10
+const SYNCED = { firstBalance: true, sessionStart: OPENED }
+
+/** The account's lines, each with shares read at `readAt`, this session by default. */
+const line = (
+  lines: readonly SavingsLineFigures[],
+  hydrated = true,
+  readAt = OPENED + 1,
+): SavingsLine => ({
   lines,
   hydrated,
-  sharesReadAt: new Map(),
+  sharesReadAt: new Map(
+    lines.flatMap(({ line, shares }) => (shares === undefined ? [] : [[line.id, readAt] as const])),
+  ),
 })
 
 const NOTHING_ON_ITS_WAY = { savings: 0n, savingsInto: new Map(), vaultSwapping: new Map() }
@@ -264,34 +275,101 @@ describe("selectSavingsView", () => {
     figures(STEAK, { shares: 10n * E18, exitOnly: true }),
   ])
 
-  it("hides Savings until the account's first balance is read, and from an account with no line", () => {
-    const { line: sky, ledger } = figures(SKY)
-    const unread = line([{ line: sky, position: null, ledger }], false)
-    expect(selectSavingsView(unread, NOTHING_ON_ITS_WAY, false, WORDS).shown).toBe(false)
-    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(true)
-    expect(selectSavingsView(line([]), NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(false)
-  })
+  const { line: sky, ledger } = figures(SKY)
+  const stored = line(held.lines, true, OPENED)
+  const STORED_FIGURE = { atomic: (120n * E18).toString(), decimals: 18 }
 
-  it("shows the shares an earlier session stored while the app syncs, incomplete until it has", () => {
-    const syncing = selectSavingsView(held, NOTHING_ON_ITS_WAY, false, WORDS)
-    expect(syncing).toMatchObject({
-      shown: true,
-      complete: false,
-      balance: { atomic: (120n * E18).toString(), decimals: 18 },
-    })
-    expect(syncing.lines.map(({ balance }) => balance?.atomic)).toEqual([
-      (110n * E18).toString(),
-      (10n * E18).toString(),
-    ])
-    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS)).toMatchObject({
-      shown: true,
-      complete: true,
-    })
+  it.each([
+    {
+      name: "hides Savings with no shares stored until the first balance is read",
+      savings: line([{ line: sky, position: null, ledger }], false),
+      firstBalance: false,
+      has: { shown: false, complete: false },
+    },
+    {
+      name: "shows Savings with no shares stored once the first balance is read",
+      savings: line([{ line: sky, position: null, ledger }], false),
+      firstBalance: true,
+      has: { shown: true, complete: false },
+    },
+    {
+      name: "hides Savings from an account with no line",
+      savings: line([]),
+      firstBalance: true,
+      has: { shown: false },
+    },
+    {
+      name: "shows the shares an earlier session stored while the app syncs, incomplete",
+      savings: stored,
+      firstBalance: false,
+      has: { shown: true, complete: false, balance: STORED_FIGURE },
+    },
+    {
+      name: "stays incomplete after the first balance until this session reads the shares",
+      savings: stored,
+      firstBalance: true,
+      has: { shown: true, complete: false, balance: STORED_FIGURE },
+    },
+    {
+      name: "shows stored shares with no figure until their price is read",
+      savings: line([{ line: sky, shares: 100n * E18, position: null, ledger }], false, OPENED),
+      firstBalance: false,
+      has: { shown: true, complete: false },
+      lacks: ["balance"],
+    },
+    {
+      name: "shows a line stored beside one newly listed, with no figure until both are read",
+      savings: line(
+        [
+          figures(SKY, { shares: 100n * E18 }),
+          { line: figures(STEAK).line, position: null, ledger },
+        ],
+        false,
+        OPENED,
+      ),
+      firstBalance: false,
+      has: { shown: true, complete: false },
+      lacks: ["balance"],
+    },
+    {
+      name: "stays incomplete while one line's shares are only stored",
+      savings: {
+        ...held,
+        sharesReadAt: new Map([
+          [SKY, OPENED + 1],
+          [STEAK, OPENED],
+        ]),
+      },
+      firstBalance: true,
+      has: { shown: true, complete: false, balance: STORED_FIGURE },
+    },
+    {
+      name: "completes once this session reads every line's shares",
+      savings: held,
+      firstBalance: true,
+      has: { shown: true, complete: true, balance: STORED_FIGURE },
+    },
+  ])("$name", ({ savings, firstBalance, has, lacks = [] }) => {
+    const view = selectSavingsView(
+      savings,
+      NOTHING_ON_ITS_WAY,
+      { firstBalance, sessionStart: OPENED },
+      WORDS,
+    )
+    expect(view).toMatchObject(has)
+    for (const key of lacks) expect(view).not.toHaveProperty(key)
   })
 
   it("counts the money on its way into Savings in its balance, and what the shares earned", () => {
-    const view = selectSavingsView(held, { ...NOTHING_ON_ITS_WAY, savings: 5n * E18 }, true, WORDS)
-    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS)).not.toHaveProperty("arriving")
+    const view = selectSavingsView(
+      held,
+      { ...NOTHING_ON_ITS_WAY, savings: 5n * E18 },
+      SYNCED,
+      WORDS,
+    )
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, SYNCED, WORDS)).not.toHaveProperty(
+      "arriving",
+    )
     expect(view).toMatchObject({
       complete: true,
       balance: { atomic: (125n * E18).toString(), decimals: 18 },
@@ -302,7 +380,7 @@ describe("selectSavingsView", () => {
   })
 
   it("lists each vault in the profile's words, and takes money into a listed one only", () => {
-    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS).lines).toEqual([
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, SYNCED, WORDS).lines).toEqual([
       {
         id: SKY,
         name: WORDS[SKY]!.rateName,
@@ -328,7 +406,7 @@ describe("selectSavingsView", () => {
     const view = selectSavingsView(
       line([figures(SKY, { shares: 100n * E18, rate })]),
       NOTHING_ON_ITS_WAY,
-      true,
+      SYNCED,
       WORDS,
     )
     expect(view).toMatchObject({
@@ -344,7 +422,7 @@ describe("selectSavingsView", () => {
     const view = selectSavingsView(
       line([figures(SKY, { shares: 100n * E18 })]),
       NOTHING_ON_ITS_WAY,
-      true,
+      SYNCED,
       WORDS,
     )
     expect(view).not.toHaveProperty("rateText")
@@ -354,7 +432,7 @@ describe("selectSavingsView", () => {
 
   it("lists no vault and no balance until every line is read", () => {
     const unread = { ...figures(SKY), shares: undefined, position: null }
-    const view = selectSavingsView(line([unread], false), NOTHING_ON_ITS_WAY, true, WORDS)
+    const view = selectSavingsView(line([unread], false), NOTHING_ON_ITS_WAY, SYNCED, WORDS)
     expect(view).toMatchObject({ complete: false, lines: [] })
     expect(view).not.toHaveProperty("balance")
   })
