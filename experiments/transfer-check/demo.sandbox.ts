@@ -135,8 +135,8 @@ it("finds Bob's payment without a PXE", async () => {
       recipient: bob.getAddress().toString(),
       addressSecret,
       transferEventSelector: OxideTokenContract.events.Transfer.eventSelector.toString(),
-      // Announcements up to the PXE's synced block are already in `tags`.
-      handshakesFromBlock: Number(await bobSyncedBlock()) + 1,
+      // The PXE has seen every log up to its synced block.
+      fromBlock: Number(await bobSyncedBlock()) + 1,
       window: N,
       tags,
     }
@@ -152,12 +152,11 @@ it("finds Bob's payment without a PXE", async () => {
     const stdout = execFileSync(bin, [bundlePath, "--confirm"], { encoding: "utf8" })
     console.log(`${round}: transfer-check wall time ${(performance.now() - started).toFixed(1)} ms`)
     writeFileSync(`${outDir}/${round}-rust.json`, stdout)
-    return (JSON.parse(stdout) as Record<string, unknown>[]).map(
-      ({ tagIndex: _, tagSource: __, confirmedBlock, ...e }) => {
-        expect(confirmedBlock).toBe(e.blockNumber)
-        return e
-      },
-    )
+    const { events } = JSON.parse(stdout) as { events: Record<string, unknown>[] }
+    return events.map(({ tagIndex: _, tagSource: __, confirmedBlock, ...e }) => {
+      expect(confirmedBlock).toBe(e.blockNumber)
+      return e
+    })
   }
 
   // Bob's PXE reads a few blocks behind the tip, so poll until it sees the payment.

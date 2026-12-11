@@ -204,7 +204,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let bundle_path = args
         .get(1)
-        .expect("usage: transfer-check <bundle.json> [--confirm]");
+        .expect("usage: transfer-check <bundle.json> [--from-block N] [--confirm]");
     let confirm = args.iter().any(|a| a == "--confirm");
     let started = Instant::now();
 
@@ -224,14 +224,21 @@ fn main() {
     };
     let recipient = fr_hex(bundle["recipient"].as_str().unwrap());
     let window = bundle["window"].as_u64().unwrap_or(DEFAULT_WINDOW);
-    let fetch = |tags: &[String], from_block: Option<u64>| -> Vec<Value> {
+    // Both lookups read only blocks [from_block, head]. The next run starts at head + 1.
+    let from_block = args
+        .iter()
+        .position(|a| a == "--from-block")
+        .map(|i| args[i + 1].parse::<u64>().expect("--from-block"))
+        .or(bundle["fromBlock"].as_u64())
+        .unwrap_or(1);
+    let head = rpc(node, "node_getBlockNumber", json!([]))
+        .as_u64()
+        .unwrap();
+    let fetch = |tags: &[String]| -> Vec<Value> {
         // One inner array per tag, in order. The node takes at most 100 tags a call (MAX_RPC_LEN).
         tags.chunks(100)
             .flat_map(|c| {
-                let mut q = json!({ "tags": c });
-                if let Some(b) = from_block {
-                    q["fromBlock"] = json!(b);
-                }
+                let q = json!({ "tags": c, "fromBlock": from_block, "toBlock": head + 1 });
                 rpc(node, "node_getPrivateLogsByTags", json!([q]))
                     .as_array()
                     .unwrap()
@@ -256,8 +263,7 @@ fn main() {
         recipient,
         DOM_SEP_NON_INTERACTIVE_HANDSHAKE_LOG_TAG,
     );
-    let from_block = bundle["handshakesFromBlock"].as_u64();
-    let announcements = fetch(&[fr_to_hex(&announce_tag)], from_block);
+    let announcements = fetch(&[fr_to_hex(&announce_tag)]);
     let mut handshakes = 0;
     for log in announcements[0].as_array().unwrap() {
         let fields: Vec<Fr> = log["logData"]
@@ -287,7 +293,7 @@ fn main() {
         }
     }
 
-    let results = fetch(&tags, None);
+    let results = fetch(&tags);
     let mut events = Vec::new();
     let (mut logs_seen, mut notes_dropped) = (0, 0);
     for (i, logs) in results.iter().enumerate() {
@@ -337,9 +343,12 @@ fn main() {
         }
     }
     let elapsed = started.elapsed();
-    println!("{}", serde_json::to_string_pretty(&events).unwrap());
+    let out = json!({ "checkedUpTo": head, "events": events });
+    println!("{}", serde_json::to_string_pretty(&out).unwrap());
     eprintln!(
-        "transfer-check: {} new handshakes, {} tags, {} logs, {} non-Transfer messages dropped, {} Transfer events, {:?}",
+        "transfer-check: blocks {}..={}, {} new handshakes, {} tags, {} logs, {} non-Transfer messages dropped, {} Transfer events, {:?}",
+        from_block,
+        head,
         handshakes,
         tags.len(),
         logs_seen,
