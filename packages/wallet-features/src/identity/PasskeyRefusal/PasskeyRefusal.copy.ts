@@ -31,11 +31,10 @@ export default {
       message:
         "If you opened this link inside another app, open it in your device's browser instead.",
     },
-    // Proposed copy, pending review: an iOS browser with no platform authenticator.
     "NoPlatformAuthenticator": {
       title: "This browser couldn't use a passkey",
       message:
-        "If you opened this link inside another app, open it in Safari instead. Otherwise, set a passcode for this device in Settings, then try again.",
+        "If you opened this link inside another app, open it in your browser instead. Otherwise, set a passcode for this device in Settings, then try again.",
     },
     "passkey.claimMismatch": { title: "This passkey opens a different account" },
     "NotAllowedError": { title: "The passkey prompt was closed" },
