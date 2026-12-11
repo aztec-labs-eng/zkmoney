@@ -1,11 +1,13 @@
+import { oxideManifestGroups } from "@obsidion/core/oxide"
 import { useEffect, useState } from "react"
 
 /**
  * Where the enclave-images table reads from, per environment. Every source is public and answers
  * with `access-control-allow-origin: *`, so the page reads them from the browser:
  *
- * - `profileUrl` is the wallet's live config profile (`current.json`), which names the oxide
- *   manifest and the portal the wallet pins right now.
+ * - `profileUrl` is the live config profile (`current.json`) of the generation the network's
+ *   wallet loads, which names the oxide manifest and the portal the wallet pins right now. The
+ *   build sets it from the wallet's deploy target (src/enclaveDefines.ts).
  * - `imagesUrl` is oxide's public CDN list of measured EIFs. It answers with S3 ListObjectsV2 XML,
  *   one `artifacts/enclave/<eifSha256>/` prefix per image, and serves
  *   `<imagesUrl>/<eifSha256>/oxide-tee.eif` and `<imagesUrl>/<eifSha256>/measurements.json`.
@@ -21,13 +23,13 @@ export type EnclaveSources = {
 
 export const MAINNET_SOURCES: EnclaveSources = {
   network: "mainnet",
-  profileUrl: "https://cdn.zk.money/profiles/v5/current.json",
+  profileUrl: __ENCLAVE_PROFILE_URLS__.mainnet,
   imagesUrl: "https://cdn.oxide.zk.money/enclaves",
 }
 
 export const TESTNET_SOURCES: EnclaveSources = {
   network: "testnet",
-  profileUrl: "https://cdn.staging.zk.money/profiles/v5/current.json",
+  profileUrl: __ENCLAVE_PROFILE_URLS__.testnet,
   imagesUrl: "https://cdn.staging.oxide.zk.money/enclaves",
 }
 
@@ -37,7 +39,23 @@ export function sourcesFor(network: EnclaveSources["network"]): EnclaveSources {
 
 export const ENCLAVE_SOURCES: EnclaveSources = sourcesFor(__ENCLAVE_NETWORK__)
 
-export type Deployment = { label: string; portal: string; pcr0: string }
+/**
+ * One deployment of the manifest. A schema-5 deployment lists one portal per bridge in `portals`,
+ * with the first in `portal`, and names the `teeRegistry` its enclaves register on. An older entry
+ * is a deployment of one portal.
+ */
+export type Deployment = {
+  label: string
+  portal: string
+  pcr0: string
+  portals?: string[]
+  teeRegistry?: string
+}
+
+/** Every portal of the deployment, in manifest order. */
+export function portalsOf(deployment: Deployment): string[] {
+  return deployment.portals ?? [deployment.portal]
+}
 
 export type ImageRow = {
   deployment: Deployment
@@ -76,8 +94,14 @@ export function parsePin(profile: unknown): { manifestUrl: string; portal: strin
   return { manifestUrl: oxide.manifestUrl, portal: oxide.portal }
 }
 
-/** The manifest's deployments that carry a PCR0, newest first. */
+/**
+ * The manifest's deployments that carry a PCR0, newest first. Core reads a schema-5 manifest's
+ * bridges, as the wallet does, and throws on one it refuses.
+ */
 export function parseDeployments(manifest: unknown): Deployment[] {
+  if ((manifest as { schemaVersion?: unknown } | null)?.schemaVersion === "5") {
+    return oxideManifestGroups(manifest).flatMap(bridgesDeployment).reverse()
+  }
   const entries = (manifest as { deployments?: unknown } | null)?.deployments
   if (!Array.isArray(entries)) return []
   return entries
@@ -93,10 +117,28 @@ export function parseDeployments(manifest: unknown): Deployment[] {
     .reverse()
 }
 
+/** A schema-5 deployment from its bridges' entries, which each carry the deployment's own fields. */
+function bridgesDeployment(bridges: Record<string, unknown>[]): Deployment[] {
+  const { label, pcr0, teeRegistry } = bridges[0]
+  const portals = bridges.map((bridge) => bridge.portal)
+  if (typeof label !== "string" || typeof pcr0 !== "string" || !pcr0) return []
+  if (!portals.every((portal): portal is string => typeof portal === "string")) return []
+  return [
+    {
+      label,
+      portal: portals[0],
+      pcr0: pcr0.toLowerCase(),
+      portals,
+      ...(typeof teeRegistry === "string" ? { teeRegistry } : {}),
+    },
+  ]
+}
+
 /**
  * One row per deployment, newest first, with the published image that matches its PCR0. An image
  * no deployment uses gets no row: no portal can register it. A PCR0 can match more than one
- * published image; any of them is valid, so the row takes the first.
+ * published image; any of them is valid, so the row takes the first. The pinned deployment is the
+ * one with the pinned portal among its portals.
  */
 export function buildRows(
   deployments: Deployment[],
@@ -110,7 +152,7 @@ export function buildRows(
     deployment,
     eifSha256: byPcr0.get(deployment.pcr0) ?? null,
     pcr0: deployment.pcr0,
-    current: deployment.portal.toLowerCase() === pinned,
+    current: portalsOf(deployment).some((portal) => portal.toLowerCase() === pinned),
   }))
 }
 

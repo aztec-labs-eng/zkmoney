@@ -1,4 +1,10 @@
-import { ENCLAVE_SOURCES, type EnclaveSources, type ImageRow, useEnclaveImages } from "./enclaveImages"
+import {
+  ENCLAVE_SOURCES,
+  type EnclaveSources,
+  type ImageRow,
+  portalsOf,
+  useEnclaveImages,
+} from "./enclaveImages"
 
 function ImageLinks({ row, sources }: { row: ImageRow; sources: EnclaveSources }) {
   if (!row.eifSha256) return <span className="dlw-images__muted">Not on the public list</span>
@@ -18,7 +24,8 @@ function ImageLinks({ row, sources }: { row: ImageRow; sources: EnclaveSources }
 /**
  * The live table of enclave images, rendered by src/theme/MDXComponents.tsx in place of the page's
  * `data-enclave-images` placeholder. It reads the wallet's pinned portal, oxide's manifest and
- * oxide's public image list in the browser, so it is current without a docs rebuild.
+ * oxide's public image list in the browser, so it is current without a docs rebuild. Each row
+ * shows the deployment's `TeeRegistry`, where step 6 registers an enclave.
  */
 export function EnclaveImages() {
   const sources = ENCLAVE_SOURCES
@@ -42,7 +49,10 @@ export function EnclaveImages() {
         <thead>
           <tr>
             <th>Deployment</th>
-            <th>Portal</th>
+            {/* Proposed copy, pending review. */}
+            <th>Portals</th>
+            {/* Proposed copy, pending review. */}
+            <th>TeeRegistry</th>
             <th>PCR0</th>
             <th>Image</th>
           </tr>
@@ -55,7 +65,14 @@ export function EnclaveImages() {
                 {row.current ? <span className="dlw-doc-draft">Current</span> : null}
               </td>
               <td>
-                <code>{row.deployment.portal}</code>
+                {portalsOf(row.deployment).map((portal) => (
+                  <div key={portal}>
+                    <code>{portal}</code>
+                  </div>
+                ))}
+              </td>
+              <td>
+                {row.deployment.teeRegistry ? <code>{row.deployment.teeRegistry}</code> : null}
               </td>
               <td>
                 <code>{row.pcr0}</code>

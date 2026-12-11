@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./target": "./src/target/resolve_target.ts"
+  },
   "engines": {
     "node": "24.x"
   },

@@ -1,0 +1,92 @@
+{
+  "mainnet": {
+    "profile": {
+      "profileId": "prod-v6",
+      "current": "0.31.0",
+      "versions": {
+        "0.31.0": {
+          "oxide": {
+            "manifestUrl": "https://cdn.zk.money/manifest/v6/v6-prod/releases.json",
+            "portal": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
+          }
+        }
+      }
+    },
+    "manifest": {
+      "schemaVersion": "5",
+      "deployments": [
+        {
+          "label": "dep-v6",
+          "pcr0": "4d28e5b10f51d67b1383f1cf738b567fe9e19efa6043d8470a5dad299d2e30c9e76e7493c0df7bb5e9c2cc2156348b73",
+          "teeRegistry": "0x8b705c3519169f29850d156574ec377b686bd9cd",
+          "bridges": [
+            {
+              "portal": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
+            },
+            {
+              "portal": "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf"
+            },
+            {
+              "portal": "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8"
+            }
+          ]
+        }
+      ]
+    },
+    "images": {
+      "b47c1fc8b5a169f961547e5e7e5542b9625662269c59ea3bd5523936b0ce14fb": "f8cf0d94a3dccd037e1e0050fb149088708380bac4ea7fbc7c000daa2f7a573d5e9f7f72ae94511464c2b1825d5525e7",
+      "f583969184257d4556ed52974847c7a427e593427fb2784763918b4734055979": "b0d35a59dc6293f094ed7d40d35f337a998cacd14dd79f9151a483f98e5dbea26a36cdaba38ae4c7822d888789bd6926"
+    }
+  },
+  "testnet": {
+    "profile": {
+      "profileId": "staging-v6",
+      "current": "0.21.0",
+      "versions": {
+        "0.21.0": {
+          "oxide": {
+            "manifestUrl": "https://cdn.staging.zk.money/manifest/v6/v6-staging/releases.json",
+            "portal": "0x92b3BD276633a4D6f68663356Af80f91c28EFba5"
+          }
+        }
+      }
+    },
+    "manifest": {
+      "schemaVersion": "5",
+      "deployments": [
+        {
+          "label": "dep-v6",
+          "pcr0": "965fd289fa2fd3e3dfb72a93d5a4c83df64fe5de45e9dc02086f5151dfe3dd52187ab52e7aa69bbe12b7b63539f5b0e0",
+          "teeRegistry": "0x173e5610348e4e8d71131510ee402118d1d290a4",
+          "bridges": [
+            {
+              "portal": "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
+            },
+            {
+              "portal": "0x1e0CdF24D1a3668EB2e1d066D8a8C9d527d44Def"
+            }
+          ]
+        },
+        {
+          "label": "dep-v6b",
+          "pcr0": "4d28e5b10f51d67b1383f1cf738b567fe9e19efa6043d8470a5dad299d2e30c9e76e7493c0df7bb5e9c2cc2156348b73",
+          "teeRegistry": "0x3622157cf45ee4fde027c3c6df8a864dd3df835f",
+          "bridges": [
+            {
+              "portal": "0x0edc24A5fd47ACC1f5380fc6CcBe8f471bbFFa87"
+            },
+            {
+              "portal": "0x92b3BD276633a4D6f68663356Af80f91c28EFba5"
+            }
+          ]
+        }
+      ]
+    },
+    "images": {
+      "1580386227780687ee73dfff8966c460b3cb334c832de0b298147bec084a672f": "7a659d28c3e1f1e7891add24d9b1735a2747fe5d75400f9b1653130becd5cfd8307daaf776ebf7d60555ab0003ed5679",
+      "4e6e716c8774a806aee7b689f3458c58e0f182e69c129109364430e63e54a89b": "1729b3809537eca8849fe9b4a708f3525fb0ac79c53d20a66ea53ea2ea99ffb5bc725714e49a3289db92bd81f1a40728",
+      "6195a321cd9981a8a06b19f8471705890d63160797c012b08544185978960178": "8f7b88a5e60446073044b10aab5f1e33bbf9ad7d89c82cf6c7caeb6cd41a3778902984cdf7d20fe7b88661d86e590ce0",
+      "ed609621fce388ce74daf809a39b853b9477ab220d7e258c42a70993bef2f71b": "96b47ecdfa25050bc111f085e561362c6798a7824a9a20c5d2ceec0f8799107f0cf30aedd39a8b21593369819d49a5b3"
+    }
+  }
+}

@@ -29,6 +29,11 @@ on:
       - "packages/core/src/constants/**"
       - "packages/core/src/errors/**"
       - "packages/config-client/**"
+      # The docs' enclave table reads the profile generation the wallet's deploy target resolves.
+      - "packages/contracts/package.json"
+      - "packages/tooling/deployctl/src/target/**"
+      - "targets/prod.json"
+      - "targets/staging.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"

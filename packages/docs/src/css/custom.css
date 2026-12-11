@@ -222,3 +222,7 @@ html[data-theme="dark"] {
 .dlw-images__muted {
   color: var(--text-tertiary, #8a8a8a);
 }
+
+.dlw-images td .dlw-images__muted {
+  white-space: nowrap;
+}

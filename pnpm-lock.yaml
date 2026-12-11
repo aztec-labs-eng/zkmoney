@@ -894,6 +894,9 @@ importers:
       '@mdx-js/react':
         specifier: ^3.1.0
         version: 3.1.1(@types/react@19.1.17)(react@19.2.0)
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system
@@ -913,6 +916,9 @@ importers:
       '@docusaurus/types':
         specifier: 3.10.2
         version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.32))(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.32)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      '@obsidion/deployctl':
+        specifier: workspace:*
+        version: link:../tooling/deployctl
       '@types/node':
         specifier: ^20.10.0
         version: 20.19.42

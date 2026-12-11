@@ -3,6 +3,7 @@ import { join, relative } from "node:path"
 import type { LoadContext, Plugin } from "@docusaurus/types"
 import { writeFaqDoc } from "./content"
 import type { DocPage } from "./docs"
+import { enclaveDefines } from "./enclaveDefines"
 import type { FaqRenderOptions } from "./faq"
 import { llmsFull, llmsIndex, robotsTxt } from "./llms"
 import { SITE_ORIGIN } from "./site"
@@ -15,8 +16,8 @@ export type SitePluginOptions = {
 }
 
 /**
- * The site's own build steps beside Docusaurus: the FAQ page from faq.json, the enclave network
- * constant, and the files the CDN and crawlers read that Docusaurus does not write.
+ * The site's own build steps beside Docusaurus: the FAQ page from faq.json, the enclave-images
+ * constants, and the files the CDN and crawlers read that Docusaurus does not write.
  */
 export default function sitePlugin(context: LoadContext, options: SitePluginOptions): Plugin {
   const contentDir = join(context.siteDir, "content")
@@ -32,11 +33,7 @@ export default function sitePlugin(context: LoadContext, options: SitePluginOpti
     },
     configureWebpack(_config, _isServer, utils) {
       const { DefinePlugin } = utils.currentBundler.instance
-      return {
-        plugins: [
-          new DefinePlugin({ __ENCLAVE_NETWORK__: JSON.stringify(options.enclaveNetwork) }),
-        ],
-      }
+      return { plugins: [new DefinePlugin(enclaveDefines(options.enclaveNetwork))] }
     },
     async postBuild({ outDir }) {
       // The CDN serves a route from `<route>/index.html` (iac/websites/function), so a page the

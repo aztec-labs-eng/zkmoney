@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { resolveTarget } from "@obsidion/deployctl/target"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ENCLAVE_SOURCES,
+  type EnclaveSources,
   MAINNET_SOURCES,
   TESTNET_SOURCES,
   buildRows,
@@ -20,6 +24,21 @@ const PCR_C = "3".repeat(96)
 const PORTAL_OLD = "0x" + "4".repeat(40)
 const PORTAL_NEW = "0xABCDEF" + "5".repeat(34)
 
+// Each network's wallet profile, its oxide manifest and its public image list as they were on
+// 2026-12-11, cut down to the fields the table reads.
+type LiveNetwork = { profile: unknown; manifest: unknown; images: Record<string, string> }
+const LIVE = JSON.parse(
+  readFileSync(new URL("./fixtures/liveEnclaveSources.json", import.meta.url), "utf8"),
+) as Record<EnclaveSources["network"], LiveNetwork>
+const PROD_PCR0 =
+  "4d28e5b10f51d67b1383f1cf738b567fe9e19efa6043d8470a5dad299d2e30c9e76e7493c0df7bb5e9c2cc2156348b73"
+const PROD_REGISTRY = "0x8b705c3519169f29850d156574ec377b686bd9cd"
+const PROD_PORTALS = [
+  "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042",
+  "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+  "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8",
+]
+
 function listXml(shas: string[], next?: string): string {
   const prefixes = shas
     .map((sha) => `<CommonPrefixes><Prefix>artifacts/enclave/${sha}/</Prefix></CommonPrefixes>`)
@@ -38,6 +57,12 @@ describe("sources", () => {
 
   it("reads testnet in a build outside the production slot", () => {
     expect(ENCLAVE_SOURCES).toBe(TESTNET_SOURCES)
+  })
+
+  it("reads the profile each network's wallet loads, of the generation its deploy resolves", () => {
+    const root = fileURLToPath(new URL("../../..", import.meta.url))
+    expect(MAINNET_SOURCES.profileUrl).toBe(resolveTarget(root, "prod").configProfileUrl)
+    expect(TESTNET_SOURCES.profileUrl).toBe(resolveTarget(root, "staging").configProfileUrl)
   })
 })
 
@@ -165,4 +190,67 @@ describe("loadImageRows", () => {
     })
     await expect(loadImageRows(TESTNET_SOURCES, abort.signal)).rejects.toThrow("aborted")
   })
+})
+
+describe("the live networks", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** Serves the network's live documents where `sources` and the profile's pin point. */
+  function serveLive(sources: EnclaveSources) {
+    const live = LIVE[sources.network]
+    const manifestUrl = parsePin(live.profile)?.manifestUrl
+    vi.stubGlobal("fetch", async (url: string) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+      if (url === sources.profileUrl) return json(live.profile)
+      if (url === manifestUrl) return json(live.manifest)
+      if (url === `${sources.imagesUrl}/`) {
+        return new Response(listXml(Object.keys(live.images)), { status: 200 })
+      }
+      const pcr0 =
+        live.images[url.slice(sources.imagesUrl.length + 1, -"/measurements.json".length)]
+      return pcr0 ? json({ Measurements: { PCR0: pcr0 } }) : new Response("", { status: 404 })
+    })
+  }
+
+  it("reads a schema-5 deployment as one row with every bridge's portal and its TeeRegistry", () => {
+    expect(parseDeployments(LIVE.mainnet.manifest)).toEqual([
+      {
+        label: "dep-v6",
+        portal: PROD_PORTALS[0],
+        pcr0: PROD_PCR0,
+        portals: PROD_PORTALS,
+        teeRegistry: PROD_REGISTRY,
+      },
+    ])
+    expect(parseDeployments(LIVE.testnet.manifest).map((deployment) => deployment.label)).toEqual([
+      "dep-v6b",
+      "dep-v6",
+    ])
+  })
+
+  it.each([
+    { sources: MAINNET_SOURCES, label: "dep-v6", teeRegistry: PROD_REGISTRY },
+    {
+      sources: TESTNET_SOURCES,
+      label: "dep-v6b",
+      teeRegistry: "0x3622157cf45ee4fde027c3c6df8a864dd3df835f",
+    },
+  ])(
+    "marks the one $sources.network deployment that holds the wallet's portal Current, with no other's image",
+    async ({ sources, label, teeRegistry }) => {
+      serveLive(sources)
+      const rows = await loadImageRows(sources, new AbortController().signal)
+      const current = rows.filter((row) => row.current)
+      expect(
+        current.map((row) => [row.deployment.label, row.pcr0, row.deployment.teeRegistry]),
+      ).toEqual([[label, PROD_PCR0, teeRegistry]])
+      expect(current[0].deployment.portals).toContain(
+        parsePin(LIVE[sources.network].profile)?.portal,
+      )
+      // Neither public list holds a v6 image, so no row takes one.
+      expect(rows.map((row) => row.eifSha256)).toEqual(rows.map(() => null))
+    },
+  )
 })
