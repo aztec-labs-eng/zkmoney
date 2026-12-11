@@ -16,8 +16,12 @@ const NS = "obsidion.ns."
 const LEGACY = "webwallet.deposit.unresolved-send.sandbox.0xacct"
 const send: UnresolvedSend = { id: "send", address: "0xAb", at: 1, submission: "s1" }
 
-function open(entries = new Map<string, string>(), legacyKey: string | undefined = LEGACY) {
-  const page = openDatabase(memoryBackend(entries))
+function open(
+  entries = new Map<string, string>(),
+  legacyKey: string | undefined = LEGACY,
+  durable = true,
+) {
+  const page = openDatabase({ ...memoryBackend(entries), durable: () => durable })
   return {
     entries,
     holds: createUnresolvedSends({ page, namespace: NS, legacyKey: () => legacyKey }),
@@ -105,6 +109,18 @@ describe("createUnresolvedSends", () => {
     expect(unresolvedSendState(holds.view.get())).toEqual({ status: "held", send })
     await holds.apply({ type: "cleared", only: { submission: "s1" } })
     expect(unresolvedSendState(holds.view.get())).toEqual({ status: "none" })
+  })
+
+  it("refuses a hold on a database that does not outlive the page, and saves nothing", async () => {
+    const { holds, entries } = open(new Map(), LEGACY, false)
+    const { id, ...fresh } = send
+    void id
+    await expect(holds.apply({ type: "held", send: fresh })).rejects.toMatchObject({
+      code: "deposit.holdNotDurable",
+    })
+    await holds.ready
+    expect(await loadRecords(holds.view)).toEqual([])
+    expect([...entries.keys()].filter((k) => !k.includes("/meta/"))).toEqual([])
   })
 })
 

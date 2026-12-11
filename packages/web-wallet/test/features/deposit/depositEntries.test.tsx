@@ -14,6 +14,7 @@ import { fmt } from "@obsidion/wallet-features/fmt"
 import { closeTestSession, pageRoot } from "../../support/page"
 import { setIdentity } from "../../support/identity"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -55,6 +56,7 @@ beforeEach(async () => {
     pending: true,
   })
   await seedRegistration(record)
+  await checkUpgradeLock(session.page, record.l2Address)
   await act(() => session.withdrawals.all())
   await vi.waitFor(() => expect(session.owedRegistration.get()?.needsCheck).toBe(false))
   container = document.createElement("div")

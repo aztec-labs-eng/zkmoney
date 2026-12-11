@@ -48,6 +48,7 @@ export function retryableFailure(code: ErrorCode | undefined): boolean {
   return (
     code === "timeout" ||
     code === "paylink.voucherUnread" ||
+    code === "paylink.tokenUnread" ||
     code === "registration.publishUnsettled"
   )
 }
@@ -240,7 +241,7 @@ async function operate<T>(
 export type TabLine = "keep" | "safe"
 
 export function tabLineOf(record: OperationRecord | null, live: boolean): TabLine | undefined {
-  if (record?.state === "sent") return "safe"
+  if (record?.state === "sent" && record.flow !== "migration") return "safe"
   return record?.state === "local" && live ? "keep" : undefined
 }
 
@@ -290,7 +291,8 @@ export function selectKeepOpenNotice(
   }
   const operation = records.find((r) => r.operationId === shown?.id)
   const sent = operation?.state === "sent" || operation?.state === "settled"
-  if (!shown || !operation || !sent) return { notice: undefined, shown: undefined }
+  if (!shown || !operation || !sent || operation.flow === "migration")
+    return { notice: undefined, shown: undefined }
   const safeAt = shown.safeAt ?? now
   if (now - safeAt >= SAFE_SHOWN_MS) return { notice: undefined, shown: undefined }
   return {

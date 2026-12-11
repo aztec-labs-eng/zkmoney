@@ -117,6 +117,8 @@ const SWAP_COMMITMENT = {
 } as const
 const ESCROW = predictSwapEscrow(FACTORY, SWAP_COMMITMENT)
 const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
+/** A log of `txHash` at the window's first position. */
+const logged = (txHash: Hex) => ({ txHash, blockNumber: 1n, logIndex: 0 })
 
 /** A funded escrow whose swap fills: the state right after the release. */
 function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrowReader {
@@ -125,8 +127,9 @@ function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrow
     tokenBalance: vi.fn(async () => 0n),
     isDeployed: vi.fn(async () => false),
     deploySimulates: vi.fn(async () => true),
-    executedTxHash: vi.fn(async () => undefined),
-    recoveredTxHash: vi.fn(async () => undefined),
+    executedLog: vi.fn(async () => undefined),
+    recoveredLog: vi.fn(async () => undefined),
+    logsIn: vi.fn(async () => ({})),
     ...overrides,
   }
 }
@@ -146,8 +149,8 @@ function makeNode(status: TxStatus = TxStatus.PENDING): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+async function seedStore(now: () => number = () => Date.now()): Promise<Withdrawals> {
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now })
   await store.ready
   return store
 }
@@ -313,6 +316,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      expect(
+        (await store.get("w1"))?.unspentAt,
+        "a spent burn is never read unspent",
+      ).toBeUndefined()
       await tracker.syncOnce()
 
       expect(reader.recoveryIn).toHaveBeenCalledWith(L1TX, executor, WID_1)
@@ -529,12 +536,17 @@ describe("withdrawal tracker (chain-watching)", () => {
       await store.apply("w1", { type: "demoted" }) // → l2_mined, epoch 1
 
       const node = makeNode(TxStatus.FINALIZED)
+      const isSpent = vi.fn(async () => true).mockResolvedValueOnce(false)
       const tracker = stepper({
         store,
         node,
-        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        finalizationReader: makeReader({ isSpent }),
       })
       await tracker.syncOnce()
+      expect(await store.get("w1"), "read unspent at epoch 1").toMatchObject({
+        phase: "finalizing_l1",
+        unspentAt: expect.any(Number),
+      })
 
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("done")
@@ -622,8 +634,9 @@ describe("withdrawal tracker (chain-watching)", () => {
       ).toBe(true)
     })
 
-    it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay timed from its first pass", async () => {
-      const store = await seedStore()
+    it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay and its unspent read timed from its first pass", async () => {
+      let at = 1_800_000_000_000
+      const store = await seedStore(() => at)
       await store.create(submittingRecord("w1"))
       await store.apply("w1", {
         type: "mined",
@@ -641,12 +654,20 @@ describe("withdrawal tracker (chain-watching)", () => {
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
+        now: () => at,
       })
 
       expect((await store.get("w1"))?.phaseEnteredAt).toBeUndefined()
-      for (let i = 0; i < 5; i++) await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
-      expect((await store.get("w1"))?.phaseEnteredAt).toBeGreaterThan(0)
+      await tracker.syncOnce()
+      const firstPass = at
+      expect((await store.get("w1"))?.unspentAt, "the first unspent read").toBe(firstPass)
+      at += 60_000
+      for (let i = 0; i < 4; i++) await tracker.syncOnce()
+      expect(await store.get("w1"), "both kept from the first pass").toMatchObject({
+        phase: "finalizing_l1",
+        phaseEnteredAt: firstPass,
+        unspentAt: firstPass,
+      })
       expect(reader.isSpent).toHaveBeenCalled()
     })
   })
@@ -1124,14 +1145,14 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockResolvedValue(logged(EXEC_TX))
       await tracker.syncOnce()
 
       const done = (await store.get("w1"))!
       expect(done.phase).toBe("done")
       expect(done.swapExecuteTxHash).toBe(EXEC_TX)
       expect(done.endTime).toBeGreaterThan(0)
-      expect(reader.executedTxHash).toHaveBeenCalledWith(FACTORY, ESCROW)
+      expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, undefined)
     })
 
     it("an empty escrow with no code is a release not yet visible: the tick defers", async () => {
@@ -1165,9 +1186,11 @@ describe("withdrawal tracker (chain-watching)", () => {
       const tracker = await releasedSwap(store, reader)
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.recoveredTxHash as ReturnType<typeof vi.fn>).mockResolvedValue({
-        txHash: EXEC_TX,
+      ;(reader.recoveredLog as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...logged(EXEC_TX),
         target: RECIPIENT,
+        token: "0x6b175474e89094c44da98b954eedeac495271d0f",
+        amount: 1n,
       })
       await tracker.syncOnce()
       const recovered = (await store.get("w1"))!
@@ -1175,7 +1198,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(recovered.recoveryTxHash).toBe(EXEC_TX)
       expect(recovered.recoveryTarget).toBe(RECIPIENT)
       expect(recovered.endTime).toBeGreaterThan(0)
-      expect(reader.recoveredTxHash).toHaveBeenCalledWith(ESCROW)
+      expect(reader.recoveredLog).toHaveBeenCalledWith(ESCROW, { after: undefined })
     })
 
     it("a recoverable escrow emptied with no log of either kind settles done", async () => {
@@ -1197,13 +1220,11 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-        new Error("rpc down"),
-      )
+      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rpc down"))
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("recoverable")
       expect(warnSpy).toHaveBeenCalled()
-      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockResolvedValue(logged(EXEC_TX))
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("done")
       expect((await store.get("w1"))?.swapExecuteTxHash).toBe(EXEC_TX)

@@ -17,6 +17,7 @@ import {
   resolveForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { repoRoot, root } from '../lib/commands.js';
+import { seedName } from '../lib/seed_name.js';
 import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, type AccountsReceipt, accountsUnit, readAccounts } from '../names/accounts.js';
 import { requirePermanentContracts } from '../names/common.js';
@@ -151,7 +152,11 @@ test('a new name-core on retained pipeline accounts uses the recorded services a
   const accounts = readAccounts(f.store, f.accountsRef);
   // A cap of 0 is a deposit subsidy that pays nothing.
   const seed = { ...fees, sweepGasCeilings, sweepFees, depositConfigs: { dai: depositConfig('0') } };
-  const seedFile = path.join(root, 'environments/deployments/seeds/v6-staging/name-cores/nc-next.json');
+  const seedFile = path.join(
+    root,
+    'environments/deployments/seeds/v6-staging/name-cores',
+    `${seedName('v6-staging', 'nc-next')}.json`,
+  );
   const originalExists = fs.existsSync;
   const originalRead = fs.readFileSync;
   t.mock.method(

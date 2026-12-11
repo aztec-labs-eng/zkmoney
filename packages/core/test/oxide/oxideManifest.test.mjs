@@ -82,18 +82,30 @@ test("loadOxideManifestTuple reads the deployment's bridge escrow factories", as
 })
 
 test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async () => {
-  const tuple = await loadOxideManifestTuple({
-    manifestUrl: MANIFEST_URL,
-    portal: PORTAL,
-    network: Network.MAINNET,
-    expectedGitSha: GIT_SHA,
-    fetchImpl: jsonFetch(manifest({ entryPoint: undefined, ensDomain: undefined })),
-  })
+  const cases = [
+    { entryPoint: undefined, ensDomain: undefined, expected: MAINNET_ENS_DOMAIN },
+    { entryPoint: RAW_ENTRY_POINT, ensDomain: "", expected: MAINNET_ENS_DOMAIN },
+    { entryPoint: RAW_ENTRY_POINT, ensDomain: "zk.money", expected: "zk.money" },
+    {
+      entryPoint: RAW_ENTRY_POINT,
+      ensDomain: "zkmoneystaging.eth",
+      expected: "zkmoneystaging.eth",
+    },
+  ]
+  for (const { entryPoint, ensDomain, expected } of cases) {
+    const tuple = await loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.MAINNET,
+      expectedGitSha: GIT_SHA,
+      fetchImpl: jsonFetch(manifest({ entryPoint, ensDomain })),
+    })
 
-  assert.equal(tuple.entryPoint, MAINNET_ENTRY_POINT)
-  assert.equal(tuple.ensDomain, MAINNET_ENS_DOMAIN)
-  assert.equal(tuple.portal, PORTAL)
-  assert.equal(Object.isFrozen(tuple), true)
+    assert.equal(tuple.entryPoint, MAINNET_ENTRY_POINT)
+    assert.equal(tuple.ensDomain, expected)
+    assert.equal(tuple.portal, PORTAL)
+    assert.equal(Object.isFrozen(tuple), true)
+  }
 })
 
 test("loadOxideManifestTuple accepts mainnet git SHA drift or an absent SHA", async () => {

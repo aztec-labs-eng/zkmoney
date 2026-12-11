@@ -3,7 +3,7 @@
  * browser keeps a failed dynamic import failed for the document, so only a reload can fetch it again.
  * The wallet's boot chunk and the PXE share the count.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync, diagnosticText } from "@obsidion/core/errors"
 import { tabStash } from "./storage/tabStash"
 
 const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"
@@ -15,8 +15,8 @@ const CSS_DOWNLOAD_FAILURE = /^Unable to preload CSS for /
 
 export function isModuleDownloadFailure(e: unknown): boolean {
   if (e instanceof AggregateError) return e.errors.some(isModuleDownloadFailure)
-  if (e instanceof TypeError) return MODULE_DOWNLOAD_FAILURE.test(e.message)
-  return e instanceof Error && CSS_DOWNLOAD_FAILURE.test(e.message)
+  if (e instanceof TypeError) return MODULE_DOWNLOAD_FAILURE.test(diagnosticText(e))
+  return e instanceof Error && CSS_DOWNLOAD_FAILURE.test(diagnosticText(e))
 }
 
 export function takeDownloadReload(): boolean {

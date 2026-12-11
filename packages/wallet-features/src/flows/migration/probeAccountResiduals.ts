@@ -171,6 +171,8 @@ export async function migrationFeatureListed(
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
+  /** No route is published for this source, even if its balance has already left. */
+  awaitingFeature?: boolean
   /** The destination product's symbol; absent for the pinned deployment. */
   symbol?: string
 }
@@ -248,7 +250,7 @@ export async function probeAccountResiduals(
   const { current, historic: listed } = detected
   const symbolOf = (tuple: OxideEnvTuple) =>
     products.find((p) => p.tuple.portal.toLowerCase() === tuple.portal.toLowerCase())?.symbol
-  const destinations = new Map(
+  const destinations = new Map<string, ResidualDestination>(
     [...detected.destinations].map(([portal, tuple]) => [
       portal,
       { tuple, symbol: symbolOf(tuple) },
@@ -479,10 +481,11 @@ export async function probeAccountResiduals(
   const withFeatures = await Promise.all(
     found.map(async (r) => {
       if (!r.frozen) return r
-      const destination = destinations.get(r.tuple.portal.toLowerCase())?.tuple ?? current
-      return hasMigrationRoute(await pinnedDeployment(), r.tuple, destination)
-        ? r
-        : { ...r, awaitingFeature: true }
+      const portal = r.tuple.portal.toLowerCase()
+      const destination = destinations.get(portal) ?? { tuple: current }
+      if (hasMigrationRoute(await pinnedDeployment(), r.tuple, destination.tuple)) return r
+      destinations.set(portal, { ...destination, awaitingFeature: true })
+      return { ...r, awaitingFeature: true }
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.

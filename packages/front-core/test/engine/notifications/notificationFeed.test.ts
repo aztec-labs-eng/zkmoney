@@ -11,7 +11,8 @@ import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
   notificationsStamped,
-  reorgEvent,
+  reorgEvents,
+  reorgFailedId,
   retiredNotifications,
   selectNotifications,
   type NotificationSources,
@@ -148,10 +149,8 @@ describe("bridge entries", () => {
     })
   })
 
-  it("has no live row for a burn not yet mined, nor for a rebuilt one the tracker has not seen", () => {
+  it("has no live row for a burn not yet mined", () => {
     expect(ids(sources({ withdrawals: loaded([burn({ phase: "submitting" })]) }))).toEqual([])
-    const rebuilt = burn({ phase: "awaiting_proven", rebuilt: true } as Partial<WithdrawalRecord>)
-    expect(ids(sources({ withdrawals: loaded([rebuilt]) }))).toEqual([])
   })
 
   it("keys a deposit's ending per claim, and its live row by address", () => {
@@ -519,8 +518,12 @@ describe("the join", () => {
 })
 
 describe("reorg notices", () => {
-  const none = () => false
-  const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW, none)!
+  const failed: NotificationEvent = {
+    id: reorgFailedId("0xS1", 1),
+    at: NOW,
+    kind: "reorg",
+    data: { outcome: "failed", txHash: "0xS1", incoming: true },
+  }
 
   it("stays quiet on a reorg of a move from a rotated wallet's previous account", () => {
     const previous = `0x${"0d".repeat(32)}`
@@ -530,24 +533,59 @@ describe("reorg notices", () => {
     expect(ids(sources({ rows }), events)).toEqual(["transfer:receive:0xs1", failed.id])
   })
 
-  it("keys an outcome per episode and stays quiet where the record reports it", () => {
-    expect(failed.id).toBe("reorg:failed:0xs1:1")
-    expect(
-      reorgEvent({ type: "failed", txHash: "0xS1", source: "withdrawal" }, NOW, none),
-    ).toBeNull()
-    expect(
-      reorgEvent({ type: "re-confirmed", txHash: "0xS1", hadAlerted: false }, NOW, none),
-    ).toBeNull()
+  it("keys a failure per episode, and leaves out one from before the window", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      ).map((report) => report.event)
+    expect(at(NOW)).toEqual([failed])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
   })
 
-  it("answers a failure the bell holds, though the monitor that reported it was another page's", () => {
-    const reconfirmed = { type: "re-confirmed", txHash: "0xS1", hadAlerted: false, reorgEpoch: 1 }
-    const held = new Set([failed.id])
-    expect(reorgEvent(reconfirmed as never, NOW, (id) => held.has(id))?.id).toBe(
-      "reorg:reconfirmed:0xs1:1",
-    )
-    const otherEpoch = { ...reconfirmed, reorgEpoch: 2 }
-    expect(reorgEvent(otherEpoch as never, NOW, (id) => held.has(id))).toBeNull()
+  it("numbers a transaction's episodes by the row the most reorgs moved", () => {
+    const rows = [
+      receive({ txHash: "0xS1", status: "failed", reorgEpoch: 2, endTime: NOW }),
+      receive({ id: "op-1", txHash: "0xS1", status: "failed", reorgEpoch: 1, endTime: NOW }),
+    ]
+    expect(reorgEvents(rows, [], new Map(), NOW).map((report) => report.event.id)).toEqual([
+      reorgFailedId("0xS1", 2),
+    ])
+  })
+
+  it("names a recent re-inclusion with the failure it answers", () => {
+    const at = (endTime: number) =>
+      reorgEvents(
+        [receive({ txHash: "0xS1", status: "success", reorgEpoch: 1, endTime })],
+        [],
+        new Map(),
+        NOW,
+      ).map((report) => [report.event.id, report.answers])
+    expect(at(NOW)).toEqual([["reorg:reconfirmed:0xs1:1", failed.id]])
+    expect(at(NOW - NOTIFICATION_WINDOW_MS - 1)).toEqual([])
+  })
+
+  it("reports a withdrawal's revival for a day, whatever phase the withdrawal has reached", () => {
+    const at = (over: Partial<WithdrawalRecord>) =>
+      reorgEvents(
+        [],
+        [
+          burn({
+            l2TxHash: "0xW1",
+            revivedFrom: 1,
+            revivedAt: NOW - 60_000,
+            phase: "awaiting_proven",
+            phaseEnteredAt: NOW,
+            ...over,
+          }),
+        ],
+        new Map(),
+        NOW,
+      ).map((report) => report.event.id)
+    expect(at({})).toEqual(["reorg:reconfirmed:0xw1:1"])
+    expect(at({ revivedAt: NOW - NOTIFICATION_WINDOW_MS - 1 })).toEqual([])
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {

@@ -40,15 +40,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2391: addBackup's step loop times out on a Passkeys dialog button that re-renders or goes away: clicking "Check
-  # again" on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e, and isEnabled on
-  # "Approve and pay" after isVisible had seen it, on #4990 (CI3 6fe0dd585e55d047), whose failing commit changes only
-  # packages/tooling/l2-contracts-deployer. Remove this entry once the deflake finds why the dialog's step buttons move.
-  - regex: 'web-wallet e2e/onboarding/backup-recovery\.spec\.ts'
-    error_regex: 'getByRole\(''dialog'', \{ name: ''Passkeys'' \}\)\.getByRole\(''button'''
-    retry: true
-    channel: *ci_channel
-    owners: [*sirasistant]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
@@ -71,11 +62,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2405: the creator's paylink fails in the sandbox, so the recipient's claim never shows "$20" within 60 s, on
-  # #4882 at 6060c393a9 (CI3 8515af8cb6f0a2ff), whose change since its last green head only re-codes a failed XMTP
-  # subscribe. Remove this entry once the deflake finds why the paylink fails.
-  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
-    error_regex: 'getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)\.getByText\(''\$20'''
+  # ZKM-2634: the Windows Hello steering test starts two refused creations at once and awaits them one at a time, so
+  # the second can reject before its catch attaches. Every test passed on #5329 (CI3 997d698fde5e4e67), but Vitest
+  # failed the run on the unhandled rejection. Remove this entry once the test catches each creation as it starts it.
+  - regex: 'scripts/run_test\.sh packages/passkey-web test/drivers\.test\.ts'
+    error_regex: 'Unhandled Rejection'
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]

@@ -1,3 +1,4 @@
+import { TxRejectedError } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { ApprovalGate } from "../../src/core/migration/savedApprovals"
@@ -15,6 +16,9 @@ function fixture() {
   const steps: MetadataMigrationSteps = {
     binding: async () => "account-and-deployments",
     prepare: vi.fn(async () => "signed-plan"),
+    observeSubmitted: async () => ({ kind: "waiting" }),
+    subscribeSubmitted: vi.fn(),
+    repairSubmitted: vi.fn(),
     observe: async () => ({
       bootstrapSpent: false,
       metadataSettled: false,
@@ -23,7 +27,7 @@ function fixture() {
       complete: false,
     }),
     broadcast: vi.fn(async (_plan, onTxHash) => {
-      await onTxHash("tx-hash")
+      await onTxHash("tx-hash", 0n)
     }),
     fund: vi.fn(),
     subscribe: vi.fn(),
@@ -32,7 +36,7 @@ function fixture() {
   let tail: Promise<unknown> = Promise.resolve()
   const lock: StorageLock = (fn) => {
     const next = tail.then(fn)
-    tail = next.catch(() => {})
+    tail = Promise.allSettled([next])
     return next
   }
   const make = () => new MetadataMigrationController(storage, steps, "migration", lock)
@@ -40,6 +44,16 @@ function fixture() {
 }
 
 describe("MetadataMigrationController durability", () => {
+  it("does not let a passive scan revoke another controller's prepared send", async () => {
+    const { make, steps } = fixture()
+    const owner = make()
+    await owner.advance(true, undefined, { prepareOnly: true })
+    await make().advance(false, undefined, { promptless: true })
+    expect(await owner.advance()).toMatchObject({ bootstrapTx: "tx-hash" })
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
+    expect(steps.broadcast).toHaveBeenCalledTimes(1)
+  })
+
   it("reloads without signing and does not rebroadcast a saved hash", async () => {
     const { make, steps } = fixture()
     await make().advance(true)
@@ -50,6 +64,23 @@ describe("MetadataMigrationController durability", () => {
     await restarted.advance()
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["Existing nullifier", "Invalid proof"])(
+    "keeps watching the saved setup after a matching %s refusal",
+    async (reason) => {
+      const { make, steps } = fixture()
+      const hash = "tx-hash"
+      const broadcast = vi.fn<MetadataMigrationSteps["broadcast"]>(async (_plan, saveHash) => {
+        await saveHash(hash, 0n)
+        throw new TxRejectedError(hash, new Error(`Invalid tx: ${reason}`), [reason])
+      })
+      steps.broadcast = broadcast
+      await make().advance(true)
+      const reopened = make()
+      expect(await reopened.advance(true)).toMatchObject({ phase: "waiting", bootstrapTx: hash })
+      expect(broadcast).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it("loads an earlier version's words as codes, and its next save keeps the codes", async () => {
     const { make, storage } = fixture()
@@ -90,7 +121,7 @@ describe("MetadataMigrationController durability", () => {
     const { make, steps, storage } = fixture()
     const sent = vi.fn()
     steps.broadcast = async (_plan, onTxHash) => {
-      await onTxHash("tx-hash")
+      await onTxHash("tx-hash", 0n)
       sent()
     }
     const save = storage.setItem.getMockImplementation()!
@@ -98,6 +129,7 @@ describe("MetadataMigrationController durability", () => {
       if (JSON.parse(next).bootstrapTx) throw new Error("disk full")
       await save(key, next)
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(make().advance(true)).rejects.toThrow("disk full")
     expect(sent).not.toHaveBeenCalled()
   })

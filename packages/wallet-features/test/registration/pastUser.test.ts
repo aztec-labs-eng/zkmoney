@@ -1,6 +1,7 @@
 /** The past-user check's transition: each step moves only from the one before it. */
 import { describe, expect, it } from "vitest"
 import {
+  pastUserOutcome,
   pastUserPickFree,
   pastUserReducer,
   type PastUserEvent,
@@ -38,6 +39,17 @@ describe("past-user check", () => {
       step: "sign",
       account: OLD,
     })
+  })
+
+  it.each([
+    ["passed", { step: "confirmed" }],
+    ["claimed", { step: "claimed" }],
+    ["blocked", { step: "blocked" }],
+    ["none", { step: "connect" }],
+    ["unsigned", { step: "sign", error: "pastUser.unsigned" }],
+    ["failed", { step: "check", error: "pastUser.unchecked" }],
+  ] as const)("reports a check that ended %s", (outcome, state) => {
+    expect(pastUserOutcome(state)).toBe(outcome)
   })
 })
 

@@ -7,9 +7,9 @@
  * point of no return: mid-proof abort is not possible in the browser (the abort signal is read only
  * at phase boundaries, and bb.js has no cancellation API).
  *
- * Sends: the wallet takes a `turn` for each send, which holds its anchor pin from the entry sync to
- * the end. The send reports its stages to the turn, and `progress` shows them. One send runs at a time and the next waits, so a second send never re-selects the notes
- * the first is spending. A user flow and a background proof never run at once, so the turns need
+ * Sends: the wallet takes a `turn` for each send, and the send holds one PXE anchor from its entry
+ * until submit. The send reports its stages to the turn, and `progress` shows them. One send runs at
+ * a time and the next waits, so a second send never re-selects the notes the first is spending. A user flow and a background proof never run at once, so the turns need
  * no priority of their own: they run in call order. The PXE's own job queue stays underneath and
  * runs every sync, simulation and proof first in, first out.
  *

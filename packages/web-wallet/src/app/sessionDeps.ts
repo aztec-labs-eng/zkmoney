@@ -94,7 +94,7 @@ import { deviceState, type Device, type DeviceState } from "../platform/storage/
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
-import { bindTestDatabase } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import {
   pastUserListing,
@@ -147,14 +147,13 @@ import {
 } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import type { FoundPayDetails, FoundSplit } from "@obsidion/front-core"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
-import type { NoirWasm } from "../platform/noirProver"
+import { pageNoirWasm, type NoirWasm } from "@obsidion/front-core/noir"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import type { RequestReports } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
 import type { ShareReports } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
@@ -339,6 +338,8 @@ export function openPage(
       l1: browserL1Exits(config, wagmi, pace, () => engine),
     }),
     ...(demoNow && { now: demoNow }),
+    // A demo keeps its database in memory and moves no money, so its holds count as kept.
+    ...(demo.active() && { databaseBackend: { ...opfsBackend, durable: () => true } }),
   }
   const engine = openEnginePage(
     platform,
@@ -422,6 +423,7 @@ export function openPage(
       platform.l1Wallet,
       claims,
       screenerOf(screening),
+      host.telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),

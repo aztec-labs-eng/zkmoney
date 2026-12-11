@@ -5,6 +5,7 @@ import {
   StalePlanError,
   type MigrationHalt,
   type MigrationSendGate,
+  type MetadataMigrationService,
 } from "@obsidion/sdk"
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
 import { within } from "../../engine/runtime/runtime"
@@ -41,11 +42,15 @@ export interface MetadataMigrationRecord {
   /** Hash of the source deployment, destination deployment, account, and resolver key. */
   binding: string
   phase: MetadataMigrationPhase
-  /** Signed public plan and derivation coordinates. Routing is re-derived and verified by the SDK. */
+  /** Matches the live controller's plan to the checkpoint it wrote under the storage lock. */
+  executionId?: string
+  /** Signed plan held by the live controller. */
   plan?: string
-  /** What an unfinished preparation saved before its approvals; resuming it asks for the same ones. */
+  /** Coordinates held while this controller prepares the plan. */
   draft?: string
   bootstrapTx?: string
+  /** The EntryPoint nonce of the record update the bootstrap carries, in decimal. */
+  recordNonce?: string
   bootstrapStatus?: MigrationTxState
   subscriptionTx?: string
   subscriptionStatus?: MigrationTxState
@@ -55,7 +60,7 @@ export interface MetadataMigrationRecord {
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
   /** The error repeats on a retry soon, and why. */
-  halt?: MigrationHalt
+  halt?: MigrationHalt | "submission"
   /** The phase the run was in when it first halted, for its report. */
   haltedIn?: MetadataMigrationPhase
   /** The user closed a passkey prompt, or it timed out. */
@@ -68,6 +73,8 @@ export interface MetadataMigrationRecord {
   waitReason?: ErrorCode[]
   /** A funds send of this run started, so funds may have left the source. */
   fundsSent?: boolean
+  /** Setup submissions reconciled before preparing a new plan. */
+  previousSetupTxs?: string[]
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -91,7 +98,11 @@ export interface MetadataMigrationObservation {
   complete: boolean
 }
 
-export interface MetadataMigrationSteps {
+export interface MetadataMigrationSteps
+  extends Pick<
+    MetadataMigrationService,
+    "observeSubmitted" | "subscribeSubmitted" | "repairSubmitted"
+  > {
   /**
    * The run moves only funds, and another run registers the account. Until the destination has
    * recurring sponsorship and current metadata, the run waits; it never stops for the user.
@@ -125,7 +136,7 @@ export interface MetadataMigrationSteps {
    */
   broadcast(
     plan: string,
-    onTxHash: (txHash: string) => Promise<void>,
+    onTxHash: (txHash: string, recordNonce: bigint) => Promise<void>,
     operationId?: string,
   ): Promise<void>
   subscribe(
@@ -147,6 +158,10 @@ export function newMetadataMigration(id: string, binding: string): MetadataMigra
   return { id, binding, phase: "preparing", allowance: "unknown" }
 }
 
+export function hasMigrationSubmission(record: MetadataMigrationRecord): boolean {
+  return !!(record.fundsSent || record.bootstrapTx || record.subscriptionTx)
+}
+
 /**
  * A saved run. An older build saved `error` and `waitReason` as words: they become codes here, as
  * the record loads, and the run's next save keeps the codes.
@@ -156,12 +171,12 @@ export function parseMetadataMigrationRecord(raw: string): MetadataMigrationReco
 }
 
 /**
- * Whether a run can start over for changed deployments. It must have moved no funds, and sent no
- * setup unless the account already has recurring sponsorship: a sent bootstrap spends the one
- * sponsored allowance, so a new run could never send its own.
+ * Whether a run can start over for changed deployments. It must have sent no setup unless the
+ * account already has recurring sponsorship: a sent bootstrap spends the one sponsored allowance,
+ * so a new run could never send its own. Funds it sent do not stop it: the source keeps each sent
+ * batch and follows it to the end.
  */
 export function restartable(record: MetadataMigrationRecord): boolean {
-  if (record.fundsSent) return false
   return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
 }
 
@@ -201,7 +216,7 @@ function needsApproval(error: unknown): boolean {
 /**
  * Advance at most one transaction action per invocation. Reconcile before acting, including after
  * a restart or a rejected RPC response. An unknown submission is never treated as a free retry.
- * A completed migration is observed again, since funds can reach the source after it.
+ * Background recovery stops at `done`. A new start can pick up funds that arrived later.
  *
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
  * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
@@ -219,6 +234,7 @@ export async function advanceMetadataMigration(
   persist: (record: MetadataMigrationRecord) => Promise<void>,
   {
     start = false,
+    interrupted = false,
     signal,
     observeOnly = false,
     promptless = false,
@@ -230,6 +246,7 @@ export async function advanceMetadataMigration(
     beforeApproval,
   }: {
     start?: boolean
+    interrupted?: boolean
     signal?: AbortSignal
     observeOnly?: boolean
     promptless?: boolean
@@ -244,6 +261,8 @@ export async function advanceMetadataMigration(
     beforeApproval?: (approved: number, total: number) => Promise<void>
   } = {},
 ): Promise<MetadataMigrationRecord> {
+  if (!start && (interrupted || observeOnly || promptless) && initial.phase === "done")
+    return initial
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
     record = { ...record, ...patch }
@@ -255,34 +274,91 @@ export async function advanceMetadataMigration(
       signal?.throwIfAborted()
       return step(operationId, sent)
     })
+  const sendSubscription = (subscribe: MetadataMigrationSteps["subscribeSubmitted"]) =>
+    send((operationId, sent) =>
+      subscribe(async (hash) => {
+        signal?.throwIfAborted()
+        await save({ subscriptionTx: hash, subscriptionStatus: "unknown" })
+        await sent?.(hash)
+      }, operationId),
+    )
   const progress = async (approved: number, total: number) => {
     await save({ approvals: { approved, total } })
     if (approved < total) await beforeApproval?.(approved, total)
   }
+  // A read that stalls ends the pass with nothing saved: the next pass reads again.
+  const unlessStalled = async <T>(read: Promise<T>, what: string): Promise<T | undefined> => {
+    try {
+      return await within(read, what, { ms: OBSERVE_MS, signal })
+    } catch (error) {
+      if (!(error instanceof WalletError && error.code === "timeout")) throw error
+      logger.warn(`[upgrade] the run's ${what} stalled; the next pass observes again`)
+      return undefined
+    }
+  }
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
   try {
-    const binding = await steps.binding()
-    if (binding !== record.binding) {
-      // What it sent under the old deployments: only a person can reconcile it.
-      if (!restartable(record))
-        throw new MigrationHaltedError(
-          "account",
-          "The account or deployments changed after this upgrade sent a transaction",
-        )
-      // Nothing binding was sent, so the user's start prepares it again for what is current.
-      if (!start || observeOnly) {
-        await save({
-          phase: "needsApproval",
-          error: undefined,
-          stale: undefined,
-          halt: undefined,
-          haltedIn: undefined,
-          refused: undefined,
-        })
+    const binding = interrupted ? undefined : await steps.binding()
+    if (interrupted || binding !== record.binding) {
+      if (record.halt === "reverted" || record.halt === "recipient") return record
+      const reset = {
+        plan: undefined,
+        draft: undefined,
+        error: undefined,
+        stale: undefined,
+        halt: undefined,
+        haltedIn: undefined,
+        refused: undefined,
+        approvals: undefined,
+      }
+      if (hasMigrationSubmission(record)) {
+        const submitted = await unlessStalled(steps.observeSubmitted(record), "submission check")
+        if (!submitted) return record
+        signal?.throwIfAborted()
+        if (submitted.kind !== "replan") {
+          if (submitted.kind === "unknown") {
+            await save({
+              ...reset,
+              phase: "needsAttention",
+              halt: "submission",
+              haltedIn: record.haltedIn ?? record.phase,
+            })
+          } else if (submitted.kind === "complete") {
+            await save({ ...reset, phase: "done", allowance: "registered", waitReason: undefined })
+          } else if (submitted.kind === "repair" && !prepareOnly) {
+            await save({ ...reset, phase: "arriving", waitReason: undefined })
+            await steps.repairSubmitted(signal, send)
+          } else if (
+            submitted.kind === "subscribe" &&
+            !prepareOnly &&
+            (!observeOnly || record.subscriptionTx)
+          ) {
+            await save({ ...reset, phase: "subscribing" })
+            await sendSubscription((...args) => steps.subscribeSubmitted(...args))
+            if (observeOnly) await save({ phase: "waiting" })
+          } else {
+            await save({ ...reset, phase: "waiting", waitReason: undefined })
+          }
+          return record
+        }
+      }
+      if (!start || observeOnly || promptless) {
+        // A scan cannot revoke another controller's still-live, unsubmitted work.
+        if (interrupted && record.executionId && !hasMigrationSubmission(record))
+          return { ...record, ...reset, phase: "needsApproval" }
+        await save({ ...reset, phase: "needsApproval" })
         return record
       }
-      record = newMetadataMigration(record.id, binding)
+      const previousSetupTxs = [
+        ...(record.previousSetupTxs ?? []),
+        ...[record.bootstrapTx, record.subscriptionTx].filter((hash): hash is string => !!hash),
+      ]
+      record = {
+        ...newMetadataMigration(record.id, binding ?? (await steps.binding())),
+        ...(previousSetupTxs.length ? { previousSetupTxs } : {}),
+        ...(record.fundsSent ? { fundsSent: true } : {}),
+      }
       await persist(record)
     }
     if (start && !observeOnly && summary) await save({ summary })
@@ -290,6 +366,7 @@ export async function advanceMetadataMigration(
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
     const unpublished = !record.bootstrapTx && !record.subscriptionTx
     if (observeOnly && !record.plan) return record
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     if (promptless && (!record.plan || record.stale)) throw new ApprovalNeededError()
     if (!observeOnly && record.phase === "needsAttention" && unpublished && record.stale) {
       await save({ plan: undefined, draft: undefined, phase: "preparing", stale: undefined })
@@ -310,14 +387,8 @@ export async function advanceMetadataMigration(
     if (start && !observeOnly && !approvalsOnly) onPrepared?.()
     if (prepareOnly) return record
     const plan = record.plan!
-    let observed: MetadataMigrationObservation
-    try {
-      observed = await within(steps.observe(record), "observe", { ms: OBSERVE_MS, signal })
-    } catch (error) {
-      if (!(error instanceof WalletError && error.code === "timeout")) throw error
-      logger.warn("[upgrade] the run's observe stalled; the next pass observes again")
-      return record
-    }
+    const observed = await unlessStalled(steps.observe(record), "observe")
+    if (!observed) return record
     await save({
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
@@ -330,28 +401,14 @@ export async function advanceMetadataMigration(
         : "unspent",
     })
 
-    // A dropped bootstrap whose allowance is unspent is sent again from the same plan, which still
-    // observes the dropped one should it land after all.
+    // A dropped bootstrap is sent again. Should the dropped one land after all, both spend the same
+    // allowance or subscription note, so only one of them lands.
     const resend =
       !!record.bootstrapTx &&
       observed.bootstrapStatus === "dropped" &&
       (!observed.bootstrapSpent || observed.recurringSponsorship)
 
-    const subscribe = () => {
-      signal?.throwIfAborted()
-      return send((operationId, sent) =>
-        steps.subscribe(
-          plan,
-          async (txHash) => {
-            signal?.throwIfAborted()
-            await save({ subscriptionTx: txHash, subscriptionStatus: "unknown" })
-            // The record holds the hash, so the step's operation is safe to reload over.
-            await sent?.(txHash)
-          },
-          operationId,
-        ),
-      )
-    }
+    const subscribe = () => sendSubscription((...args) => steps.subscribe(plan, ...args))
 
     const complete = observed.complete && observed.recurringSponsorship && observed.metadataSettled
     if (complete) {
@@ -384,6 +441,7 @@ export async function advanceMetadataMigration(
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
           throw new MigrationHaltedError(
             "reverted",
             "The sponsorship transaction reverted. Its consumed attestation and subscription must be reconciled before retrying",
@@ -396,6 +454,7 @@ export async function advanceMetadataMigration(
       await subscribe()
     } else if (record.bootstrapTx && !resend) {
       if (observed.bootstrapStatus === "reverted") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         throw new MigrationHaltedError(
           "reverted",
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
@@ -413,11 +472,12 @@ export async function advanceMetadataMigration(
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       if (promptless) throw new ApprovalNeededError()
       if (resend && record.stale) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
         if (!start) throw new ApprovalNeededError()
-        // The stale plan and its dropped hash stay until a replacement is saved: a late landing is
-        // still observed through them, and a replacement its spent allowance refuses changes nothing.
+        // Keep the old checkpoint if preparing its replacement fails.
         await save({ phase: "preparing", error: undefined })
         replacing = true
         const replacement = await steps.prepare(
@@ -431,6 +491,7 @@ export async function advanceMetadataMigration(
           plan: replacement,
           draft: undefined,
           bootstrapTx: undefined,
+          recordNonce: undefined,
           bootstrapStatus: undefined,
           stale: undefined,
         })
@@ -442,10 +503,11 @@ export async function advanceMetadataMigration(
       await send((operationId, sent) =>
         steps.broadcast(
           record.plan!,
-          async (txHash) => {
+          async (txHash, recordNonce) => {
             signal?.throwIfAborted()
             await save({
               bootstrapTx: txHash,
+              recordNonce: recordNonce.toString(),
               bootstrapStatus: "unknown",
               allowance: observed.recurringSponsorship ? "registered" : "unknown",
             })

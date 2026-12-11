@@ -35,6 +35,17 @@ describe("whether an action may start", () => {
     expect(actionVerdict(action, ready)).toBe("open")
   })
 
+  it.each(["deposit", "withdraw"] as const)(
+    "holds the usual %s exception while an upgrade is in flight, including on reopen",
+    (action) => {
+      const exceptions = { ...ready, current: true, depositOwed: true, oldWithdrawable: true }
+      expect(actionVerdict(action, { ...exceptions, upgrade: "running" })).toBe("upgrade")
+      expect(actionVerdict(action, { ...exceptions, locked: true })).toBe("upgrade")
+      expect(actionVerdict(action, { ...exceptions, lockChecked: false })).toBe("holding")
+      expect(actionVerdict(action, exceptions)).toBe(action === "withdraw" ? "refund" : "open")
+    },
+  )
+
   it.each(ACTIONS)("asks to upgrade first while %s waits on a known upgrade", (action) => {
     for (const upgrade of ["offered", "running", "stopped"] as const)
       expect(actionVerdict(action, { ...ready, upgrade, current: true })).toBe("upgrade")

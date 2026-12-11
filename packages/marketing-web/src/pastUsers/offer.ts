@@ -5,6 +5,9 @@ import { REFRESH_MS, type PaylinkCount } from "./paylinks"
 /** `ended`: none left from an empty supply, so there is no count to show. */
 type View = PaylinkCount["state"] | "loading" | "ended"
 
+/** The count as the page's pings report it: an empty supply has none left too. */
+export type OfferState = Exclude<View, "ended">
+
 /** The `data-when` groups each view shows. */
 const SHOWN: Record<View, string[]> = {
   loading: ["offer"],
@@ -20,14 +23,19 @@ export interface OfferOptions {
   read: () => Promise<PaylinkCount>
   every: (ms: number, run: () => void) => void
   hidden: () => boolean
+  /** Runs once, when the first read shows. */
+  viewed: (offer: OfferState) => void
 }
 
 const format = (n: number) => n.toLocaleString("en-US")
 
-export function mountOffer({ root, read, every, hidden }: OfferOptions): void {
+/** Shows the count and keeps it current. Returns the count the page shows now. */
+export function mountOffer({ root, read, every, hidden, viewed }: OfferOptions): () => OfferState {
   const field = (name: string) => root.querySelector<HTMLElement>(`[data-${name}]`)!
 
   let shown: View = "loading"
+  const offer = (): OfferState => (shown === "ended" ? "claimed" : shown)
+  let reported = false
   const show = (view: View) => {
     shown = view
     for (const el of root.querySelectorAll<HTMLElement>("[data-when]"))
@@ -58,6 +66,8 @@ export function mountOffer({ root, read, every, hidden }: OfferOptions): void {
     reading = true
     try {
       render(await read())
+      if (!reported) viewed(offer())
+      reported = true
     } finally {
       reading = false
     }
@@ -67,4 +77,5 @@ export function mountOffer({ root, read, every, hidden }: OfferOptions): void {
   void refresh()
   every(REFRESH_MS, refresh)
   root.ownerDocument.addEventListener("visibilitychange", refresh)
+  return offer
 }

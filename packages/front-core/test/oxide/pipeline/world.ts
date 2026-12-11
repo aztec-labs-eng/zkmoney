@@ -20,7 +20,7 @@ import {
   type SipaDeposit,
   type SipaDepositFields,
 } from "../../../src/engine/deposits/sipaDeposits"
-import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa/stealth"
+import { computeStealthRecipientHash } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
@@ -241,6 +241,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       claimSipaDeposits({
         now: () => Date.now(),
         store,
+        wallet: l2.wallet,
         node: l2.node as never,
         recipient: RECIPIENT,
         tuple: TUPLE,

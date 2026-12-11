@@ -1,4 +1,5 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { diagnosticText } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -135,7 +136,7 @@ export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { flo
  * once oxide-client throws typed escrow-floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
-  const message = e instanceof Error ? e.message : ""
+  const message = e instanceof Error ? diagnosticText(e) : ""
   const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
   if (tip !== undefined) return BigInt(tip)
   const across =

@@ -27,6 +27,7 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
   "swapping": { phase: "swapping", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
+  "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
   "failed": { phase: "failed", failure: { code: "withdrawal.failed" }, endTime: 7 },
   "dropped": { phase: "failed", l2TxHash: HASH, droppedBurn: true, reorgEpoch: 1, endTime: 7 },
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
@@ -37,6 +38,8 @@ const record = (state: string) => ({ ...base, ...states[state] } as WithdrawalRe
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
   "patch done@1": { type: "patch", fields: { phase: "done", reorgEpoch: 1 } },
+  "patch recovered": { type: "patch", fields: { phase: "recovered" } },
+  "unspent": { type: "unspent" },
   "demoted": { type: "demoted" },
   "demoted dropped": { type: "demoted", droppedBurn: true },
   "revived": { type: "revived" },
@@ -49,92 +52,123 @@ const table: Record<string, Record<string, string>> = {
   "submitting": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": `failed 0 ${NOW}`,
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "submitting+hash": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "l2_mined": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "l2_mined 0 -",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "awaiting_proven": {
     "patch done": "done 0 5",
     "patch done@1": "done 1 5",
+    "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "awaiting_proven 0 5",
     "interrupted": "-",
+    "patch recovered": "recovered 0 5",
   },
   "finalizing_l1": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "finalizing_l1 0 -",
     "demoted": "awaiting_proven 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "finalizing_l1 0 -",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "swapping": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
   },
   "done": {
     "patch done": "done 0 7",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "-",
+  },
+  "recovered": {
+    "patch done": "-",
+    "patch done@1": "-",
+    "unspent": "-",
+    "demoted": "-",
+    "demoted dropped": "-",
+    "revived": "-",
+    "burnDropped": "-",
+    "interrupted": "-",
+    "patch recovered": "recovered 0 7",
   },
   "failed": {
     "patch done": "done 0 7",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "recovered 0 7",
   },
   "dropped": {
     "patch done": "-",
     "patch done@1": "done 1 7",
+    "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "l2_mined 2 -",
     "burnDropped": "-",
     "interrupted": "-",
+    "patch recovered": "-",
   },
   "demoted@1": {
     "patch done": "-",
     "patch done@1": `done 1 ${NOW}`,
+    "unspent": "-",
     "demoted": "l2_mined 2 -",
     "demoted dropped": `failed 2 ${NOW}`,
     "revived": "-",
     "burnDropped": "l2_mined 1 -",
     "interrupted": "-",
+    "patch recovered": "-",
   },
 }
 
@@ -191,19 +225,35 @@ describe("withdrawalTransition: what each event writes", () => {
     ).toThrow(/32-byte/)
   })
 
-  it("a demote drops the finalization hash and re-dates the phase", () => {
-    expect(withdrawalTransition(record("finalizing_l1"), { type: "demoted" }, NOW)).toMatchObject({
+  it("unspent stamps the first read once, and not a read from another epoch", () => {
+    const stamped = withdrawalTransition(record("finalizing_l1"), { type: "unspent" }, NOW)
+    expect(stamped?.unspentAt).toBe(NOW)
+    expect(withdrawalTransition(stamped!, { type: "unspent" }, NOW + 1)).toBeUndefined()
+    const reorged = { ...record("finalizing_l1"), reorgEpoch: 1 }
+    expect(withdrawalTransition(reorged, { type: "unspent", reorgEpoch: 0 }, NOW)).toBeUndefined()
+    expect(withdrawalTransition(reorged, { type: "unspent", reorgEpoch: 1 }, NOW)?.unspentAt).toBe(
+      NOW,
+    )
+  })
+
+  it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
+    const read = { ...record("finalizing_l1"), unspentAt: 8 }
+    expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
       finalizeTxHash: undefined,
+      unspentAt: undefined,
       phaseEnteredAt: NOW,
     })
     expect(
       withdrawalTransition(record("l2_mined"), { type: "demoted", droppedBurn: true }, NOW),
     ).toMatchObject({ droppedBurn: true, failure: { code: "withdrawal.reorged" } })
+    expect(withdrawalTransition(read, { type: "demoted", droppedBurn: true }, NOW)).toMatchObject({
+      unspentAt: undefined,
+    })
   })
 
   it("a revive clears the failure", () => {
     const revived = withdrawalTransition(
-      { ...record("dropped"), burnDroppedAt: 2 },
+      { ...record("dropped"), burnDroppedAt: 2, unspentAt: 8 },
       { type: "revived" },
       NOW,
     )
@@ -211,6 +261,7 @@ describe("withdrawalTransition: what each event writes", () => {
       failure: undefined,
       droppedBurn: undefined,
       burnDroppedAt: undefined,
+      unspentAt: undefined,
     })
   })
 

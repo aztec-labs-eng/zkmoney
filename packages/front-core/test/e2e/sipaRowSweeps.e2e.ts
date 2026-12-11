@@ -31,6 +31,9 @@ import {
 } from "@obsidion/l1-contracts/deploy/index.js"
 import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
   createWalletClient,
   erc20Abi,
@@ -132,7 +135,18 @@ const balanceOf = (token: string, holder: string) =>
 async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   const usds = await l1
     .readContract({ address: token as Address, abi: MockSUsdsAbi, functionName: "USDS" })
-    .catch(() => undefined)
+    // The test token has no USDS(), so the call reverts or returns no data: the token is not sUSDS.
+    .catch((error: unknown) => {
+      const notSusds =
+        error instanceof BaseError &&
+        error.walk(
+          (e) =>
+            e instanceof ContractFunctionRevertedError ||
+            e instanceof ContractFunctionZeroDataError,
+        )
+      if (notSusds) return undefined
+      throw error
+    })
   if (!usds) {
     await confirm(
       await l1Wallet.writeContract({
@@ -194,7 +208,7 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
 
 /** What the device's scan and claim tasks read, for one recipient. */
 type SyncDeps = Omit<SipaScanDeps, "discover" | "store"> &
-  Pick<SipaClaimDeps, "node" | "tokenServiceFor"> & {
+  Pick<SipaClaimDeps, "node" | "tokenServiceFor" | "wallet"> & {
     store: SipaScanDeps["store"] & SipaClaimDeps["store"]
   }
 
@@ -404,7 +418,8 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         // As the wallet's token service does: every token function reads the stored immutables.
         await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
-          claimSweptDeposit: async (p) => {
+          getTokenContract: async () => token as never,
+          storeSweptDeposit: async (p) => {
             await token.methods
               .store_deposit(new Fr(p.inboxIndex), p.amount, p.recipient, p.sharedSecretSalt)
               .simulate({ from: p.recipient })
