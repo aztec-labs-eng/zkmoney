@@ -93,6 +93,13 @@ export class CardVaultService extends ServiceBase {
         fallbackKeyHash: instance.publicKeys.fbpkMHash,
       },
     })
+    // The Vault reads the co-signer key from the Program Registry in a private call, so this PXE needs that
+    // contract. It is public: the node has its instance. (Found by the zkmoney-card e2e run 5.)
+    const registryAddress = AztecAddress.fromStringUnsafe(plan.program.registry)
+    const registryInstance = await this.wallet.node.getContract(registryAddress)
+    if (!registryInstance) throw new Error(`card: the node has no Program Registry at ${plan.program.registry}`)
+    const { ProgramRegistryContractArtifact } = await import("./ProgramRegistry.js")
+    await this.wallet.registerContract(registryInstance, ProgramRegistryContractArtifact)
     // The Vault tags its own notes, and the settlement operator tags the notes it makes in a `settle`.
     for (const sender of [plan.address, ...senders]) {
       await this.wallet.registerSender(AztecAddress.fromStringUnsafe(sender))
