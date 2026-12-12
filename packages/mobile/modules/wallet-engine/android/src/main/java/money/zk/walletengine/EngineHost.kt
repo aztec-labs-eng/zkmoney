@@ -137,6 +137,11 @@ internal class EngineHost(activity: Activity) {
     private set
   /** The page has put its entry on `window` since it last loaded: it posts its first state right after. */
   private var entered = false
+  /**
+   * The account a page handed over before it reloaded onto it, until the next page takes it. It
+   * rests in memory alone, so a closed app holds none.
+   */
+  private var handed: String? = null
   /** Signs the payments the page sends. */
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
@@ -328,10 +333,26 @@ internal class EngineHost(activity: Activity) {
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
-      kind == "forgetAccount" -> scope.launch {
-        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
-          .onSuccess { answer(null, null) }
-          .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
+      kind == "handOffAccount" && text != null -> {
+        handed = text
+        answer(null, null)
+      }
+      // The page that loads next opens the account, whose passkey signs its payments.
+      kind == "takeHandedAccount" -> {
+        val record = handed
+        handed = null
+        record?.let { KeptAccount.credential(it) }
+          ?.let { runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull() }
+          ?.let { signer.credential = it }
+        answer(record, null)
+      }
+      kind == "forgetAccount" -> {
+        handed = null
+        scope.launch {
+          runCatching { withContext(Dispatchers.IO) { kept.forget() } }
+            .onSuccess { answer(null, null) }
+            .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
+        }
       }
       else -> answer(null, "unknown message")
     }

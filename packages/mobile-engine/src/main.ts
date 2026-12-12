@@ -45,6 +45,9 @@ async function openPage() {
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
   const phoneKey = nativePhoneKey(window)
+  // The app hands back the account the last page reloaded onto, once.
+  const keeper = nativeKeeper(window)
+  const handed = keeper && (await bestEffort("unknown", keeper.handed()))
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
@@ -69,7 +72,8 @@ async function openPage() {
     lifecycle,
     now,
     removeData: () => removePageData(storeKey),
-    keeper: nativeKeeper(window),
+    keeper,
+    handed,
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),

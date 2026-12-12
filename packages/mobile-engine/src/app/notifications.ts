@@ -21,6 +21,8 @@ import type {
   NotificationOpens,
   NotificationsAction,
 } from "../protocol"
+import { copy as addCopy } from "./notifications.copy"
+import { keptPhoneKeyAdds } from "./phoneKeyAdds"
 import { openRequestNotices, type ContactAsk } from "./requestNotices"
 
 export interface AccountNotifications {
@@ -29,15 +31,60 @@ export interface AccountNotifications {
   close(): void
 }
 
+/** What names the key each add on this phone puts on the account. */
+export interface AddedKeys {
+  /** The attempts that add this phone's key. */
+  phoneKeyAttempts: readonly string[]
+  /** The account lists this phone's key. */
+  phoneKeyListed: boolean
+}
+
+type AddAbout = Extract<NotificationEntry["about"], { kind: "backupAdd" }>
+
+/**
+ * The key an add's entry adds. Its id is the web's `backup-add:` and the attempt. A protected add
+ * that no attempt names, such as one that ended before the page kept its attempts, put the account's
+ * second key on it. Any other add is a backup passkey's.
+ */
+function addedKey({ id }: NotificationEntry, about: AddAbout, keys?: AddedKeys) {
+  const [attempt] = id.slice("backup-add:".length).split(":")
+  const phone =
+    !!keys &&
+    (keys.phoneKeyAttempts.includes(attempt!) ||
+      (about.outcome === "protected" && keys.phoneKeyListed))
+  return phone ? "phoneKey" : "backupPasskey"
+}
+
+/** A key's add in the app's words, which name the key and send the person to Account protection. */
+function addWords(
+  about: AddAbout,
+  key: "phoneKey" | "backupPasskey",
+  words: { title: string; description: string },
+) {
+  const named = addCopy[key]
+  switch (about.outcome) {
+    case undefined:
+      return { ...words, title: about.waiting === "you" ? named.you : named.live }
+    case "protected":
+      return { ...words, description: named.protectedDescription }
+    case "stopped":
+      return { title: named.stopped, description: addCopy.stoppedDescription }
+    case "attention":
+      return { title: named.attention, description: addCopy.attentionDescription }
+  }
+}
+
 /**
  * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
  * figure, which here takes the sign of the way its money moves the balance, as every figure the app
- * shows on its own does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words.
+ * shows on its own does (Théo, 2026-12-04). A key's add names the key it adds. A Savings move and an
+ * upgrade keep the web's words.
  */
-function wordsOf(entry: NotificationEntry) {
+function wordsOf(entry: NotificationEntry, keys?: AddedKeys) {
   // The page bridges no chain in, so no entry names an origin chain.
   const words = notificationText(entry)
   const { about } = entry
+  if (about.kind === "backupAdd") return addWords(about, addedKey(entry, about, keys), words)
   if (about.kind !== "bridgeLive" || about.migration) return words
   const { item } = about
   if (item.kind === "bridge.withdrawal" && (item.record.skyMove || about.move)) return words
@@ -61,9 +108,10 @@ function listedInBell({ about }: NotificationEntry): boolean {
 }
 
 /**
- * The Activity row an entry opens, as the web's bell routes it. Any other entry opens nothing here:
- * Activity lists no bridge-in or upgrade run, and the app has none of the web's other places, such as
- * the migration dialog, a claim, the Passkeys sheet or account history.
+ * Where an entry opens, as the web's bell routes it: an Activity row, or for a key's add, Account
+ * protection in place of the web's Passkeys sheet. Any other entry opens nothing here: Activity lists
+ * no bridge-in or upgrade run, and the app has none of the web's other places, such as the migration
+ * dialog, a claim or account history.
  */
 function opensOf(target: NotificationEntry["target"]): NotificationOpens | undefined {
   switch (target.type) {
@@ -78,17 +126,19 @@ function opensOf(target: NotificationEntry["target"]): NotificationOpens | undef
       return { tx: target.txHash }
     case "request.share":
       return { request: target.requestId }
+    case "backup.add":
+      return { protection: true }
     default:
       return undefined
   }
 }
 
-/** An entry as the app lists it. */
-export function notificationItem(entry: NotificationEntry): NotificationItem {
+/** An entry as the app lists it. `keys` name the key each add puts on the account. */
+export function notificationItem(entry: NotificationEntry, keys?: AddedKeys): NotificationItem {
   const opens = opensOf(entry.target)
   return {
     id: entry.id,
-    ...wordsOf(entry),
+    ...wordsOf(entry, keys),
     ts: entry.timestampMs,
     severity: entry.severity,
     icon: entry.icon,
@@ -100,19 +150,23 @@ export function notificationItem(entry: NotificationEntry): NotificationItem {
 
 /**
  * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
- * open request sent to it, once read.
+ * open request sent to it, once read. `adds`: the attempts whose records name this phone's key, and
+ * whether the account lists that key.
  */
 export function openNotifications(
   session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
   clock: Pick<Page, "now" | "seconds">,
   asks: ReadonlyStore<readonly ContactAsk[]>,
   asked: ReadonlyStore<readonly string[] | undefined>,
+  adds?: { attempts: ReadonlyStore<readonly string[]>; phoneKeyListed: boolean },
 ): AccountNotifications {
   const shown = memoryStore(false)
   const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({}))
   const stop = new AbortController()
   flow.start(stop.signal)
   const requests = openRequestNotices(asks, asked, session.db)
+  const phoneKeyAdds = keptPhoneKeyAdds(adds?.attempts ?? memoryStore([]), session.db)
+  const phoneKeyListed = adds?.phoneKeyListed ?? false
   const entry = (id: string) => {
     const found = selectBellList(session.bell.get()).entries.find((e) => e.id === id)
     if (!found) throw new WalletError("invariant", "no such notification")
@@ -129,9 +183,11 @@ export function openNotifications(
     else void bestEffort("unknown", session.notifications.markRead([id]))
   }
   const list = derived(
-    [session.bell, requests.list] as const,
-    (bell, requests): EngineNotifications => ({
-      items: selectBellList(bell).entries.filter(listedInBell).map(notificationItem),
+    [session.bell, requests.list, phoneKeyAdds.attempts] as const,
+    (bell, requests, phoneKeyAttempts): EngineNotifications => ({
+      items: selectBellList(bell)
+        .entries.filter(listedInBell)
+        .map((entry) => notificationItem(entry, { phoneKeyAttempts, phoneKeyListed })),
       requests,
     }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -179,6 +235,9 @@ export function openNotifications(
           return null
       }
     },
-    close: () => stop.abort(),
+    close: () => {
+      stop.abort()
+      phoneKeyAdds.close()
+    },
   }
 }

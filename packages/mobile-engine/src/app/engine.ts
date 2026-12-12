@@ -155,6 +155,8 @@ export interface OpenedAccount extends Payments {
    * out keeps the page's data: the add goes on from it.
    */
   adding: ReadonlyStore<boolean>
+  /** Whether a key's add runs on the account, once its records and identity are read. */
+  addRuns: ReadonlyStore<boolean | undefined>
   /** The account's keys, as Settings' Account protection shows them, read each time. */
   protection(): Promise<EngineProtection>
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
@@ -213,6 +215,10 @@ export interface BootedWallet
     second: BackupKeyCreation,
     signal: AbortSignal,
   ): Promise<SecondKey>
+  /** The @tag of the account a key's add runs on, as the page noted it outside any account. */
+  addNote(): Promise<string | undefined>
+  /** Notes the @tag of the account a key's add runs on, or that none runs. */
+  noteAdd(tag: string | undefined): Promise<void>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -251,6 +257,11 @@ export interface EngineDeps {
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
   /** Where the app keeps the account's key, for a launch without its passkey. A plain browser has none. */
   keeper?: AccountKeeper
+  /**
+   * The account the last page handed over for its reload, as the app held it: this page opens it
+   * once, with Face ID or fingerprint unlock on or off.
+   */
+  handed?: unknown
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
   /** Where the page's usage data, its sign-up funnel and the reports the person sends go. */
@@ -422,6 +433,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const unregistered = memoryStore(false)
   /** A key's add moves the open account's balance, as `registering` follows its own. */
   const moving = memoryStore(false)
+  /**
+   * The @tag of the account a key's add runs on, as the page noted it: while it runs, Remove and
+   * another account's way in would delete the records it goes on from.
+   */
+  const addRunsOn = memoryStore<string | undefined>(undefined)
   /** When this page began: an Operation begun before it is an earlier page's. */
   const pageStart = deps.now()
   /** The links the app handed the page, which hold a link's fragment for the page's life. */
@@ -456,6 +472,7 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.lifecycle.busy,
       prefs,
       fees,
+      addRunsOn,
     ],
     (
       booted,
@@ -471,6 +488,7 @@ export function createEngine(deps: EngineDeps): Engine {
       busy,
       set,
       fee,
+      addTag,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -500,6 +518,7 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(busy && { busy }),
+      ...(addTag !== undefined && { addRunsOn: addTag }),
       prefs: set,
     }),
     sameState,
@@ -765,28 +784,35 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   }
   /**
-   * A key's add moves the account to its key set. Once the switch is saved, the page opens again
-   * on the set's account, where the add's Task goes on. With Face ID or fingerprint unlock on, the
-   * app keeps that account; with it off, the page opens on sign-in, and the account's next sign-in
-   * goes on with the add.
+   * Reloads the page onto `kept`, which the app holds in memory for the next page alone to open,
+   * so the person stays signed in. Nothing is stored. A page the app took nothing from stays.
+   */
+  const reloadOnto = async (kept: KeptAccount) => {
+    await deps.keeper?.handOff(kept)
+    deps.reload()
+  }
+  /**
+   * A key's add moves the account to its key set. Once the switch is saved, the app keeps the
+   * set's account as Face ID or fingerprint unlock says, and the page opens again on it, where the
+   * add's Task goes on, with unlock on or off. A sign-out meanwhile hands nothing over.
    */
   const followMove = (held: OpenedAccount) => {
     let reloading = false
+    let stopped = false
     const moved = () => {
       const next = held.moved.get()
       if (!next || reloading) return
       reloading = true
-      // A key that failed to keep would reopen the one-key account, which moves again: no reload.
-      const { keeper } = deps
-      const kept =
-        keeper && prefs.get().biometricUnlock ? keeper.keep(next) : keepFor({ ...held, kept: next })
-      void bestEffort(
-        "unknown",
-        kept.then(() => true),
-      ).then((done) => done && deps.reload())
+      void keepFor({ ...held, kept: next }).then(async () => {
+        if (!stopped) await bestEffort("unknown", reloadOnto(next))
+      })
     }
     moved()
-    return held.moved.subscribe(moved)
+    const stop = held.moved.subscribe(moved)
+    return () => {
+      stopped = true
+      stop()
+    }
   }
   let stopEndings = () => {}
   let stopDraft = () => {}
@@ -797,6 +823,52 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopRegistering = () => {}
   let stopUnregistered = () => {}
   let stopMoving = () => {}
+  let stopAddRuns = () => {}
+  /** The booted wallet's note of a running add, read once; a failed read is read again. */
+  let note: { booted: BootedWallet; tag: Promise<string | undefined> } | undefined
+  const noteOf = (booted: BootedWallet) => {
+    if (note?.booted !== booted) {
+      const read = { booted, tag: booted.addNote() }
+      note = read
+      read.tag.catch(() => {
+        if (note === read) note = undefined
+      })
+    }
+    return note.tag
+  }
+  /** The open account the page last noted for, so each one writes its first answer. */
+  let notedFor: OpenedAccount | undefined
+  /** Notes outside the account whether a key's add runs on the open account, once it can tell. */
+  const noteAdd = (held: OpenedAccount) => {
+    const runs = held.addRuns.get()
+    const booted = valueOf(wallet)
+    if (runs === undefined || !booted) return
+    const tag = runs ? held.tag ?? held.address : undefined
+    if (notedFor === held && addRunsOn.get() === tag) return
+    notedFor = held
+    addRunsOn.set(tag)
+    note = { booted, tag: Promise.resolve(tag) }
+    void bestEffort("unknown", booted.noteAdd(tag))
+  }
+  /** Shows the welcome the note each booted wallet read, while no account is open. */
+  let shown: BootedWallet | undefined
+  const showAddNote = () => {
+    const booted = valueOf(wallet)
+    if (!booted || booted === shown) return
+    shown = booted
+    void bestEffort("unknown", noteOf(booted)).then((tag) => {
+      if (valueOf(wallet) === booted && !opened.get()) addRunsOn.set(tag)
+    })
+  }
+  const stopAddNote = wallet.subscribe(showAddNote)
+  /**
+   * Refuses a step that would delete the records of a key's add that runs on this phone. It waits
+   * for the note, and refuses when the note can't be read.
+   */
+  const holdForAdd = async (booted: BootedWallet) => {
+    if (addRunsOn.get() === undefined && (await noteOf(booted)) === undefined) return
+    throw new WalletError("backupPasskey.attemptPending", "a key's add runs on this phone")
+  }
   /**
    * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
    * turned that off. A phone with neither set up keeps none, and the account stays open either way.
@@ -823,6 +895,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
     moving.set(held.moving.get())
     stopMoving = held.moving.subscribe(() => moving.set(held.moving.get()))
+    noteAdd(held)
+    stopAddRuns = held.addRuns.subscribe(() => noteAdd(held))
     fees.set(held.feesTooHigh.get())
     stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
     opened.set(held)
@@ -864,6 +938,7 @@ export function createEngine(deps: EngineDeps): Engine {
           step("needsTag")
         }))
       if (found.stale) {
+        await holdForAdd(booted)
         step("clearing")
         try {
           await wipe()
@@ -949,6 +1024,8 @@ export function createEngine(deps: EngineDeps): Engine {
     try {
       step(valueOf(wallet) ? "drawing" : "waiting")
       let booted = await wallet.ready()
+      // A new account would delete a running add's records, so no passkey is made for it.
+      if (!joined.held) await holdForAdd(booted)
       if (!joined.drawn) {
         step("drawing")
         joined.drawn = await booted.drawTag()
@@ -988,6 +1065,7 @@ export function createEngine(deps: EngineDeps): Engine {
         step("opening", { tag })
         let found = await booted.created(joined.creation, second)
         if (found.stale) {
+          await holdForAdd(booted)
           try {
             await wipe()
           } finally {
@@ -1076,7 +1154,11 @@ export function createEngine(deps: EngineDeps): Engine {
       session: held.claim.session,
       masterKey: () => hexToBytes(held.kept.msk),
       create: (key, save) => makeKey(held.kept, key, save),
-      reload: deps.reload,
+      // Its records' read again keeps the person signed in, as the switch's reload does.
+      reload: () =>
+        void bestEffort("unknown", deps.keeper?.handOff(held.kept) ?? Promise.resolve()).then(() =>
+          deps.reload(),
+        ),
     })
     keyAdds.set(held, add)
     return add
@@ -1173,8 +1255,10 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async signOut() {
-      stopMove()
       const held = opened.get()
+      // Remove on the welcome, with no account open, deletes what a running add goes on from.
+      if (!held) await holdForAdd(await wallet.ready())
+      stopMove()
       // The same account's next sign-in finds a running add's records and goes on with its move,
       // which nothing else makes once they are gone.
       const adding = held?.adding.get() === true
@@ -1399,6 +1483,13 @@ export function createEngine(deps: EngineDeps): Engine {
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
+  // The account the last page handed over opens as a kept one does, before the first state posts.
+  const { handed } = deps
+  if (handed)
+    void bestEffort(
+      "account.unlockFailed",
+      enter((booted) => booted.reopen(keptAccount(handed)), true),
+    )
   return {
     state,
     async request(method, params) {
@@ -1429,6 +1520,8 @@ export function createEngine(deps: EngineDeps): Engine {
       stopRegistering()
       stopUnregistered()
       stopMoving()
+      stopAddRuns()
+      stopAddNote()
       opened.get()?.close()
       joined.held?.close()
       wallet.close()

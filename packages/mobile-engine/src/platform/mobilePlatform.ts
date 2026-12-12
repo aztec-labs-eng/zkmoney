@@ -50,6 +50,23 @@ export function stageHome(w: Pick<Write, "put">, address: string, home: string):
   if (address.toLowerCase() !== home.toLowerCase()) w.put(homeKey(address), home)
 }
 
+/**
+ * Where the page notes the @tag of the account a key's add runs on, outside any account's records,
+ * so the welcome knows it with no account open.
+ */
+const ADD_NOTE = "keyAdd/runsOn"
+
+/** The @tag of the account a key's add runs on, as the page noted it. */
+export function addNote(database: Pick<Database, "get">): Promise<string | undefined> {
+  return database.get(ADD_NOTE)
+}
+
+/** Stages the @tag of the account a key's add runs on, or that none runs. */
+export function stageAddNote(w: Pick<Write, "put" | "remove">, tag: string | undefined): void {
+  if (tag) w.put(ADD_NOTE, tag)
+  else w.remove(ADD_NOTE)
+}
+
 /** A capability of the web's host that no flow the page runs asks for: each member refuses. */
 // ponytail: one refusal for a whole capability; give a member its own entry once a mobile flow
 // needs it.

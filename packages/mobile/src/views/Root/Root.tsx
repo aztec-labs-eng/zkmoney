@@ -56,7 +56,7 @@ import {
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
-import type { AddedKey } from "../../logic/keyAdd/keyAdd"
+import { addHolds, resumedAdd, type AddedKey } from "../../logic/keyAdd/keyAdd"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -115,7 +115,7 @@ import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
-import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
+import { alertAddRuns, WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 
 interface Props {
   engine: EngineClient
@@ -261,6 +261,14 @@ export function Root({
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
+  /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
+  const resumed = useRef<string>(undefined)
+  useEffect(() => {
+    const address = resumedAdd(state?.account, resumed.current)
+    if (!address || (pageSheet && pageSheet.kind !== "keyAdd")) return
+    resumed.current = address
+    if (!pageSheet) openSheet({ kind: "keyAdd" })
+  })
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
@@ -360,6 +368,16 @@ export function Root({
   }
 
   /**
+   * Whether a key's add on another account than `tag`'s, or on any account when none is named,
+   * holds the way in, which then says so.
+   */
+  const heldByAdd = (tag?: string) => {
+    const on = addHolds(state?.addRunsOn, tag)
+    if (on !== undefined) alertAddRuns(on)
+    return on !== undefined
+  }
+
+  /**
    * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
    * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
    */
@@ -427,7 +445,7 @@ export function Root({
   const onSignUp = async () => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
-    if (signIn.busy || keptTurn === "opening") return
+    if (signIn.busy || keptTurn === "opening" || heldByAdd()) return
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
@@ -551,10 +569,15 @@ export function Root({
     return out
   }
 
+  /** Logs in as the account used last, unless a key's add on another account holds the way in. */
+  const onLogInLast = () => {
+    if (!last || !heldByAdd(last.tag)) void onSignIn(last?.credentialId)
+  }
+
   /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
   const onOpenAccount = (tag: string) => {
     const chosen = remembered.find((one) => one.tag === tag)
-    if (!chosen) return
+    if (!chosen || heldByAdd(tag)) return
     const again = missed === "cancelled" || missed === "stopped"
     if (chosen === last && again && engine.keepsAccount()) void onReopen()
     else void onSignIn(chosen.credentialId)
@@ -967,7 +990,7 @@ export function Root({
         reports={engine.reports}
         route={route?.kind}
         routeNote={note}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        onLogIn={onLogInLast}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -1021,8 +1044,9 @@ export function Root({
           route={route?.kind}
           routeNote={note}
           dataStayed={signOut.dataStayed}
+          addRunsOn={state?.addRunsOn}
           onCreate={() => void onSignUp()}
-          onLogIn={() => void onSignIn(last?.credentialId)}
+          onLogIn={onLogInLast}
           onUnlock={() => void onReopen()}
           onAnotherPasskey={() => void onSignIn()}
           onElsewhere={() => setElsewhere(true)}
@@ -1288,7 +1312,8 @@ export function Root({
                   contacts={account.contacts}
                   onShown={onNotificationsShown}
                   opener={(item) => {
-                    // Opening an entry may clear it, so only an entry whose row opens is opened.
+                    // Opening an entry may clear it, so only an entry whose row or Account
+                    // protection opens is opened.
                     const tap = entryTap(item, account.activity)
                     if (!tap) return undefined
                     if (tap === "read")
@@ -1296,7 +1321,8 @@ export function Root({
                         void engine.request("notificationsAction", { action: "read", id: item.id })
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })
-                      openDetail(tap.open)
+                      if (tap === "protection") open("protection")
+                      else openDetail(tap.open)
                     }
                   }}
                   onRequest={({ requestId, tag }) =>

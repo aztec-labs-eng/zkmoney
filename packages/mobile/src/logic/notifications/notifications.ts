@@ -62,7 +62,7 @@ export function openedRow(
   opens: NotificationOpens | undefined,
   items: readonly ActivityItem[],
 ): ActivityItem | undefined {
-  if (!opens) return undefined
+  if (!opens || "protection" in opens) return undefined
   const byTx = (hash: string) =>
     items.find(({ tx }) => tx?.hash.toLowerCase() === hash.toLowerCase())
   if ("deposit" in opens) {
@@ -87,15 +87,16 @@ export function openedRow(
 }
 
 /**
- * What a tap on an entry does: open the Activity row it names, or else mark it read. A read entry
- * with no row does nothing, and so does one whose row Activity may still list once it has loaded.
- * The web's bell counts the same tap as opening the entry, which clears an ended one other than a
- * payment's result; here it only turns read.
+ * What a tap on an entry does: open Account protection for a key's add, read or not, or the Activity
+ * row it names, or else mark it read. A read entry with no row does nothing, and so does one whose
+ * row Activity may still list once it has loaded. The web's bell counts the same tap as opening the
+ * entry, which clears an ended one other than a payment's result; here it only turns read.
  */
 export function entryTap(
   item: NotificationItem,
   activity: EngineActivity | undefined,
-): { open: ActivityItem } | "read" | undefined {
+): { open: ActivityItem } | "protection" | "read" | undefined {
+  if (item.opens && "protection" in item.opens) return "protection"
   const row = openedRow(item.opens, activity?.items ?? [])
   if (row) return { open: row }
   return item.read || (item.opens && !activity?.complete) ? undefined : "read"

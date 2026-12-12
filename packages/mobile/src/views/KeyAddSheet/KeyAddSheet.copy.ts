@@ -1,10 +1,12 @@
 import addTracker from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import blocked from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
+import doneScreen from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
 import failedScreen from "@obsidion/wallet-features/backupPasskey/screens/FailedScreen/FailedScreen.copy"
 import intro from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import type { EngineKeyAdd, KeyAddHold, KeyAddMove } from "@obsidion/mobile-engine/protocol"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
-import type { AddedKey, ChargedCopy } from "../../logic/keyAdd/keyAdd"
+import type { AddedKey, ChargedCopy, InlineCopy } from "../../logic/keyAdd/keyAdd"
+import { copy as secondKey } from "../SecondKeySheet/SecondKeySheet.copy"
 
 /** Whether the phone is an iPhone, by how it checks its owner. */
 type Phone = UnlockMethod["kind"]
@@ -19,7 +21,7 @@ const here = (phone: Phone) => (phone === "biometrics" ? "this phone" : "this iP
 // Not in the table: the failure sheet's title for a step on our side.
 const notAdded = "We couldn't add your key"
 
-// Proposed copy, pending review: P1.7 (ZKT-1002) and the web's add, and every string they lack.
+// Proposed copy, pending review: P1.7 and P1.8 (ZKT-1002) and the web's add, and every string they lack.
 export const copy = {
   title: {
     // Not in the table: P1.7's title, for a phone key.
@@ -51,6 +53,45 @@ export const copy = {
   ],
   continue: intro.continue,
   cancel: "Cancel",
+  tracker: {
+    title: {
+      // Not in the table: P1.8's title, for a phone key.
+      phoneKey: "Adding a phone key",
+      backupPasskey: addTracker.label,
+      unknown: "Adding a second key",
+    } satisfies ByKey,
+    progress: addTracker.progress,
+    saved: { phoneKey: "Phone key saved", backupPasskey: addTracker.saved, unknown: "Key saved" },
+    savedOnKey: doneScreen.securityKey,
+    savedIn: addTracker.savedIn,
+    phoneKeyPlace: secondKey.ready.phoneKeyPlace,
+    /** The rows after the first: each row's words before, during and after its step. */
+    rows: {
+      approve: { next: addTracker.pay, done: addTracker.approvedAndPaid },
+      wait: { next: addTracker.wait, now: addTracker.waiting, done: addTracker.confirmed },
+      move: { next: addTracker.move, now: addTracker.moving },
+    },
+    left: "About {minutes} min left",
+    delayed: addTracker.delayed,
+    automatic: addTracker.automatic,
+    note: "The rest continues while zk.money is open. If you leave, it picks up when you come back.",
+    /** The button for the step the person's tap runs next. */
+    ask: {
+      approve: "Approve",
+      fund: addTracker.pay,
+      move: "Approve the move",
+      retry: addTracker.tryAgain,
+    },
+    /** A step that failed, inline on the tracker. Not in the table, except `declined`. */
+    inline: {
+      "declined": addTracker.closed,
+      "savings-moving": "You have a Savings move on its way. Your key is added once it lands.",
+      "savings-unread": "We're still reading your Savings. Try again in a moment.",
+      "funding-open": "Your payment is on its way. Check again in a moment.",
+      "not-cancellable": "Adding your key can't stop now. Your payment may be on its way.",
+      "other": "That step didn't go through. Try again.",
+    } satisfies InlineCopy,
+  },
   held: {
     title: blocked.title,
     lead: "Take care of these first, then come back to add your second key.",
@@ -136,4 +177,26 @@ export const copy = {
   },
   tryAgain: addTracker.tryAgain,
   close: addTracker.close,
+  done: {
+    title: doneScreen.title,
+    lead: (key: AddedKey | undefined, phone: Phone) =>
+      key === "backupPasskey"
+        ? "If you lose your passkey, your backup passkey opens your account."
+        : key === "phoneKey"
+        ? `If you lose your passkey, ${here(phone)} still opens your account.`
+        : secondKey.ready.sentence.unsynced,
+    cost: doneScreen.cost,
+    done: doneScreen.done,
+  },
+  // Not in the table: the add stopped after its fee went out, and the app doesn't get it back.
+  recovery: {
+    held: {
+      title: "Your money is held",
+      lead: "Adding your key stopped after you paid, and the app can't return this money to your balance.",
+    },
+    sent: { title: "Your money is on its way back", lead: "It goes back to your balance." },
+    recovered: { title: "Your money is back", lead: "It's in your balance again." },
+  },
+  /** The add's row on Account protection while it runs. */
+  row: { waiting: "Waiting for your approval", failed: "Stopped", done: "Done" },
 }
