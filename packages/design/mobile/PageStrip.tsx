@@ -29,7 +29,7 @@ export function PageStrip({
   const count = pages.length
   // A page moves a window's width, so it leaves the screen as the next one comes, as the finger moves.
   const { width } = useWindowDimensions()
-  const { position, leaving, fade, reduce } = slide
+  const { position, leaving, fade, reduce, heights } = slide
   const start = useSharedValue(0)
   const from = useSharedValue(0)
   const latest = useRef(pager)
@@ -61,21 +61,20 @@ export function PageStrip({
       runOnJS(commit)(target)
     },
   })
-  // The page that shows stays in the strip's flow and the others lie over it, so the strip has that
-  // page's height whatever the UI thread has drawn. Once every page has its height, the slide sizes the
-  // strip on the UI thread. Nothing a render changes moves the strip, as a tab's first render would if
-  // every page lay over it before the UI thread gave it a height.
-  const heights = useRef(pages.map(() => 0))
-  const measured = useSharedValue(heights.current)
+  // The page that shows stays in the strip's flow and the others lie over it, so the strip has a height
+  // before the UI thread gives it one. Once every page has its height, the slide sizes the strip.
   const onHeight = (index: number) => (event: LayoutChangeEvent) => {
-    heights.current = pages.map((_, page) =>
-      page === index ? event.nativeEvent.layout.height : heights.current[page] ?? 0,
-    )
-    measured.value = heights.current
+    const { height } = event.nativeEvent.layout
+    heights.modify((measured) => {
+      "worklet"
+      return Array.from({ length: count }, (_, page) =>
+        page === index ? height : measured[page] ?? 0,
+      )
+    })
   }
   const sized = useAnimatedStyle(() => {
     const standing = reduce.value ? Math.round(position.value) : position.value
-    const height = slideHeight(measured.value, standing)
+    const height = slideHeight(heights.value, standing)
     return height === undefined ? {} : { height }
   })
   return (
@@ -111,7 +110,7 @@ function StripPage({
   children,
 }: {
   index: number
-  /** The page that shows, the one VoiceOver and TalkBack reach, and the one that sizes the strip. */
+  /** The page that shows, the one VoiceOver and TalkBack reach, and the one in the strip's flow. */
   shown: boolean
   width: number
   motion: PageMotion

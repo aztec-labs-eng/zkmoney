@@ -52,24 +52,17 @@ export function fadeShare(index: number, at: number, leaving: number, fade: numb
   return index === leaving ? 1 - fade : 0
 }
 
-/** The strip's height at `position`, between its two pages'. A page not measured yet, at 0, takes the other's. */
-export function stripHeight(heights: readonly number[], position: number) {
+/**
+ * The height the slide gives the strip at `position`, between the heights of the two pages it stands
+ * between: none until every page has its height, while the page that shows sizes the strip by itself.
+ */
+export function slideHeight(heights: readonly number[], position: number) {
   "worklet"
+  if (heights.length === 0 || heights.some((height) => !(height > 0))) return undefined
   const last = heights.length - 1
   const at = Math.min(last, Math.max(0, position))
   const below = Math.floor(at)
   const above = Math.min(last, below + 1)
-  const low = heights[below] || heights[above] || 0
-  const high = heights[above] || low
-  return low + (high - low) * (at - below)
-}
-
-/**
- * The height the slide gives the strip at `position`: none until every page has its height, while the
- * page that shows sizes the strip by itself, then the height between the two pages it stands between.
- */
-export function slideHeight(heights: readonly number[], position: number) {
-  "worklet"
-  // stripHeight is defined above, so this worklet's closure holds it.
-  return heights.every((height) => height > 0) ? stripHeight(heights, position) : undefined
+  const low = heights[below]!
+  return low + (heights[above]! - low) * (at - below)
 }

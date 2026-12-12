@@ -1,14 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import {
-  fadeShare,
-  PAGE_FLICK,
-  pageShare,
-  pageTarget,
-  rubberBand,
-  slideHeight,
-  stripHeight,
-} from "./pager.ts"
+import { fadeShare, PAGE_FLICK, pageShare, pageTarget, rubberBand, slideHeight } from "./pager.ts"
 
 test("a slow swipe pages once it moves the pages past a third of a page, and stays short of that", () => {
   assert.equal(pageTarget(0, 0.4, 0, 3), 1)
@@ -58,16 +50,16 @@ test("Reduce Motion fades the leaving page out as the new one comes, and shows n
 })
 
 test("the strip takes the height of the pages it lies between", () => {
-  assert.equal(stripHeight([88, 88, 128], 1.5), 108)
-  assert.equal(stripHeight([88, 88, 128], 2), 128)
-  assert.equal(stripHeight([88, 88, 128], -0.4), 88)
-  assert.equal(stripHeight([88, 88, 128], 2.3), 128)
-  assert.equal(stripHeight([88, 0, 128], 0.5), 88)
+  assert.equal(slideHeight([88, 88, 128], 1.5), 108)
+  assert.equal(slideHeight([88, 88, 128], 2), 128)
+  assert.equal(slideHeight([88, 88, 128], -0.4), 88)
+  assert.equal(slideHeight([88, 88, 128], 2.3), 128)
 })
 
 test("the slide sizes the strip only once every page has its height, and leaves it to the page that shows until then", () => {
+  assert.equal(slideHeight([], 0), undefined)
   assert.equal(slideHeight([0, 0, 0], 0), undefined)
-  assert.equal(slideHeight([88, 0, 128], 0), undefined)
+  assert.equal(slideHeight([88, 0, 128], 0.5), undefined)
   assert.equal(slideHeight([88, 96, 0], 0.5), undefined)
   assert.equal(slideHeight([88, 96, 128], 1.5), 112)
 })
