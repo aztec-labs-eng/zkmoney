@@ -128,8 +128,11 @@ export type * from "./protocol/withdraw"
  * passkey, is asked to sign.
  * Version 45 adds `accountProtection`, the open account's keys for Settings, and a kept account's
  * `passkey`, which rates the passkey that signed in.
+ * Version 46 lets a sign-up add a backup passkey: `signUp`'s `secondKey` names the keys the app
+ * offers, the sign-up says whether it offers a `phoneKey`, `signUpAction` takes `backupPasskey`
+ * and answers its rating, and the app may answer a creation `excluded`.
  */
-export type ProtocolVersion = 45
+export type ProtocolVersion = 46
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -258,6 +261,9 @@ export type CreatingMethod = "createPasskey" | "signUp"
 
 /** The requests that ask the app to make a phone key. */
 export type PhoneKeyMethod = "signUpAction"
+
+/** The requests that ask the app to create a backup passkey, which never signs in the app. */
+export type BackupPasskeyMethod = "signUpAction"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

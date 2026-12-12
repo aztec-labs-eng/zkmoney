@@ -1,6 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
   authDataFromAttestation,
+  backupRefused,
   bytesToHex,
   encodeUserHandle,
   hexToBytes,
@@ -15,6 +16,7 @@ import {
 } from "@obsidion/passkey-web"
 import type {
   PasskeyAssertion,
+  PasskeyBackup,
   PasskeyRefused,
   PasskeyRegistration,
   RecordedCreation,
@@ -42,10 +44,12 @@ export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
 /**
  * A new passkey's answer, as passkey-web reads one. The key, the flags and the provider's id come
  * from the attestation object, as the browser ceremony reads them when its accessors fail.
+ * `transports` tell a security key from a manager.
  */
 export function registrationResult(
   answer: PasskeyRegistration,
   userHandle: Uint8Array,
+  transports?: string[],
 ): PasskeyCreateResult {
   const authData = authDataFromAttestation(hexToBytes(answer.attestationObject))
   const pubkey = authData && p256FromAuthData(authData)
@@ -63,8 +67,7 @@ export function registrationResult(
     userVerified,
     aaguid: readAaguid(authData),
     attestedAaguid: parseAttestedAaguid(authData),
-    // iOS reports no transports for a passkey it creates.
-    transports: undefined,
+    transports,
     userHandle,
   }
 }
@@ -72,9 +75,13 @@ export function registrationResult(
 /**
  * The app's passkey sheet, as passkey-web's ceremony (internal-docs/mobile/README.md, "Creating a
  * passkey"). The app picks the challenge and the salts, so the page sends neither, and it reads
- * only the passkey it has just created. A plain browser has no app.
+ * only the passkey it has just created. With `backup`, it creates a backup passkey where the
+ * person picked, which the sign-up passkey's manager refuses. A plain browser has no app.
  */
-export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined {
+export function nativeCeremony(
+  scope: WebKitScope,
+  backup?: PasskeyBackup,
+): PasskeyCeremony | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
   if (!handler) return undefined
   const ask = async <T extends object>(kind: "create" | "read", body: unknown): Promise<T> => {
@@ -88,6 +95,7 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     const answer = JSON.parse(String(reply)) as T | PasskeyRefused | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
+    if ("refused" in answer && answer.refused === "excluded") throw backupRefused("same-manager")
     if ("refused" in answer)
       throw new WalletError("passkey.noScreenLock", "the app opened no sheet: no screen lock")
     return answer
@@ -98,10 +106,12 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
       const answer = await ask<PasskeyRegistration>("create", {
         userName: request.userName,
         userHandle: bytesToHex(userHandle),
+        ...(backup && { backup }),
       })
       // The passkey exists from here on, so a refusal says so.
       try {
-        return registrationResult(answer, userHandle)
+        // A sign-up's passkey takes none, so its route reads as it always has.
+        return registrationResult(answer, userHandle, backup && answer.transports)
       } catch (e) {
         throw markPasskeyWritten(e)
       }

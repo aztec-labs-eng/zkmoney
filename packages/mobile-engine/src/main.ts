@@ -5,7 +5,7 @@ import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
-import { createPasskey } from "./app/passkeyCreation"
+import { createBackupPasskey, createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
 import {
   nativeHold,
@@ -76,6 +76,13 @@ async function openPage() {
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
+    backupCeremony: (backup) => nativeCeremony(window, backup),
+    createBackupPasskey: (ceremony, request) =>
+      createBackupPasskey(ceremony, {
+        rpId: __PASSKEY_RP_ID__,
+        userAgent: navigator.userAgent,
+        ...request,
+      }),
     prefs: pagePrefs(),
     payment,
     usage,

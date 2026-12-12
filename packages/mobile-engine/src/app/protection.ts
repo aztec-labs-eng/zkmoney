@@ -25,7 +25,9 @@ export function passkeyFacts({
   created,
   securityKey,
   backupEligible,
-}: PasskeyCreation): SignUpPasskey {
+}: Pick<PasskeyCreation, "securityKey" | "backupEligible"> & {
+  created: { aaguid?: string }
+}): SignUpPasskey {
   const manager = providerNameFor(created.aaguid)
   return { ...(manager && { manager }), securityKey, deviceBound: !backupEligible }
 }
