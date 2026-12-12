@@ -26,7 +26,6 @@ import {
   decodeUserHandle,
   hexToBytes,
   passkeyWritten,
-  providerNameFor,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
@@ -49,6 +48,7 @@ import type {
   EngineFailure,
   EngineMethod,
   EnginePrefs,
+  EngineProtection,
   EngineRequests,
   EngineSavings,
   EngineSignIn,
@@ -76,6 +76,7 @@ import type { AccountContacts } from "./contacts"
 import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import { passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
@@ -132,6 +133,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** The account's keys, as Settings' Account protection shows them, read each time. */
+  protection(): Promise<EngineProtection>
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
@@ -240,7 +243,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 44
+const PROTOCOL: ProtocolVersion = 45
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -280,12 +283,6 @@ function keptAccount(params: unknown): KeptAccount {
 }
 
 // The scan rewrites an equal balance each pass, which the app need not hear again.
-/** What Account protection rates a sign-up's passkey on, from the answer that created it. */
-function passkeyFacts({ created, securityKey, backupEligible }: PasskeyCreation): SignUpPasskey {
-  const manager = providerNameFor(created.aaguid)
-  return { ...(manager && { manager }), securityKey, deviceBound: !backupEligible }
-}
-
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
 const failureOf = (e: unknown): EngineFailure => {
@@ -1138,6 +1135,7 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
+    accountProtection: () => signedIn().protection(),
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
