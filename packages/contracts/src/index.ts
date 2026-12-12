@@ -9,3 +9,7 @@ export * from "./claimFpcGas.js"
 // DEFAULT_CONTRACTS, etc. all stay reachable through
 // @obsidion/contracts.
 export * from "./services/index.js"
+
+// The card Vault of the settlement approach: its source pin and its lazy artifact loader
+export * from "./vault/vaultSource.js"
+export * from "./vault/loadVault.js"

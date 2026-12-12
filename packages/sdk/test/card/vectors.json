@@ -1,0 +1,15 @@
+{
+	"source": "python3 hashlib, independent of the TypeScript code",
+	"authKey": {
+		"privateKey": "0x01",
+		"publicKey": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+		"authKeyHash": "0x50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803a"
+	},
+	"request": {
+		"method": "POST",
+		"path": "/withdrawals",
+		"ts": 1800000000,
+		"body": "{\"amount\":\"20000000000000000000\"}",
+		"digest": "8997bfcaf26069bdf5b74a600ae1aad320ab80c4a5265e33a7156ea31e82017b"
+	}
+}

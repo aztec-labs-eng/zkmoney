@@ -149,7 +149,8 @@ import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
 import { signupFront } from "./signupFront"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { CardConfig, L1Wallet } from "@obsidion/front-core"
+import { bootCard } from "../config/card"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {
@@ -249,6 +250,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   ticketOffer: PageTicketOffer
   theme: PageTheme
   platform: BrowserPlatform
+  /** The card program and `fetch`; absent in a build with no card. */
+  card?: { config: CardConfig; fetch: typeof fetch }
 }
 
 /** Where each screen of a demo page opens. */
@@ -468,6 +471,7 @@ export function openPage(
       },
       chain,
     ),
+    card: bootCard(),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,

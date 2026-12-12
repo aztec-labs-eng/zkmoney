@@ -27,6 +27,13 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
+    // Proposed: a card transaction (set up, fund, withdraw, add a card).
+    "card": {
+      live: "Updating card",
+      settled: "Card updated",
+      failed: "Card update failed",
+      busy: "Waiting for your card update to finish",
+    },
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",
