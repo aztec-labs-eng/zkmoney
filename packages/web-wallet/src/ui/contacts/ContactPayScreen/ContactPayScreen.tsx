@@ -160,7 +160,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         ) : phase === "working" && isSend ? (
           <OperationHandOff
             onLeave={flow.leave}
-            note={fmt(copy.passkeySend, { amount: usd(parsed), handle })}
+            note={fmt(copy.passkeySend, { amount: usd(parsed), name: payee })}
           />
         ) : phase === "working" ? (
           <PayWorking beat="preparing" title={copy.sendingRequest} note={null} />

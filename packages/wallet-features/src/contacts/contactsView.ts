@@ -262,6 +262,13 @@ export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | u
   return name
 }
 
+/** The name the account saved for a zk.money tag, if it saved one. */
+export function savedTagName(tag: string, contacts: readonly ContactRow[]): string | undefined {
+  const bare = normalizeTag(tag) ?? tag
+  const saved = contacts.find((c) => c.addressKind === "aztec-l2" && normalizeTag(c.tag) === bare)
+  return saved && l2ContactLabel(saved)
+}
+
 /** A payee as a pay sheet names them: the name the user saved for their tag, else the @tag. */
 export function payeeName(entries: readonly Contact[], tag: string): string {
   const saved = entries.find(

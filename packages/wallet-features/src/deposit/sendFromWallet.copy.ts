@@ -1,8 +1,8 @@
 /** The send-from-wallet sheets, on Ethereum and bridged in. */
 export default {
   title: "Send from your wallet",
-  payTitle: "Pay @{payee}",
-  payTitleAmount: "Pay {amount} to @{payee}",
+  payTitle: "Pay {payee}",
+  payTitleAmount: "Pay {amount} to {payee}",
   browserOpened: "A page opened in your regular browser at",
   browserCopyLink: "copy link",
   browserCopied: "copied",
@@ -60,8 +60,8 @@ export default {
   confirming: "Confirming on {network}. You can find it in Activity once it arrives.",
   chipAbout: "{chip} · about {minutes} min",
   paying: {
-    status: "On its way to @{payee}",
-    note: "You can close this screen. The payment will reach @{payee} shortly.",
+    status: "On its way to {payee}",
+    note: "You can close this screen. The payment will reach {payee} shortly.",
   },
   failed: {
     title: "Deposit didn't complete",

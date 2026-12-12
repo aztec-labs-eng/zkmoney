@@ -31,6 +31,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
+import { payeeName } from "../../contacts/contactsView"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -114,7 +115,14 @@ export function sendToContact(
   return runOperation(
     session,
     flowCancelled(session.page.platform),
-    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    {
+      operationId,
+      flow: "send",
+      summary: `$${args.amountDisplay} to ${payeeName(
+        session.contacts?.view.get().records ?? [],
+        args.tag,
+      )}`,
+    },
     (op) => sendToContactFlow(op, session, args, onStage, reads),
     (r) => r.txHash,
   )

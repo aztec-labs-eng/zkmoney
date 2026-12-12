@@ -4,7 +4,7 @@ import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, EmptyState, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { filterContacts, l2ContactLabel } from "@obsidion/wallet-features/contacts/contactsView"
 import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
@@ -54,7 +54,9 @@ export function RequestContactPicker({
         name={name}
         colors={avatarColors(tag)}
         onOpen={() => navigate(`/contacts/${encodeURIComponent(target)}`)}
-        openLabel={fmt(copy.openChat, { tag: `@${target}` })}
+        openLabel={fmt(copy.openChat, {
+          name: (name !== undefined && l2ContactLabel({ name, tag })) || `@${target}`,
+        })}
         trailing={
           <button
             type="button"

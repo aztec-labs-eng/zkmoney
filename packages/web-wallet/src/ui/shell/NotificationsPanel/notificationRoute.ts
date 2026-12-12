@@ -3,7 +3,10 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */
@@ -25,6 +28,7 @@ export interface NotificationRoute {
 export function notificationRoute(
   entry: NotificationEntry,
   session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
+  claims?: ClaimSources,
 ): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -58,7 +62,7 @@ export function notificationRoute(
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
   const bridge = session.page && acrossBridge(session.page.config)
-  const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
+  const notice = fmt(copy.panel.toast, notificationText(entry, bridge, claims))
   // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
   // withdrawal's failed entry is one; "Money not sent", an error on the same target, is not.
   const failure =

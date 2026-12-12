@@ -47,6 +47,8 @@ import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import type { ActivityStatus } from "@obsidion/wallet-features/flows/activity/activityView"
 import type { VaultFaces } from "../../savings/vaultFaces"
 import copy from "./ActivityFeedEntry.copy"
+import type { ContactRow } from "@obsidion/front-core"
+import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 
 /**
  * What an entry says. The title names the other side; the line under it is the state or the
@@ -82,6 +84,8 @@ export interface WordsContext {
   vaults: VaultFaces
   /** Today, as `localDay` of the Page's clock. */
   today: number
+  /** The account's contacts, which name a payee's tag by its saved name. */
+  contacts?: readonly ContactRow[]
 }
 
 const tag = (name: string) => fmt(rowCopy.counterparty.tag, { tag: name })
@@ -283,7 +287,9 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       const back = record.status !== "pending" && record.status !== "filled"
       const returned = bridgeInReturned(record)
       return {
-        title: pays ? tag(pays.payee) : host.chainName(record.originChainId),
+        title: pays
+          ? taggedPayerName(pays.payee, ctx.contacts ?? [])
+          : host.chainName(record.originChainId),
         label: bridgeInPaid(record) ? rowCopy.status.paid : BRIDGE_IN_LABEL[record.status],
         amount: back
           ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)

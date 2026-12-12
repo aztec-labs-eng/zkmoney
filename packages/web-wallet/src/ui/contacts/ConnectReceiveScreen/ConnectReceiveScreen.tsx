@@ -20,6 +20,7 @@ import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features
 import copy from "@obsidion/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { fmt } from "../../../lib/fmt"
+import { l2ContactLabel } from "@obsidion/wallet-features/contacts/contactsView"
 
 const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contact.name)
 
@@ -69,7 +70,7 @@ export function ConnectReceiveScreen() {
             <div className="ww-connect__status">
               {fmt(copy.conflict, {
                 scanned: handleOf(state.scanned),
-                existing: handleOf(state.existing),
+                existing: l2ContactLabel(state.existing) ?? handleOf(state.existing),
               })}
             </div>
           </Modal>

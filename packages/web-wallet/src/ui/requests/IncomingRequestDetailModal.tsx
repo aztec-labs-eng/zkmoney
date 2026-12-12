@@ -21,6 +21,7 @@ import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/
  */
 export function IncomingRequestDetailModal({
   request,
+  savedName,
   fromNonContact = false,
   now,
   onClose,
@@ -28,6 +29,8 @@ export function IncomingRequestDetailModal({
   onSend,
 }: {
   request: PaymentRequest
+  /** The name the account saved for the requester, shown in place of their tag. */
+  savedName?: string
   fromNonContact?: boolean
   /** Which day reads as today. */
   now: number
@@ -37,6 +40,7 @@ export function IncomingRequestDetailModal({
 }) {
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
+  const shown = savedName ?? handle
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const chatPath = request.contactTag ? `/contacts/${encodeURIComponent(request.contactTag)}` : null
@@ -60,16 +64,16 @@ export function IncomingRequestDetailModal({
         <PayModalChrome
           name={request.contactTag}
           onAvatar={openChat}
-          avatarLabel={fmt(copy.openChat, { tag: request.contactTag })}
+          avatarLabel={fmt(copy.openChat, { name: savedName ?? `@${request.contactTag}` })}
           title={copy.title}
           subtitle={
             openChat ? (
               <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
-                {handle}
+                {shown}
                 <Icon name="chevron-right" size={9} color="currentColor" />
               </button>
             ) : (
-              handle
+              shown
             )
           }
           onClose={onClose}

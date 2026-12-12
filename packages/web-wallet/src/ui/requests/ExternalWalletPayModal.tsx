@@ -79,6 +79,7 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { usePayeeName } from "../../session/contacts"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -147,6 +148,7 @@ export function ExternalWalletPayModal({
   // The token's own decimals; the resolve refuses a link that declares others.
   const decimals = result.decimals
   const amountDisplay = requestAmountDisplay(packet)
+  const requester = usePayeeName(packet.requesterTag)
   const fee = formatUnits(result.feeAtomic, decimals)
   // A fixed-amount request is paid gross, and the sheet shows that total as the amount.
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
@@ -170,9 +172,9 @@ export function ExternalWalletPayModal({
   const payTitle = fixed
     ? fmt(payCopy.payFixed, {
         amount: tokenFigure(amountDisplay, token.symbol),
-        tag: packet.requesterTag,
+        name: requester,
       })
-    : fmt(payCopy.payOpen, { tag: packet.requesterTag })
+    : fmt(payCopy.payOpen, { name: requester })
   const maxSend = maximumSendAtomic(route, valuation)
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
@@ -268,7 +270,7 @@ export function ExternalWalletPayModal({
   const summary = (
     <div className="ww-paylink-summary">
       <span className="ww-paylink-summary__label">
-        {fmt(payCopy.summaryLabel, { tag: packet.requesterTag })}
+        {fmt(payCopy.summaryLabel, { name: requester })}
       </span>
       {figure && <span className="ww-paylink-summary__amount">{usdBalance(figure)}</span>}
       {total && (
@@ -283,11 +285,11 @@ export function ExternalWalletPayModal({
   // Why nothing more can be paid here; it replaces the first step's fields.
   const status: ReactNode = expired ? (
     <p className="ww-limit-reason" role="alert" data-testid="request-expired">
-      {fmt(payCopy.expired, { tag: packet.requesterTag })}
+      {fmt(payCopy.expired, { name: requester })}
     </p>
   ) : sent ? (
     <p className="ww-deposit__note" role="status" data-testid="request-sent">
-      {fmt(payCopy.sent, { tag: packet.requesterTag })}
+      {fmt(payCopy.sent, { name: requester })}
     </p>
   ) : unresolved ? (
     <div className="ww-deposit__stealth" data-testid="request-unresolved">
@@ -503,7 +505,7 @@ export function ExternalWalletPayModal({
         originLocked={fixed}
         intro={{
           heading: summary,
-          l1Note: fmt(payCopy.l1Note, { symbol: token.symbol, tag: packet.requesterTag }),
+          l1Note: fmt(payCopy.l1Note, { symbol: token.symbol, name: requester }),
         }}
         labels={{
           from: payCopy.payFrom,

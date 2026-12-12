@@ -69,6 +69,7 @@ import {
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { TextLink } from "@obsidion/web-ds"
+import { usePayeeName } from "../../../session/contacts"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,
@@ -184,6 +185,7 @@ export function DepositFromWalletModal({
   /** Where it opens, in place of the form. */
   start?: FundStart
 }) {
+  const payeeShown = usePayeeName(payee)
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const session = useSession()
   const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
@@ -415,12 +417,15 @@ export function DepositFromWalletModal({
       {copy.browserOpenedEnd}
     </p>
   )
-  const toName = payee ? `@${payee}` : handle ? fmt(copy.to, { handle }) : copy.toFallback
-  const title = !payee
+  const toName = payeeShown ? payeeShown : handle ? fmt(copy.to, { handle }) : copy.toFallback
+  const title = !payeeShown
     ? copy.title
     : fixedAmount
-    ? fmt(copy.payTitleAmount, { amount: tokenFigure(fixedAmount, token.symbol), payee })
-    : fmt(copy.payTitle, { payee })
+    ? fmt(copy.payTitleAmount, {
+        amount: tokenFigure(fixedAmount, token.symbol),
+        payee: payeeShown,
+      })
+    : fmt(copy.payTitle, { payee: payeeShown })
 
   const actionNote = actionReason && !busy && (
     <p className="ww-capacity__reason" data-testid="funding-action-reason">

@@ -5,6 +5,7 @@ import {
   depositAmounts,
   isNativeEth,
   isZeroAddress,
+  normalizeTag,
   tokenAmount,
   type BridgeActivityItem,
   type BurnMove,
@@ -84,11 +85,17 @@ const FAILURE_WORDS: FailureWords = {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]+$/
 
-/** The sender as the activity row names it: a mint is the faucet, a tag stays, an address is cut. */
-function receiveFrom(tx: TokenTransaction): string {
+/**
+ * The sender as the activity row names it: a mint is the faucet, a tag its saved name or the @tag,
+ * an address is cut.
+ */
+function receiveFrom(tx: TokenTransaction, contacts: readonly ContactRow[]): string {
   if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return copy.receive.faucet
   const from = tx.from
-  if (from && !ADDRESS.test(from) && !HEX.test(from)) return from
+  if (from && !ADDRESS.test(from) && !HEX.test(from)) {
+    const tag = normalizeTag(from)
+    return tag ? taggedPayerName(tag, contacts) : from
+  }
   const addr = tx.senderL2Address ?? from
   return addr ? truncateMiddle(addr, 15) : copy.receive.unknown
 }
@@ -235,6 +242,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
+  contacts: readonly ContactRow[],
   bridge?: BridgeChains,
 ): NotificationText {
   const { record } = about
@@ -249,7 +257,7 @@ function bridgeInEnded(
           title: copy.paymentBridge.filled,
           description: fmt(copy.paymentBridge.filledDescription, {
             amount,
-            tag: record.pays.payee,
+            name: taggedPayerName(record.pays.payee, contacts),
           }),
         }
       : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
@@ -308,7 +316,10 @@ function registrationLive(
   }
 }
 
-function eventText(about: Extract<NotificationAbout, { kind: "event" }>): NotificationText {
+function eventText(
+  about: Extract<NotificationAbout, { kind: "event" }>,
+  contacts: readonly ContactRow[],
+): NotificationText {
   const { event } = about
   switch (event.kind) {
     case "reorg": {
@@ -322,7 +333,7 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
     }
     case "contactAdded": {
       const { tag, address } = event.data
-      const who = tag ? fmt(copy.contactAdded.tag, { tag }) : shortenAddressSm(address)
+      const who = tag ? taggedPayerName(tag, contacts) : shortenAddressSm(address)
       return {
         title: copy.contactAdded.title,
         description: fmt(copy.contactAdded.description, { who }),
@@ -401,13 +412,17 @@ function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): Notifi
 export const toastLine = (text: NotificationText): string =>
   text.toast ?? fmt(copy.panel.toast, text)
 
-/** `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how. */
+/**
+ * `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how, and its
+ * contacts name a tag by the name the account saved for it.
+ */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
   bridge?: BridgeChains,
   claims?: ClaimSources,
 ): NotificationText {
   const { about } = entry
+  const contacts = claims?.contacts ?? []
   switch (about.kind) {
     case "bridgeLive":
       return bridgeLive(about)
@@ -467,7 +482,7 @@ export function notificationText(
     }
     case "bridgeInEnded":
     case "paymentBridgeEnded":
-      return bridgeInEnded(about, bridge)
+      return bridgeInEnded(about, contacts, bridge)
     case "registrationEnded":
       return about.registered
         ? {
@@ -483,7 +498,7 @@ export function notificationText(
         title: copy.receive.title,
         description: fmt(copy.receive.description, {
           amount: dollars(about.tx.amountAtomic, about.tx.token.decimals),
-          from: receiveFrom(about.tx),
+          from: receiveFrom(about.tx, contacts),
         }),
       }
     case "incomingRequest": {
@@ -493,7 +508,10 @@ export function notificationText(
         title:
           request.status === "fulfilled"
             ? fmt(shareCopy.paid, { amount })
-            : fmt(copy.incomingRequest.asked, { tag: request.contactTag, amount }),
+            : fmt(copy.incomingRequest.asked, {
+                name: taggedPayerName(request.contactTag, contacts),
+                amount,
+              }),
         description: request.note ?? "",
       }
     }
@@ -524,6 +542,6 @@ export function notificationText(
       }
     }
     case "event":
-      return eventText(about)
+      return eventText(about, contacts)
   }
 }

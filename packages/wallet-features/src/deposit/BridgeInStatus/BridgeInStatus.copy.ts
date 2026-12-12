@@ -10,8 +10,8 @@ export default {
     line: "Your {amount} is confirmed and arriving as {landing}.",
   },
   paying: {
-    title: "Paying @{payee}",
-    line: "{amount} from {chain} to @{payee}.",
+    title: "Paying {payee}",
+    line: "{amount} from {chain} to {payee}.",
   },
   failed: {
     expired: "Your {amount} didn't arrive in time. It's being returned to your wallet on {chain}.",

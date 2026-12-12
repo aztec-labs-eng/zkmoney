@@ -13,5 +13,5 @@ export default {
   /** The title of a request's pay sheet: the payee's saved name, else their @tag. */
   payRequest: "Pay {name}",
   /** The passkey banner of a send: what the passkey approves. */
-  passkeySend: "Confirm with your passkey to send {amount} to @{handle}.",
+  passkeySend: "Confirm with your passkey to send {amount} to {name}.",
 } as const

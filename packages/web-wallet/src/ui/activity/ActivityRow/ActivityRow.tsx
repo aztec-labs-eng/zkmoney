@@ -30,6 +30,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -57,6 +58,7 @@ import styles from "./ActivityRow.module.css"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
 import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import { useContactDirectory } from "../../../session/contacts"
 
 export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
@@ -598,13 +600,12 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   const host = useActivityHost()
   const { page } = useSession()
   const { record, pays } = item
+  const { contacts } = useContactDirectory()
   const back = record.status !== "pending" && record.status !== "filled"
   const returned = bridgeInReturned(record)
   return (
     <ActivityListRow
-      counterparty={
-        pays ? fmt(copy.counterparty.tag, { tag: pays.payee }) : copy.counterparty.bridgeIn
-      }
+      counterparty={pays ? taggedPayerName(pays.payee, contacts) : copy.counterparty.bridgeIn}
       timestamp={rowTimestamp(record.startTime, now)}
       amount={
         back

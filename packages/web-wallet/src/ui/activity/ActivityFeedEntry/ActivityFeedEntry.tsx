@@ -33,6 +33,7 @@ import {
 import copy from "./ActivityFeedEntry.copy"
 
 import type { VaultFaces } from "../../savings/vaultFaces"
+import { useContactDirectory } from "../../../session/contacts"
 
 export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
 
@@ -57,7 +58,15 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
   const ensName = useEnsName(recipient, ensNames)
   const { page } = useSession()
   const today = localDay(useStore(page.wallClock))
-  return entryWords(item, { host, config, ensName: ensName ?? undefined, vaults, today })
+  const { contacts } = useContactDirectory()
+  return entryWords(item, {
+    host,
+    config,
+    ensName: ensName ?? undefined,
+    vaults,
+    today,
+    contacts,
+  })
 }
 
 /** Each kind's button name, as the feed's rows have always named it. */

@@ -61,10 +61,11 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
   const session = useSession()
+  const claims = useClaimSources(session, useContactDirectory().contacts)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session)
+      const route = notificationRoute(entry, session, claims)
       return route
         ? () => {
             if (route.migration)
@@ -75,7 +76,7 @@ export function useRouteOpener(): EntryOpener {
           }
         : null
     },
-    [navigate, sweep, session],
+    [navigate, sweep, session, claims],
   )
 }
 

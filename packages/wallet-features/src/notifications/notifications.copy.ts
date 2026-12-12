@@ -47,7 +47,7 @@ export default {
   },
   paymentBridge: {
     filled: "Payment delivered",
-    filledDescription: "Your {amount} reached @{tag} on Ethereum.",
+    filledDescription: "Your {amount} reached {name} on Ethereum.",
   },
   oldVersionWithdrawal: {
     sending: "Withdrawing to Ethereum",
@@ -110,7 +110,7 @@ export default {
   },
   /** A contact's request of the account, a split share or not; once paid, its line is the pay sheet's. */
   incomingRequest: {
-    asked: "@{tag} asked for {amount}",
+    asked: "{name} asked for {amount}",
     pay: "Pay",
   },
   /** A payer said they paid a request link or split share of the account's another way. */
@@ -147,7 +147,6 @@ export default {
   contactAdded: {
     title: "New contact",
     description: "{who} connected using your link",
-    tag: "@{tag}",
   },
   migration: {
     residuals: "Money on an old version",

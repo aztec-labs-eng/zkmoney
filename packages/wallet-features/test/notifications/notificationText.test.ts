@@ -20,24 +20,44 @@ import {
   type ClaimSources,
 } from "../../src/flows/notifications/notificationText"
 import { payWayInline } from "../../src/flows/payDetails/payWays"
+import { shareRequestAmount } from "../../src/splits/sharePay"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
 
-function received(tx: Partial<TokenTransaction>, amountAtomic = 5_000_000n, decimals = 6) {
-  return notificationText({
-    about: {
-      kind: "receive",
-      tx: { amountAtomic, token: { decimals }, ...tx } as TokenTransaction,
+const saved = {
+  methods: [],
+  splits: [],
+  contacts: [{ addressKind: "aztec-l2", tag: "alice", name: "Alice Lee" }],
+} as unknown as ClaimSources
+
+function received(
+  tx: Partial<TokenTransaction>,
+  amountAtomic = 5_000_000n,
+  decimals = 6,
+  claims?: ClaimSources,
+) {
+  return notificationText(
+    {
+      about: {
+        kind: "receive",
+        tx: { amountAtomic, token: { decimals }, ...tx } as TokenTransaction,
+      },
     },
-  })
+    undefined,
+    claims,
+  )
 }
 const from = (who: string, amount = "$5") => fmt(copy.receive.description, { amount, from: who })
 
 describe("a received payment's entry", () => {
   it("quotes whole dollars bare and cents to two places", () => {
-    expect(received({ from: "alice" }).description).toBe(from("alice"))
-    expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("alice", "$2.50"))
+    expect(received({ from: "alice" }).description).toBe(from("@alice"))
+    expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("@alice", "$2.50"))
+  })
+
+  it("names a tag by the name the account saved for it", () => {
+    expect(received({ from: "alice" }, 5_000_000n, 6, saved).description).toBe(from("Alice Lee"))
   })
 
   it("names a mint the faucet, keeps a tag, and cuts an address", () => {
@@ -60,11 +80,29 @@ describe("a new contact's entry", () => {
   it("names the contact by its tag, else by its short address", () => {
     const tagged = added({ address: SENDER, contactId: "bob", tag: "bob" })
     const bare = added({ address: SENDER, contactId: SENDER })
-    expect(tagged).toBe(
-      fmt(copy.contactAdded.description, { who: fmt(copy.contactAdded.tag, { tag: "bob" }) }),
-    )
+    expect(tagged).toBe(fmt(copy.contactAdded.description, { who: "@bob" }))
     expect(bare).not.toBe(tagged)
     expect(bare).not.toContain(SENDER)
+  })
+})
+
+describe("a contact's request entry", () => {
+  const asked = (claims?: ClaimSources) =>
+    notificationText(
+      {
+        about: {
+          kind: "incomingRequest",
+          request: { contactTag: "alice", amountAtomic: "12000000", status: "pending" },
+        },
+      } as unknown as NotificationEntry,
+      undefined,
+      claims,
+    ).title
+
+  it("names the requester by their saved name, else by their @tag", () => {
+    const amount = shareRequestAmount({ amountAtomic: "12000000" })
+    expect(asked(saved)).toBe(fmt(copy.incomingRequest.asked, { name: "Alice Lee", amount }))
+    expect(asked()).toBe(fmt(copy.incomingRequest.asked, { name: "@alice", amount }))
   })
 })
 

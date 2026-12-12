@@ -41,7 +41,10 @@ import {
   openContactSearchFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { shouldResolveInline } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  contactDisplayName,
+  shouldResolveInline,
+} from "@obsidion/wallet-features/contacts/contactsView"
 import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 import copy from "./AddContactSheet.copy"
 
@@ -132,7 +135,7 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
   const rows = saved ? (
     <MenuListRow
       leading={<ContactKindAvatar contact={saved} name={saved.tag} />}
-      title={`@${saved.tag}`}
+      title={contactDisplayName(saved)}
       subtitle={copy.friend.saved}
       onClick={() => navigate(`/contacts/${encodeURIComponent(saved.id)}`)}
     />

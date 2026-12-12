@@ -4,7 +4,7 @@ export default {
   /** The sheet's title, as the Requests page words a request to you. */
   title: "Asked you",
   date: "Date",
-  openChat: "Open chat with {tag}",
+  openChat: "Open chat with {name}",
   notContact: "{handle} is not in your contacts",
   notContactWarning:
     "Only send if you know who this is. After accepting, zk.money cannot reverse a payment.",

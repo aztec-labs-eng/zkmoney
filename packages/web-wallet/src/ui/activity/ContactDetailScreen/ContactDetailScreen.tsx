@@ -761,7 +761,12 @@ function ContactDetail() {
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+                person={{
+                  name: l2ContactLabel(entry) ?? handle,
+                  avatarName: handle,
+                  handle: `@${handle}`,
+                  colors: avatarColors(handle),
+                }}
                 amount={
                   <input
                     autoComplete="off"
