@@ -1,10 +1,23 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
-import { Avatar, ScreenHeader, SettingsGroup, size, space, Text } from "@obsidion/mobile-ds"
+import {
+  Avatar,
+  protectionInk,
+  ScreenHeader,
+  SettingsGroup,
+  size,
+  space,
+  Text,
+  type SettingsRowProps,
+} from "@obsidion/mobile-ds"
+import type { EngineProtection } from "@obsidion/mobile-engine/protocol"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { ShowingWork } from "../../logic/payment/showingWork"
+import { levelOf } from "../../logic/protection/protection"
+import { RATING } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { copy } from "./SettingsScreen.copy"
 
 /** The web wallet's links, as its Settings names them. */
@@ -14,10 +27,10 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
- * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
- * Policy.
+ * Settings: the account's @tag, then its protection and whether Face ID or a fingerprint opens the
+ * wallet, the look, whether the phone shows a payment while the person is away, Hide balance, the
+ * usage data the phone shares, and what the app and the network are, with the web's links, the
+ * Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -30,6 +43,8 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  protection,
+  onProtection,
   showingWork,
   network,
   app,
@@ -52,6 +67,10 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /** The account's keys, once the page has read them: Account protection's row shows its level. */
+  protection?: EngineProtection
+  /** Opens Account protection. */
+  onProtection(): void
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
   /** The network the wallet page runs on, once it has said. */
@@ -63,6 +82,28 @@ export function SettingsScreen({
   onBack(): void
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android"
+  const level = protection && levelOf(protection, RATING)
+  const security: SettingsRowProps[] = [
+    {
+      kind: "page",
+      label: copy.protection,
+      icon: "shield-check",
+      value: level && levels[level],
+      ink: level && protectionInk[level],
+      onPress: onProtection,
+    },
+    ...(unlock
+      ? [
+          {
+            kind: "switch",
+            label: copy.unlock[unlock.kind],
+            on: unlock.ready && unlockOn,
+            onChange: onUnlock,
+            disabled: !unlock.ready,
+          } as const,
+        ]
+      : []),
+  ]
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -74,6 +115,14 @@ export function SettingsScreen({
           </Text>
         </View>
       )}
+      <Section label={copy.security}>
+        <SettingsGroup rows={security} />
+        {unlock && (
+          <Text variant="caption" tone="secondary">
+            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
+          </Text>
+        )}
+      </Section>
       <Section label={copy.appearance}>
         <SettingsGroup
           title={copy.theme}
@@ -91,24 +140,8 @@ export function SettingsScreen({
           rows={[
             { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
             { kind: "switch", label: copy.usageData, on: sharing, onChange: onShare },
-            ...(unlock
-              ? [
-                  {
-                    kind: "switch",
-                    label: copy.unlock[unlock.kind],
-                    on: unlock.ready && unlockOn,
-                    onChange: onUnlock,
-                    disabled: !unlock.ready,
-                  } as const,
-                ]
-              : []),
           ]}
         />
-        {unlock && (
-          <Text variant="caption" tone="secondary">
-            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
-          </Text>
-        )}
       </Section>
       <Section label={copy.about}>
         <SettingsGroup

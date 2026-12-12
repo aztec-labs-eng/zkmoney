@@ -4,6 +4,9 @@ import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 export const copy = {
   back: "Back",
   title: "Settings",
+  security: "Security",
+  // Proposed copy, pending review: P4.3's row, under the card's title.
+  protection: "Account protection",
   appearance: "Appearance",
   theme: "Theme",
   themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,
