@@ -1,0 +1,8 @@
+{
+  "source": "zkmoney-card c4-signer-1, contracts/target/vault-Vault.json",
+  "sourceCommit": "f881cdd34ea06537ff86952f2072eceac66490fa",
+  "sourceTreeDirty": false,
+  "originalSha256": "cb6c088fff732ca8ad141ed4e50f84822003cb8259d139bfde9e32bf80a1be37",
+  "strippedFields": "file_map set to {} and each function's debug_symbols set to an empty string: only a stack trace reads them",
+  "contractClassId": "0x06ffc1a2eeae6433c08f8fcd9a8907659fbf3f575a4b590c8b7c17eb5192d1b5"
+}

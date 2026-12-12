@@ -1,0 +1,49 @@
+{
+  "source": "Computed in the Card System repos: l2 at zkmoney-card c4-signer-1 f881cdd, services at c4-signer-1-svc bac7d15. The generator scripts sit beside this file as vectors.generate.*.mts.txt.",
+  "msk": "0x00000000000000000000000000000000000000018ee90ff6c373e0ee4e3f0ad2",
+  "vaults": [
+    {
+      "index": 0,
+      "secretKey": "0x072dcca34ea1350a91881134d27f228c06a8ee7f38a5a4ac0a7aade3bb57ded2",
+      "salt": "0x26e5944ac01b472de5dabfc0a16c8cde271a66b28a3ff93229c7ea64a574c5c6",
+      "address": "0x2b53c0f189ebc8955448ee844394f5422021f84d04545e540aa8be438822f6fc"
+    },
+    {
+      "index": 1,
+      "secretKey": "0x092088f3d6495c85e796ed5da2d1618421351032ad3207db92f277c0e2ef7c71",
+      "salt": "0x2fcab586912d5e595ee489b79cb6001ec9dbb413c1bc29ee204c2be70854c94c",
+      "address": "0x12dfdcb3d70326cbea3dac3f46df80894a66d113171dc55762692356accb33da"
+    }
+  ],
+  "recoveryKey": "0x006aef07ae1b07410334976be5b2ac4ff0a9ea7194bd9dce80687ff8d992ca9d",
+  "recoveryPub": {
+    "x": "0x2e29bf15831f8656a47819ac8ad8d9a6f0cf712c0607b4090dc45e3d727f9822",
+    "y": "0x2fb64e5972822ebe887e7f99429967a6eedbf3050845a0b22917eabf9c276c99"
+  },
+  "sessionKey": "0x152dda0a40a0bcc0d2ead49a82a39f860d1b9d09a610578d1dfba3d1d20182cd",
+  "sessionPub": {
+    "x": "0x11555db8b5a0a4c88e79740e1916625ed38e9e12efb84158d4d202ed11f4094b",
+    "y": "0x2f45fd92d5108064e7778bc18e9a15fbf2d656f7ae1ba6fbea7224bbb5a8eaf8"
+  },
+  "userId": "0x2e44b530c70cc3c6fca2b3d70e0f599c6beb289410fd3ae78089da6ee89c9e77",
+  "cardId": "card-0001",
+  "sessionNonce": "555",
+  "sessionMessage": "0x102ed4e8deac5c7ef786b7502f9ceaf2902aa94f729a10293dbdd7332c9ba4d1",
+  "keybox": {
+    "managerPrivateRaw": "0707070707070707070707070707070707070707070707070707070707070707",
+    "managerPublicRaw": "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d",
+    "plaintext": {
+      "address": "0x01",
+      "salt": "0x02",
+      "publicKeys": "0x03",
+      "masterNullifierHidingSecretKey": "0x04",
+      "masterIncomingViewingSecretKey": "0x05",
+      "masterOutgoingViewingSecretKey": "0x06",
+      "masterTaggingSecretKey": "0x07",
+      "masterMessageSigningPublicKey": "0x08",
+      "masterFallbackPublicKey": "0x09"
+    },
+    "box": "eyJ2IjoxLCJlcGsiOiI1NWNkNGUwYWIzMDlkOTMxODgzNDFkYmQ3MjlhMzUyMDQ3YzUzMTZlNTEzNzY3M2I5NTUyNDgzMDUwZDEyMDQ2IiwiaXYiOiJlMzk2Yjk3MDQ4ZDJhMjVkMWEzODJhMDAiLCJjdCI6ImEwNGU5NDVkZmNjOWRkMGZjZTdjNDBmODk0MDAxODAxM2Y5ZDBkYTMxZTA5M2NlMjUzNzViYTE1MTVkMmJlMjA5ZDk3ZTYxYTViODQ2ZmQ0MmU3N2U4ZmNlMTI1MjY3ZTkxYmU4ZWNjMmE1YTM4ZTk3NDlhYTMyYWEzZTE0MjBiNTZhNWQ0YWExYmEyOGYwYjFlMGZhNzRlMjZhNGI5YWVmNGQxMmQyNjhiODNmMmNiYTcyMDEyMDg0ODBiNDI2YTNjYTFjMDM4NmRlMWFkMzIxMjJlNDI2ZTExNDliNDBmYTQzMzlkZWRiNjQ1Y2YxYjI5N2RhODA1YTA2ZjcxZDljYTg4ODc1MWY2MGMzZWY5Y2FmYTljZWFlZTE5ODNkZDVjZjA0ODU2MjAxZTY2MzMyZDk2M2E2ODdiMDJmMDliYjJiMDc2MGMwM2YzOWUyNmQ2OWNlNWVjOGI5YWE2M2E0MzNlZGYzYTVlMzJhMWRjY2UxMTA4MGUwMjJhN2QyZmIxMjkxODQ2ZTRmZjllMDJmM2EyN2Q0NmY1OTE1NmFmZjgwODZiNjAxNThlM2QzMTE3ZjJiYzdmYjg3ZGNlZDNjM2E1Yzc1ZTIzZmI4ZTIyYjkxNTUzMjE3ZDhlNjY0NGI3NDFjMTcwMDlmNzI4MzQxY2IyYzg5MGJjOWJiMGVlYzhmOWU4ZDY1OTYzMDZjODY0YThiNWNiODNhMzJmYzFjZjNiY2VhZTc1ZmVlYjU1YjFkOTk4ZDUyZDk2ZDFhNjU4ZTYwOTY0In0="
+  },
+  "cardCommitment": "0x16bd174f3b8b2bd93657ea934b04cf941979390bb3a7e9b793ab1a25e7e77383"
+}

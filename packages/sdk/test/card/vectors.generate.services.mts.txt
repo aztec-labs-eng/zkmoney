@@ -1,0 +1,4 @@
+import { cardCommitment, sessionMessage, userIdOf, signMessage, verifySchnorr } from "/data/worktrees/zkmoney-card/c4-signer-1-svc/packages/services/src/record.ts";
+const salt = BigInt("0x26e5944ac01b472de5dabfc0a16c8cde271a66b28a3ff93229c7ea64a574c5c6");
+console.log("servicesCommitment", "0x"+(await cardCommitment("rain","card-0001",salt)).toString(16).padStart(64,"0"));
+console.log("sessionMessage555", (await sessionMessage(555n)).toString());

@@ -2,6 +2,7 @@ export default {
   nav: {
     home: "Home",
     savings: "Savings",
+    card: "Card",
     deposit: "Deposit",
     send: "Send",
     requests: "Requests",

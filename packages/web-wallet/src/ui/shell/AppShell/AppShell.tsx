@@ -52,6 +52,7 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { createContext, useContext, useMemo } from "react"
+import { cardEnabled } from "../../../config/card"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
@@ -114,6 +115,7 @@ const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.card, icon: "payments-arrows", path: "/card" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
@@ -123,6 +125,7 @@ const NAV_MAIN: NavItem[] = [
 const NAV_PHONE: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.card, icon: "payments-arrows", path: "/card" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.send, icon: "send", path: "/send" },
@@ -132,11 +135,13 @@ const NAV_PHONE: NavItem[] = [
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
 const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/card",
 ).map(({ label, icon, path }) => ({ name: path, label, icon }))
-/** Savings shows only once its deployment is known. */
+/** Savings shows only once its deployment is known, and the card only in a build that has one. */
 const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+  items.filter(
+    (item) => (item.path !== "/savings" || savings) && (item.path !== "/card" || cardEnabled),
+  )
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
