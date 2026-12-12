@@ -47,6 +47,7 @@ import {
 } from "@obsidion/wallet-features/contacts/contactsView"
 import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 import copy from "./AddContactSheet.copy"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 type Added =
   | { kind: "friend"; tag: string }
@@ -134,7 +135,7 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
   }
   const rows = saved ? (
     <MenuListRow
-      leading={<ContactKindAvatar contact={saved} name={saved.tag} />}
+      leading={<ContactKindAvatar contact={saved} name={l2ContactLabel(saved) ?? saved.tag} />}
       title={contactDisplayName(saved)}
       subtitle={copy.friend.saved}
       onClick={() => navigate(`/contacts/${encodeURIComponent(saved.id)}`)}

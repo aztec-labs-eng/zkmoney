@@ -6,20 +6,17 @@ import { useSession } from "../../session/session"
 
 /** The count on the navigation's Requests entry. */
 export function useReceivedRequestCount(): number {
-  const { requests: store, device, page } = useSession()
-  const allowed = useStore(device, (s) => s.allowNonContactRequests)
+  const { requests: store, page } = useSession()
   const { contacts, hydrated, failed } = useContactDirectory()
   const requests = useStore(store.view)
-  const loaded = useStore(store.loaded)
   const now = useStore(page.wallClock)
   return useMemo(
     () =>
       selectReceivedRequestCount(requests, {
         contacts,
         contactsCurrent: hydrated && !failed,
-        nonContactsListed: allowed && loaded,
         now,
       }),
-    [requests, contacts, hydrated, failed, allowed, loaded, now],
+    [requests, contacts, hydrated, failed, now],
   )
 }

@@ -22,9 +22,9 @@ export function isOutstandingLink(item: FeedItem): boolean {
 }
 
 /**
- * A link still waiting on its payer: a paylink that holds its funds or a request link nobody has
- * paid. The Paylinks and Requests pages list these; Activity does not.
+ * A paylink that still holds its funds, or a request nobody has paid. The Paylinks and Requests
+ * pages list these; Activity does not.
  */
-export function isPendingLink(item: FeedItem): boolean {
-  return isOutstandingLink(item) || (item.kind === "request" && item.role === "outgoingLink")
+export function isListedOnItsPage(item: FeedItem): boolean {
+  return isOutstandingLink(item) || item.kind === "request"
 }

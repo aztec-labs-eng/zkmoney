@@ -31,14 +31,13 @@ const count = (
   selectReceivedRequestCount(requests, {
     contacts,
     contactsCurrent: true,
-    nonContactsListed: true,
     now: NOW,
     ...over,
   })
 
 describe("selectReceivedRequestCount", () => {
-  it("counts open received requests from contacts and from everyone else", () => {
-    expect(count([request("a"), request("b", { contactTag: "stranger" })])).toBe(2)
+  it("counts open received requests from contacts only", () => {
+    expect(count([request("a"), request("b", { contactTag: "stranger" })])).toBe(1)
   })
 
   it("leaves out sent, paid, declined, expired and unlisted requests", () => {
@@ -54,8 +53,7 @@ describe("selectReceivedRequestCount", () => {
   })
 
   it("counts a sender added from a transfer as outside the contacts", () => {
-    expect(count([request("a", { contactTag: "paul" })], { nonContactsListed: false })).toBe(0)
-    expect(count([request("a", { contactTag: "paul" })])).toBe(1)
+    expect(count([request("a", { contactTag: "paul" })])).toBe(0)
   })
 
   it("counts nothing before the contact book is read", () => {

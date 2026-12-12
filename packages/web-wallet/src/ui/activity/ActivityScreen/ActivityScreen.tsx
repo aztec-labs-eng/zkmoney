@@ -150,7 +150,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
-  const open = selectRequests(feed, 0).received.length
+  const open = selectRequests(feed).received.length
   const unclaimed = feed.items.filter(isOutstandingLink).length
   const applied = activeFilters(filters)
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.

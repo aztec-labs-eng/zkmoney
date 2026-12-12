@@ -1,12 +1,11 @@
 import {
   FUNDING_STATUS,
-  isUnpaidRequest,
   worstWithdrawalPhase,
   type Feed,
   type FeedItem,
   type MoveItem,
 } from "@obsidion/front-core/headless"
-import { isOutstandingLink, isUnclaimedLink } from "../paylink/unclaimedLink"
+import { isListedOnItsPage, isUnclaimedLink } from "../paylink/unclaimedLink"
 
 export { isUnclaimedLink }
 
@@ -166,10 +165,7 @@ export function selectActivity(
   return {
     account: "main",
     items: paged.filter(
-      (item) =>
-        !isUnpaidRequest(item) &&
-        (filters.paylinks ? isUnclaimedLink(item) : !isOutstandingLink(item)) &&
-        keep(item),
+      (item) => (filters.paylinks ? isUnclaimedLink(item) : !isListedOnItsPage(item)) && keep(item),
     ),
   }
 }

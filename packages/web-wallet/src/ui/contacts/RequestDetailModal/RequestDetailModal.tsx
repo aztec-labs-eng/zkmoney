@@ -32,6 +32,8 @@ import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
+import { savedTagName } from "@obsidion/wallet-features/contactName"
+import { useContactDirectory } from "../../../session/contacts"
 
 /** How deep each step sits, so a step back swaps the other way. */
 const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
@@ -112,6 +114,7 @@ export function RequestDetailModal({
   onClose: () => void
 }) {
   const session = useSession()
+  const { contacts } = useContactDirectory()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const flow = useScreenFlow({ onClose }, (latest) =>
@@ -176,7 +179,7 @@ export function RequestDetailModal({
         onClose={onClose}
         avatar={
           <GradientInitialAvatar
-            name={handle || copy.title}
+            name={(handle && savedTagName(handle, contacts)) || handle || copy.title}
             colors={avatarColors(handle || copy.title)}
             size={52}
           />

@@ -25,6 +25,7 @@ import {
   claimUpgradeLead,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
+import { usePayeeName } from "../../session/contacts"
 
 const BADGE_STYLE = {
   unclaimed: "awaitingClaim",
@@ -70,6 +71,7 @@ export function ClaimLinkModal({
 }) {
   const { config, wallClock } = useSession().page
   const now = useStore(wallClock)
+  const sender = usePayeeName(link.senderTag)
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
@@ -89,7 +91,7 @@ export function ClaimLinkModal({
           )}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">
-              {link.senderTag ? fmt(copy.titleFrom, { tag: link.senderTag }) : copy.title}
+              {sender ? fmt(copy.titleFrom, { name: sender }) : copy.title}
             </span>
             <span className="ww-claim-modal__sub">
               {closed

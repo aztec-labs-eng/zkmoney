@@ -10,6 +10,7 @@ export function PayModalChrome({
   onBack,
   avatar,
   name,
+  colorKey,
   onAvatar,
   avatarLabel,
 }: {
@@ -19,6 +20,8 @@ export function PayModalChrome({
   onBack?: () => void
   avatar?: ReactNode
   name?: string
+  /** What the avatar's colors are drawn from, such as a contact's tag; the name by default. */
+  colorKey?: string
   /** Makes the avatar a button, named `avatarLabel`. */
   onAvatar?: () => void
   avatarLabel?: string
@@ -37,7 +40,7 @@ export function PayModalChrome({
         avatar={
           avatar ??
           (name ? (
-            <GradientInitialAvatar name={name} colors={avatarColors(name)} size={52} />
+            <GradientInitialAvatar name={name} colors={avatarColors(colorKey ?? name)} size={52} />
           ) : null)
         }
         title={title}

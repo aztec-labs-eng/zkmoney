@@ -190,8 +190,8 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
       amountTone={anyAmount ? "words" : undefined}
       icon={link ? "link" : undefined}
       tone={link ? "wait" : "out"}
-      badge={link ? undefined : "waiting"}
-      badgeLabel={link ? undefined : status}
+      badge={item.role === "incoming" ? "waiting" : undefined}
+      badgeLabel={item.role === "incoming" ? status : undefined}
       leading={
         !link && tag ? (
           <GradientInitialAvatar

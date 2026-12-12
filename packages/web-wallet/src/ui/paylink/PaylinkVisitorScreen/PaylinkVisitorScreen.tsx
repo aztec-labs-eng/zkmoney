@@ -64,6 +64,7 @@ import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import styles from "./PaylinkVisitorScreen.module.css"
+import { useContactDirectory } from "../../../session/contacts"
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -399,6 +400,7 @@ function VisitorSummary({
   noVoucher: boolean
 }) {
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
+  const { contacts } = useContactDirectory()
   return (
     <>
       <span className="ww-invite-modal-badge">
@@ -406,7 +408,11 @@ function VisitorSummary({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? copy.youWithdrew : closed ? closed.title : senderLine(link.senderTag)}
+          {withdrawal
+            ? copy.youWithdrew
+            : closed
+            ? closed.title
+            : senderLine(link.senderTag, contacts)}
         </span>
         {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
             gross of the fee the receipt itemizes. */}

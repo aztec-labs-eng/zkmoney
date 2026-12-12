@@ -593,13 +593,9 @@ describe("selectors over the feed", () => {
     expect(selectActivity(feed.items, "Pending").map((i) => i.id)).toEqual(["req", "mine"])
   })
 
-  it("splits Requests into what the user asked and what they owe, counting the inbox", () => {
-    const boxes = selectRequests(feed, 2)
-    expect([kinds(boxes.sent), kinds(boxes.received), boxes.receivedCount]).toEqual([
-      ["request:mine"],
-      ["request:req"],
-      3,
-    ])
+  it("splits Requests into what the user asked and what they owe", () => {
+    const boxes = selectRequests(feed)
+    expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
   })
 })
 

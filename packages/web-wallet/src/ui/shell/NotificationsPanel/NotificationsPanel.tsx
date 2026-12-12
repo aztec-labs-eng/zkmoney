@@ -32,6 +32,7 @@ import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/u
 import { useContactDirectory } from "../../../session/contacts"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
+import { savedTagName } from "@obsidion/wallet-features/contactName"
 
 /** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
@@ -191,7 +192,7 @@ function EntryRow({
       avatar={
         share && (
           <GradientInitialAvatar
-            name={share.contactTag}
+            name={savedTagName(share.contactTag, claims.contacts) ?? share.contactTag}
             colors={avatarColors(share.contactTag)}
             size={36}
           />

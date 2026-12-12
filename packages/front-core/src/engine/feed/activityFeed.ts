@@ -1205,16 +1205,11 @@ export function selectActivity<T extends Base & { kind?: string }>(
   return items.filter((item) => matchesFilter(item, filter))
 }
 
-/** Requests' boxes: the unpaid ones made by the user, those made to them, and the inbox count. */
-export function selectRequests(
-  feed: Feed,
-  nonContacts: number,
-): { sent: FeedItem[]; received: FeedItem[]; receivedCount: number } {
+/** Requests' boxes: the unpaid ones made by the user and those made to them by contacts. */
+export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedItem[] } {
   const unpaid = feed.items.filter(isUnpaidRequest)
-  const received = unpaid.filter(isIncomingRequest)
   return {
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
-    received,
-    receivedCount: received.length + nonContacts,
+    received: unpaid.filter(isIncomingRequest),
   }
 }

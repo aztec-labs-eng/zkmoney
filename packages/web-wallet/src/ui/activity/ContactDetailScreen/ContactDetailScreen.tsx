@@ -598,7 +598,7 @@ function ContactDetail() {
             avatar={
               <ContactKindAvatar
                 contact={{ addressKind: chat.addressKind, provider: entry.l1Wallet?.provider }}
-                name={isL1 ? header.title : handle}
+                name={isL1 ? header.title : l2ContactLabel(entry) ?? handle}
                 size={36}
               />
             }
@@ -763,7 +763,6 @@ function ContactDetail() {
                   .join(" ")}
                 person={{
                   name: l2ContactLabel(entry) ?? handle,
-                  avatarName: handle,
                   handle: `@${handle}`,
                   colors: avatarColors(handle),
                 }}

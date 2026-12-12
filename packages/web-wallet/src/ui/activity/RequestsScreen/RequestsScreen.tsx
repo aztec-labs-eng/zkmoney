@@ -48,7 +48,7 @@ function Requests() {
   const { feed } = useActivityHost()
   const others = useNonContactInbox().requests.length
   const splits = useSplits(useSession()).records
-  const { sent, received, receivedCount } = selectRequests(feed, others)
+  const { sent, received } = selectRequests(feed)
   // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
   const sentListed = withSplitEntries(sent, splits)
@@ -80,7 +80,7 @@ function Requests() {
               title={copy.received}
               as="h3"
               tone="muted"
-              accessory={<CountBadge count={receivedCount} size="sm" tone="neutral" />}
+              accessory={<CountBadge count={received.length} size="sm" tone="neutral" />}
             />
             {feed.requestsUnavailable && <RequestsUnavailableNotice />}
             <div className={styles.list}>
