@@ -9,7 +9,8 @@ export const DEMO_ROLLUP = "demo"
  * The keys this build keeps in `localStorage`, each read before any wallet database opens: a user's
  * node choice, which outlives a roll; the analytics base id; the signup's channel and source, kept
  * an hour; an invite link's code, until the signup it brought names its inviter; and the color
- * theme, which index.html applies before the boot screen paints.
+ * theme, which index.html applies before the boot screen paints; and the sim token that the card
+ * tab's test environment panel sends, which the person pastes once.
  */
 export const DEVICE_STORAGE_KEYS = [
   "webwallet.endpoints",
@@ -17,6 +18,7 @@ export const DEVICE_STORAGE_KEYS = [
   "webwallet.attribution",
   "webwallet.inbound-invite",
   "webwallet.theme",
+  "webwallet.card-sim-token",
 ] as const
 export type DeviceStorageKey = (typeof DEVICE_STORAGE_KEYS)[number]
 

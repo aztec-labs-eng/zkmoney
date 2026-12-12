@@ -28,6 +28,7 @@ const DEVICE = {
     "webwallet.attribution",
     "webwallet.inbound-invite",
     "webwallet.theme",
+    "webwallet.card-sim-token",
   ],
   type: "DeviceStorageKey",
 }
