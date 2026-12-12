@@ -4,6 +4,7 @@ import type { EngineSignUp } from "@obsidion/mobile-engine/protocol"
 import {
   passkeyPlace,
   readySentence,
+  secondKeyOffer,
   secondKeyView,
 } from "../../../src/logic/secondKey/secondKey.ts"
 
@@ -12,19 +13,23 @@ const at = (step: EngineSignUp["step"]): EngineSignUp => ({
   step,
   since: 0,
   tag: "ada",
-  ...((step === "choosing" || step === "adding") && { passkey: SYNCED }),
+  ...((step === "choosing" || step === "adding") && { passkey: SYNCED, phoneKey: true }),
 })
+/** The sheet's options when the page offers the phone key and the phone no backup passkey. */
+const PHONE = { phoneKey: true, places: [] }
 const LOCKED = { code: "WalletEnginePhoneKeyInvalidated" }
 
 test("offers a second key while the page waits for one, and while it makes the phone key", () => {
   assert.deepEqual(secondKeyView(at("choosing"), undefined, undefined), {
     kind: "choosing",
     adding: false,
+    ...PHONE,
     passkey: SYNCED,
   })
   assert.deepEqual(secondKeyView(at("adding"), undefined, undefined), {
     kind: "choosing",
     adding: true,
+    ...PHONE,
     passkey: SYNCED,
   })
 })
@@ -39,12 +44,14 @@ test("says why the last phone key didn't go on, until the next one is being made
   assert.deepEqual(secondKeyView(at("choosing"), undefined, LOCKED), {
     kind: "choosing",
     adding: false,
+    ...PHONE,
     passkey: SYNCED,
     failure: LOCKED,
   })
   assert.deepEqual(secondKeyView(at("adding"), undefined, LOCKED), {
     kind: "choosing",
     adding: true,
+    ...PHONE,
     passkey: SYNCED,
   })
 })
@@ -52,7 +59,7 @@ test("says why the last phone key didn't go on, until the next one is being made
 test("makes the picked phone key until the account opens, then keeps the ready card until Done", () => {
   const making = { passkey: SYNCED, added: false }
   const added = { passkey: SYNCED, added: true }
-  const adding = { kind: "choosing", adding: true, passkey: SYNCED }
+  const adding = { kind: "choosing", adding: true, ...PHONE, passkey: SYNCED }
   for (const signUp of [at("choosing"), at("adding"), at("opening"), at("claiming"), undefined])
     assert.deepEqual(secondKeyView(signUp, making, LOCKED), adding)
   // A sign-up that ended without its account, failed or lost, shows no ready card.
@@ -61,6 +68,37 @@ test("makes the picked phone key until the account opens, then keeps the ready c
   const ready = { kind: "added", passkey: SYNCED }
   assert.deepEqual(secondKeyView(at("claiming"), added, undefined), ready)
   assert.deepEqual(secondKeyView(undefined, added, undefined, true), ready)
+})
+
+test("creates the picked backup passkey until the account opens, then rates it on the ready card", () => {
+  const KEY = { manager: "YubiKey 5 NFC", securityKey: true, deviceBound: true }
+  const both = ["securityKey", "manager"] as const
+  const making = { passkey: SYNCED, where: "securityKey" as const, added: false }
+  // The page offers no phone key here, as on a phone that holds one.
+  const { phoneKey: _offered, ...noPhoneKey } = at("adding")
+  assert.deepEqual(secondKeyView(noPhoneKey, making, undefined, false, both), {
+    kind: "choosing",
+    adding: true,
+    phoneKey: false,
+    places: both,
+    where: "securityKey",
+    passkey: SYNCED,
+  })
+  const added = { ...making, added: true, backup: KEY }
+  assert.deepEqual(secondKeyView(undefined, added, undefined, true, both), {
+    kind: "added",
+    passkey: SYNCED,
+    backup: KEY,
+  })
+})
+
+test("offers the second keys the phone can add, and none when it can add neither", () => {
+  assert.deepEqual(secondKeyOffer(true, ["manager"]), {
+    secondKey: { phoneKey: true, backupPasskey: true },
+  })
+  assert.deepEqual(secondKeyOffer(false, ["securityKey"]), { secondKey: { backupPasskey: true } })
+  assert.deepEqual(secondKeyOffer(true, []), { secondKey: { phoneKey: true } })
+  assert.equal(secondKeyOffer(false, []), null)
 })
 
 const PLACES = {
