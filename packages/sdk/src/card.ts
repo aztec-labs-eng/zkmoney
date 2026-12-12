@@ -27,8 +27,9 @@ export { MAX_TOKEN_CALLS, splitAmount } from "./card/splitAmount.js"
 export { loadVaultArtifact, vaultInstance, vaultOfAccount } from "./card/vaultInstance.js"
 export { NEVER, type VaultView } from "./card/vaultView.js"
 export {
-  openFromManager,
-  sealToManager,
+  openKeyBox,
+  sealKeyBox,
   sealVaultKeys,
-  vaultPrivacyKeys,
+  vaultKeyPlaintext,
+  type VaultKeyPlaintext,
 } from "./card/vaultKeysSeal.js"

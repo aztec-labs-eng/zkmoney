@@ -9,14 +9,12 @@ import type { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
-import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { deriveKeys } from "@aztec-labs/aztec.js/keys"
 import {
   CompleteAddress,
   type ContractInstanceWithAddress,
   computePartialAddress,
 } from "@aztec-labs/stdlib/contract"
-import { siloNullifier } from "@aztec-labs/stdlib/hash"
 import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { SpendMetadata, SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -33,10 +31,14 @@ import { recoveryKey, publicKeyOf, vaultSecrets } from "./cardKeys.js"
 import { cosignatureLimbs, type CosignatureBody } from "./cosignature.js"
 import { loadVaultArtifact, vaultInstance } from "./vaultInstance.js"
 import { splitAmount } from "./splitAmount.js"
-import { toVaultView, type BoundedVec, type VaultView } from "./vaultView.js"
-
-/** The inner nullifier `Vault.init` pushes: ASCII "vault-init". Its presence says the Vault exists. */
-const INIT_DONE = new Fr(0x7661756c742d696e6974n)
+import {
+  PAGE,
+  items,
+  toVaultView,
+  type BoundedVec,
+  type Rec,
+  type VaultView,
+} from "./vaultView.js"
 
 /** The Card System contracts every Vault names. */
 export type CardSystemConfig = {
@@ -127,14 +129,19 @@ export class CardVaultService extends ServiceBase {
     }
   }
 
-  /** Whether `Vault.init` ran on chain: its nullifier is in the tree. A read of the node only. */
+  /**
+   * Whether `Vault.init` ran: the Vault's controller note exists. Its read stops when the Vault
+   * has none, so a read that stops reads as no Vault. The PXE syncs the Vault's notes from the
+   * chain, with the Vault's keys the MSK gave it.
+   */
   async isInitialized(index: number): Promise<boolean> {
-    const { instance } = await this.vault(index)
-    const nullifier = await siloNullifier(instance.address, INIT_DONE)
-    const [leaf] = await this.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
-      nullifier,
-    ])
-    return leaf?.data !== undefined
+    const vault = await this.vault(index)
+    try {
+      await this.view<Rec>(vault, vault.contract.methods.controller_note!())
+      return true
+    } catch {
+      return false
+    }
   }
 
   /**
@@ -157,18 +164,42 @@ export class CardVaultService extends ServiceBase {
       .then((out: { result: T }) => out.result)
   }
 
+  /** Reads every page of a paged Vault view. */
+  private async pages(
+    vault: VaultHandle,
+    view: (offset: number) => ContractFunctionInteraction,
+  ): Promise<Rec[]> {
+    const out: Rec[] = []
+    for (let offset = 0; ; offset += PAGE) {
+      const page = items(await this.view<BoundedVec<Rec>>(vault, view(offset)))
+      out.push(...page)
+      if (page.length < PAGE) return out
+    }
+  }
+
   async read(vault: VaultHandle): Promise<VaultView> {
     const m = vault.contract.methods
-    const [ledger, depositCount, caps, cards, images, requests, controller] = await Promise.all([
-      this.view<bigint[]>(vault, m.ledger!()),
-      this.view<bigint>(vault, m.deposit_count!()),
-      this.view<BoundedVec<Record<string, unknown>>>(vault, m.caps_notes!()),
-      this.view<BoundedVec<Record<string, unknown>>>(vault, m.card_notes!()),
-      this.view<BoundedVec<Record<string, unknown>>>(vault, m.image_notes!()),
-      this.view<BoundedVec<Record<string, unknown>>>(vault, m.request_notes!()),
-      this.view<Record<string, unknown>>(vault, m.controller_note!()),
-    ])
-    return toVaultView({ ledger, depositCount, caps, cards, images, requests, controller })
+    const [credit, deposits, repayments, caps, cards, images, requests, controller] =
+      await Promise.all([
+        this.view<bigint>(vault, m.credit_amount!()),
+        this.pages(vault, (o) => m.deposit_notes!(o)),
+        this.pages(vault, (o) => m.repayment_notes!(o)),
+        this.pages(vault, (o) => m.caps_notes!(o)),
+        this.pages(vault, (o) => m.card_notes!(o)),
+        this.pages(vault, (o) => m.image_notes!(o)),
+        this.pages(vault, (o) => m.request_notes!(o)),
+        this.view<Rec>(vault, m.controller_note!()),
+      ])
+    return toVaultView({
+      credit,
+      deposits,
+      repayments,
+      caps,
+      cards,
+      images,
+      requests,
+      controller,
+    })
   }
 
   // ------------------------------------------------------------------ calls

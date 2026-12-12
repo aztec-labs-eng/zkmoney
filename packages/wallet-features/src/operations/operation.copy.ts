@@ -21,6 +21,11 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
+    "card": {
+      live: "Updating your card",
+      failed: "Card update failed",
+      busy: "Waiting for your card update to finish",
+    },
     // Proposed: a backup add's move send.
     "backup-move": {
       live: "Moving",

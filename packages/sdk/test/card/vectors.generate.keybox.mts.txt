@@ -1,0 +1,10 @@
+import { seal, managerPrivateKeyFromRaw } from "/data/worktrees/zkmoney-card/c4-signer-1/packages/l2/src/keybox.ts";
+import { Buffer } from "node:buffer";
+const raw = Buffer.alloc(32, 7); // fixed manager private key
+const priv = managerPrivateKeyFromRaw(raw);
+import { createPublicKey } from "node:crypto";
+const pub = createPublicKey(priv).export({ format: "der", type: "spki" });
+const pubRaw = pub.subarray(pub.length - 32);
+const plaintext = { address: "0x01", salt: "0x02", publicKeys: "0x03", masterNullifierHidingSecretKey: "0x04", masterIncomingViewingSecretKey: "0x05", masterOutgoingViewingSecretKey: "0x06", masterTaggingSecretKey: "0x07", masterMessageSigningPublicKey: "0x08", masterFallbackPublicKey: "0x09" };
+const box = seal(pubRaw, plaintext);
+console.log(JSON.stringify({ managerPrivateRaw: raw.toString("hex"), managerPublicRaw: pubRaw.toString("hex"), plaintext, box }));

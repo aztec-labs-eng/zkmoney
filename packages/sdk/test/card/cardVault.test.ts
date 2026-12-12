@@ -48,23 +48,15 @@ describe("cosignatureLimbs", () => {
 })
 
 describe("toVaultView", () => {
-  it("maps the Vault's utility reads to plain values", () => {
+  it("sums the ledger notes and maps the other notes to plain values", () => {
     const view = toVaultView({
-      ledger: [100n, 7n, 3n],
-      depositCount: 2n,
-      caps: {
-        storage: [{ from: 0n, until: NEVER, per_tx: 5n, per_day: 20n }],
-        len: 1n,
-      },
-      cards: {
-        storage: [
-          { commitment: 9n, removed_at: NEVER },
-          { commitment: 0n, removed_at: 0n },
-        ],
-        len: 1n,
-      },
-      images: { storage: [], len: 0n },
-      requests: { storage: [{ amount: 4n, due: 1234n }], len: 1n },
+      credit: 7n,
+      deposits: [{ amount: 60n }, { amount: 40n }],
+      repayments: [{ amount: 3n }],
+      caps: [{ from: 0n, until: NEVER, per_tx: 5n, per_day: 20n }],
+      cards: [{ commitment: 9n, removed_at: NEVER }],
+      images: [],
+      requests: [{ amount: 4n, due: 1234n }],
       controller: { current: "a", next: "b", next_from: 0n },
     })
     expect(view.deposits).toBe(100n)
@@ -72,7 +64,6 @@ describe("toVaultView", () => {
     expect(view.repaid).toBe(3n)
     expect(view.depositNotes).toBe(2)
     expect(view.caps).toEqual([{ from: 0n, until: NEVER, perTx: 5n, perDay: 20n }])
-    expect(view.cards).toHaveLength(1)
     expect(view.cards[0]!.commitment.equals(new Fr(9n))).toBe(true)
     expect(view.requests).toEqual([{ amount: 4n, due: 1234n }])
   })
