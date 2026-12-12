@@ -34,7 +34,6 @@ import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
-import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import {
   ActivityDetailHost,
@@ -134,7 +133,6 @@ function Activity({ pages }: { pages: TransferPages }) {
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable(walletSession)
-  const others = useNonContactInbox().requests.length
   const [filters, setFilters] = useState<Filters>(() =>
     params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
   )
@@ -151,8 +149,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
   const total = onSavings ? feed.savings.items.length : feed.items.length
-  const requests = selectRequests(feed, others)
-  const open = requests.sent.length + requests.receivedCount
+  // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
+  const open = selectRequests(feed, 0).received.length
   const unclaimed = feed.items.filter(isUnclaimedLink).length
   const applied = activeFilters(filters)
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.

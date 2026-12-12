@@ -121,8 +121,6 @@ export function PaylinkEntry({
       amount={row.amount.replace(/^[+-]/, "")}
       icon="link"
       tone="wait"
-      badge="waiting"
-      badgeLabel={row.statusLabel}
       actions={phone ? actions : []}
       trailingActions={phone ? undefined : actions}
       trailingActionsPlacement="afterAmount"

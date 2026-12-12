@@ -226,7 +226,15 @@ describe("the Paylinks filter", () => {
     expect(selectActivity(feed, links, filters, now).items.map((i) => i.id)).toEqual(["unclaimed"])
     expect(activeFilters(filters).map((f) => f.kind)).toEqual(["paylinks", "date"])
     const [chip] = activeFilters(filters)
-    expect(selectActivity(feed, links, removeFilter(filters, chip), now).items).toHaveLength(5)
+    expect(
+      selectActivity(feed, links, removeFilter(filters, chip), now).items.map((i) => i.id),
+    ).toEqual(["sent", "claimed", "unfunded"])
+  })
+
+  it("keeps the links that still hold their funds out of the unfiltered list", () => {
+    const ids = selectActivity(feed, links, NO_FILTERS, now).items.map((i) => i.id)
+    expect(ids).not.toContain("unclaimed")
+    expect(ids).not.toContain("expired")
   })
 })
 

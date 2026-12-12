@@ -34,7 +34,6 @@ import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
@@ -48,7 +47,10 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH, PAYLINKS_PATH } from "../../shell/navPaths"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
-import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
+import {
+  isOutstandingLink,
+  isPendingLink,
+} from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
@@ -91,10 +93,10 @@ function Wallet() {
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
-  const others = useNonContactInbox().requests.length
-  const { receivedCount } = selectRequests(feed, others)
+  // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
+  const receivedCount = selectRequests(feed, 0).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectHome(feed).feed
+  const transactions = selectHome(feed).feed.filter((item) => !isPendingLink(item))
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),

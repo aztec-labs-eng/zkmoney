@@ -34,6 +34,7 @@ import copy from "./ActivityFeedEntry.copy"
 
 import type { VaultFaces } from "../../savings/vaultFaces"
 import { useContactDirectory } from "../../../session/contacts"
+import { isUnclaimedLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 
 export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
 
@@ -117,7 +118,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
           ? "failed"
           : words.sweep
           ? "waiting"
-          : status === "inProgress"
+          : status === "inProgress" && !isUnclaimedLink(item)
           ? "progress"
           : undefined
       }
@@ -126,7 +127,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
           ? copy.status.failed
           : words.sweep
           ? copy.status.sweepNeeded
-          : status === "inProgress"
+          : status === "inProgress" && !isUnclaimedLink(item)
           ? copy.status.inProgress
           : undefined
       }
@@ -189,8 +190,8 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
       amountTone={anyAmount ? "words" : undefined}
       icon={link ? "link" : undefined}
       tone={link ? "wait" : "out"}
-      badge="waiting"
-      badgeLabel={status}
+      badge={link ? undefined : "waiting"}
+      badgeLabel={link ? undefined : status}
       leading={
         !link && tag ? (
           <GradientInitialAvatar

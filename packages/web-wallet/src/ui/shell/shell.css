@@ -5667,9 +5667,6 @@ details[open] .ww-withdraw__warning-chevron {
   color: inherit;
   cursor: pointer;
 }
-.ww-pay__name:hover {
-  text-decoration: underline;
-}
 .ww-pay__handle,
 .ww-pay__available {
   font-size: 12px;
