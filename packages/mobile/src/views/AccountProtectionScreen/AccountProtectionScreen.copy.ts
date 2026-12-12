@@ -18,6 +18,17 @@ export const copy = {
   back: "Back",
   title: "Account protection",
   onAccount: "On this account",
+  /** P4.4: the keys an account with one adds later. */
+  add: {
+    title: "Add a second key",
+    phoneKey: (phone: Phone) =>
+      phone === "biometrics"
+        ? // Not in the table: P4.4's line, for Android.
+          "Works only in the app on this phone. About 40 min and a network fee."
+        : "Works only in the app on this iPhone. About 40 min and a network fee.",
+    backupPasskey: "Works on any device. About 40 min and a network fee.",
+    note: "Either one makes your protection Excellent. Adding a key now moves your account to a new address.",
+  },
   /** The card's sentences the web's don't cover, by phone. */
   card: (phone: Phone): ProtectionCopy => ({
     poorPhone: secondKey.poorPhone,

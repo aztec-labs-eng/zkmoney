@@ -1,0 +1,106 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { EngineKeyAdd } from "@obsidion/mobile-engine/protocol"
+import {
+  addedKey,
+  attempting,
+  chargedLine,
+  closeAction,
+  holdLines,
+} from "../../../src/logic/keyAdd/keyAdd.ts"
+
+type Tracker = Extract<EngineKeyAdd, { screen: "tracker" }>
+type Failed = Extract<EngineKeyAdd, { screen: "failed" }>
+
+const tracker = (fields: Partial<Tracker>): Tracker => ({
+  screen: "tracker",
+  step: 2,
+  busy: false,
+  checking: false,
+  canCancel: false,
+  ...fields,
+})
+
+const failed = (step: string, fields: Partial<Failed> = {}): Failed => ({
+  screen: "failed",
+  failure: { kind: "declined", step, charged: false },
+  sheet: "closed",
+  canCancel: step !== "add",
+  busy: false,
+  ...fields,
+})
+
+test("the balance hold names what the add needs, rounded up, and what the account has", () => {
+  const holds = holdLines(
+    [
+      { kind: "synced" },
+      {
+        kind: "balance",
+        need: { atomic: "1234567", decimals: 6 },
+        have: { atomic: "999999", decimals: 6 },
+      },
+    ],
+    {
+      synced: { label: "sync", detail: "wait" },
+      balance: { label: "Have {need}", detail: "You have {have}" },
+    } as Parameters<typeof holdLines>[1],
+  )
+  assert.deepEqual(holds, [
+    { label: "sync", detail: "wait" },
+    { label: "Have $1.24", detail: "You have $0.99" },
+  ])
+})
+
+for (const [name, add, expected] of [
+  [
+    "the account's keys",
+    { screen: "keys", count: 1, phoneKey: true, checking: false, busy: false },
+    false,
+  ],
+  ["the cost", { screen: "intro", seconds: 60, links: 0, busy: false }, false],
+  ["a key that failed before the attempt was saved", failed("add"), false],
+  ["a step that failed once saved", failed("approve"), true],
+  ["the tracker", tracker({}), true],
+  ["the end", { screen: "done" }, true],
+] as const) {
+  test(`an add on ${name} ${expected ? "is" : "isn't"} under way`, () => {
+    assert.equal(attempting(add as EngineKeyAdd), expected)
+  })
+}
+
+test("the add's key is the one its saved attempt names, else the one picked", () => {
+  assert.equal(addedKey("backupPasskey", tracker({ key: "phoneKey" })), "phoneKey")
+  assert.equal(addedKey(undefined, { screen: "done", key: "backupPasskey" }), "backupPasskey")
+  assert.equal(addedKey("phoneKey", tracker({})), "phoneKey")
+  assert.equal(addedKey(undefined, tracker({})), undefined)
+})
+
+for (const [name, add, attempted, expected] of [
+  ["an ended add", { screen: "done" }, true, "finish"],
+  ["money back", { screen: "recovery", state: "recovered" }, true, "finish"],
+  ["money still held", { screen: "recovery", state: "held" }, true, undefined],
+  ["the tracker", tracker({}), true, undefined],
+  ["a key that failed before the attempt was saved", failed("add"), false, "leave"],
+  ["a step that failed once saved", failed("approve"), true, "dismiss"],
+  ["the cost", { screen: "intro", seconds: 60, links: 0, busy: false }, false, "leave"],
+  ["what holds the add", { screen: "held", holds: [] }, false, "leave"],
+  ["a read before any attempt", { screen: "loading" }, false, "leave"],
+  ["a read over a saved attempt", { screen: "loading" }, true, undefined],
+  ["an unreadable attempt", { screen: "unreadable", read: "records" }, true, undefined],
+] as const) {
+  test(`closing the sheet on ${name} sends ${expected ?? "nothing"}`, () => {
+    assert.equal(closeAction(add as EngineKeyAdd, attempted), expected)
+  })
+}
+
+const CHARGED = { yes: "charged", no: "nothing", unmoved: "unmoved" }
+
+test("a failure says what it did to the money only where money could have moved", () => {
+  const line = (step: string, charged = false) =>
+    chargedLine({ kind: "unknown", step, charged }, CHARGED)
+  assert.equal(line("add"), undefined)
+  assert.equal(line("approve"), undefined)
+  assert.equal(line("fund"), "nothing")
+  assert.equal(line("fund", true), "charged")
+  assert.equal(line("move", true), "unmoved")
+})
