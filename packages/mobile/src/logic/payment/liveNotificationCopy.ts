@@ -7,7 +7,14 @@ import type {
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./payment.copy.ts"
-import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "./payment.ts"
+import {
+  beatWords,
+  payeeOf,
+  paymentFigure,
+  reached,
+  sheetBeat,
+  type EnginePayment,
+} from "./payment.ts"
 
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
@@ -58,7 +65,7 @@ export function liveNotificationCopy(
         : payment.kind === "moveSavings" && payment.move
         ? copy.liveNotification.move[payment.move]
         : copy.liveNotification.title[payment.kind],
-    subtitle: copy.beat[sheetBeat(payment)],
+    subtitle: beatWords(copy.beat, sheetBeat(payment), payment),
     kind: payment.kind,
     done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
     total: AWAY.length,

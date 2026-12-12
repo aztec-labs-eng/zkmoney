@@ -9,7 +9,7 @@ export interface SignUp {
   busy: boolean
   /**
    * The furthest step the page posted, over every try: the page goes on from a failed try's last
-   * step, so from `opening` on the passkey exists and the next try reuses it.
+   * step, so from `choosing` on the passkey exists and the next try reuses it.
    */
   reached?: SignUpStep
   /** The last try ended with the passkey sheet closed. */
@@ -21,7 +21,15 @@ export interface SignUp {
 /** Create an account was tapped, and nothing has run. */
 export const OFFERED: SignUp = { busy: false }
 
-const ORDER: readonly SignUpStep[] = ["waiting", "drawing", "creating", "opening", "claiming"]
+const ORDER: readonly SignUpStep[] = [
+  "waiting",
+  "drawing",
+  "creating",
+  "choosing",
+  "adding",
+  "opening",
+  "claiming",
+]
 
 /** The sign-up once the page posts `step`. The same object when nothing moved, so a screen can set it as it draws. */
 export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
@@ -37,9 +45,12 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
  */
 export const closable = ({ busy, reached }: SignUp): boolean => !busy && reached !== "claiming"
 
-/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
+/**
+ * The phone has saved the new account's passkey: the page offers a second key beside it, opens the
+ * account, or claims its tag.
+ */
 export const passkeySaved = ({ reached }: SignUp): boolean =>
-  reached === "opening" || reached === "claiming"
+  !!reached && ORDER.indexOf(reached) > ORDER.indexOf("creating")
 
 /** A try asked: the last try's words go, and the step it reached stays. */
 export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })

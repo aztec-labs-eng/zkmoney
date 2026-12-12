@@ -1,3 +1,5 @@
+import type { UnlockMethod } from "../engineClient/engineClient.ts"
+
 /** A payment's words that Wallet and the pay sheet share, beside the activity's own. */
 export const copy = {
   /** Whom a send pays, over its beat. `{amount}` is dollars and `{tag}` a tag with its @. */
@@ -21,6 +23,13 @@ export const copy = {
     proving: "Making your payment private…",
     sending: "Sending to the network…",
   },
+  // Proposed copy, pending review: the passkey's beat while the phone key asks, by how the phone
+  // checks its owner.
+  phoneKeyBeat: {
+    faceID: "Confirm with Face ID",
+    touchID: "Confirm with Touch ID",
+    biometrics: "Confirm with fingerprint or face",
+  } satisfies Record<UnlockMethod["kind"], string>,
   /**
    * The Live Activity iOS shows, and the notification Android shows, while a payment runs and the
    * person is away from the app: the work and its step. A send's title is `sending` instead, and a
