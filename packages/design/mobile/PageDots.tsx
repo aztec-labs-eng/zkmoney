@@ -30,6 +30,12 @@ export interface PageMotion {
 export interface PageSlide extends PageMotion {
   /** The page the last slide or dot went to. A page opened another way, as from the tab bar, shows at once. */
   toward: { current: number }
+  /**
+   * Each page's height, empty until a strip measures its pages and 0 for a page not measured yet. Every
+   * strip on one slide draws the same pages at the same width, so a strip that first shows during the
+   * slide has the slide's height from its first frame.
+   */
+  heights: SharedValue<number[]>
 }
 
 export interface PageDotsProps {
@@ -49,6 +55,7 @@ export function usePageSlide(at: number): PageSlide {
   const leaving = useSharedValue(at)
   const fade = useSharedValue(1)
   const reduce = useSharedValue(true)
+  const heights = useSharedValue<number[]>([])
   const toward = useRef(at)
   const reduceMotion = useReduceMotion()
   useEffect(() => {
@@ -63,7 +70,7 @@ export function usePageSlide(at: number): PageSlide {
     leaving.value = at
     fade.value = 1
   }, [at, position, leaving, fade])
-  return { position, leaving, fade, reduce, toward }
+  return { position, leaving, fade, reduce, toward, heights }
 }
 
 /**
