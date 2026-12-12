@@ -1,18 +1,14 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
-  derived,
-  mergedRows,
   oneKeyToRead,
   selectFeed,
   UNREAD,
   type Feed,
-  type FeedSources,
   type ReadonlyStore,
   type RecordSet,
   type Registrations,
   type Transaction,
-  type Session,
   rotationView,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -25,23 +21,7 @@ import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
-import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
-
-/** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
-export function feedRows(
-  session: Session,
-  rows?: ReadonlyStore<RecordSet<Transaction>>,
-  txHash?: string,
-): ReadonlyStore<FeedSources> {
-  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
-  const listed = rows ?? session.homeRows
-  const shown = mergedRows([listed, session.transfers.where("hash", txHash.toLowerCase())])
-  // The listed rows alone say whether the list has loaded: an opened row's read never blanks it.
-  return feedSources(
-    session.feedBase,
-    derived([shown, listed], (all, own) => ({ ...all, loaded: own.loaded, failed: own.failed })),
-  )
-}
+import { feedRows } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({

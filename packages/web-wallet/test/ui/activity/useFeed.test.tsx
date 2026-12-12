@@ -5,7 +5,7 @@ import { fundingOf, recordOf, scannedRow } from "@obsidion/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { feedRows } from "../../../src/ui/activity/useFeed"
+import { feedRows } from "@obsidion/wallet-features/flows/feedSources"
 
 afterEach(closeTestSession)
 
