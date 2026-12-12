@@ -82,6 +82,8 @@ export interface KeyAddDeps<K> {
 export interface KeyAdd<K> {
   /** The screen, kept current while something reads it. */
   screen: ReadonlyStore<BackupScreen>
+  /** The credential id of the key the saved attempt adds, once one is saved. */
+  adding: ReadonlyStore<string | undefined>
   /** Opens the add's cost: its reads start. */
   start(): void
   /** Back to the account's keys: the step in flight ends, and nothing more is read for the add. */
@@ -228,14 +230,15 @@ const PASSKEY: BackupScreenInput["passkey"] = {
 export function openKeyAdd<K>({ session, masterKey, create, reload }: KeyAddDeps<K>): KeyAdd<K> {
   const held = memoryStore<Held>({ busy: false, cancelled: false })
   const change = (next: Partial<Held>) => held.set({ ...held.get(), ...next })
-  const synced = session.milestones.passed(READ_AFTER)
+  // Read once the screen is, so an add the app never opens builds nothing.
+  let synced: ReadonlyStore<boolean> | undefined
   const keysOf = (address: string | undefined) =>
     address ? session.accountKeys(address) : undefined
   const work = session.backupRotation
 
   /** The web's entry facts over the Session: the chain's, the open paylinks and the Savings moves. */
   const facts = (read: Read, address: string): EntryInput["facts"] => {
-    const ready = read(synced)
+    const ready = read((synced ??= session.milestones.passed(READ_AFTER)))
     const balance = read(session.balances.view).main?.atomic
     const chain = ready ? chainRead(read(session.backupChainReads(address, balance))) : "checking"
     if (typeof chain === "string") return chain
@@ -406,8 +409,15 @@ export function openKeyAdd<K>({ session, masterKey, create, reload }: KeyAddDeps
     )
   }
 
+  const adding = tracked<string | undefined>(undefined, (read) => {
+    const keysQuery = keysOf(read(session.identity).value?.address)
+    const { keys, owner } = keysRead(keysQuery && read(keysQuery))
+    return pendingRecord(keys, savedFor(read(rotationView(session)), owner))?.backup.credentialId
+  })
+
   return {
     screen,
+    adding,
     start: () => change({ start: "intro", failure: undefined }),
     leave: () => {
       command?.abort()
