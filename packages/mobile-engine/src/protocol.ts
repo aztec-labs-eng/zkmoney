@@ -20,6 +20,7 @@ import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ProtectionRequests } from "./protocol/protection"
+import type { KeyAddRequests } from "./protocol/keyAdd"
 import type { ReportRequests } from "./protocol/reports"
 import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
@@ -40,6 +41,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/phoneKey"
 export type * from "./protocol/prefs"
 export type * from "./protocol/protection"
+export type * from "./protocol/keyAdd"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
 export type * from "./protocol/savingsMove"
@@ -131,8 +133,11 @@ export type * from "./protocol/withdraw"
  * Version 46 lets a sign-up add a backup passkey: `signUp`'s `secondKey` names the keys the app
  * offers, the sign-up says whether it offers a `phoneKey`, `signUpAction` takes `backupPasskey`
  * and answers its rating, and the app may answer a creation `excluded`.
+ * Version 47 adds a later key's add: the `keyAdd` Store, `keyAdd` for its taps, `keyAddCreate`,
+ * which makes a phone key or a backup passkey, and `keyAddSign` for its signed steps. An account
+ * says when its balance is `moving` to the key set's account, and a payment waits until it isn't.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -185,6 +190,11 @@ export interface EngineAccount extends SignedInAccount {
    */
   unregistered?: true
   /**
+   * A key's add moves the balance to the key set's account, so a payment waits: the page refuses
+   * one with `backupPasskey.balanceMoving`. Absent once the move is done.
+   */
+  moving?: true
+  /**
    * A payment the person queued behind the last one, which a restart of the page or the app dropped
    * before it went. Absent once the app asks for a payment.
    */
@@ -233,6 +243,7 @@ export interface EngineRequests
     PasskeyCreationRequests,
     PrefsRequests,
     ProtectionRequests,
+    KeyAddRequests,
     ReportRequests,
     SavingsMoveRequests,
     ScanRequests,
@@ -260,10 +271,10 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
 export type CreatingMethod = "createPasskey" | "signUp"
 
 /** The requests that ask the app to make a phone key. */
-export type PhoneKeyMethod = "signUpAction"
+export type PhoneKeyMethod = "signUpAction" | "keyAddCreate"
 
 /** The requests that ask the app to create a backup passkey, which never signs in the app. */
-export type BackupPasskeyMethod = "signUpAction"
+export type BackupPasskeyMethod = "signUpAction" | "keyAddCreate"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

@@ -15,8 +15,12 @@ import {
   derived,
   drawTag,
   isLogoutBlockedByRegistration,
+  balanceMoving,
   loadedRegistrations,
   memoryStore,
+  rerootPending,
+  rotationView,
+  savedRotations,
   registrationUiState,
   sponsoredRailPending,
   within,
@@ -410,6 +414,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       moved: rotations
         ? derived([rotations.view], (view) => movedKept(view.records, kept))
         : memoryStore<KeptAccount | null>(null).readonly,
+      moving: derived([rotationView(session), session.identity], (view, identity) =>
+        balanceMoving(view.records, identity.value?.address),
+      ),
+      // Records not read yet, or unreadable, hold what the switch would leave behind, as on the web.
+      switching: derived([rotationView(session), session.identity], (view, identity) => {
+        const saved = savedRotations(view)
+        return typeof saved === "string" || rerootPending(saved, identity.value?.address)
+      }),
       protection: () =>
         protectionOf({
           passkeys: found.passkeys,

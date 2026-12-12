@@ -252,6 +252,19 @@ A sign-up can add a backup passkey as its second key, in place of a phone key, a
 - **The iOS app can't use a security key yet.** Its sign-in and its payments ask only for a passkey on the phone, so a backup on a security key opens the account on the web, not in the app.
 - **The ready card rates both keys.** Once the backup is sealed, `signUpAction` answers its rating, as the sign-up's passkey is rated: its manager, whether it is a security key, and whether it lives on one device.
 
+## A later key's add
+
+An account with one key can add its second later, from Settings › Account protection: a phone key or a backup passkey. The add is the web wallet's backup passkey add, the shared rotation flow, one key to two: the sign-up passkey signs the change, a funding pays the network, and the balance moves to the key set's address.
+
+- **The page holds what the web's backup sheet holds.** `openKeyAdd` (`src/app/keyAdd.ts`) reads the keys L1 lists, the saved add, its drive and funding, and the add's conditions, and its screen is the one wallet-features' `selectBackupScreen` picks. The web's sheet reads them through React hooks; the page reads them over the same exported selectors. `keyAddView` words that screen as the `keyAdd` Store.
+- **Each step runs from a tap.** `keyAdd` runs the taps that sign nothing. `keyAddCreate` makes the key the person picked, which the app lets make a phone key or create a backup passkey. `keyAddSign` runs the step the passkey signs once: the change, the funding, or the move's next part. The funding's one signature also covers the move's first parts; the rest each take a tap.
+- **The add funds at the standard speed.** The app shows one fee and one time.
+- **Payments wait while the balance moves.** The account's `moving` says so, and the page refuses a payment with `backupPasskey.balanceMoving`. A paylink or a Savings move also waits until the add switched the account, as the web's action gate says.
+- **The page opens again on the key set's account.** Once the add saved its switch, the page keeps the key set's account for Face ID, and reloads. With Face ID off for the app, the reload opens on sign-in. A key that fails to keep leaves the page as it is, since the one-key account would move again. The add's records stay in the namespace the account was opened in, so the reload finds its unfinished move.
+- **Paylinks made elsewhere count too.** The add waits for the Session's paylink sweep, which rebuilds the open paylinks the web made, as the web's add does.
+- **A funding held at the deposit address shows, and the app doesn't recover it.** The web's recovery runs over its own record of the add. Until that attempt ends, the account stays switching, so new paylinks and Savings moves wait.
+- **A cancelled phone key stays on the phone.** The phone deletes a phone key only in the request that made it. After a cancel, no account lists the key, and the phone offers no phone key again. A backup passkey can still be added.
+
 ## Proving
 
 A transaction carries one proof, the Chonk proof, and making it is the step that needs a phone's memory and time. The app makes it natively when its build holds [the native prover](./native-prover.md) of the page's Aztec version. Otherwise the page makes it with bb.js, as the web wallet does on an iPhone. The state's `prover` says which.
