@@ -216,7 +216,7 @@ export default function CardScreen() {
               <AmountForm
                 label={copy.fund.amount}
                 action={copy.fund.action}
-                isDisabled={working}
+                disabled={working}
                 onSubmit={(cents) => void flow.fund(cents)}
                 testId="card-fund"
               />
@@ -226,7 +226,7 @@ export default function CardScreen() {
               <AmountForm
                 label={copy.withdraw.amount}
                 action={copy.withdraw.action}
-                isDisabled={working}
+                disabled={working}
                 onSubmit={(cents) => void flow.withdraw(cents)}
                 testId="card-withdraw"
               />
@@ -250,7 +250,7 @@ export default function CardScreen() {
                 <AmountForm
                   label={copy.withdraw.amount}
                   action={copy.exit.request}
-                  isDisabled={working}
+                  disabled={working}
                   onSubmit={(cents) => void flow.requestExit(cents)}
                   testId="card-exit"
                 />

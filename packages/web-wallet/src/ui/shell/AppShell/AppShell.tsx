@@ -113,7 +113,7 @@ type NavItem = { label: string; icon: PhoneIconName; path: string }
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
 /** The card tab shows only where a Card API is set. */
-const NAV_CARD_ITEM: NavItem = { label: copy.nav.card, icon: "wallet", path: "/card" }
+const NAV_CARD_ITEM: NavItem = { label: copy.nav.card, icon: "coins", path: "/card" }
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
