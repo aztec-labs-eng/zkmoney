@@ -36,7 +36,7 @@ class WalletEngineModule : Module() {
     private val creating = setOf("createPasskey", "signUp")
     /** The page's requests that make a phone key (`PhoneKeyMethod` in its protocol). */
     private val phoneKeyMaking = setOf("signUpAction")
-    /** The page's requests that create a backup passkey. */
+    /** The page's requests that create a backup passkey (`BackupPasskeyMethod` in its protocol). */
     private val backupCreating = setOf("signUpAction")
     /** The passkey a sign-up created whose account the page has not opened yet. */
     private var signUpPasskey: ByteArray? = null

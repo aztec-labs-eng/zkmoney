@@ -57,20 +57,20 @@ export function phoneKeyCreation(made: MadePhoneKey): BackupKeyCreation {
 }
 
 /**
- * Seals `secretKey` to a made phone key through the web's sign-up backup, as a backup passkey's
- * envelope, for the account's L1 owner.
+ * Seals `secretKey` to a sign-up's second key, a backup passkey or a phone key as one, through the
+ * web's sign-up backup, as a backup passkey's envelope, for the account's L1 owner.
  */
-export async function sealPhoneKey(
+export async function sealSecondKey(
   page: MobilePage,
   secretKey: Fr,
-  made: MadePhoneKey,
+  second: BackupKeyCreation,
   signal: AbortSignal,
 ): Promise<SecondKey> {
   const { backup } = await makeSignupBackup({
     session: { page },
     secretKey,
     signal,
-    create: (seal) => seal(phoneKeyCreation(made)),
+    create: (seal) => seal(second),
     credentialIdBytes: base64UrlToBytes,
   })
   return {

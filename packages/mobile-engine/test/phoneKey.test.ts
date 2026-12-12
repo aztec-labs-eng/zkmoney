@@ -24,8 +24,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   accountSigner,
   phoneKeyAnswer,
+  phoneKeyCreation,
   readyPhoneKey,
-  sealPhoneKey,
+  sealSecondKey,
   signerFor,
 } from "../src/app/phoneKey"
 import type { PaymentEvent } from "../src/app/paymentStage"
@@ -205,7 +206,12 @@ describe("a sign-up's phone key", () => {
 
   it("seals the master key to the phone key's secret, for the account's L1 owner", async () => {
     const msk = new Fr(0x1234n)
-    const second = await sealPhoneKey(page, msk, made, new AbortController().signal)
+    const second = await sealSecondKey(
+      page,
+      msk,
+      phoneKeyCreation(made),
+      new AbortController().signal,
+    )
     expect(second).toMatchObject({
       pubkeyHex: fixture.pubkey,
       credentialId: `0x${"07".repeat(16)}`,
@@ -223,7 +229,7 @@ describe("a sign-up's phone key", () => {
   it("is refused with a credential id the registration could not install", async () => {
     const long = { ...made, credentialId: bytesToBase64Url(new Uint8Array(1024)) }
     await expect(
-      sealPhoneKey(page, new Fr(1n), long, new AbortController().signal),
+      sealSecondKey(page, new Fr(1n), phoneKeyCreation(long), new AbortController().signal),
     ).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
   })
 })
