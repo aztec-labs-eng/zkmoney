@@ -8,7 +8,7 @@
  * the transaction is mined.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { Contract, NO_WAIT, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr, type GrumpkinScalar } from "@aztec-labs/aztec.js/fields"
 import { deriveKeys } from "@aztec-labs/aztec.js/keys"
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -19,13 +19,14 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import { loadContractArtifact, type NoirCompiledContract } from "@aztec-labs/aztec.js/abi"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadata } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { ServiceBase, type MethodOptions } from "../ServiceBase.js"
 import { buildTeeOperation } from "../tee/teeOperation.js"
 import type { Operation } from "../../oxide/index.js"
+import { TESTNET_TIMEOUT } from "../../utils/constants.js"
+import { waitForTx } from "../../utils/waitForTx.js"
 import type { TokenService } from "../token/TokenService.js"
 
 /** The token contract reads no `meta` element of these calls. The length is that of the Oxide token. */
@@ -84,6 +85,9 @@ function slotOf(value: unknown): VaultSlot {
   const [current, scheduled, appliesAt] = value as [bigint, bigint, bigint]
   return { current: new Fr(current), scheduled: new Fr(scheduled), appliesAt: BigInt(appliesAt) }
 }
+
+/** The options of a Vault call. `onTxHash` hears the hash as soon as the node has the transaction. */
+export type VaultCallOptions = MethodOptions<{ onTxHash?: (txHash: string) => void }>
 
 export class VaultService extends ServiceBase {
   private readonly spend = new Map<string, { preimage: CompleteAddress; hidingKey: GrumpkinScalar }>()
@@ -172,7 +176,7 @@ export class VaultService extends ServiceBase {
   /** Sends a call that moves no tokens, as the account, and waits for it. */
   private async sendPlain(
     interaction: ContractFunctionInteraction,
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ): Promise<{ txHash: string }> {
     const sendOptions = await this.getSendOptions(this.account, options)
     const sent = this.sendAndWait(
@@ -180,17 +184,23 @@ export class VaultService extends ServiceBase {
       ({ txHash }) => ({ txHash }),
       { ...options, sendOptions: { ...sendOptions, from: this.account } },
     )
+    void sent.txHash.then(options?.onTxHash, () => undefined)
     return sent.txPromise
   }
 
   /** Deploys the Vault (a universal deploy: any account may send it). */
-  async deploy(keys: VaultKeyMaterial, options?: MethodOptions): Promise<{ txHash: string }> {
+  async deploy(keys: VaultKeyMaterial, options?: VaultCallOptions): Promise<{ txHash: string }> {
     const deployment = await this.deployment(keys)
     const sendOptions = await this.getSendOptions(this.account, options)
-    const { receipt } = (await deployment.send({ ...sendOptions, from: this.account })) as {
-      receipt?: { txHash?: TxHash }
-    }
-    return { txHash: receipt?.txHash?.toString() ?? "" }
+    const { txHash } = await deployment.send({ ...sendOptions, from: this.account, wait: NO_WAIT })
+    options?.onTxHash?.(txHash.toString())
+    await waitForTx(
+      this.wallet.node,
+      txHash,
+      { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
+      this.wallet.pace,
+    )
+    return { txHash: txHash.toString() }
   }
 
   /** The user's account takes the Vault. The recovery key signed `claim_message`. */
@@ -198,23 +208,23 @@ export class VaultService extends ServiceBase {
     vault: AztecAddress,
     controller: Fr,
     recoverySignature: Fr[],
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ) {
     const contract = await this.vault(vault)
     return this.sendPlain(contract.methods.claim!(controller, recoverySignature), options)
   }
 
-  async initProfile(vault: AztecAddress, controllerSalt: Fr, profile: Fr, options?: MethodOptions) {
+  async initProfile(vault: AztecAddress, controllerSalt: Fr, profile: Fr, options?: VaultCallOptions) {
     const contract = await this.vault(vault)
     return this.sendPlain(contract.methods.init_profile!(controllerSalt, profile), options)
   }
 
-  async setProfile(vault: AztecAddress, controllerSalt: Fr, profile: Fr, options?: MethodOptions) {
+  async setProfile(vault: AztecAddress, controllerSalt: Fr, profile: Fr, options?: VaultCallOptions) {
     const contract = await this.vault(vault)
     return this.sendPlain(contract.methods.set_profile!(controllerSalt, profile), options)
   }
 
-  async requestExit(vault: AztecAddress, controllerSalt: Fr, exit: Fr, options?: MethodOptions) {
+  async requestExit(vault: AztecAddress, controllerSalt: Fr, exit: Fr, options?: VaultCallOptions) {
     const contract = await this.vault(vault)
     return this.sendPlain(contract.methods.request_exit!(controllerSalt, exit), options)
   }
@@ -225,7 +235,7 @@ export class VaultService extends ServiceBase {
     controller: Fr,
     nonce: Fr,
     recoverySignature: Fr[],
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ) {
     const contract = await this.vault(vault)
     return this.sendPlain(contract.methods.recover!(controller, nonce, recoverySignature), options)
@@ -236,7 +246,7 @@ export class VaultService extends ServiceBase {
     vault: AztecAddress,
     controllerSalt: Fr,
     cosignature: VaultCosignature,
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ) {
     const contract = await this.vault(vault)
     return this.sendVaultOperation(
@@ -259,7 +269,7 @@ export class VaultService extends ServiceBase {
     controllerSalt: Fr,
     exit: { amount: bigint; nonce: Fr; exitSalt: Fr },
     chunks: bigint[],
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ) {
     if (chunks.length > EXIT_CHUNKS) throw new Error(`complete_exit pays at most ${EXIT_CHUNKS} chunks.`)
     const padded = [...chunks, 0n, 0n, 0n, 0n].slice(0, EXIT_CHUNKS)
@@ -281,7 +291,7 @@ export class VaultService extends ServiceBase {
   private async sendVaultOperation(
     vault: AztecAddress,
     interaction: ContractFunctionInteraction,
-    options?: MethodOptions,
+    options?: VaultCallOptions,
   ): Promise<{ txHash: string }> {
     const spend = this.spend.get(vault.toString())
     if (!spend)
@@ -326,6 +336,7 @@ export class VaultService extends ServiceBase {
       ({ txHash }) => ({ txHash }),
       { ...options, sendOptions: { ...sendOptions, from: this.account, additionalScopes: [vault] } },
     )
+    void sent.txHash.then(options?.onTxHash, () => undefined)
     return sent.txPromise
   }
 

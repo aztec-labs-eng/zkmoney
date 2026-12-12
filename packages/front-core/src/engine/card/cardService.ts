@@ -118,6 +118,8 @@ export interface CardOverview {
     availableCents: string
     creditCents: string
     holds: HeldAmount[]
+    /** The caps and the cards that the Vault's profile commits to. The salt derives from the MSK. */
+    profile?: { perTxnCents: string; perDayCents: string; cards: string[] }
   }
   transactions: CardTransaction[]
 }

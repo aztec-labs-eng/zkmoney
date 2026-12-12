@@ -1,0 +1,105 @@
+/** The words of the Card tab. */
+const decline = {
+  cardUnknown: "The card is not known.",
+  cardLocked: "The card is locked.",
+  blocked: "The card provider blocked this card.",
+  shortfall: "An earlier charge is still unpaid.",
+  changePending: "A change to the Vault has not taken effect yet.",
+  overCap: "The amount is over a spending cap.",
+  insufficientFunds: "The Vault does not hold enough funds.",
+}
+
+const copy = {
+  title: "Card",
+  loading: "Loading your card",
+  retry: "Try again",
+  decline,
+  apply: {
+    title: "Apply for a card",
+    body: "Your account signs the application. The identity check runs on a test verifier for now.",
+    action: "Apply",
+    pending: "Your application is with the card provider.",
+    refused: "The card provider refused the application.",
+  },
+  setup: {
+    title: "Set up your card",
+    body: "This creates your Vault, issues the card, and links them. It takes a few transactions.",
+    action: "Set up the card",
+  },
+  status: { active: "Active", locked: "Locked", issuePending: "Being issued" },
+  lock: "Lock card",
+  unlock: "Unlock card",
+  details: {
+    show: "Show card details",
+    hide: "Hide card details",
+    number: "Card number",
+    cvc: "CVC",
+    expires: "Expires",
+    note: "Only this browser can read the number. The Card API never sees it.",
+  },
+  funds: {
+    available: "Available to spend",
+    credit: "Card credit",
+    held: "Held",
+    whyHeld: "Why funds are held",
+    none: "No funds are held.",
+    reasons: {
+      authorization: "Authorization for a purchase that has not cleared",
+      withdrawal: "Withdrawal in progress",
+      exit: "Independent withdrawal request",
+      forced_charge_reserve: "Reserve for charges that the provider can force",
+      debit_due: "Charge that is due",
+    } satisfies Record<string, string>,
+  },
+  fund: { title: "Add funds", amount: "Amount in USD", action: "Add funds" },
+  withdraw: {
+    title: "Withdraw",
+    amount: "Amount in USD",
+    action: "Withdraw",
+    partial:
+      "The withdrawal stopped after part of the amount. The part before it is in your account.",
+  },
+  exit: {
+    title: "Independent withdrawal",
+    body: "This takes your funds out without the Card System. It needs 42 days. Card approvals against these funds stop now.",
+    request: "Request independent withdrawal",
+    ready: "Withdraw now",
+    payableOn: "Payable from",
+    none: "No request is open.",
+  },
+  recovery: {
+    title: "Recovery",
+    body: "After an account recovery, your new address takes over the Vault. The change applies after a delay.",
+    action: "Recover the Vault",
+    appliesAt: "Applies from",
+    registerAgain: "Register the Vault again",
+  },
+  history: {
+    title: "History",
+    none: "No card transactions yet.",
+    status: {
+      pending: "Pending",
+      cleared: "Cleared",
+      declined: "Declined",
+      reversed: "Reversed",
+      refunded: "Refunded",
+    },
+  },
+  errors: {
+    proof_refused: "The service refused your account proof. Try again.",
+    not_allowed: "The service says this is not yours.",
+    conflict: "The service state does not match your request.",
+    invalid: "The service refused the request.",
+    unavailable: "The service is not available. Try again later.",
+    network: "The service did not answer.",
+    unknown: "Something went wrong.",
+    kyc_refused: "The identity check did not pass.",
+    application_pending: "The application is not approved yet.",
+    cosignature_invalid: "The co-signature did not match the request.",
+    exit_not_scheduled: "No independent withdrawal of this amount is open.",
+    exit_not_ready: "The 42 days are not over yet.",
+    profile_differs: "The Vault holds another card profile.",
+  } satisfies Record<string, string>,
+}
+
+export default copy
