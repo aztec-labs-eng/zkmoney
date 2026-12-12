@@ -27,7 +27,7 @@ export interface CardProgramValues {
 /** What the wallet needs to deploy, find and register one Vault. Holds secret keys: keep it local. */
 export interface VaultPlan {
   keys: CardKeys
-  /** The account that deploys the Vault and becomes its controller. */
+  /** The account that sends the deploy transaction and becomes the Vault's first controller. */
   account: string
   program: CardProgramValues
   instance: ContractInstanceWithAddress
@@ -42,10 +42,12 @@ const field = (v: bigint | string | AztecAddress | Fr): Fr =>
   v instanceof Fr ? v : v instanceof AztecAddress ? v.toField() : typeof v === "string" ? Fr.fromHexString(v) : new Fr(v)
 
 /**
- * The Vault of `keys`: its constructor arguments, its instance and its address. The same keys,
- * account and program always give the same address, so a new device recomputes it and then looks
- * for it on chain. The account is the deployer in the address, and only a deployer can run the
- * constructor, so no other account can make a Vault that names this account its controller.
+ * The Vault of `keys`: its constructor arguments, its instance and its address. The same keys
+ * and program always give the same address, whichever account asks, so a new device or a new account
+ * recomputes it and then looks for it on chain. The deployment is universal. Before the deploy
+ * transaction only the wallet knows the instance preimage (the public keys and the salt come from the
+ * master secret), so no other account can run the constructor first. The Card System gets the instance
+ * at registration, after the deploy.
  */
 export async function planVault(args: {
   artifact: ContractArtifact
@@ -73,7 +75,8 @@ export async function planVault(args: {
     constructorArgs,
     salt: keys.salt,
     publicKeys: derived.publicKeys,
-    deployer: AztecAddress.fromStringUnsafe(account),
+    // Universal deployment: the address depends on the master secret and the program values only.
+    deployer: AztecAddress.ZERO,
   })
   return {
     keys,

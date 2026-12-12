@@ -102,18 +102,15 @@ export class CardVaultService extends ServiceBase {
   /**
    * Whether the Vault's constructor ran on chain: its private initialization nullifier is in the
    * nullifier tree. The wallet's own metadata read answers `unknown` for an instance the PXE does not
-   * hold, so this reads the node with the plan's instance. A read that fails counts as not deployed.
+   * hold, so this reads the node with the plan's instance. A failed read throws.
    */
   async isDeployed(plan: VaultPlan): Promise<boolean> {
-    try {
-      const nullifier = await computeSiloedPrivateInitializationNullifier(
-        plan.instance.address,
-        plan.instance.initializationHash,
-      )
-      return (await this.wallet.node.getNullifierMembershipWitness("latest", nullifier)) !== undefined
-    } catch {
-      return false
-    }
+    const nullifier = await computeSiloedPrivateInitializationNullifier(
+      plan.instance.address,
+      plan.instance.initializationHash,
+    )
+    // A failed read throws: it must not read as "no Vault", or the screen would offer a second set-up.
+    return (await this.wallet.node.getNullifierMembershipWitness("latest", nullifier)) !== undefined
   }
 
   /**
@@ -136,7 +133,7 @@ export class CardVaultService extends ServiceBase {
       keys.apiPk.y,
       program.perTxnCap,
       program.perDayCap,
-      { salt: keys.salt, publicKeys: plan.instance.publicKeys, deployer: this.from },
+      { salt: keys.salt, publicKeys: plan.instance.publicKeys, universalDeploy: true },
     )
     const sendOptions = await this.getSendOptions(this.from, options)
     const sent = await deployment.send({

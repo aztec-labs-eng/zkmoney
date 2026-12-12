@@ -55,7 +55,7 @@ describe("card key derivation", () => {
 })
 
 describe("the Vault plan", () => {
-  it("gives the same address on a new device, and another one for another account", async () => {
+  it("gives the same address on a new device, and the same one for another account", async () => {
     const keys = await deriveCardKeys(msk, 0)
     const a = await planVault({ artifact: CardVaultContractArtifact, keys, account, program })
     const again = await planVault({
@@ -71,7 +71,9 @@ describe("the Vault plan", () => {
       program,
     })
     expect(again.address).toBe(a.address)
-    expect(other.address).not.toBe(a.address)
+    // A universal deployment: no account is in the address.
+    expect(other.address).toBe(a.address)
+    expect(a.instance.deployer.isZero()).toBe(true)
   })
 
   it("registers the twelve constructor values that give its address", async () => {
