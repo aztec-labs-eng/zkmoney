@@ -51,7 +51,7 @@ describe("loadCardOverview", () => {
       port({
         discover: async () => [vault],
         openSession: async () => undefined,
-        vaultState: async () => ({ deployed: true, cards: [], txns: [], days: [] }),
+        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
         application: async () => ({ status: "approved", updatedAt: 1 }),
         cards: async () => [
           {
@@ -83,7 +83,7 @@ describe("loadCardOverview", () => {
         openSession: async () => {
           throw new Error(UNREACHABLE)
         },
-        vaultState: async () => ({ deployed: true, cards: [], txns: [], days: [] }),
+        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
       }),
     )
     expect(overview.errors.application).toBe(UNREACHABLE)
@@ -98,7 +98,7 @@ describe("loadCardOverview", () => {
         hasSession: true,
         discover: async () => [vault],
         openSession,
-        vaultState: async () => ({ deployed: true, cards: [], txns: [], days: [] }),
+        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
         application: async () => undefined,
         cards: async () => [],
         balances: async () => {
