@@ -4,12 +4,6 @@
  * no card section.
  */
 
-/** A point of the Grumpkin curve, as `0x` hex or decimal text. */
-export interface CardPoint {
-  x: string
-  y: string
-}
-
 export interface CardConfig {
   cardApiUrl: string
   vaultApiUrl: string
@@ -24,18 +18,17 @@ export interface CardConfig {
   signerImages: string[]
   /** The caps of a new Vault, in base units, as decimal text. */
   defaultCaps: { perTx: string; perDay: string }
-  /** The Vault Manager's public key: the Vault's privacy keys are sealed to it. */
-  managerKey?: CardPoint
+  /** The Vault Manager's X25519 public key, 32 bytes of hex: the Vault's privacy keys are sealed to it. */
+  managerKey: string
   /** The provider's public key (SPKI, base64): card details are encrypted to it. */
   providerKey?: string
-  /** Local stack only: send the Vault's keys unsealed, for a Manager that has no private key. */
-  devPlainKeys?: boolean
 }
 
 export type CardConfigResult = { ok: true; config: CardConfig } | { ok: false; reason: string }
 
 const ADDRESS = /^0x[0-9a-fA-F]{1,64}$/
 const UNITS = /^[0-9]+$/
+const MANAGER_KEY = /^[0-9a-fA-F]{64}$/
 const FIELD = /^(0x[0-9a-fA-F]{1,64}|[0-9]+)$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,23 +65,13 @@ export function parseCardConfig(text: string | undefined): CardConfigResult {
         maxNote: pattern(raw.system.maxNote, UNITS, "system.maxNote"),
       },
       signerImages: images.map((image, i) => pattern(image, FIELD, `signerImages[${i}]`)),
+      managerKey: pattern(raw.managerKey, MANAGER_KEY, "managerKey"),
       defaultCaps: {
         perTx: pattern(raw.defaultCaps.perTx, UNITS, "defaultCaps.perTx"),
         perDay: pattern(raw.defaultCaps.perDay, UNITS, "defaultCaps.perDay"),
       },
     }
-    if (raw.managerKey !== undefined) {
-      if (!isRecord(raw.managerKey)) throw new Error("managerKey is not a point")
-      config.managerKey = {
-        x: pattern(raw.managerKey.x, FIELD, "managerKey.x"),
-        y: pattern(raw.managerKey.y, FIELD, "managerKey.y"),
-      }
-    }
     if (typeof raw.providerKey === "string") config.providerKey = raw.providerKey
-    if (raw.devPlainKeys === true) config.devPlainKeys = true
-    if (!config.managerKey && !config.devPlainKeys) {
-      throw new Error("the config needs managerKey, or devPlainKeys on a local stack")
-    }
     return { ok: true, config }
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : String(err) }

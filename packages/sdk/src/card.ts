@@ -6,6 +6,7 @@ export {
   RAIN_PROVIDER_TAG,
   asciiField,
   cardCommitment,
+  cardRequestId,
   hashText,
   publicKeyOf,
   recoveryKey,

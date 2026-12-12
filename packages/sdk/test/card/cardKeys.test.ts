@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   RAIN_L2_ENCODING_TAG,
   cardCommitment,
+  cardRequestId,
   publicKeyOf,
   recoveryKey,
   sessionKey,
@@ -78,5 +79,13 @@ describe("card keys against the Card System vectors", () => {
     )
     const message = Fr.fromString(vectors.sessionMessage)
     expect(await new Schnorr().verifySignature(message, pub, signature)).toBe(true)
+  })
+
+  it("makes the same card request id for the same MSK, Vault and generation", async () => {
+    const id = await cardRequestId(msk, 0, 0)
+    expect(id).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    expect(await cardRequestId(msk, 0, 0)).toBe(id)
+    expect(await cardRequestId(msk, 0, 1)).not.toBe(id)
+    expect(await cardRequestId(msk, 1, 0)).not.toBe(id)
   })
 })

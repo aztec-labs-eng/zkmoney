@@ -150,6 +150,7 @@ export default {
     lock: "Locking your card",
     unlock: "Unlocking your card",
     replace: "Replacing your card",
+    search: "Searching the chain",
   },
   errors: {
     amount: "Enter an amount, such as 25 or 25.50.",

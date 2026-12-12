@@ -21,6 +21,7 @@ const VAULT_SALT = asciiField("zkm-vault-salt")
 const RECOVERY = asciiField("zkm-recovery")
 const SESSION = asciiField("zkm-session")
 /** The domain of the session challenge message: `services/src/record.ts` `SESSION_DOMAIN`. */
+const CARD_REQUEST = asciiField("zkm-card-request")
 const SESSION_DOMAIN = asciiField("zkmoney-card.session.v1")
 
 /**
@@ -77,6 +78,16 @@ export async function cardCommitment(
   providerTag: Fr = RAIN_PROVIDER_TAG,
 ): Promise<Fr> {
   return poseidon2Hash([providerTag, await hashText(cardId), salt])
+}
+
+/**
+ * The id of a card issue request: a function of the MSK, the Vault and the card's generation, so a
+ * retry after a reload, or on a new device, finds the card it made and never makes a second.
+ * It is 64 hex characters, which the Card API accepts.
+ */
+export async function cardRequestId(msk: Fr, index: number, generation: number): Promise<string> {
+  const hash = await poseidon2Hash([CARD_REQUEST, msk, new Fr(index), new Fr(generation)])
+  return hash.toString().slice(2)
 }
 
 /** The message a session challenge signature covers: `poseidon2(SESSION_DOMAIN, nonce)`. */
