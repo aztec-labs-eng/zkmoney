@@ -42,7 +42,7 @@ function phone(passkeys: readonly string[], opts: { subscribed: string[]; databa
   const keys = { secretKey: "msk", authProvider: signer(passkeys) } as never
   const auth = mobileAuth({
     database,
-    prefix: `activity/${address}/`,
+    namespace: { prefix: `activity/${address}/`, home: address },
     address,
     keys,
     passkey: { credentialId: "cred-root", pubkeyHex: ROOT, passkeys },
@@ -140,7 +140,7 @@ describe("the account record's root", () => {
   const recordOf = (backup?: true) =>
     mobileAuth({
       database: openDatabase(memoryBackend()),
-      prefix: `activity/${TWO_KEY}/`,
+      namespace: { prefix: `activity/${TWO_KEY}/`, home: TWO_KEY },
       address: TWO_KEY,
       keys: { secretKey: "msk", authProvider: signer([ROOT, BACKUP]) } as never,
       passkey: backup

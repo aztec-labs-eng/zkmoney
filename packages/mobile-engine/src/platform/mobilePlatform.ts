@@ -5,13 +5,17 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   frontAskRules,
   stageIdentity,
+  type Database,
   type DatabaseBackend,
+  type Namespace,
   type PlatformErrors,
   type PlatformTelemetry,
   type ReadonlyStore,
   type TabStash,
   type Usage,
+  type WalletKeyValue,
   type WalletPlatform,
+  type Write,
 } from "@obsidion/front-core/headless"
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
@@ -29,6 +33,23 @@ export const refuse =
 /** Where the page keeps the records of the account at `address`. */
 export const accountPrefix = (address: string) => `activity/${address}/`
 
+/** Where the page notes the namespace of an account a re-root moved, under its new address. */
+const homeKey = (address: string) => `home/${address.toLowerCase()}`
+
+/**
+ * The address whose namespace holds the records of the account at `address`: the one-key address
+ * a re-root moved it from, else its own. A sign-in or a reopen on the new address finds its records
+ * there, its unfinished move included.
+ */
+export async function homeOf(database: Pick<Database, "get">, address: string): Promise<string> {
+  return (await database.get(homeKey(address))) ?? address
+}
+
+/** Stages that the account at `address` keeps its records in `home`'s namespace. */
+export function stageHome(w: Pick<Write, "put">, address: string, home: string): void {
+  if (address.toLowerCase() !== home.toLowerCase()) w.put(homeKey(address), home)
+}
+
 /** A capability of the web's host that no flow the page runs asks for: each member refuses. */
 // ponytail: one refusal for a whole capability; give a member its own entry once a mobile flow
 // needs it.
@@ -41,6 +62,23 @@ export function absent<T extends object>(capability: string, present: Partial<No
       return refuse(`${capability}.${member}`)
     },
   }) as T
+}
+
+/**
+ * The upgrade lock's store, for the page's life alone: the page runs no upgrade, so the lock a
+ * re-root marks has nothing to hold.
+ */
+export function memoryKeyValue(): WalletKeyValue {
+  const held = new Map<string, string>()
+  const set = (key: string, value: string | null) =>
+    value === null ? void held.delete(key) : void held.set(key, value)
+  return {
+    getItem: (key) => held.get(key) ?? null,
+    setItem: set,
+    removeItem: (key) => set(key, null),
+    commitItem: async (key, value) => set(key, value),
+    commitTransaction: async (ops) => ops.forEach(([key, value]) => set(key, value)),
+  }
 }
 
 /** A tab's stash for the page's life, in memory alone: a reload starts it empty. */
@@ -120,7 +158,8 @@ const identityMap: WalletPlatform["identityMap"] = {
   accountBackupFor: (map, _rpId, l2Address) => secondKeyFor(map, l2Address),
   hasOpeningBreadcrumb: refuse("identityMap.hasOpeningBreadcrumb"),
   userHandleFor: refuse("identityMap.userHandleFor"),
-  rememberUsertag: refuse("identityMap.rememberUsertag"),
+  // The app remembers the account's @tag itself, so a registration's tag needs no record here.
+  rememberUsertag: async () => undefined,
 }
 
 export interface MobilePlatformDeps {
@@ -156,16 +195,26 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
       base64Url: bytesToBase64Url,
     }),
     session: absent("session", {
-      // The page's Session is the account's: it holds the account's key.
-      saveIdentity: (page, identity) =>
-        page.database.write(async (w) =>
-          stageIdentity(w, accountPrefix(identity.address), identity),
-        ),
+      // The page's Session is the account's: it holds the account's key. The identity of an
+      // account a re-root moved stays in the namespace it moved from, beside what `stage` writes.
+      saveIdentity: async (page, identity, stage) => {
+        const prefix = accountPrefix(await homeOf(page.database, identity.address))
+        await page.database.write(async (w) => {
+          stageIdentity(w, prefix, identity)
+          await stage(w.scoped(prefix))
+        })
+      },
+      activeNamespace: (device) =>
+        (device as ReadonlyStore<{ namespace: Namespace }>).get().namespace,
+      signedInAccount: (session) => {
+        if (!session.accountRecord) throw new WalletError("wallet.notReady", "no account session")
+        return session.accountRecord
+      },
     }),
     navigation: absent("navigation"),
     // The page is the app's one tab. A paylink's claim keeps its reads in the tab's stash, and a
     // sign-up the @tag it drew.
-    storage: absent("storage", { tabStash: memoryTabStash() }),
+    storage: absent("storage", { tabStash: memoryTabStash(), wallet: memoryKeyValue() }),
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),

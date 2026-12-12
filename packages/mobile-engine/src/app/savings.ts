@@ -104,6 +104,8 @@ export function savingsWork(
     // The app offers no switch between vaults, so no swap is priced.
     movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote: null }),
     tasks: [lookup, settle, replay.task],
+    /** Whether the moves replayed, which a key's re-root waits on. */
+    replayed: replay.replayed,
     close() {
       ports.close()
       moves.close()
