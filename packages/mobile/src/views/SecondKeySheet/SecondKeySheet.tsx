@@ -93,6 +93,7 @@ export function SecondKeySheet(props: Props) {
         <Places
           view={view}
           failure={last !== "phoneKey" && failure}
+          note={copy.place.note}
           onPick={pick}
           onBack={() => setPlacing(false)}
         />
@@ -179,16 +180,19 @@ function Choice({
 
 /**
  * Create your backup passkey: the places the phone offers, and the sign-up passkey's manager,
- * dimmed, since a backup there adds no protection.
+ * dimmed, since a backup there adds no protection. A later add shows it too.
  */
-function Places({
+export function Places({
   view,
   failure,
+  note,
   onPick,
   onBack,
 }: {
   view: Choosing
   failure: ReactNode
+  /** Under the places: why a backup made now never moves. */
+  note?: string
   onPick(where: BackupPlace): void
   onBack(): void
 }) {
@@ -247,7 +251,7 @@ function Places({
           </View>
         )}
         {failure}
-        <NoteLine icon="info" label={copy.place.note} />
+        {note && <NoteLine icon="info" label={note} />}
       </View>
     </>
   )
