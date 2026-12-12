@@ -122,7 +122,9 @@ export function WelcomeScreen({
     })
     return () => handler.remove()
   }, [back, onBack])
-  const off = !route
+  // Until the page names its network the welcome takes no tap, so only a build that cannot sign in
+  // dims its buttons.
+  const off = routeNote === "unavailable"
   const note = routeNote && copy[routeNote]
   const remove = (tag: string) =>
     Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
