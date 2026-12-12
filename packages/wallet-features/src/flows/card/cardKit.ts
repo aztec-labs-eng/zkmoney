@@ -42,6 +42,35 @@ export interface CardEnv {
   verifier: IdentityVerifier
 }
 
+/** The Vault calls of the user's wallet. A suite passes its fake. */
+export type VaultCalls = Pick<
+  VaultService,
+  | "predict"
+  | "exists"
+  | "register"
+  | "deploy"
+  | "claim"
+  | "initProfile"
+  | "requestExit"
+  | "recover"
+  | "withdraw"
+  | "completeExit"
+  | "readSlots"
+>
+
+/** The sdk calls that the kit makes, which its tests replace. */
+export interface CardRails {
+  vaultCalls(
+    wallet: ConstructorParameters<typeof VaultService>[0],
+    teeSigner: ConstructorParameters<typeof VaultService>[1],
+    deps: ConstructorParameters<typeof VaultService>[2],
+  ): VaultCalls
+}
+
+const RAILS: CardRails = {
+  vaultCalls: (wallet, signer, deps) => new VaultService(wallet, signer, deps),
+}
+
 /** How long an account proof lives: well inside the server's 10 minute limit. */
 const PROOF_LIFE_SECONDS = 300n
 
@@ -60,6 +89,7 @@ export async function openCardKit(
   session: CardSession,
   env: CardEnv,
   signal?: AbortSignal,
+  rails: CardRails = RAILS,
 ): Promise<CardKit> {
   const kit = await accountKitOf(session, signal)
   const { account, tokenService } = kit
@@ -67,7 +97,7 @@ export async function openCardKit(
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   const teeSigner = await session.teeSigner.ready(signal)
   const token = (await tokenService.getTokenContract()).address
-  const vaults = new VaultService(kit.wallet, teeSigner, {
+  const vaults = rails.vaultCalls(kit.wallet, teeSigner, {
     account,
     tokenService,
     network: { ...env.network, token },
