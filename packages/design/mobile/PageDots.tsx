@@ -31,8 +31,9 @@ export interface PageSlide extends PageMotion {
   /** The page the last slide or dot went to. A page opened another way, as from the tab bar, shows at once. */
   toward: { current: number }
   /**
-   * Each page's height, 0 until a strip measures it. Every tab's strip draws the same pages, so a strip
-   * that first shows during a slide has the slide's height from its first frame.
+   * Each page's height, empty until a strip measures its pages and 0 for a page not measured yet. Every
+   * strip on one slide draws the same pages at the same width, so a strip that first shows during the
+   * slide has the slide's height from its first frame.
    */
   heights: SharedValue<number[]>
 }

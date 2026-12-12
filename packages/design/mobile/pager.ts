@@ -52,6 +52,17 @@ export function fadeShare(index: number, at: number, leaving: number, fade: numb
   return index === leaving ? 1 - fade : 0
 }
 
+/** `heights` with page `index` at `height`, one for each of `count` pages, and 0 for a page not measured yet. */
+export function withHeight(
+  heights: readonly number[],
+  count: number,
+  index: number,
+  height: number,
+) {
+  "worklet"
+  return Array.from({ length: count }, (_, page) => (page === index ? height : heights[page] ?? 0))
+}
+
 /**
  * The height the slide gives the strip at `position`, between the heights of the two pages it stands
  * between: none until every page has its height, while the page that shows sizes the strip by itself.

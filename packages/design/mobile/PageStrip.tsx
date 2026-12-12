@@ -4,11 +4,12 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, {
   cancelAnimation,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated"
 import { PageDots, pageCommit, slideTo, type PageDotsProps, type PageMotion } from "./PageDots"
-import { fadeShare, pageTarget, rubberBand, slideHeight } from "./pager"
+import { fadeShare, pageTarget, rubberBand, slideHeight, withHeight } from "./pager"
 import { space } from "./tokens"
 
 /**
@@ -67,13 +68,21 @@ export function PageStrip({
     const { height } = event.nativeEvent.layout
     heights.modify((measured) => {
       "worklet"
-      return Array.from({ length: count }, (_, page) =>
-        page === index ? height : measured[page] ?? 0,
-      )
+      return withHeight(measured, count, index, height)
     })
   }
+  // A page opened another way, as from the tab bar, shows before the slide cuts to it, so a strip
+  // that first shows then stands on that page until the slide gets there.
+  const cut = useSharedValue(slide.toward.current === at ? -1 : at)
+  useAnimatedReaction(
+    () => position.value === cut.value,
+    (landed) => {
+      if (landed) cut.value = -1
+    },
+  )
   const sized = useAnimatedStyle(() => {
-    const standing = reduce.value ? Math.round(position.value) : position.value
+    const standing =
+      cut.value >= 0 ? cut.value : reduce.value ? Math.round(position.value) : position.value
     const height = slideHeight(heights.value, standing)
     return height === undefined ? {} : { height }
   })
