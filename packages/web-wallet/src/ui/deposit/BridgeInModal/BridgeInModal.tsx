@@ -72,7 +72,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
-import { usePayeeName } from "../../../session/contacts"
+import { usePayeeName } from "../usePayeeName"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

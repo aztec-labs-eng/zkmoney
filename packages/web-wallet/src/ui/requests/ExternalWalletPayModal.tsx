@@ -79,7 +79,7 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
-import { usePayeeName } from "../../session/contacts"
+import { usePayeeName } from "../deposit/usePayeeName"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {

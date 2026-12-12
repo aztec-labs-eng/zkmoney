@@ -21,7 +21,7 @@ import {
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
-import { usePayeeName } from "../../../session/contacts"
+import { usePayeeName } from "../usePayeeName"
 
 /** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet

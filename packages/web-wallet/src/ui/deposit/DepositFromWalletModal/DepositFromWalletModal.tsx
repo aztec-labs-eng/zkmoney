@@ -69,7 +69,7 @@ import {
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { TextLink } from "@obsidion/web-ds"
-import { usePayeeName } from "../../../session/contacts"
+import { usePayeeName } from "../usePayeeName"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

@@ -29,7 +29,7 @@ import {
   ringStageSheet,
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
-import { usePayeeName } from "../../../session/contacts"
+import { usePayeeName } from "../usePayeeName"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
