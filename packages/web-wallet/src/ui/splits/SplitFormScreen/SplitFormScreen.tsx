@@ -4,6 +4,7 @@ import {
   ChipButton,
   ClearButton,
   GradientInitialAvatar,
+  GradientSpinner,
   SecondaryPage,
   IconCircle,
   PrimaryGradientButton,
@@ -14,7 +15,16 @@ import { WalletError } from "@obsidion/core/errors"
 import { normalizeTag, type SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  filterContacts,
+  shouldResolveInline,
+} from "@obsidion/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import tagCopy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
 import {
   resolveTagViaRegistry,
   verifyTag,
@@ -90,6 +100,12 @@ export function SplitFormScreen() {
   const s = useStore(flow.state)
   const view = splitFormView(s)
   const [typed, setTyped] = useState("")
+  // A typed @tag is looked up as the side navigation's search does; a plain name never is.
+  const tagQuery = typed.trim().startsWith("@") && !listFull(s) ? typed : ""
+  const search = useScreenFlow({ query: tagQuery }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  const lookup = useInlineContactSearch(session, search, contacts, tagQuery).panel
   const suggestionList = useRef<HTMLDivElement>(null)
   const add = async (entry: string) => {
     const was = typed
@@ -197,7 +213,7 @@ export function SplitFormScreen() {
           ) : (
             avatar(title, tag)
           ),
-          tag ? (
+          tag || !s.custom ? (
             title
           ) : (
             <PayeeName
@@ -254,8 +270,46 @@ export function SplitFormScreen() {
           )
           .slice(0, 4)
       : []
-  const unregistered =
-    s.refusal === "unregistered" && s.refusedTag === normalizeTag(query) ? s.refusedTag : undefined
+  const typedTag = normalizeTag(tagQuery)
+  const fresh = !!typedTag && typedTag !== ownTag && !listed(typedTag) && suggestions.length === 0
+  const waiting = fresh && lookup.kind === "none" && shouldResolveInline(contacts, tagQuery, ownTag)
+  const lookingUp = fresh && (lookup.kind === "looking-up" || waiting)
+  const match =
+    fresh && (lookup.kind === "add-offer" || lookup.kind === "not-upgraded")
+      ? lookup.tag
+      : undefined
+  const reserved = fresh && lookup.kind === "reserved" ? lookup.tag : undefined
+  const noOne =
+    (s.refusal === "unregistered" && s.refusedTag === normalizeTag(query)) ||
+    (fresh && lookup.kind === "no-user-found")
+  const suggestionRow = (tag: string) => {
+    const title = taggedPayerName(tag, contacts)
+    return (
+      <button
+        key={tag}
+        type="button"
+        className={`zkm-btn-reset ${styles.suggestion}`}
+        disabled={s.checking !== undefined}
+        onClick={() => void add(`@${tag}`)}
+      >
+        {avatar(title, tag)}
+        <span className={styles.who}>
+          <b>{title}</b>
+          <small>{fmt(copy.tag, { tag })}</small>
+        </span>
+        <ChipButton label={copy.add} />
+      </button>
+    )
+  }
+  const missRow = (title: string, line: string) => (
+    <div className={styles.unregistered}>
+      <IconCircle name="user-unfollow" size={32} glyphSize={16} />
+      <span className={styles.who}>
+        <b>{title}</b>
+        <small>{line}</small>
+      </span>
+    </div>
+  )
   const addRow = (
     <>
       <div className={styles.add} data-full={full || undefined}>
@@ -278,38 +332,25 @@ export function SplitFormScreen() {
         />
         {query && !full && addButton(typed)}
       </div>
-      {(suggestions.length > 0 || unregistered) && (
+      {(suggestions.length > 0 || lookingUp || match || reserved || noOne) && (
         <div className={styles.suggestions} ref={suggestionList}>
           {suggestions.length > 0 && (
             <span className="ww-contacts__label">{copy.yourContacts}</span>
           )}
-          {suggestions.map((tag) => {
-            const title = taggedPayerName(tag, contacts)
-            return (
-              <button
-                key={tag}
-                type="button"
-                className={`zkm-btn-reset ${styles.suggestion}`}
-                disabled={s.checking !== undefined}
-                onClick={() => void add(`@${tag}`)}
-              >
-                {avatar(title, tag)}
-                <span className={styles.who}>
-                  <b>{title}</b>
-                  <small>{fmt(copy.tag, { tag })}</small>
-                </span>
-                <ChipButton label={copy.add} />
-              </button>
-            )
-          })}
-          {unregistered && (
+          {suggestions.map(suggestionRow)}
+          {lookingUp ? (
             <div className={styles.unregistered}>
-              <IconCircle name="user-unfollow" size={32} glyphSize={16} />
+              <GradientSpinner size={32} />
               <span className={styles.who}>
-                <b>{fmt(copy.refusals.unregistered, { tag: unregistered })}</b>
-                <small>{copy.fullTag}</small>
+                <b>{tagCopy.lookingUp}</b>
               </span>
             </div>
+          ) : match ? (
+            suggestionRow(match)
+          ) : reserved ? (
+            missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
+          ) : (
+            noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)
           )}
         </div>
       )}

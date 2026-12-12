@@ -26,6 +26,7 @@
 }
 .name:focus {
   outline: none;
+  background: var(--surface-hover);
 }
 .name:focus::placeholder {
   color: var(--text-secondary);

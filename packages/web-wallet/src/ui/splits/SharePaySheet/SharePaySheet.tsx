@@ -24,8 +24,6 @@ import { linkSharePaid, sharePayWords } from "@obsidion/wallet-features/splits/s
 import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
-import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
-import { PayWorking } from "../../contacts/PayWorking"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   SponsoredActionNotice,
@@ -64,8 +62,6 @@ export function SharePaySheet(
      * to the Pay sheet where the balance is short or the payment can't start yet.
      */
     intro?: (pay: () => void) => ReactNode
-    /** Close once the passkey is done, as a send to a tag does: the bell carries the payment. */
-    handOff?: boolean
   },
 ) {
   const session = useSession()
@@ -82,7 +78,6 @@ export function SharePaySheet(
         fulfilled={tagged.status === "fulfilled"}
         savesRequester={linkShareSavesRequester(contacts, tagged.contactTag)}
         intro={props.intro}
-        handOff={props.handOff}
         onClose={props.onClose}
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
@@ -106,7 +101,6 @@ function ShareSheet({
   fulfilled,
   savesRequester = false,
   intro,
-  handOff = false,
   onClose,
   onAddMoney,
 }: {
@@ -117,7 +111,6 @@ function ShareSheet({
   /** The payment adds the requester to the contacts. A link's sheet says so. */
   savesRequester?: boolean
   intro?: (pay: () => void) => ReactNode
-  handOff?: boolean
   onClose: () => void
   onAddMoney?: (amountAtomic: bigint) => void
 }) {
@@ -155,7 +148,6 @@ function ShareSheet({
     if (pathname !== chatPath) navigate(chatPath)
   }
   const paying = s.phase === "paying"
-  const stage = s.phase === "paying" ? s.stage : undefined
   const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
@@ -183,14 +175,10 @@ function ShareSheet({
       onClose={paying ? flow.leave : onClose}
       {...(intro && { step: "pay", stepDepth: 1 })}
     >
-      {paying && handOff ? (
+      {paying ? (
+        // Past the passkey the sheet closes and the bell carries the payment, as a send to a tag
+        // does.
         <OperationHandOff onLeave={flow.leave} />
-      ) : paying ? (
-        <PayWorking
-          beat={stage === "proving" || stage === "submitting" ? "proving" : "preparing"}
-          onCancel={stage === "resolving" ? flow.cancel : undefined}
-          hint={stage === "proving" || stage === "submitting" ? undefined : <LocalPasskeyHint />}
-        />
       ) : done ? (
         <>
           <PayModalChrome
@@ -277,8 +265,7 @@ function ShareSheet({
 
 /**
  * A request's own sheet, then its payment: Pay slides straight to the passkey, or to the Pay sheet
- * where the balance is short. Back from Add money, the Pay sheet waits for Pay. Past the passkey
- * the sheet closes and the bell carries the payment, as a send to a tag does.
+ * where the balance is short. Back from Add money, the Pay sheet waits for Pay.
  */
 export function RequestPayer({
   requestId,
@@ -297,7 +284,6 @@ export function RequestPayer({
       key={step}
       requestId={requestId}
       {...(step === "intro" && { intro })}
-      handOff
       onClose={onClose}
       onAddMoney={(amountAtomic) => {
         setStep("away")

@@ -148,10 +148,8 @@ export function RecipientSearch({
       <SearchField
         ref={input}
         size="lg"
-        type="search"
         aria-label={copy.search}
         placeholder={copy.search}
-        inputMode="search"
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="none"

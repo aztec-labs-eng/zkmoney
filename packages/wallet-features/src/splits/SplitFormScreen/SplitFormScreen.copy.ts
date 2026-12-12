@@ -29,8 +29,6 @@ export default {
   nameFor: "Name for {name}",
   addPlaceholder: "Add a name or @tag",
   yourContacts: "Your contacts",
-  /** Under a typed @tag the registry doesn't hold. */
-  fullTag: "Type the full @tag to find someone new.",
   add: "Add",
   footnote:
     "zk.money users get the request in their wallet. Everyone else picks their name from the link.",
@@ -44,7 +42,6 @@ export default {
     self: "That's you. You're on the list already",
     already: "They're on the list already",
     long: "Use a shorter name.",
-    unregistered: "@{tag} is not registered",
   },
   howTheyPay: "How can they pay?",
   createLink: "Create link",

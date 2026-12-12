@@ -3,8 +3,27 @@ import { useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, EmptyState, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  ContactRow,
+  EmptyState,
+  GradientSpinner,
+  IconCircle,
+  ListRow,
+  TextField,
+  avatarColors,
+} from "@obsidion/web-ds"
+import {
+  filterContacts,
+  shouldResolveInline,
+} from "@obsidion/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import tagCopy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
@@ -42,9 +61,30 @@ export function RequestContactPicker({
       ).filter((c) => c.addressKind === "aztec-l2"),
     [contacts, sources, query],
   )
+  // A typed @tag no contact holds is looked up as the side navigation's search does: only one the
+  // registry holds gets a Request.
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  const panel = useInlineContactSearch(session, search, contacts, query).panel
   const typed = normalizeTag(query)
-  const offerTyped =
-    !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
+  const fresh = !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
+  const waiting = fresh && panel.kind === "none" && shouldResolveInline(contacts, query, ownTag)
+  const lookingUp = fresh && (panel.kind === "looking-up" || waiting)
+  const offered = fresh && panel.kind === "add-offer" ? panel.tag : undefined
+  const miss = !fresh
+    ? undefined
+    : panel.kind === "not-upgraded"
+    ? {
+        title: recipientNotUpgradedCopy.title(panel.tag),
+        line: recipientNotUpgradedCopy.searchSubtitle,
+      }
+    : panel.kind === "reserved"
+    ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
+    : panel.kind === "no-user-found"
+    ? { title: tagCopy.notFound, line: tagCopy.notFoundHint }
+    : undefined
 
   const row = (tag: string, name?: string, key = tag) => {
     const target = normalizeTag(tag) ?? tag
@@ -78,18 +118,34 @@ export function RequestContactPicker({
         value={query}
         onChange={setQuery}
         placeholder={copy.search}
-        type="search"
-        inputMode="search"
         onClear={() => setQuery("")}
         clearLabel={searchCopy.clear}
       />
       {!query.trim() && people.length > 0 && (
         <span className="ww-contacts__label">{copy.recent}</span>
       )}
-      {(people.length > 0 || offerTyped) && (
+      {(people.length > 0 || lookingUp || offered || miss) && (
         <div className="ww-contacts__group">
           {people.map((c) => row(c.tag, c.name, c.id))}
-          {offerTyped && row(typed)}
+          {lookingUp ? (
+            <ListRow
+              className={styles.status}
+              title={tagCopy.lookingUp}
+              subtitle={`@${typed}`}
+              leading={<GradientSpinner size={40} />}
+            />
+          ) : offered ? (
+            row(offered)
+          ) : (
+            miss && (
+              <ListRow
+                className={styles.status}
+                title={miss.title}
+                subtitle={miss.line}
+                leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+              />
+            )
+          )}
         </div>
       )}
       {!query.trim() && people.length === 0 && <EmptyState body={copy.empty} />}

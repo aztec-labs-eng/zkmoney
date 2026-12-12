@@ -19,11 +19,11 @@ export default {
   own: {
     "pay-details": {
       doing: "Saving your payment method",
-      done: "Your payment method is saved.",
+      done: "Your payment method is saved",
     },
   } as Readonly<Record<string, { doing: string; done: string }>>,
-  /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada." */
-  safe: "{summary}.",
+  /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada". */
+  safe: "{summary}",
   /** The word for sent, by flow; `sent` for any flow not listed. */
   sent: "Sent",
   done: {
