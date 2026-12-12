@@ -16,9 +16,11 @@ import {
   drawTag,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
+  memoryStore,
   registrationUiState,
   sponsoredRailPending,
   within,
+  type BackupRotationRecord,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
@@ -144,6 +146,20 @@ export async function holdsOtherAccount(
       ? []
       : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
   return others.some((other) => !own.some((address) => same(address, other)))
+}
+
+/**
+ * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
+ * that signed in, as the set's root, beside the added key. Null while no switch is saved.
+ */
+export function movedKept(
+  records: readonly BackupRotationRecord[],
+  kept: KeptAccount,
+): KeptAccount | null {
+  const { plan, backup } =
+    records.find((r) => r.reroot?.switched && r.plan && !same(r.plan.address, kept.address)) ?? {}
+  if (!plan || !backup) return null
+  return { ...kept, address: plan.address, passkeys: [kept.pubkeyHex, backup.pubkeyHex] }
 }
 
 /** Signs accounts in on `ctx`'s wallet. */
@@ -332,6 +348,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const kept: KeptAccount = {
+      version: 1,
+      msk: found.msk.toString(),
+      address: recipient.toString(),
+      pubkeyHex: found.pubkeyHex,
+      passkeys: found.passkeys,
+      tag,
+      credentialId,
+      ...(backup && { backup }),
+      ...(passkey && { passkey }),
+    }
+    const rotations = session.backupRotations
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
         arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
@@ -378,17 +406,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
-      kept: {
-        version: 1,
-        msk: found.msk.toString(),
-        address: recipient.toString(),
-        pubkeyHex: found.pubkeyHex,
-        passkeys: found.passkeys,
-        tag,
-        credentialId,
-        ...(backup && { backup }),
-        ...(passkey && { passkey }),
-      },
+      kept,
+      moved: rotations
+        ? derived([rotations.view], (view) => movedKept(view.records, kept))
+        : memoryStore<KeptAccount | null>(null).readonly,
       protection: () =>
         protectionOf({
           passkeys: found.passkeys,
