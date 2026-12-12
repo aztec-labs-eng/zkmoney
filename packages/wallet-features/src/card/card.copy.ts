@@ -8,6 +8,7 @@ export default {
   },
   retry: "Try again",
   refresh: "Refresh",
+  apiDown: "The Card System is not reachable. Your Vault still works: you can withdraw without it.",
   loading: "Loading your card",
   setup: {
     title: "Get a card",
@@ -159,7 +160,6 @@ export default {
   recovery: {
     title: "Recovery",
     body: "If you lose access to your account, a recovery key derived from your account secret can move the Vault to a new account. Run this from the new account. The change applies after a delay of {delay}.",
-    previous: "Previous account address",
     owner: "New owner address",
     notFound: "No card Vault was found for that account.",
     recover: "Recover Vault",

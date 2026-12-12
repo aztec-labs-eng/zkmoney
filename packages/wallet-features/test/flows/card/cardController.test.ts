@@ -101,9 +101,7 @@ function fakeClient(
     exit: run("exit"),
     requestCaps: async (a: bigint, b: bigint) => void calls.push(["requestCaps", a, b]),
     dispute: async (id: string) => void calls.push(["dispute", id]),
-    recoverVault: async (from: string, to: string) => (
-      calls.push(["recoverVault", from, to]), from
-    ),
+    recoverVault: async (to: string) => (calls.push(["recoverVault", to]), to),
     requestController: async (to: string) => void calls.push(["requestController", to]),
     secrets: async () => ({ ok: true }),
   }
@@ -170,6 +168,19 @@ describe("loading the tab", () => {
     })
     await c.load()
     expect(c.view.get()).toEqual({ phase: "unavailable", reason: "error" })
+  })
+})
+
+describe("the Card System is down", () => {
+  it("still shows the Vault's limits and its independent withdrawal", async () => {
+    const fake = fakeClient({ status: () => Promise.reject(new Error("down")) as never })
+    const c = controller(fake)
+    await c.load()
+    const v = ready(c)
+    expect(v.status).toBeUndefined()
+    expect(v.limits?.caps.perTxnCents).toBe(500n)
+    await c.requestExit("1")
+    expect(fake.calls).toContainEqual(["requestExit", 100n])
   })
 })
 
@@ -271,13 +282,13 @@ describe("actions", () => {
     await c.cancelExit()
     await c.payExit()
     await c.dispute("t1")
-    await c.recover("0xold", "0xnew")
+    await c.recover("0xnew")
     await c.requestOwner("0xnext")
     expect(fake.calls).toEqual([
       ["cancelExit"],
       ["exit"],
       ["dispute", "t1"],
-      ["recoverVault", "0xold", "0xnew"],
+      ["recoverVault", "0xnew"],
       ["requestController", "0xnext"],
     ])
   })

@@ -16,9 +16,26 @@ const seconds = z.int().positive()
  * `operatorAccount` is a Vault constructor argument, so it is part of every Vault address, and the
  * Card System accepts only a Vault whose arguments match its own program.
  */
+/** The Vault constructor values of one program version. A Vault's address depends on all of them. */
+const programVersion = z.strictObject({
+  registry: aztecAddress,
+  settlementAccount: aztecAddress,
+  rateCap: units,
+  userChangeDelay: seconds,
+  exitDelay: seconds,
+  perTxnCap: units,
+  perDayCap: units,
+})
+
 export const cardProgramFeature = defineFeature({
   id: "cardProgram",
   schema: z.strictObject({
+    /**
+     * The earlier program versions, newest first. The top-level values are the current version. The
+     * wallet looks for a Vault under each version, so a program change does not hide a Vault that an
+     * earlier version deployed.
+     */
+    previous: z.array(programVersion).max(8).optional(),
     cardApiUrl: httpUrl,
     /** The Program Registry, which names the settlement operator and the co-signer key. */
     registry: aztecAddress,

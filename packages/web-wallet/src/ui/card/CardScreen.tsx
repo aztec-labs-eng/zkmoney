@@ -20,6 +20,8 @@ import { testIdentityProof } from "./testIdentity"
 import styles from "./CardScreen.module.css"
 
 type Ready = Extract<CardView, { phase: "ready" }>
+/** A ready view whose Card System status loaded. */
+type WithStatus = Ready & { status: NonNullable<Ready["status"]> }
 type Tab = "card" | "fund" | "withdraw" | "limits" | "history" | "recovery"
 
 /** The card tab: set up the Vault, apply, turn the card on, and manage it. */
@@ -69,6 +71,12 @@ function CardBody({ card, view }: { card: CardController; view: CardView }) {
             isLoading={view.busy === "setUp"}
             onClick={() => void card.setUp()}
           />
+          <RecoveryPanel
+            card={card}
+            busy={view.busy === "recover"}
+            changeDelay={view.changeDelay}
+            pending={false}
+          />
         </Section>
       )
     case "ready":
@@ -78,15 +86,40 @@ function CardBody({ card, view }: { card: CardController; view: CardView }) {
 
 function ReadyBody({ card, view }: { card: CardController; view: Ready }) {
   const [tab, setTab] = useState<Tab>("card")
-  const step = nextStep(view.status)
   const running = view.busy !== undefined
+  if (!view.status) {
+    // The Card System does not answer: the Vault's own controls still work.
+    return (
+      <>
+        <Notice text={view.notice} />
+        <Section title={copy.title}>
+          <p className={styles.muted}>{copy.apiDown}</p>
+          <PrimaryGradientButton
+            title={copy.refresh}
+            buttonStyle="secondary"
+            isDisabled={running}
+            onClick={() => void card.load()}
+          />
+        </Section>
+        <SlowWithdrawPanel card={card} view={view} />
+        <RecoveryPanel
+          card={card}
+          busy={view.busy === "recover"}
+          changeDelay={view.changeDelay}
+          pending={view.limits?.controllerPending === true}
+        />
+      </>
+    )
+  }
+  const withStatus = view as WithStatus
+  const step = nextStep(withStatus.status)
   return (
     <>
       <Notice text={view.notice} />
-      {step === "apply" && <ApplyPanel card={card} view={view} />}
+      {step === "apply" && <ApplyPanel card={card} view={withStatus} />}
       {(step === "waiting" || step === "declined") && (
         <Section title={copy.apply.title}>
-          <p className={styles.muted}>{applicationText(view.status.application)}</p>
+          <p className={styles.muted}>{applicationText(withStatus.status.application)}</p>
           <PrimaryGradientButton
             title={copy.refresh}
             buttonStyle="secondary"
@@ -120,12 +153,19 @@ function ReadyBody({ card, view }: { card: CardController; view: Ready }) {
               />
             ))}
           </div>
-          {tab === "card" && <DetailsPanel card={card} view={view} />}
+          {tab === "card" && <DetailsPanel card={card} view={withStatus} />}
           {tab === "fund" && <FundPanel card={card} view={view} />}
-          {tab === "withdraw" && <WithdrawPanel card={card} view={view} />}
+          {tab === "withdraw" && <WithdrawPanel card={card} view={withStatus} />}
           {tab === "limits" && <LimitsPanel card={card} view={view} />}
           {tab === "history" && <HistoryPanel card={card} view={view} />}
-          {tab === "recovery" && <RecoveryPanel card={card} view={view} />}
+          {tab === "recovery" && (
+            <RecoveryPanel
+              card={card}
+              busy={view.busy === "recover"}
+              changeDelay={view.changeDelay}
+              pending={view.limits?.controllerPending === true}
+            />
+          )}
         </>
       )}
     </>
@@ -162,7 +202,7 @@ function ApplyPanel({ card, view }: { card: CardController; view: Ready }) {
   )
 }
 
-function DetailsPanel({ card, view }: { card: CardController; view: Ready }) {
+function DetailsPanel({ card, view }: { card: CardController; view: WithStatus }) {
   const { status, limits } = view
   const live = status.card
   const state = live ? cardState(live) : undefined
@@ -275,11 +315,8 @@ function FundPanel({ card, view }: { card: CardController; view: Ready }) {
   )
 }
 
-function WithdrawPanel({ card, view }: { card: CardController; view: Ready }) {
+function WithdrawPanel({ card, view }: { card: CardController; view: WithStatus }) {
   const [fast, setFast] = useState("")
-  const [slow, setSlow] = useState("")
-  const exit = view.limits?.exit
-  const due = exit?.ready === true
   return (
     <>
       <Section title={copy.withdraw.fast.title}>
@@ -300,6 +337,18 @@ function WithdrawPanel({ card, view }: { card: CardController; view: Ready }) {
           onClick={() => void card.withdrawFast(fast)}
         />
       </Section>
+      <SlowWithdrawPanel card={card} view={view} />
+    </>
+  )
+}
+
+/** The independent withdrawal: it reads and writes the chain only, so it works with the Card System down. */
+function SlowWithdrawPanel({ card, view }: { card: CardController; view: Ready }) {
+  const [slow, setSlow] = useState("")
+  const exit = view.limits?.exit
+  const due = exit?.ready === true
+  return (
+    <>
       <Section title={copy.withdraw.slow.title}>
         <p className={styles.muted}>
           {fillCopy(copy.withdraw.slow.body, { delay: formatDuration(view.exitDelay) })}
@@ -425,23 +474,30 @@ function HistoryPanel({ card, view }: { card: CardController; view: Ready }) {
   )
 }
 
-function RecoveryPanel({ card, view }: { card: CardController; view: Ready }) {
-  const [previous, setPrevious] = useState("")
+function RecoveryPanel({
+  card,
+  busy,
+  changeDelay,
+  pending,
+}: {
+  card: CardController
+  busy: boolean
+  changeDelay: bigint
+  pending: boolean
+}) {
   const [owner, setOwner] = useState("")
-  const busy = view.busy === "recover"
   return (
     <Section title={copy.recovery.title}>
       <p className={styles.muted}>
-        {fillCopy(copy.recovery.body, { delay: formatDuration(view.changeDelay) })}
+        {fillCopy(copy.recovery.body, { delay: formatDuration(changeDelay) })}
       </p>
-      {view.limits?.controllerPending && <p className={styles.muted}>{copy.recovery.pending}</p>}
-      <TextField label={copy.recovery.previous} value={previous} onChange={setPrevious} />
+      {pending && <p className={styles.muted}>{copy.recovery.pending}</p>}
       <TextField label={copy.recovery.owner} value={owner} onChange={setOwner} />
       <div className={styles.actions}>
         <PrimaryGradientButton
           title={busy ? copy.recovery.working : copy.recovery.recover}
           isLoading={busy}
-          onClick={() => void card.recover(previous, owner)}
+          onClick={() => void card.recover(owner)}
         />
         <PrimaryGradientButton
           title={copy.recovery.request}

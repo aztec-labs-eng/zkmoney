@@ -29,6 +29,20 @@ describe("the cardProgram feature", () => {
     expect(cardProgram?.exitDelay).toBe(86400)
   })
 
+  it("reads the earlier program versions in order", () => {
+    const old = {
+      registry: address(7),
+      settlementAccount: address(8),
+      rateCap: "1",
+      userChangeDelay: 60,
+      exitDelay: 120,
+      perTxnCap: "2",
+      perDayCap: "3",
+    }
+    const { cardProgram } = read({ ...payload(), previous: [old, { ...old, rateCap: "9" }] }).features
+    expect(cardProgram?.previous?.map((v) => v.rateCap)).toEqual(["1", "9"])
+  })
+
   it("refuses a payload with a malformed address", () => {
     expect(() => read({ ...payload(), registry: "0x12" })).toThrow(/registry/)
   })

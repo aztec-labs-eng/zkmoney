@@ -4,7 +4,22 @@
 export const CARD_PATH = "/card"
 
 /** The `cardProgram` feature of the config profile: the Card System and the Vault's constructor values. */
+export interface CardProgramVersion {
+  registry: string
+  settlementAccount: string
+  /** Base units of the token. */
+  rateCap: string
+  /** Seconds. */
+  userChangeDelay: number
+  /** Seconds. */
+  exitDelay: number
+  perTxnCap: string
+  perDayCap: string
+}
+
 export interface CardProgramConfig {
+  /** Earlier program versions, newest first; the values below are the current one. */
+  previous?: readonly CardProgramVersion[]
   cardApiUrl: string
   registry: string
   settlementAccount: string

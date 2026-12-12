@@ -30,6 +30,9 @@ import { flowCancelled } from "../../operations/flowCancelled"
 import { runOperation } from "../../operations/operations"
 import { cardProgramOf, type CardProgramConfig } from "../../card/cardRoute"
 
+/** The most Vault calls one transaction holds (the sdk's limit). */
+const MAX_CALLS_PER_TX = 3
+
 /** The card provider that names a card in its commitment. Must match the Card System's `providerName`. */
 export const CARD_PROVIDER = "rain"
 
@@ -123,6 +126,14 @@ export interface CardClientParts {
   write: CardWrite
 }
 
+/** The calls that fit one transaction each. */
+function batches<T>(items: readonly T[]): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += MAX_CALLS_PER_TX)
+    out.push(items.slice(i, i + MAX_CALLS_PER_TX))
+  return out
+}
+
 export async function buildCardClient(parts: CardClientParts): Promise<OpenedCard> {
   const { program, msk, write, account, tokenService } = parts
   const sdk = await import("@obsidion/sdk/card")
@@ -136,16 +147,17 @@ export async function buildCardClient(parts: CardClientParts): Promise<OpenedCar
     parts.accountSpendMetadata,
   )
   const unitsPerCent = unitsPerCentOf(token.decimals)
-  const programValues = {
+  // The current program first, then each earlier version: the wallet looks for a Vault under each.
+  const versions = [program, ...(program.previous ?? [])].map((v) => ({
     token: tokenService.tokenAddress.toString(),
-    settlementAccount: program.settlementAccount,
-    registry: program.registry,
-    rateCap: BigInt(program.rateCap),
-    userChangeDelay: BigInt(program.userChangeDelay),
-    exitDelay: BigInt(program.exitDelay),
-    perTxnCap: BigInt(program.perTxnCap),
-    perDayCap: BigInt(program.perDayCap),
-  }
+    settlementAccount: v.settlementAccount,
+    registry: v.registry,
+    rateCap: BigInt(v.rateCap),
+    userChangeDelay: BigInt(v.userChangeDelay),
+    exitDelay: BigInt(v.exitDelay),
+    perTxnCap: BigInt(v.perTxnCap),
+    perDayCap: BigInt(v.perDayCap),
+  }))
   const plans = new Map<string, Awaited<ReturnType<typeof sdk.planVault>>>()
   const planOf = (v: VaultHandle) => {
     const plan = plans.get(v.address)
@@ -157,19 +169,20 @@ export async function buildCardClient(parts: CardClientParts): Promise<OpenedCar
     unitsPerCent,
     maxNoteUnits: parts.maxNoteUnits,
     chainNow: parts.chainNow,
-    async vaultAt(index, deployer = accountAddress) {
+    versions: versions.length,
+    async vaultAt(index, version = 0) {
       const keys = await sdk.deriveCardKeys(msk, index)
       const plan = await sdk.planVault({
         artifact: sdk.CardVaultContractArtifact,
         keys,
-        account: deployer,
-        program: programValues,
+        account: accountAddress,
+        program: versions[version] ?? versions[0]!,
       })
       plans.set(plan.address, plan)
       return {
         index,
         address: plan.address,
-        account: deployer,
+        account: accountAddress,
         registration: () => sdk.registrationBody(plan),
         sign: (method, path, body, time) => sdk.signRequest(keys.apiKey, method, path, body, time),
         cardSalt: (cardId) => sdk.deriveCardSalt(msk, index, cardId).toString(),
@@ -191,16 +204,23 @@ export async function buildCardClient(parts: CardClientParts): Promise<OpenedCar
     requestExit: (v, units) =>
       write("Request a slow withdrawal", (o) => service.requestExit(planOf(v), units, o)),
     cancelExit: (v) => write("Cancel a slow withdrawal", (o) => service.cancelExit(planOf(v), o)),
-    exit: (v, amounts) =>
-      write("Withdraw from your card", (o) => service.exit(planOf(v), amounts, o)),
-    withdraw: (v, chunks) =>
-      write("Withdraw from your card", (o) =>
-        service.withdraw(
-          planOf(v),
-          chunks.map((c) => ({ ...c })),
-          o,
-        ),
-      ),
+    // One operation for each transaction: an operation takes one hash, and a later transaction needs its own.
+    exit: async (v, amounts) => {
+      for (const batch of batches(amounts)) {
+        await write("Withdraw from your card", (o) => service.exit(planOf(v), batch, o))
+      }
+    },
+    withdraw: async (v, chunks) => {
+      for (const batch of batches(chunks)) {
+        await write("Withdraw from your card", (o) =>
+          service.withdraw(
+            planOf(v),
+            batch.map((c) => ({ ...c })),
+            o,
+          ),
+        )
+      }
+    },
     recover: (v, to) =>
       write("Recover your card", (o) => service.recover(planOf(v), to, Fr.random(), o)),
   }

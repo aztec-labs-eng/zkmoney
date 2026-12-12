@@ -3,6 +3,7 @@
  * Store the view reads with `useStore`. Every action runs the client call, reloads the Vault's
  * state from the Card System and the chain, and reports a failure as a notice.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   CardApiError,
@@ -39,10 +40,11 @@ export type CardAction =
 export type CardView =
   | { phase: "loading" }
   | { phase: "unavailable"; reason: keyof typeof copy.unavailable }
-  | { phase: "setup"; busy?: CardAction; notice?: string }
+  | { phase: "setup"; changeDelay: bigint; busy?: CardAction; notice?: string }
   | {
       phase: "ready"
-      status: CardStatus
+      /** Undefined while the Card System does not answer. The chain's `limits` may still be there. */
+      status: CardStatus | undefined
       limits: CardLimits | undefined
       history: CardHistory | undefined
       /** The program's change delay, for the copy that names it. */
@@ -68,8 +70,8 @@ export interface CardController {
   requestCaps(perTxnDollars: string, perDayDollars: string): Promise<void>
   loadHistory(): Promise<void>
   dispute(txnId: string): Promise<void>
-  /** Moves the Vault of `previousAccount` to `newOwner` with the recovery key. */
-  recover(previousAccount: string, newOwner: string): Promise<void>
+  /** Moves the Vault of this master secret to `newOwner` with the recovery key. */
+  recover(newOwner: string): Promise<void>
   requestOwner(newOwner: string): Promise<void>
   /** The provider-encrypted card data for the card's secure display. */
   secrets(sessionId: string): Promise<unknown>
@@ -139,11 +141,15 @@ export function createCardController(deps: CardControllerDeps): CardController {
   ) {
     const { client: c, program } = await client()
     if (!c.vault) {
-      state.set({ phase: "setup" })
+      state.set({ phase: "setup", changeDelay: BigInt(program.userChangeDelay) })
       return
     }
-    const status = await c.status()
+    // The Card System being down must not hide the Vault's own controls: an independent withdrawal
+    // reads the chain only. So the status and the limits load apart, and either may be missing.
+    const status = await bestEffort("unknown", c.status())
     const limits = await bestEffort("unknown", c.limits())
+    if (!status && !limits)
+      throw new WalletError("unknown", "card: neither the Card System nor the chain answered")
     const prev = ready()
     state.set({
       phase: "ready",
@@ -292,9 +298,9 @@ export function createCardController(deps: CardControllerDeps): CardController {
         return copy.history.disputed
       }),
 
-    recover: (previousAccount, newOwner) =>
+    recover: (newOwner) =>
       act("recover", async (c) => {
-        const found = await c.recoverVault(previousAccount, newOwner)
+        const found = await c.recoverVault(newOwner)
         return found ? copy.recovery.done : copy.recovery.notFound
       }),
 
