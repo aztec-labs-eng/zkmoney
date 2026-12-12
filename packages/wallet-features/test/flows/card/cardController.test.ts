@@ -111,7 +111,7 @@ function fakeClient(
 }
 
 const session = {
-  page: { now: () => Date.parse("2026-03-01T00:00:00Z") },
+  page: { now: () => Date.parse("2026-03-01T00:00:00Z"), config: { features: {} } },
 } as unknown as CardSession
 
 function controller(fake: ReturnType<typeof fakeClient>) {
@@ -314,5 +314,35 @@ describe("failures", () => {
     c.close()
     await c.fund("5")
     expect(fake.calls).toEqual([])
+  })
+})
+
+describe("the sandbox tools", () => {
+  const withProgram = (cardProgram: object) =>
+    ({
+      page: { now: () => 0, config: { features: { cardProgram } } },
+    } as unknown as CardSession)
+
+  it("exist only where the program runs on the test environment", () => {
+    const open = async () => ({ client: fakeClient().client, program })
+    expect(createCardController({ session, open }).sandbox).toBeUndefined()
+    const chain = withProgram({ ...program })
+    expect(createCardController({ session: chain, open }).sandbox).toBeUndefined()
+    const test = withProgram({ cardApiUrl: "https://a", l2: "test", simUrl: "https://s" })
+    expect(createCardController({ session: test, open }).sandbox).toBeDefined()
+  })
+
+  it("give the client the same sim that the panel holds", async () => {
+    const test = withProgram({ cardApiUrl: "https://a", l2: "test", simUrl: "https://s" })
+    let given: unknown
+    const c = createCardController({
+      session: test,
+      open: async (_s, _signal, sim) => {
+        given = sim
+        return { client: fakeClient().client, program }
+      },
+    })
+    await c.load()
+    expect(given).toBe(c.sandbox)
   })
 })

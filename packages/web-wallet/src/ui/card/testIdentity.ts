@@ -8,3 +8,11 @@ import type { IdentityProofProvider } from "@obsidion/front-core"
 export const testIdentityProof: IdentityProofProvider = {
   prove: async ({ applicationHash }) => ({ valid: true, applicationHash, lastName: "Holder" }),
 }
+
+/**
+ * The identity proof of the Card System's test environment. Its dev stack accepts this one value in
+ * place of zkPassport.
+ */
+export const devIdentityProof: IdentityProofProvider = {
+  prove: async () => ({ devProof: "c4-dev" }),
+}

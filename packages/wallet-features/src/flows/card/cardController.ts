@@ -6,11 +6,15 @@
 import {
   bestEffort,
   CardApiError,
+  CardSimError,
   CardStateError,
+  CardTestModeError,
+  createCardSim,
   memoryStore,
   WithdrawalRefused,
   type CardClient,
   type CardHistory,
+  type CardSim,
   type CardLimits,
   type CardStatus,
   type IdentityProofProvider,
@@ -18,6 +22,7 @@ import {
 } from "@obsidion/front-core/headless"
 import copy from "../../card/card.copy"
 import { fillCopy, formatCents, formatDuration, parseDollars } from "../../card/cardFormat"
+import { cardProgramOf } from "../../card/cardRoute"
 import { CardUnavailable, openCard, type CardProgramConfig, type CardSession } from "./cardWiring"
 
 export type CardAction =
@@ -73,6 +78,8 @@ export interface CardController {
   requestOwner(newOwner: string): Promise<void>
   /** The provider-encrypted card data for the card's secure display. */
   secrets(sessionId: string): Promise<unknown>
+  /** The test environment's purchase tools. Undefined where the program runs on chain. */
+  readonly sandbox: CardSim | undefined
   close(): void
 }
 
@@ -82,6 +89,7 @@ export interface CardControllerDeps {
   open?: (
     session: CardSession,
     signal?: AbortSignal,
+    sim?: CardSim,
   ) => Promise<{ client: CardClient; program: CardProgramConfig }>
 }
 
@@ -100,6 +108,10 @@ export function failureText(err: unknown): string {
       exit_delay: copy.error.exitDelay,
     }[err.reason]
   }
+  if (err instanceof CardTestModeError) {
+    return err.reason === "no_sim_token" ? copy.error.noSimToken : copy.error.testUnsupported
+  }
+  if (err instanceof CardSimError) return copy.error.simFailed
   if (err instanceof CardApiError) {
     if (err.error === "applications_paused") return copy.error.applications_paused
     if (err.error === "not_permitted") return copy.error.not_permitted
@@ -114,6 +126,9 @@ export function createCardController(deps: CardControllerDeps): CardController {
   const state = memoryStore<CardView>({ phase: "loading" })
   let abort = new AbortController()
   let opened: Awaited<ReturnType<typeof open>> | undefined
+  const ref = cardProgramOf(session)
+  const sandbox =
+    ref?.l2 === "test" && ref.simUrl ? createCardSim({ simUrl: ref.simUrl }) : undefined
 
   const ready = () => {
     const v = state.get()
@@ -129,7 +144,7 @@ export function createCardController(deps: CardControllerDeps): CardController {
   }
 
   async function client(): Promise<{ client: CardClient; program: CardProgramConfig }> {
-    opened ??= await open(session, abort.signal)
+    opened ??= await open(session, abort.signal, sandbox)
     return opened
   }
 
@@ -308,6 +323,8 @@ export function createCardController(deps: CardControllerDeps): CardController {
       const { client: c } = await client()
       return c.secrets(sessionId)
     },
+
+    sandbox,
 
     close: () => abort.abort(),
   }

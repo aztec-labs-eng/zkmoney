@@ -36,4 +36,18 @@ describe("the cardProgram feature", () => {
   it("refuses an amount that is not whole base units", () => {
     expect(() => read({ ...payload(), rateCap: "1.5" })).toThrow(/rateCap/)
   })
+
+  it("reads the test environment fields l2 and simUrl", () => {
+    const { cardProgram } = read({
+      ...payload(),
+      l2: "test",
+      simUrl: "https://card-sim.mock.example",
+    }).features
+    expect(cardProgram?.l2).toBe("test")
+    expect(cardProgram?.simUrl).toBe("https://card-sim.mock.example")
+  })
+
+  it("refuses an l2 other than test", () => {
+    expect(() => read({ ...payload(), l2: "aztec" })).toThrow(/l2/)
+  })
 })

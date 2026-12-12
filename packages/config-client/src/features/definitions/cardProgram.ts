@@ -35,5 +35,12 @@ export const cardProgramFeature = defineFeature({
     /** Default per-transaction and per-day caps, in token base units. */
     perTxnCap: units,
     perDayCap: units,
+    /**
+     * `"test"`: the Card System runs an in-memory L2 for a test environment, so the wallet calls
+     * its dev routes (at `simUrl`) in place of the chain. Absent: the Aztec chain.
+     */
+    l2: z.literal("test").optional(),
+    /** The test environment's dev routes (`card-sim`). */
+    simUrl: httpUrl.optional(),
   }),
 })

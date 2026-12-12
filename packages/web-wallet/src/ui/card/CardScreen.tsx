@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from "react"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { GradientText, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import type { CardController, CardView } from "@obsidion/wallet-features/flows/card/cardController"
+import {
+  failureText,
+  type CardController,
+  type CardView,
+} from "@obsidion/wallet-features/flows/card/cardController"
 import type { CardSession } from "@obsidion/wallet-features/flows/card/cardWiring"
 import { useCardController } from "@obsidion/wallet-features/flows/card/useCardController"
 import copy from "@obsidion/wallet-features/card/card.copy"
@@ -14,9 +19,11 @@ import {
   formatDuration,
   heldReasons,
   nextStep,
+  parseDollars,
 } from "@obsidion/wallet-features/card/cardFormat"
+import { deviceStorage } from "../../platform/storage/rollupStorage"
 import { useSession } from "../../session/session"
-import { testIdentityProof } from "./testIdentity"
+import { devIdentityProof, testIdentityProof } from "./testIdentity"
 import styles from "./CardScreen.module.css"
 
 type Ready = Extract<CardView, { phase: "ready" }>
@@ -36,6 +43,7 @@ export function CardScreen() {
       <div className="ww-panel__scroll">
         <div className={styles.body}>
           <CardBody card={card} view={view} />
+          {card.sandbox && <SandboxPanel card={card} sim={card.sandbox} view={view} />}
         </div>
       </div>
     </div>
@@ -156,7 +164,7 @@ function ApplyPanel({ card, view }: { card: CardController; view: Ready }) {
         title={busy ? copy.apply.working : copy.apply.action}
         isLoading={busy}
         isDisabled={!accepted}
-        onClick={() => void card.apply(testIdentityProof)}
+        onClick={() => void card.apply(card.sandbox ? devIdentityProof : testIdentityProof)}
       />
     </Section>
   )
@@ -448,6 +456,144 @@ function RecoveryPanel({ card, view }: { card: CardController; view: Ready }) {
           buttonStyle="secondary"
           isLoading={busy}
           onClick={() => void card.requestOwner(owner)}
+        />
+      </div>
+    </Section>
+  )
+}
+
+/** The saved sim token. Storage can be blocked or empty, so a failed read is no token. */
+const readSimToken = (): string | undefined =>
+  bestEffortSync(
+    "storage.unavailable",
+    () => deviceStorage.getItem("webwallet.card-sim-token"),
+    null,
+  ) ?? undefined
+
+/** Saves the token, or forgets it. Where storage fails, the token lasts until the page closes. */
+function writeSimToken(token: string | undefined) {
+  bestEffortSync(
+    "storage.unavailable",
+    () =>
+      token
+        ? deviceStorage.setItem("webwallet.card-sim-token", token)
+        : deviceStorage.removeItem("webwallet.card-sim-token"),
+    undefined,
+  )
+}
+
+/** Only in the test environment: make a purchase, settle it, and refund it from the browser. */
+function SandboxPanel({
+  card,
+  sim,
+  view,
+}: {
+  card: CardController
+  sim: NonNullable<CardController["sandbox"]>
+  view: CardView
+}) {
+  const [token, setToken] = useState(() => {
+    // The saved token goes to the sim before any action of the card tab can need it.
+    const saved = readSimToken()
+    sim.setToken(saved)
+    return saved ?? ""
+  })
+  const [amount, setAmount] = useState("10")
+  const [mcc, setMcc] = useState("5411")
+  const [last, setLast] = useState<{ txnId: string; cents: bigint } | undefined>()
+  const [note, setNote] = useState<string | undefined>()
+  const [working, setWorking] = useState(false)
+
+  const ready = view.phase === "ready" ? view : undefined
+  const cardId = ready?.status.card?.cardId
+  // The purchase of this panel, or else the newest one in the loaded history.
+  const latest =
+    last ??
+    ready?.history?.transactions
+      .slice()
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .map((t) => ({
+        txnId: t.id,
+        cents: t.clearedCents > 0n ? t.clearedCents : t.authorizedCents,
+      }))
+      .at(0)
+
+  const run = async (work: () => Promise<string>) => {
+    setWorking(true)
+    try {
+      setNote(await work())
+      if (ready) await card.loadHistory()
+    } catch (err) {
+      setNote(failureText(err))
+    } finally {
+      setWorking(false)
+    }
+  }
+  const save = () => {
+    sim.setToken(token)
+    writeSimToken(sim.token())
+    setNote(undefined)
+  }
+  const forget = () => {
+    setToken("")
+    sim.setToken(undefined)
+    writeSimToken(undefined)
+  }
+
+  return (
+    <Section title={copy.sandbox.title}>
+      <p className={styles.muted}>{copy.sandbox.body}</p>
+      <Notice text={note} />
+      <TextField label={copy.sandbox.token} value={token} onChange={setToken} />
+      <div className={styles.actions}>
+        <PrimaryGradientButton title={copy.sandbox.save} buttonStyle="secondary" onClick={save} />
+        <PrimaryGradientButton title={copy.sandbox.forget} buttonStyle="plain" onClick={forget} />
+      </div>
+      <TextField
+        label={copy.sandbox.amount}
+        value={amount}
+        onChange={setAmount}
+        inputMode="decimal"
+      />
+      <TextField label={copy.sandbox.mcc} value={mcc} onChange={setMcc} />
+      <div className={styles.actions}>
+        <PrimaryGradientButton
+          title={copy.sandbox.purchase}
+          isLoading={working}
+          onClick={() =>
+            void run(async () => {
+              const cents = parseDollars(amount)
+              if (cents === undefined) return copy.error.amountZero
+              if (!cardId) return copy.sandbox.noCard
+              const r = await sim.authorize({ cardId, cents, mcc })
+              setLast({ txnId: r.txnId, cents })
+              return r.approved ? copy.sandbox.approved : copy.sandbox.declined
+            })
+          }
+        />
+        <PrimaryGradientButton
+          title={copy.sandbox.settle}
+          buttonStyle="secondary"
+          isDisabled={working}
+          onClick={() =>
+            void run(async () => {
+              if (!latest) return copy.sandbox.noPurchase
+              await sim.settle(latest.txnId)
+              return copy.sandbox.settled
+            })
+          }
+        />
+        <PrimaryGradientButton
+          title={copy.sandbox.refund}
+          buttonStyle="secondary"
+          isDisabled={working}
+          onClick={() =>
+            void run(async () => {
+              if (!latest || !cardId) return copy.sandbox.noPurchase
+              await sim.refund({ cardId, cents: latest.cents })
+              return copy.sandbox.refunded
+            })
+          }
         />
       </div>
     </Section>
