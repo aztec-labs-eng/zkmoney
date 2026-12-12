@@ -83,7 +83,7 @@ export function RequestContactPicker({
     : panel.kind === "reserved"
     ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
     : panel.kind === "no-user-found"
-    ? { title: tagCopy.notFound, line: tagCopy.notFoundHint }
+    ? { title: fmt(tagCopy.notRegistered, { tag: panel.tag }), line: tagCopy.notRegisteredHint }
     : undefined
 
   const row = (tag: string, name?: string, key = tag) => {

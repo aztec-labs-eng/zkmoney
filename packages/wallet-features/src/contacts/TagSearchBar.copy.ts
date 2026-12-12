@@ -8,6 +8,8 @@ export default {
   notContact: "Not a contact",
   notFound: "No one found",
   notFoundHint: "Type their full @tag to find them",
+  notRegistered: "@{tag} isn't registered",
+  notRegisteredHint: "Check the spelling and try again",
   reserved: "@{tag} is reserved",
   reservedHint: "Not active yet, so it can't receive payments",
   seeAll: "See all contacts",

@@ -113,7 +113,9 @@ export function SplitFormScreen() {
   }
   const addKeys = useMenuKeys(suggestionList, {
     value: typed,
-    onEnter: () => void add(typed),
+    onEnter: () => {
+      if (!unfound) void add(typed)
+    },
     onClear: () => {
       setTyped("")
       flow.typing("")
@@ -255,7 +257,7 @@ export function SplitFormScreen() {
   const addButton = (entry: string) => (
     <ChipButton
       label={copy.add}
-      disabled={s.checking !== undefined}
+      disabled={s.checking !== undefined || unfound}
       onClick={() => void add(entry)}
     />
   )
@@ -280,8 +282,12 @@ export function SplitFormScreen() {
       : undefined
   const reserved = fresh && lookup.kind === "reserved" ? lookup.tag : undefined
   const noOne =
-    (s.refusal === "unregistered" && s.refusedTag === normalizeTag(query)) ||
-    (fresh && lookup.kind === "no-user-found")
+    s.refusal === "unregistered" && s.refusedTag === normalizeTag(query)
+      ? s.refusedTag
+      : fresh && lookup.kind === "no-user-found"
+      ? lookup.tag
+      : undefined
+  const unfound = !!tagQuery && !!(lookingUp || reserved || noOne)
   const suggestionRow = (tag: string) => {
     const title = taggedPayerName(tag, contacts)
     return (
@@ -350,7 +356,7 @@ export function SplitFormScreen() {
           ) : reserved ? (
             missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
           ) : (
-            noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)
+            noOne && missRow(fmt(tagCopy.notRegistered, { tag: noOne }), tagCopy.notRegisteredHint)
           )}
         </div>
       )}
