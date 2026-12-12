@@ -20,7 +20,7 @@ import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features
 import copy from "@obsidion/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { fmt } from "../../../lib/fmt"
-import { l2ContactLabel } from "@obsidion/wallet-features/contacts/contactsView"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contact.name)
 

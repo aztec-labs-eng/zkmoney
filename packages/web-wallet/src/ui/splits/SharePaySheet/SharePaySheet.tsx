@@ -34,7 +34,7 @@ import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit
 import balanceCopy from "../../parts/balance.copy"
 import { Modal } from "../../parts/Modal"
 import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
-import { payeeName } from "@obsidion/wallet-features/contacts/contactsView"
+import { payeeName } from "@obsidion/wallet-features/contactName"
 import { useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDomEffect } from "../../parts/useDomEffect"

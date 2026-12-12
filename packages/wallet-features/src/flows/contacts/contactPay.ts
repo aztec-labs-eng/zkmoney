@@ -31,7 +31,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
-import { payeeName } from "../../contacts/contactsView"
+import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 

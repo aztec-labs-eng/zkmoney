@@ -3,6 +3,7 @@
  * Pure view logic for the contacts screens: search filtering, the inline add panel state machine,
  * detail lookup/labeling, and the minimal detail's action set. Kept UI-free so vitest covers it.
  */
+import { l2ContactLabel } from "../contactName"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
@@ -252,29 +253,6 @@ export function l1ContactHeader(entry: Contact): { title: string; subtitle: stri
 /** Prefill for the L1 rename field: a real label, else empty. */
 export function l1AliasDraft(entry: Contact): string {
   return shownContactName(entry)?.trim() ?? ""
-}
-
-/** The name a user gave a zk.money contact, if any. A contact saves under its tag, and a connect
- *  can save one under its messaging address before the tag resolves; neither is a rename. */
-export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | undefined {
-  const name = entry.name.trim()
-  if (!name || !entry.tag || name === entry.tag || /^0x[0-9a-f]+$/i.test(name)) return undefined
-  return name
-}
-
-/** The name the account saved for a zk.money tag, if it saved one. */
-export function savedTagName(tag: string, contacts: readonly ContactRow[]): string | undefined {
-  const bare = normalizeTag(tag) ?? tag
-  const saved = contacts.find((c) => c.addressKind === "aztec-l2" && normalizeTag(c.tag) === bare)
-  return saved && l2ContactLabel(saved)
-}
-
-/** A payee as a pay sheet names them: the name the user saved for their tag, else the @tag. */
-export function payeeName(entries: readonly Contact[], tag: string): string {
-  const saved = entries.find(
-    (e) => e.tag !== undefined && normalizeTag(e.tag) === normalizeTag(tag),
-  )
-  return (saved && l2ContactLabel(saved)) ?? `@${tag}`
 }
 
 /** How Activity and other lists name a saved contact: its rename, else its @tag; an Ethereum

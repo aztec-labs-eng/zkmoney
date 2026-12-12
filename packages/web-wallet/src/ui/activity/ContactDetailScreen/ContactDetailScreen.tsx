@@ -88,7 +88,6 @@ import {
   l1AliasDraft,
   l1ContactHeader,
   l2ContactHeader,
-  l2ContactLabel,
   removeIdentityOf,
 } from "@obsidion/wallet-features/contacts/contactsView"
 import {
@@ -116,6 +115,7 @@ import copy from "@obsidion/wallet-features/activity/ContactDetailScreen/Contact
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this

@@ -12,10 +12,10 @@ import {
   l1AliasDraft,
   l1ContactHeader,
   l2ContactHeader,
-  l2ContactLabel,
   removeIdentityOf,
   shouldResolveInline,
 } from "@obsidion/wallet-features/contacts/contactsView"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)
