@@ -122,8 +122,10 @@ export type * from "./protocol/withdraw"
  * Version 43 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
  * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
  * makes the key.
+ * Version 44 says which key a payment asks: its `phoneKey` is set while the phone key, not the
+ * passkey, is asked to sign.
  */
-export type ProtocolVersion = 43
+export type ProtocolVersion = 44
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

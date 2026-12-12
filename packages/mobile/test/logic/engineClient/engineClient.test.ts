@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 43,
+  protocol: 44,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -40,6 +40,9 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
       answer().then((text) => text ?? `{"ok":true,"value":"signed ${method}"}`),
     requestCreating: (method) =>
       answer().then((text) => text ?? `{"ok":true,"value":"creating ${method}"}`),
+    requestPhoneKey: (method) =>
+      answer().then((text) => text ?? `{"ok":true,"value":"phone key ${method}"}`),
+    phoneKeyAvailable: () => true,
     passkeyDomain: () => null,
     rememberedAccounts: () => phone.remembered,
     forgetRememberedAccount(credentialId) {
@@ -121,7 +124,7 @@ test("a request returns the page's reply, a page that cannot answer is not ready
   assert.equal(!paid.ok && paid.failure.code, "wallet.lost")
 })
 
-test("only a confirmed payment or sign-up goes the way that lets iOS sign or create", async () => {
+test("only a confirmed payment, sign-up or second key goes the way that lets iOS sign or create", async () => {
   const client = createEngineClient(fakeNative(null, null).native)
   const payment = { amount: "5.00", tag: "bob" }
   assert.deepEqual(await client.requestSigned("send", payment), { ok: true, value: "signed send" })
@@ -129,6 +132,11 @@ test("only a confirmed payment or sign-up goes the way that lets iOS sign or cre
     ok: true,
     value: "creating createPasskey",
   })
+  assert.deepEqual(await client.requestPhoneKey("signUpAction", { action: "phoneKey" }), {
+    ok: true,
+    value: "phone key signUpAction",
+  })
+  assert.equal(client.phoneKeyAvailable(), true)
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {
     ok: true,
     value: "plain findTag",

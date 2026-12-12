@@ -44,6 +44,16 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * creates none.
    */
   requestCreating(method: string, params: string): Promise<string>
+  /**
+   * The page's reply to a second key's choice the user has just confirmed. The page may have the
+   * phone make one phone key while the request runs. Rejects for a method that makes none.
+   */
+  requestPhoneKey(method: string, params: string): Promise<string>
+  /**
+   * Whether this phone can make a phone key: a Secure Enclave with Face ID or Touch ID set up on
+   * iOS, a strong fingerprint or face on Android. Read at once.
+   */
+  phoneKeyAvailable(): boolean
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**

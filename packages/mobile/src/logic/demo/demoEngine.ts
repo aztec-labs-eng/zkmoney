@@ -593,6 +593,8 @@ export function createDemoEngineClient(
     request: answer,
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
+    requestPhoneKey: async () => ({ ok: false, failure: REFUSED }),
+    phoneKeyAvailable: () => false,
     passkeyDomain: undefined,
     // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),

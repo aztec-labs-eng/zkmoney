@@ -15,6 +15,7 @@ import {
   nativePhoneKey,
   nativeSign,
   nativeStoreKey,
+  PhoneKeyUnavailable,
 } from "../src/platform/host"
 import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
 import { secondKeyMap } from "../src/platform/secondKey"
@@ -93,7 +94,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 43,
+      protocol: 44,
       build: "b",
       network: "sandbox",
       wallet: "loading",
@@ -170,6 +171,18 @@ describe("native phone key", () => {
     const { posted, phoneKey } = asked(reply)
     expect(await phoneKey.make()).toEqual(answer)
     expect(posted).toEqual([{ kind: "makePhoneKey" }])
+  })
+
+  it("sends the app the hash to sign as hex", async () => {
+    const signature = { authenticatorData: "aa", clientDataJSON: "7b7d", signature: "30" }
+    const { posted, phoneKey } = asked(JSON.stringify(signature))
+    expect(await phoneKey.sign(new Uint8Array([0, 255, 16]))).toEqual(signature)
+    expect(posted).toEqual([{ kind: "signPhoneKey", body: "00ff10" }])
+  })
+
+  it("throws PhoneKeyUnavailable when the phone can't approve the key now", async () => {
+    const { phoneKey } = asked(JSON.stringify({ unavailable: true }))
+    await expect(phoneKey.sign(new Uint8Array([1]))).rejects.toBeInstanceOf(PhoneKeyUnavailable)
   })
 })
 

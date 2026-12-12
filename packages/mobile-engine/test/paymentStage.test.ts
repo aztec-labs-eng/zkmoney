@@ -75,6 +75,14 @@ describe("payment transition", () => {
     expect(paymentTransition(own, { kind: "restored", run: left }, AT)).toBe(own)
   })
 
+  it("names the phone key while it asks, and the passkey once it asks instead", () => {
+    const phoneKey = paymentTransition(at("preparing"), { kind: "asked", phoneKey: true }, AT)
+    expect(phoneKey).toEqual(at("passkey", { since: AT, phoneKey: true }))
+    expect(paymentTransition(phoneKey, { kind: "asked" }, AT + 5)).toEqual(
+      at("passkey", { since: AT }),
+    )
+  })
+
   it("forgets a payment whose passkey sheet closed before it proved", () => {
     const aborted: PaymentEvent = { kind: "aborted", failure: { code: "aborted" } }
     expect(paymentTransition(at("preparing"), aborted, AT)).toBeUndefined()

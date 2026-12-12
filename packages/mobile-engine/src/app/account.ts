@@ -26,7 +26,6 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
-  WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
@@ -62,8 +61,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { phoneKeyOf, sealPhoneKey } from "./phoneKey"
-import { passkeySigner } from "./signer"
+import { accountSigner, phoneKeyOf, sealPhoneKey } from "./phoneKey"
 import { quoteSavingsMove } from "./savingsMove"
 import {
   arrivalCommit,
@@ -104,7 +102,7 @@ export interface PageDeps {
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
-  /** The phone key, which a sign-up can add beside the passkey. */
+  /** The phone key, which signs in place of the passkey when the account lists it. */
   phoneKey?: PhoneKeyHost
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear" | "holdsTasks">
@@ -193,8 +191,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds no token immutables, and reads a
-   * balance of zero without them. `credentialId` names the passkey that signs its payments. `second` is a
-   * sign-up's second key, which the registration installs.
+   * balance of zero without them. `credentialId` names the passkey that signed in. A phone key the
+   * account lists signs its payments in that passkey's place, while Face ID or the fingerprints
+   * that made it stay the same. `second` is a sign-up's second key, which the registration installs.
    */
   const open = async (
     tuple: OxideEnvTuple,
@@ -204,13 +203,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
     const { backup } = found
-    const key = Buffer.from(found.pubkeyHex, "hex")
     const signerOver = (passkeys: readonly string[]) =>
-      new WebAuthnAlphaAuthProvider(
-        key.subarray(0, 32),
-        key.subarray(32),
-        passkeySigner(page.sign, key, page.payment.hear),
+      accountSigner(
         passkeys,
+        { pubkey: found.pubkeyHex, sign: page.sign },
+        page.phoneKey,
+        page.payment.hear,
       )
     const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)

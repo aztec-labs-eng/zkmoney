@@ -69,7 +69,7 @@ A failed creation leaves the passkey on the phone, where the person deletes it i
 
 ## Signing a payment
 
-The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and the sheet comes up only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, or the phone key in its place, and the sheet comes up only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
 
 The page can ask while the app's activity is not in front: behind the notification shade, or with the app in the background. Kotlin then waits instead of refusing:
 
@@ -78,13 +78,15 @@ The page can ask while the app's activity is not in front: behind the notificati
 - **Waiting does not extend the window.** A signature still waiting when the two minutes run out is refused, and no sheet comes up when the app returns.
 - **The wait belongs to its payment.** A signature whose confirmed request ended while it waited is refused, even when another payment was confirmed since. That payment's own signature still gets its sheet.
 
+The phone key signs inside the same window, in `PaymentSigner.signPhoneKey`, behind Android's sheet for a strong fingerprint or face ([The phone key](./README.md#the-phone-key)). Android says only from the sheet that the check can't approve the key now: locked after too many tries, its sensor busy, or waiting for a security update. The phone key then answers unavailable, and the passkey signs the payment instead.
+
 Each refusal says "no confirmed payment is waiting for a signature", as a request outside the window does. The rule sits in `SigningWindow` (`PaymentSigner.kt`), which has no Android types.
 
 `requestSigned` takes only the requests the page's signing policy names, as on iOS ([a flow on the bridge](./README.md#a-flow-on-the-bridge)). `SigningPolicy.kt` reads the same `signing.json` that the page's build writes beside the page, once, from the bundled page in the app's assets. A request whose entry is `true` signs. An action request signs only when its params are a JSON object whose `action` is the entry's string. Kotlin refuses any other request with "`<method>` takes no signature." When the file is missing, isn't a JSON object, or has an entry that is neither `true` nor a string, the app has no policy and no request signs. A debug build logs the reason to logcat under the tag `WalletEngine`. `pnpm engine:sync` refuses a built page that has no `signing.json`, before it copies the page to either side.
 
 The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). Théo's Pixel 7a has paid on staging since 2026-11-17. On 2026-11-17, a build that also held the parked leave notice (#4149) showed Android's notification dialog just before a payment's signature. The passkey sheet came up once he allowed it, and the payment went through.
 
-The policy and the signing window have JVM unit tests, which need no phone or emulator. The window's tests run its eight cases on virtual time. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
+The policy and the signing window have JVM unit tests, which need no phone or emulator. The window's tests run its ten cases on virtual time. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
 
 ```sh
 ./gradlew :wallet-engine:testDebugUnitTest

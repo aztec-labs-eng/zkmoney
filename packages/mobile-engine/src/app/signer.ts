@@ -20,14 +20,14 @@ function signedOver(clientDataJSON: Uint8Array): unknown {
 }
 
 /**
- * The account's signer: the app asks the passkey that signed in to sign a transaction's hash
+ * The account's signer: the app asks its passkey, or the phone key, to sign a transaction's hash
  * (internal-docs/mobile/README.md, "Signing a payment"). A signature by any other key is refused here,
  * before anything is proven or sent. `hear` learns when the hash goes to the app and when its
  * signature checks out, the payment's passkey step.
  */
 export function passkeySigner(
   sign: NativeSign | undefined,
-  /** The signed-in passkey's key, 64 bytes x‖y. */
+  /** The signing key, 64 bytes x‖y. */
   pubkey: Uint8Array,
   hear: PaymentStage["hear"],
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
