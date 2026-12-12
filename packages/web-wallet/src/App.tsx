@@ -15,6 +15,7 @@ import {
 import { ScanNavigationProvider } from "./ui/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
+import { cardEnabled } from "./config/card"
 import { useDemoMode } from "./dev/demoFlag"
 import { Modal, ModalHost } from "./ui/parts/Modal"
 import flowStyles from "./ui/parts/flow/flow.module.css"
@@ -85,6 +86,10 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+// The card section loads only when its tab opens; a build with no card config has no route.
+const CardScreen = cardEnabled
+  ? lazy(() => import("./ui/card/CardScreen/CardScreen").then((m) => ({ default: m.CardScreen })))
+  : null
 // Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
@@ -502,6 +507,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="home" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {CardScreen && (
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardScreen />
                                             </Suspense>
                                           }
                                         />

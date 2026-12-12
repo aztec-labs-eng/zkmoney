@@ -5,6 +5,7 @@ export default {
   failed: "The card could not load.",
   retry: "Try again",
   refresh: "Refresh",
+  dismiss: "OK",
   step: {
     apply: {
       title: "Apply for a card",

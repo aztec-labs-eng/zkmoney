@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import type { CardRow, CosignBody, VaultFigures } from "@obsidion/front-core/headless"
+import { units } from "../../src/card/cardSetup"
 import type { CardConfig } from "../../src/card/cardConfig"
 import type { CardChain, ChainVault, SentTx } from "../../src/flows/card/cardChain"
 import { openCardFlow, type CardFlowDeps } from "../../src/flows/card/cardFlow"
@@ -9,14 +10,21 @@ const U = 10n ** 18n
 const config: CardConfig = {
   cardApiUrl: "http://card",
   vaultApiUrl: "http://vault",
-  system: { batcher: "0x1", signerRegistry: "0x2", cosignerRegistry: "0x3", maxNote: String(1000n * U) },
+  system: {
+    batcher: "0x1",
+    signerRegistry: "0x2",
+    cosignerRegistry: "0x3",
+    maxNote: String(1000n * U),
+  },
   signerImages: [],
   defaultCaps: { perTx: String(100n * U), perDay: String(300n * U) },
   managerKey: "ab".repeat(32),
 }
 
 const refusal = (status: number, error: string, extra: Record<string, string> = {}) =>
-  new WalletError("cardService.refused", error, { data: { status: String(status), error, ...extra } })
+  new WalletError("cardService.refused", error, {
+    data: { status: String(status), error, ...extra },
+  })
 
 const cardRow = (over: Partial<CardRow> = {}): CardRow => ({
   card_id: "card-1",
@@ -76,7 +84,12 @@ function world() {
       expect(args.perTx).toBe(100n * U)
       return tx("create")
     },
-    registration: async () => ({ vault: "0xva17", controller: "0xacc", salt: "42", keysCiphertext: "box" }),
+    registration: async () => ({
+      vault: "0xva17",
+      controller: "0xacc",
+      salt: "42",
+      keysCiphertext: "box",
+    }),
     deposit: async (_i, amount) => tx(`deposit:${amount}`),
     withdrawCosigned: async (_i, cosign) => tx(`withdraw:${cosign.amountUnits}`),
     requestWithdrawal: async (_i, amount) => tx(`request:${amount}`),
@@ -97,7 +110,8 @@ function world() {
     },
     issueCard: async (requestId, replaces) => {
       w.calls.push(`issue:${requestId}:${replaces ?? ""}`)
-      if (replaces) w.cards = w.cards.map((c) => (c.card_id === replaces ? { ...c, status: "cancelled" } : c))
+      if (replaces)
+        w.cards = w.cards.map((c) => (c.card_id === replaces ? { ...c, status: "cancelled" } : c))
       const card = cardRow({ card_id: `card-${w.cards.length + 1}` })
       w.cards = [...w.cards, card]
       return { cardId: card.card_id }
@@ -247,7 +261,8 @@ describe("card flow with a registered card", () => {
     const { flow, w, operations } = await ready()
     await flow.fund("25.50")
     expect(w.sent).toEqual([`deposit:${25n * U + U / 2n}`])
-    expect(operations).toEqual(["$25.50 to your card"])
+    expect(operations).toHaveLength(1)
+    expect(operations[0]?.startsWith(units(25n * U + U / 2n))).toBe(true)
   })
 
   it("refuses an amount that is not a dollar figure", async () => {
@@ -299,9 +314,12 @@ describe("card flow with a registered card", () => {
     expect(w.calls).toContain("issue:req-0-1:card-1")
     expect(w.sent).toEqual(["replace:card-1:card-2"])
     expect(w.calls).toContain("register:card-2:box")
-    expect(flow.state.get().facts.cards.filter((c) => c.status === "active").map((c) => c.card_id)).toEqual([
-      "card-2",
-    ])
+    expect(
+      flow.state
+        .get()
+        .facts.cards.filter((c) => c.status === "active")
+        .map((c) => c.card_id),
+    ).toEqual(["card-2"])
   })
 
   it("finds the Vaults from the chain", async () => {

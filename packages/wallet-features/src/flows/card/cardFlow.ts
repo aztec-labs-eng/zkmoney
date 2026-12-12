@@ -9,7 +9,7 @@ import {
   type CardClient,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { OperationHandle } from "../../operations/operations"
 import type { CardConfig } from "../../card/cardConfig"
 import { openDetails, openDetailsSession, type EncryptedDetails } from "../../card/cardDetails"
@@ -165,8 +165,8 @@ export function openCardFlow(deps: CardFlowDeps): CardFlow {
       const vault = await c.read(MAIN_VAULT)
       // The Vault API knows the Vault once the Card System registered it: a 404 until then.
       const [figures, history] = await Promise.all([
-        deps.client.vault(vault.address).catch(() => undefined),
-        deps.client.history(vault.address).catch(() => undefined),
+        bestEffort("unknown", deps.client.vault(vault.address)),
+        bestEffort("unknown", deps.client.history(vault.address)),
       ])
       dispatch({ type: "loaded", facts, figures, history, vault })
     } catch {
@@ -235,7 +235,11 @@ export function openCardFlow(deps: CardFlowDeps): CardFlow {
             const card = activeCard()
             const { perTx, perDay } = deps.config.defaultCaps
             await transact("Card Vault", (c) =>
-              c.create(MAIN_VAULT, { cardId: card.card_id, perTx: BigInt(perTx), perDay: BigInt(perDay) }),
+              c.create(MAIN_VAULT, {
+                cardId: card.card_id,
+                perTx: BigInt(perTx),
+                perDay: BigInt(perDay),
+              }),
             )
             await register(card.card_id)
             await finish()
@@ -282,7 +286,9 @@ export function openCardFlow(deps: CardFlowDeps): CardFlow {
         const vault = store.get().vault
         if (!vault) throw new WalletError("invariant", "the Vault is not loaded")
         const cosign = await deps.client.withdraw(vault.address, amount)
-        await transact(`${units(amount)} from your card`, (c) => c.withdrawCosigned(MAIN_VAULT, cosign))
+        await transact(`${units(amount)} from your card`, (c) =>
+          c.withdrawCosigned(MAIN_VAULT, cosign),
+        )
         await finish()
       })
     },

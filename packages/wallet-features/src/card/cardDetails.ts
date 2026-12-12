@@ -34,7 +34,11 @@ export async function openDetailsSession(providerKeyBase64: string): Promise<Det
   return {
     sessionId,
     async open({ iv, data }) {
-      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(iv) }, aes, bytes(data))
+      const plain = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytes(iv) },
+        aes,
+        bytes(data),
+      )
       return new TextDecoder().decode(plain)
     },
   }
@@ -63,4 +67,8 @@ export async function openDetails(
 }
 
 /** `1234567812345678` as `1234 5678 1234 5678`. */
-export const groupedPan = (pan: string): string => pan.replace(/\s+/g, "").replace(/(.{4})/g, "$1 ").trim()
+export const groupedPan = (pan: string): string =>
+  pan
+    .replace(/\s+/g, "")
+    .replace(/(.{4})/g, "$1 ")
+    .trim()

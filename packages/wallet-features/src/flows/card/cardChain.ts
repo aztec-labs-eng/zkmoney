@@ -86,7 +86,9 @@ export async function openCardChain(
     maxNote: BigInt(system.maxNote),
   })
 
-  const sent = async (pending: Promise<{ txHash: Promise<string>; txPromise: Promise<unknown> }>) => {
+  const sent = async (
+    pending: Promise<{ txHash: Promise<string>; txPromise: Promise<unknown> }>,
+  ) => {
     const tx = await pending
     return { txHash: tx.txHash, mined: tx.txPromise }
   }
@@ -115,7 +117,9 @@ export async function openCardChain(
         credit: view.credit,
         caps: current && { perTx: current.perTx, perDay: current.perDay },
         requests: view.requests,
-        cards: view.cards.filter((c) => c.removedAt === card.NEVER).map((c) => c.commitment.toString()),
+        cards: view.cards
+          .filter((c) => c.removedAt === card.NEVER)
+          .map((c) => c.commitment.toString()),
       }
     },
     requestId: (index, generation) => card.cardRequestId(msk, index, generation),
@@ -138,7 +142,11 @@ export async function openCardChain(
         vault: vault.address.toString(),
         controller: account.getAddress().toString(),
         salt: vault.salt.toBigInt().toString(),
-        keysCiphertext: await card.sealVaultKeys(vault.instance, vault.secretKey, config.managerKey),
+        keysCiphertext: await card.sealVaultKeys(
+          vault.instance,
+          vault.secretKey,
+          config.managerKey,
+        ),
       }
     },
     async deposit(index, amount) {

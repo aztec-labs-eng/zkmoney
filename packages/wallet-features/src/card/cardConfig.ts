@@ -31,17 +31,22 @@ const UNITS = /^[0-9]+$/
 const MANAGER_KEY = /^[0-9a-fA-F]{64}$/
 const FIELD = /^(0x[0-9a-fA-F]{1,64}|[0-9]+)$/
 
+/** A config fault: its text says what is wrong, for the console. */
+class CardConfigError extends Error {}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function url(value: unknown, name: string): string {
-  if (typeof value !== "string" || !/^https?:\/\//.test(value)) throw new Error(`${name} is not an http URL`)
+  if (typeof value !== "string" || !/^https?:\/\//.test(value))
+    throw new CardConfigError(`${name} is not an http URL`)
   return value.replace(/\/+$/, "")
 }
 
 function pattern(value: unknown, re: RegExp, name: string): string {
-  if (typeof value !== "string" || !re.test(value)) throw new Error(`${name} is not valid`)
+  if (typeof value !== "string" || !re.test(value))
+    throw new CardConfigError(`${name} is not valid`)
   return value
 }
 
@@ -51,10 +56,10 @@ export function parseCardConfig(text: string | undefined): CardConfigResult {
   try {
     const raw: unknown = JSON.parse(text)
     if (!isRecord(raw) || !isRecord(raw.system) || !isRecord(raw.defaultCaps)) {
-      throw new Error("the config has no system or defaultCaps")
+      throw new CardConfigError("the config has no system or defaultCaps")
     }
     const images = Array.isArray(raw.signerImages) ? raw.signerImages : []
-    if (images.length > 4) throw new Error("a Vault accepts at most four Signer images")
+    if (images.length > 4) throw new CardConfigError("a Vault accepts at most four Signer images")
     const config: CardConfig = {
       cardApiUrl: url(raw.cardApiUrl, "cardApiUrl"),
       vaultApiUrl: url(raw.vaultApiUrl, "vaultApiUrl"),

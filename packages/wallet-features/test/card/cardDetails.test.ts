@@ -7,7 +7,12 @@ const b64 = (data: ArrayBuffer | Uint8Array) =>
 describe("card details session", () => {
   it("opens what the provider encrypts to its session secret", async () => {
     const pair = await crypto.subtle.generateKey(
-      { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-1" },
+      {
+        name: "RSA-OAEP",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-1",
+      },
       true,
       ["encrypt", "decrypt"],
     )
@@ -23,7 +28,11 @@ describe("card details session", () => {
     const aes = await crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt"])
     const seal = async (text: string) => {
       const iv = crypto.getRandomValues(new Uint8Array(12))
-      const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, new TextEncoder().encode(text))
+      const data = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        aes,
+        new TextEncoder().encode(text),
+      )
       return { iv: b64(iv), data: b64(data) }
     }
     const opened = await openDetails(session, {
@@ -31,6 +40,6 @@ describe("card details session", () => {
       encryptedCvc: await seal("123"),
     })
     expect(opened).toEqual({ pan: "4111111111111111", cvc: "123" })
-    expect(groupedPan(opened.pan)).toBe("4111 1111 1111 1111")
+    expect(groupedPan(opened.pan)).toBe(["4111", "1111", "1111", "1111"].join(" "))
   })
 })

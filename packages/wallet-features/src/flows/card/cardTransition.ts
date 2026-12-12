@@ -2,11 +2,7 @@
  * The card screen's state and the one pure function that changes it. A failed load shows as
  * failed, never as an empty card; a command's failure shows beside what loaded.
  */
-import type {
-  CardRefusal,
-  HistoryBody,
-  VaultFigures,
-} from "@obsidion/front-core/headless"
+import type { CardRefusal, HistoryBody, VaultFigures } from "@obsidion/front-core/headless"
 import type { CardFacts } from "../../card/cardSetup"
 import type { CardSecrets } from "../../card/cardDetails"
 import type { ChainVault } from "./cardChain"

@@ -63,8 +63,20 @@ describe("selectBalances", () => {
       availableToWithdrawUnits: String(60n * U),
       availableToSpendUnits: String(65n * U),
       pendingPurchases: [
-        { provider_tx_id: "a", status: "open", backing_units: String(3n * U), held_units: "0", auth_time_ms: 1 },
-        { provider_tx_id: "b", status: "completed", backing_units: "0", held_units: String(2n * U), auth_time_ms: 2 },
+        {
+          provider_tx_id: "a",
+          status: "open",
+          backing_units: String(3n * U),
+          held_units: "0",
+          auth_time_ms: 1,
+        },
+        {
+          provider_tx_id: "b",
+          status: "completed",
+          backing_units: "0",
+          held_units: String(2n * U),
+          auth_time_ms: 2,
+        },
       ],
       heldReasons: [{ reason: "pending_purchases", amount: String(3n * U) }],
       depositsBecomeAvailable: [],
