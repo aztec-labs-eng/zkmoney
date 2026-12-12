@@ -7,10 +7,26 @@ import {
   chargedLine,
   closeAction,
   holdLines,
+  inlineLine,
+  trackerRows,
+  type TrackerCopy,
 } from "../../../src/logic/keyAdd/keyAdd.ts"
 
 type Tracker = Extract<EngineKeyAdd, { screen: "tracker" }>
 type Failed = Extract<EngineKeyAdd, { screen: "failed" }>
+
+const COPY: TrackerCopy = {
+  saved: "saved",
+  savedLine: "on a key",
+  rows: {
+    approve: { next: "pay", done: "paid" },
+    wait: { next: "wait", now: "waiting", done: "confirmed" },
+    move: { next: "move", now: "moving" },
+  },
+  left: "{minutes} min left",
+  delayed: "delayed",
+  automatic: "automatic",
+}
 
 const tracker = (fields: Partial<Tracker>): Tracker => ({
   screen: "tracker",
@@ -29,6 +45,41 @@ const failed = (step: string, fields: Partial<Failed> = {}): Failed => ({
   busy: false,
   ...fields,
 })
+
+const view = (rows: ReturnType<typeof trackerRows>) =>
+  rows.map(({ state, title, line }) => `${state} ${title}${line ? ` (${line})` : ""}`)
+
+for (const [name, add, expected] of [
+  [
+    "asks for the approval and pay",
+    tracker({ step: 2, ask: "approve" }),
+    ["done saved (on a key)", "now pay", "next wait", "next move"],
+  ],
+  [
+    "shows what the pay costs while it asks for it",
+    tracker({ step: 2, ask: "fund", due: { atomic: "48", decimals: 2 } }),
+    ["done saved (on a key)", "now pay (-$0.48)", "next wait", "next move"],
+  ],
+  [
+    "waits for the network, with the fee paid and the time left in whole minutes",
+    tracker({ step: 3, paid: { atomic: "48", decimals: 2 }, left: 61 }),
+    ["done saved (on a key)", "done paid (-$0.48)", "now waiting (2 min left)", "next move"],
+  ],
+  [
+    "says a late wait is delayed, and a move the pay approved runs on its own",
+    tracker({ step: 3, left: 30, delay: "late", automatic: true }),
+    ["done saved (on a key)", "done paid", "now waiting (delayed)", "next move (automatic)"],
+  ],
+  [
+    "moves the money once confirmed",
+    tracker({ step: 4, ask: "move" }),
+    ["done saved (on a key)", "done paid", "done confirmed", "now moving"],
+  ],
+] as const) {
+  test(`the tracker ${name}`, () => {
+    assert.deepEqual(view(trackerRows(add, COPY)), expected)
+  })
+}
 
 test("the balance hold names what the add needs, rounded up, and what the account has", () => {
   const holds = holdLines(
@@ -103,4 +154,20 @@ test("a failure says what it did to the money only where money could have moved"
   assert.equal(line("fund"), "nothing")
   assert.equal(line("fund", true), "charged")
   assert.equal(line("move", true), "unmoved")
+})
+
+test("the tracker words a failed step by its kind, then what it did to the money", () => {
+  const copy = {
+    "declined": "closed",
+    "savings-moving": "savings",
+    "savings-unread": "unread",
+    "funding-open": "on its way",
+    "not-cancellable": "can't stop",
+    "other": "other",
+    "charged": CHARGED,
+  }
+  const line = (kind: string, step: string) => inlineLine({ kind, step, charged: false }, copy)
+  assert.equal(line("declined", "approve"), "closed")
+  assert.equal(line("savings-moving", "move"), "savings unmoved")
+  assert.equal(line("unknown", "fund"), "other nothing")
 })

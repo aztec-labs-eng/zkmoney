@@ -13,6 +13,7 @@ import {
   Sheet,
   SheetHead,
   Text,
+  TextButton,
   space,
   type DetailItem,
 } from "@obsidion/mobile-ds"
@@ -35,9 +36,12 @@ import {
   chargedLine,
   closeAction,
   holdLines,
+  inlineLine,
+  trackerRows,
   type AddedKey,
 } from "../../logic/keyAdd/keyAdd"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { Places } from "../SecondKeySheet/SecondKeySheet"
 import { copy } from "./KeyAddSheet.copy"
@@ -57,8 +61,9 @@ interface Props {
 }
 
 /**
- * A later key's add (P1.7): what it costs and takes, where a backup goes, and what holds it. Closing
- * it before an attempt is saved ends the add. Once an attempt ends with no key, the sheet closes.
+ * A later key's add (P1.7, P1.8): what it costs and takes, where a backup goes, then the tracker
+ * until the key is on the account. Closing it before an attempt is saved ends the add; closing the
+ * tracker leaves the add running. Once an attempt ends with no key, the sheet closes.
  */
 export function KeyAddSheet({ engine, picked, method, passkey, places, onClose }: Props) {
   const store = engine.store("keyAdd")
@@ -172,12 +177,37 @@ export function KeyAddSheet({ engine, picked, method, passkey, places, onClose }
           }}
           onClose={close}
         />
+      ) : add?.screen === "tracker" ? (
+        <Tracker
+          add={add}
+          added={key}
+          method={method}
+          failure={message}
+          onAsk={sign}
+          onCheck={() => act({ action: "check" })}
+          onCancel={stop}
+          onClose={close}
+        />
       ) : add?.screen === "failed" ? (
         <Failed
           add={add}
           engine={engine}
           otherPlace={key === "backupPasskey" && places.length > 1}
           onMove={(move) => run(move, add)}
+        />
+      ) : add?.screen === "done" ? (
+        <Ended
+          title={copy.done.title}
+          lead={copy.done.lead(key, method)}
+          rows={add.paid ? [[copy.done.cost, charge(add.paid)]] : []}
+          button={copy.done.done}
+          onPress={close}
+        />
+      ) : add?.screen === "recovery" ? (
+        <Ended
+          {...copy.recovery[add.state]}
+          button={add.state === "recovered" ? copy.done.done : copy.close}
+          onPress={close}
         />
       ) : add?.screen === "unreadable" ? (
         <View style={styles.body}>
@@ -286,6 +316,85 @@ function Held({
   )
 }
 
+/** P1.8: the attempt's four rows, and the button for the step the person's tap runs next. */
+function Tracker({
+  add,
+  added,
+  method,
+  failure,
+  onAsk,
+  onCheck,
+  onCancel,
+  onClose,
+}: {
+  add: Screen<"tracker">
+  added: AddedKey | undefined
+  method: UnlockMethod["kind"]
+  failure: ReactNode
+  onAsk(step: KeyAddSigned["step"]): void
+  onCheck(): void
+  onCancel(): void
+  onClose(): void
+}) {
+  const words = copy.tracker
+  const { savedIn } = add
+  const savedLine =
+    added === "phoneKey"
+      ? words.phoneKeyPlace[method]
+      : savedIn && "securityKey" in savedIn
+      ? words.savedOnKey
+      : savedIn && fill(words.savedIn, { manager: savedIn.manager })
+  const rows = trackerRows(add, {
+    saved: words.saved[added ?? "unknown"],
+    ...(savedLine && { savedLine }),
+    rows: words.rows,
+    left: words.left,
+    delayed: words.delayed,
+    automatic: words.automatic,
+  })
+  const { ask } = add
+  return (
+    <>
+      <SheetHead
+        title={words.title[added ?? "unknown"]}
+        subtitle={fill(words.progress, { step: String(add.step) })}
+      />
+      <View style={styles.body}>
+        <View>
+          {rows.map((row, i) => (
+            <ProgressStep key={i} {...row} last={i === rows.length - 1} />
+          ))}
+        </View>
+        <NoteLine icon="info" label={words.note} />
+        {add.failure ? (
+          <Announced tone="bad">
+            {inlineLine(add.failure, { ...words.inline, charged: copy.charged })}
+          </Announced>
+        ) : (
+          failure
+        )}
+        {ask ? (
+          <Button
+            title={words.ask[ask]}
+            busy={add.busy || add.checking}
+            onPress={() => onAsk(ask)}
+          />
+        ) : (
+          add.failure && (
+            <Button title={copy.held.check} busy={add.busy || add.checking} onPress={onCheck} />
+          )
+        )}
+        {add.canCancel && !add.busy && (
+          <View style={styles.aside}>
+            <TextButton label={copy.moves.cancel} onPress={onCancel} />
+          </View>
+        )}
+        <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
+      </View>
+    </>
+  )
+}
+
 /** A step that failed over the screen it stopped, worded and with buttons as the web's sheet. */
 function Failed({
   add,
@@ -342,8 +451,34 @@ function Failed({
   )
 }
 
+/** The add's end: the key on the account, or its money held or back. */
+function Ended({
+  title,
+  lead,
+  rows = [],
+  button,
+  onPress,
+}: {
+  title: string
+  lead: string
+  rows?: DetailItem[]
+  button: string
+  onPress(): void
+}) {
+  return (
+    <>
+      <SheetHead title={title} subtitle={lead} />
+      <View style={styles.body}>
+        {rows.length > 0 && <DetailRows rows={rows} />}
+        <Button title={button} onPress={onPress} />
+      </View>
+    </>
+  )
+}
+
 const styles = StyleSheet.create({
   body: { gap: space[16] },
   steps: { gap: space[16] },
+  aside: { alignSelf: "center" },
   waiting: { alignItems: "center", paddingVertical: space[32] },
 })
