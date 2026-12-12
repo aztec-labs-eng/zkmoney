@@ -96,6 +96,8 @@ import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
 import { SettingsScreen } from "./ui/settings/SettingsScreen"
+import { CardRoute } from "./ui/card/CardScreen/CardRoute"
+import { cardEnabled } from "./config/card"
 import { LeaveGuard } from "./ui/operations/LeaveGuard/LeaveGuard"
 import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
@@ -507,6 +509,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       )}
                                       <Route path="settings" element={<SettingsScreen />} />
+                                      {cardEnabled && <Route path="card" element={<CardRoute />} />}
                                       <Route path="activity" element={<ActivityScreen />} />
                                       <Route element={<ActionGate action="receive" />}>
                                         <Route path="receive" element={<ReceiveScreen />} />
