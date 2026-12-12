@@ -2,8 +2,8 @@ import type { Account } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { CompleteAddress, computePartialAddress } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
@@ -96,11 +96,18 @@ export class CardVaultService extends ServiceBase {
     }
   }
 
-  /** Whether the Vault's constructor ran on chain. A read that fails counts as not deployed. */
+  /**
+   * Whether the Vault's constructor ran on chain: its private initialization nullifier is in the
+   * nullifier tree. The wallet's own metadata read answers `unknown` for an instance the PXE does not
+   * hold, so this reads the node with the plan's instance. A read that fails counts as not deployed.
+   */
   async isDeployed(plan: VaultPlan): Promise<boolean> {
     try {
-      const meta = await this.wallet.getContractMetadata(AztecAddress.fromStringUnsafe(plan.address))
-      return meta.initializationStatus === ContractInitializationStatus.INITIALIZED
+      const nullifier = await computeSiloedPrivateInitializationNullifier(
+        plan.instance.address,
+        plan.instance.initializationHash,
+      )
+      return (await this.wallet.node.getNullifierMembershipWitness("latest", nullifier)) !== undefined
     } catch {
       return false
     }
