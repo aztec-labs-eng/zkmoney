@@ -17,7 +17,7 @@ final class PasskeyLeaveTests: XCTestCase {
   private func create() throws {
     let approval = try leave.create(inFront: !away(time))
     time = 30
-    leave.made(passkey, for: approval)
+    leave.made(passkey, onSecurityKey: false, for: approval)
   }
 
   /// The page's read of `named`, which waits a second between looks, and fails rather than hangs
@@ -32,7 +32,8 @@ final class PasskeyLeaveTests: XCTestCase {
           if time > 1_000 { throw PasskeyLeave.Refused(errorDescription: "never stopped waiting") }
         })
       reads.append(time)
-      return read == passkey ? "read" : "read another"
+      guard read.credential == passkey else { return "read another" }
+      return read.onSecurityKey ? "read on a security key" : "read"
     } catch {
       return "refused at \(Int(time)) s: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
     }
@@ -165,5 +166,86 @@ final class PasskeyLeaveTests: XCTestCase {
       return again == nil ? "refused" : "ran"
     }
     XCTAssertEqual(reply.reply, "refused")
+  }
+
+  private let signUpPasskey = Data(repeating: 3, count: 16)
+
+  /// The sign-up's passkey, created at 0 s, before its backup's request starts.
+  private func createSignUpPasskey() throws {
+    let approval = try leave.create(inFront: true)
+    leave.made(signUpPasskey, onSecurityKey: false, for: approval)
+  }
+
+  /// The backup's request runs inside the sign-up's: the page reads the backup's passkey, and the
+  /// sign-up keeps the passkey it created.
+  func testBackupInsideTheSignUp() async throws {
+    let reply = try await leave.approving {
+      try createSignUpPasskey()
+      let backup = try await leave.approving(backup: true) {
+        let approval = try leave.create(inFront: true)
+        XCTAssertTrue(approval.backup)
+        leave.made(passkey, onSecurityKey: true, for: approval)
+        return await read()
+      }
+      XCTAssertEqual(backup.created, passkey)
+      return backup.reply
+    }
+    XCTAssertEqual(reply.reply, "read on a security key")
+    XCTAssertEqual(reply.created, signUpPasskey)
+  }
+
+  /// A backup's request reads only the passkey it created, never the sign-up's.
+  func testBackupReadsNotTheSignUpsPasskey() async throws {
+    let reply = try await leave.approving {
+      try createSignUpPasskey()
+      return try await leave.approving(backup: true) {
+        let before = await read(signUpPasskey)
+        try create()
+        let after = await read(signUpPasskey)
+        return "\(before); \(after)"
+      }.reply
+    }
+    XCTAssertEqual(
+      reply.reply,
+      "refused at 0 s: \(noRead); refused at 30 s: the page named another passkey than the one just created"
+    )
+  }
+
+  func testOneBackupAtATime() async throws {
+    let reply = try await leave.approving(backup: true) {
+      let again = try? await leave.approving(backup: true) { "" }
+      return again == nil ? "refused" : "ran"
+    }
+    XCTAssertEqual(reply.reply, "refused")
+  }
+
+  /// The backup's request ends while its read waits for the app, and the sign-up's runs on.
+  func testNoReadOnceTheBackupsRequestEndsWhileItWaits() async throws {
+    var waiting: CheckedContinuation<Void, Never>?
+    var reading: Task<String, Never>?
+    let reply = try await leave.approving {
+      let parked = try await leave.approving(backup: true) {
+        try create()
+        away = { _ in true }
+        reading = Task { [unowned self] in
+          do {
+            _ = try await leave.read(
+              passkey, inFront: { [unowned self] in !away(time) },
+              wait: { await withCheckedContinuation { waiting = $0 } })
+            return "read"
+          } catch {
+            return (error as? LocalizedError)?.errorDescription ?? "\(error)"
+          }
+        }
+        // The read parks on its first wait, unless it ends at once.
+        for _ in 0..<1000 where waiting == nil { await Task.yield() }
+        return waiting == nil ? "never waited" : "waiting"
+      }
+      XCTAssertEqual(parked.reply, "waiting")
+      away = { _ in false }
+      waiting?.resume()
+      return await reading!.value
+    }.reply
+    XCTAssertEqual(reply, noRead)
   }
 }

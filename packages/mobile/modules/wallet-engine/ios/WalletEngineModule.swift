@@ -92,6 +92,26 @@ public final class WalletEngineModule: Module {
       return reply
     }
 
+    /// A backup passkey the user has just chosen to add: the page may have iOS create one passkey
+    /// on a security key or in another password manager while the request runs, and read it once.
+    /// The sign-up passkey keeps signing, and the phone remembers no account by the backup.
+    AsyncFunction("requestBackupPasskey") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.backupCreating.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) creates no backup passkey.")
+      }
+      return try await host.creator.approving(backup: true) {
+        try await host.request(method: method, params: params)
+      }.reply
+    }
+
+    /// Where this phone can make a backup passkey now: `securityKey`, `manager`.
+    Function("backupPasskeyPlaces") { () -> [String] in
+      PasskeyCreator.backupPlaces
+    }
+
     /// A choice the user has just confirmed: the page may have the phone make one phone key while
     /// the request runs. The key's secret goes from the Keychain to the page, never to JavaScript.
     AsyncFunction("requestPhoneKey") {
@@ -278,6 +298,8 @@ public final class WalletEngineModule: Module {
   private static let creating: Set<String> = ["createPasskey", "signUp"]
   /// The page's requests that make a phone key (`PhoneKeyMethod` in its protocol).
   private static let phoneKeyMaking: Set<String> = ["signUpAction"]
+  /// The page's requests that create a backup passkey.
+  private static let backupCreating: Set<String> = ["signUpAction"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?
   /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
