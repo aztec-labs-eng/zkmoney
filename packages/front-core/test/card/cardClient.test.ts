@@ -41,11 +41,11 @@ function fakeCardSystem(answers: Record<string, { status?: number; body: unknown
   return { calls, fetch: fetchFake }
 }
 
-function vaultHandle(index: number, deployer = ACCOUNT): VaultHandle {
+function vaultHandle(index: number, version = 0): VaultHandle {
   return {
     index,
-    address: `0x${(index + 1).toString(16).padStart(64, "0")}`,
-    account: deployer,
+    address: `0x${(index + 1 + version * 16).toString(16).padStart(64, "0")}`,
+    account: ACCOUNT,
     registration: () => ({ vault: `vault-${index}`, constructorArgs: ["0x1"] }),
     sign: async (method, path, body, time) => `sig(${method} ${path} ${body} ${time})`,
     cardSalt: (cardId) => `0xsalt-${cardId}`,
@@ -72,20 +72,26 @@ function state(over: Partial<VaultChainState> = {}): VaultChainState {
   }
 }
 
-function fakeChain(over: { deployedAt?: number[]; state?: VaultChainState; maxNote?: bigint } = {}) {
+function fakeChain(
+  over: { deployedAt?: number[]; state?: VaultChainState; maxNote?: bigint; versions?: number; deployedOld?: number[] } = {},
+) {
   const log: string[] = []
-  const deployed = new Set(over.deployedAt ?? [])
+  const deployed = new Set([
+    ...(over.deployedAt ?? []).map((i) => vaultHandle(i).address),
+    ...(over.deployedOld ?? []).map((i) => vaultHandle(i, 1).address),
+  ])
   let chainState = over.state ?? state()
   const chain: CardChain = {
     unitsPerCent: UNITS,
     chainNow: async () => BigInt(NOW),
     maxNoteUnits: async () => over.maxNote ?? 1000n * UNITS,
-    vaultAt: async (i, deployer) => (log.push(`vaultAt ${i}`), vaultHandle(i, deployer)),
-    isDeployed: async (v) => deployed.has(v.index),
+    versions: over.versions ?? 1,
+    vaultAt: async (i, version = 0) => (log.push(`vaultAt ${i} ${version}`), vaultHandle(i, version)),
+    isDeployed: async (v) => deployed.has(v.address),
     registerLocally: async (v) => void log.push(`registerLocally ${v.index}`),
     deploy: async (v) => {
       log.push(`deploy ${v.index}`)
-      deployed.add(v.index)
+      deployed.add(v.address)
     },
     readState: async () => chainState,
     fund: async (_v, units) => void log.push(`fund ${units}`),
@@ -125,7 +131,7 @@ describe("finding the Vault", () => {
     const { c } = client(chain)
     const found = await c.find()
     expect(found?.index).toBe(2)
-    expect(log).toEqual(["vaultAt 0", "vaultAt 1", "vaultAt 2", "registerLocally 2"])
+    expect(log).toEqual(["vaultAt 0 0", "vaultAt 1 0", "vaultAt 2 0", "registerLocally 2"])
   })
 
   it("finds none when no index holds a Vault", async () => {
@@ -447,19 +453,55 @@ describe("caps", () => {
 })
 
 describe("recovery", () => {
-  it("finds the Vault of the previous account and names the new controller", async () => {
+  it("finds the Vault from the master secret alone, keeps it, and names the new controller", async () => {
     const { chain, log } = fakeChain({ deployedAt: [1] })
     const { c } = client(chain)
-    expect(await c.recoverVault("0xold", "0xnew")).toBe(vaultHandle(1).address)
+    expect(await c.recoverVault("0xnew")).toBe(vaultHandle(1).address)
     expect(log.at(-1)).toBe("recover 0xnew")
-    expect(c.vault).toBeUndefined()
+    expect(c.vault?.address).toBe(vaultHandle(1).address)
   })
 
-  it("finds nothing to recover when the previous account has no Vault", async () => {
+  it("finds nothing to recover when the secret has no Vault", async () => {
     const { chain, log } = fakeChain()
     const { c } = client(chain)
-    expect(await c.recoverVault("0xold", "0xnew")).toBeUndefined()
+    expect(await c.recoverVault("0xnew")).toBeUndefined()
     expect(log.some((l) => l.startsWith("recover"))).toBe(false)
+  })
+
+  it("finds a Vault that an older program version deployed", async () => {
+    const { chain } = fakeChain({ versions: 2, deployedOld: [0] })
+    const { c } = client(chain)
+    expect((await c.find())?.address).toBe(vaultHandle(0, 1).address)
+  })
+
+  it("deploys new Vaults under the current program version", async () => {
+    const { chain, log } = fakeChain({ versions: 2 })
+    const { c } = client(chain, { "POST /v1/vaults": { body: { vault: "v", status: "registered" } } })
+    await c.setUp()
+    expect(log).toContain("deploy 0")
+  })
+
+  it("registers a deployed Vault again when the Card System answers 401 to its first call", async () => {
+    const { chain } = fakeChain({ deployedAt: [0] })
+    let first = true
+    const answers = meBody()
+    const retried = new CardClient({
+      chain,
+      cardApiUrl: "https://card.example/",
+      account: ACCOUNT,
+      now: () => NOW,
+      fetch: (async (url: string) => {
+        const path = new URL(url).pathname
+        if (path === "/v1/vaults") return new Response(JSON.stringify({ vault: "v", status: "registered" }))
+        if (first) {
+          first = false
+          return new Response(JSON.stringify({ error: "unauthenticated" }), { status: 401 })
+        }
+        return new Response(JSON.stringify(answers))
+      }) as unknown as typeof fetch,
+    })
+    await retried.find()
+    expect((await retried.status()).application).toBe("approved")
   })
 
   it("asks the chain port to recover and to request a controller change", async () => {

@@ -68,11 +68,13 @@ export interface CardChain {
   chainNow(): Promise<bigint>
   /** The most one token transfer moves, in base units. */
   maxNoteUnits(): Promise<bigint>
+  /** How many program versions the wallet knows, current first. A Vault deployed under an older one is found too. */
+  readonly versions: number
   /**
-   * Derives the Vault at `index`: keys and address, no chain read. `deployer` is the account that
-   * deployed it, which is the session's account unless a recovery names the previous one.
+   * Derives the Vault at `index` under program `version` (0 is the current one): keys and address,
+   * no chain read. The deployment is universal, so the account is not in the address.
    */
-  vaultAt(index: number, deployer?: string): Promise<VaultHandle>
+  vaultAt(index: number, version?: number): Promise<VaultHandle>
   isDeployed(vault: VaultHandle): Promise<boolean>
   /** Gives the PXE the Vault's keys, so it can read and spend the Vault's notes. */
   registerLocally(vault: VaultHandle): Promise<void>
@@ -240,13 +242,20 @@ export class CardClient {
    * master secret always derives the same Vaults, so a new device needs no Card System record.
    */
   async find(): Promise<VaultHandle | undefined> {
-    for (let i = 0; i <= MAX_VAULT_INDEX; i++) {
-      const candidate = await this.deps.chain.vaultAt(i)
-      if (await this.deps.chain.isDeployed(candidate)) {
-        await this.deps.chain.registerLocally(candidate)
-        this.vaultHandle = candidate
-        this.apiClient = undefined
-        return candidate
+    const found = await this.discover()
+    if (!found) return undefined
+    await this.deps.chain.registerLocally(found)
+    this.vaultHandle = found
+    this.apiClient = undefined
+    return found
+  }
+
+  /** The first Vault of this master secret on chain, over every known program version and index. A failed read throws. */
+  private async discover(): Promise<VaultHandle | undefined> {
+    for (let version = 0; version < Math.max(1, this.deps.chain.versions); version++) {
+      for (let i = 0; i <= MAX_VAULT_INDEX; i++) {
+        const candidate = await this.deps.chain.vaultAt(i, version)
+        if (await this.deps.chain.isDeployed(candidate)) return candidate
       }
     }
     return undefined
@@ -263,7 +272,7 @@ export class CardClient {
       return existing
     }
     // A Vault at index 0 was not found. Index 0 is the only one the wallet makes today.
-    const vault = await this.deps.chain.vaultAt(0)
+    const vault = await this.deps.chain.vaultAt(0, 0)
     await this.deps.chain.registerLocally(vault)
     await this.deps.chain.deploy(vault)
     this.vaultHandle = vault
@@ -293,7 +302,15 @@ export class CardClient {
 
   async status(): Promise<CardStatus> {
     const vault = this.require()
-    const me = await this.api(vault).me()
+    // A Vault that was deployed but never registered (the page closed in between) gets a 401 on every
+    // signed route. Registration is idempotent, so resume it and ask again.
+    const me = await this.api(vault)
+      .me()
+      .catch(async (err: unknown) => {
+        if (!(err instanceof CardApiError) || err.status !== 401) throw err
+        await this.registerWithCardSystem()
+        return await this.api(vault).me()
+      })
     const live = me.cards.filter((c) => c.status !== "cancelled").at(-1)
     return {
       vault: vault.address,
@@ -444,19 +461,16 @@ export class CardClient {
   }
 
   /**
-   * Recovery after the account changed: finds the Vault that `previousAccount` deployed, from this
-   * master secret's recovery key, and names `newController` its controller. The change applies after
-   * the Vault's change delay. Gives the Vault's address, or undefined where none is found.
+   * Recovery after the account changed: finds the Vault of this master secret, which a universal
+   * deployment ties to no account, and names `newController` its controller with the recovery key. The
+   * change applies after the Vault's change delay. The Vault is kept for the session. Gives its
+   * address, or undefined where none is found.
    */
-  async recoverVault(previousAccount: string, newController: string): Promise<string | undefined> {
-    for (let i = 0; i <= MAX_VAULT_INDEX; i++) {
-      const candidate = await this.deps.chain.vaultAt(i, previousAccount)
-      if (!(await this.deps.chain.isDeployed(candidate))) continue
-      await this.deps.chain.registerLocally(candidate)
-      await this.deps.chain.recover(candidate, newController)
-      return candidate.address
-    }
-    return undefined
+  async recoverVault(newController: string): Promise<string | undefined> {
+    const found = await this.find()
+    if (!found) return undefined
+    await this.deps.chain.recover(found, newController)
+    return found.address
   }
 
   requestController(newController: string) {
