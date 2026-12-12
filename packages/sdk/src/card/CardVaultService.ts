@@ -8,7 +8,7 @@ import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ObsidionWallet, TxHashCallback } from "../obsidion/ObsidionWallet.js"
 import type { Operation } from "../oxide/index.js"
 import { ServiceBase, type MethodOptions } from "../services/ServiceBase.js"
 import { registerPaylinkContractWithKeys } from "../services/paylink/escrow/paylinkKeys.js"
@@ -51,7 +51,8 @@ export interface CardTxResult {
   txHash: string
 }
 
-type VaultOptions = MethodOptions
+/** `onTxHash` runs with the proven tx's hash before the node takes the tx, so the flow can save it first. */
+type VaultOptions = MethodOptions<{ onTxHash?: TxHashCallback }>
 
 /**
  * The wallet's calls to a Card Vault. A call that moves tokens out of the Vault rides the same TEE
@@ -136,6 +137,7 @@ export class CardVaultService extends ServiceBase {
       operationId: options?.operationId,
       kind: options?.kind,
       confirmGate: options?.confirmGate,
+      onTxHash: options?.onTxHash,
     } as Parameters<typeof deployment.send>[0])
     return { txHash: sent.receipt.txHash.toString() }
   }
@@ -168,11 +170,20 @@ export class CardVaultService extends ServiceBase {
   }
 
   /** A plain token transfer from the account to the Vault address. */
-  async fund(plan: VaultPlan, amountUnits: bigint, options: VaultOptions & Parameters<TokenService["sendToken"]>[2]) {
+  async fund(
+    plan: VaultPlan,
+    amountUnits: bigint,
+    options: VaultOptions & Parameters<TokenService["sendToken"]>[2],
+  ) {
+    const base = await this.getSendOptions(this.from, options)
     const sent = await this.tokenService.sendToken(
       AztecAddress.fromStringUnsafe(plan.address),
       amountUnits.toString(),
-      { ...options, useRawAmount: true },
+      {
+        ...options,
+        useRawAmount: true,
+        sendOptions: { ...base, onTxHash: options?.onTxHash } as typeof base,
+      },
     )
     return { txHash: (await sent.txPromise).txHash } satisfies CardTxResult
   }
@@ -245,6 +256,7 @@ export class CardVaultService extends ServiceBase {
     const sendOptions = {
       ...(await this.getSendOptions(this.from, options)),
       additionalScopes: [AztecAddress.fromStringUnsafe(plan.address)],
+      onTxHash: options?.onTxHash,
     }
     const sent = this.sendAndWait(
       async () => ({ interaction: make(this.contract(plan)) }),
@@ -276,6 +288,7 @@ export class CardVaultService extends ServiceBase {
     const sendOptions = {
       ...(await this.getSendOptions(this.from, options)),
       additionalScopes: [vault],
+      onTxHash: options?.onTxHash,
     }
     const tokenContract = await this.tokenService.getTokenContract()
     const contract = this.contract(plan)
