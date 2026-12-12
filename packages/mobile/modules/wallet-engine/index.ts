@@ -50,6 +50,18 @@ declare class WalletEngineModule extends NativeModule<Events> {
    */
   requestPhoneKey(method: string, params: string): Promise<string>
   /**
+   * The page's reply to a backup passkey the user has just chosen to add. The page may have the
+   * phone create one passkey on a security key or in another password manager while the request
+   * runs, and read it once. The sign-up passkey keeps signing. Rejects for a method that creates
+   * none.
+   */
+  requestBackupPasskey(method: string, params: string): Promise<string>
+  /**
+   * Where this phone can make a backup passkey now, read at once: on a security key, which iOS
+   * offers from 26.4, or in another password manager.
+   */
+  backupPasskeyPlaces(): ("securityKey" | "manager")[]
+  /**
    * Whether this phone can make a phone key: a Secure Enclave with Face ID or Touch ID set up on
    * iOS, a strong fingerprint or face on Android. Read at once.
    */

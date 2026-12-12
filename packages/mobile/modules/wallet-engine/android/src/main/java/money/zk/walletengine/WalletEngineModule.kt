@@ -36,6 +36,8 @@ class WalletEngineModule : Module() {
     private val creating = setOf("createPasskey", "signUp")
     /** The page's requests that make a phone key (`PhoneKeyMethod` in its protocol). */
     private val phoneKeyMaking = setOf("signUpAction")
+    /** The page's requests that create a backup passkey. */
+    private val backupCreating = setOf("signUpAction")
     /** The passkey a sign-up created whose account the page has not opened yet. */
     private var signUpPasskey: ByteArray? = null
     /**
@@ -137,6 +139,26 @@ class WalletEngineModule : Module() {
         }
         reply
       }
+    }
+
+    /**
+     * A backup passkey the user has just chosen to add: the page may have Android create one
+     * passkey on a security key or in another password manager while the request runs, and read it
+     * once. The sign-up passkey keeps signing, and the phone remembers no account by the backup.
+     */
+    AsyncFunction("requestBackupPasskey") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in backupCreating) {
+          throw EngineException("WalletEngineRefused", "$method creates no backup passkey.")
+        }
+        host.creator.approving(backup = true) { host.request(method, params) }.first
+      }
+    }
+
+    /** Where this phone can make a backup passkey now: `securityKey`, `manager`. */
+    Function("backupPasskeyPlaces") {
+      PasskeyCreator.BACKUP_PLACES
     }
 
     /**
