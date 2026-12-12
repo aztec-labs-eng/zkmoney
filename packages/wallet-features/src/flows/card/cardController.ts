@@ -234,7 +234,7 @@ export function createCardController(deps: CardControllerDeps): CardController {
 
     toggleLock: () =>
       act("lockToggle", async (c) => {
-        const card = ready()?.status.card
+        const card = ready()?.status?.card
         if (card?.userLocked) await c.unlock()
         else await c.lock()
       }),
