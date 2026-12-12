@@ -1,10 +1,11 @@
 import { Pressable, StyleSheet, Switch, View } from "react-native"
+import { Disc } from "./Disc"
 import { GroupLabel } from "./GroupLabel"
 import { haptic } from "./haptics"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 /** A row of a `SettingsGroup`. */
@@ -17,6 +18,23 @@ export type SettingsRowProps =
   | { kind: "switch"; label: string; on: boolean; onChange(on: boolean): void; disabled?: boolean }
   /** Opens something outside the app, such as a page in the browser. */
   | { kind: "link"; label: string; onPress(): void }
+  /**
+   * Opens a page of Settings, such as Account protection, with its mark and its value before the
+   * chevron. `ink` colors the value, as a protection level's color.
+   */
+  | {
+      kind: "page"
+      label: string
+      icon?: IconName
+      value?: string
+      ink?: "good" | "awaiting" | "bad"
+      onPress(): void
+    }
+  /**
+   * One of the things a page lists, read-only: its mark, then a line under its label, such as one
+   * of the account's keys and where it works. `dimmed` while it doesn't work here.
+   */
+  | { kind: "item"; label: string; icon: IconName; detail?: string; dimmed?: boolean }
 
 /**
  * Settings' rows on one tile, under the group's title if it has one. A group whose rows are choices
@@ -100,6 +118,45 @@ function SettingsRow(row: SettingsRowProps) {
           <Icon name="arrow-up-right" size={16} color={color.textSecondary} />
         </Pressable>
       )
+    case "page":
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={row.value ? `${row.label}, ${row.value}` : row.label}
+          onPress={row.onPress}
+          style={({ pressed }) => [styles.row, pressed && pressable.pressed]}
+        >
+          {row.icon && (
+            <Disc icon={row.icon} shape="tile" tone="control" size={size.settingsMark} />
+          )}
+          <Text style={styles.label}>{row.label}</Text>
+          {row.value && (
+            <Text tone="secondary" style={row.ink && { color: color[row.ink] }}>
+              {row.value}
+            </Text>
+          )}
+          <Icon name="chevron-right" size={16} color={color.textSecondary} />
+        </Pressable>
+      )
+    case "item":
+      return (
+        <View
+          style={[styles.row, row.dimmed && styles.dimmed]}
+          accessible
+          accessibilityLabel={row.detail ? `${row.label}, ${row.detail}` : row.label}
+          accessibilityState={{ disabled: !!row.dimmed }}
+        >
+          <Disc icon={row.icon} shape="tile" tone="control" size={size.optionMark} />
+          <View style={styles.item}>
+            <Text variant="label">{row.label}</Text>
+            {row.detail && (
+              <Text variant="caption" tone="secondary">
+                {row.detail}
+              </Text>
+            )}
+          </View>
+        </View>
+      )
   }
 }
 
@@ -151,6 +208,8 @@ const useStyles = themedStyles(({ color }) => ({
   },
   label: { flex: 1 },
   value: { flex: 1 },
+  item: { flex: 1, gap: space[4] },
+  dimmed: { opacity: opacity.off },
   // React Native's iOS switch aligns itself to the top of a row taller than it.
   switch: { alignSelf: "center" },
   rule: {

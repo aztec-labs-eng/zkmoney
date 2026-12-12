@@ -166,7 +166,7 @@ function KeyRow({
 }
 
 /** Face ID's mark on an iPhone that has it, a fingerprint's otherwise. */
-const phoneKeyIcon = (method: UnlockMethod["kind"]) =>
+export const phoneKeyIcon = (method: UnlockMethod["kind"]) =>
   method === "faceID" ? "scan" : "fingerprint"
 
 const styles = StyleSheet.create({

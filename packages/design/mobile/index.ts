@@ -48,7 +48,12 @@ export { PageStrip } from "./PageStrip"
 export { PageStack, type StackPage } from "./PageStack"
 export { PinnedHead, useHeadInset } from "./PinnedHead"
 export { Pill } from "./Pill"
-export { ProtectionCard, type ProtectionCardProps, type ProtectionLevel } from "./ProtectionCard"
+export {
+  ProtectionCard,
+  protectionInk,
+  type ProtectionCardProps,
+  type ProtectionLevel,
+} from "./ProtectionCard"
 export { Qr } from "./Qr"
 export { QrCard, type QrCardProps } from "./QrCard"
 export { RoundButton, type RoundButtonProps } from "./RoundButton"

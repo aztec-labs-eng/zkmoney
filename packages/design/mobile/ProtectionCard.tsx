@@ -19,7 +19,7 @@ export interface ProtectionCardProps {
 const FILLED: Readonly<Record<ProtectionLevel, number>> = { poor: 1, good: 2, excellent: 3 }
 
 /** Each level's color: red, gold or green, as on the web's card. */
-const INK = {
+export const protectionInk = {
   poor: "bad",
   good: "awaiting",
   excellent: "good",
@@ -32,7 +32,7 @@ const INK = {
 export function ProtectionCard({ level, title, levelLabel, children }: ProtectionCardProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const ink = color[INK[level]]
+  const ink = color[protectionInk[level]]
   return (
     <View
       style={styles.card}
