@@ -16,7 +16,7 @@ import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
 import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
-import type { SignInRoute } from "../../logic/passkey/passkey"
+import type { RouteNote, SignInRoute } from "../../logic/passkey/passkey"
 import type { Reports } from "../../logic/report/report"
 import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
 import { DemoHold } from "../DemoHold/DemoHold"
@@ -29,8 +29,10 @@ interface Props {
   sheet: WalletSheet
   /** The failures the person reported, for Report under a failure the sheet shows. */
   reports: Reports
-  /** Absent when this build cannot sign in. */
+  /** Absent when this build cannot sign in, and before the page names its network. */
   route?: SignInRoute["kind"]
+  /** The line under the buttons on how this build signs in. */
+  routeNote?: RouteNote
   /** Logs in as the remembered account. */
   onLogIn(): void
   /** Logs in with any passkey of the domain, another device's included. */
@@ -97,6 +99,7 @@ export function WayInSheet({
   sheet,
   reports,
   route,
+  routeNote,
   onLogIn,
   onAnotherPasskey,
   onCreate,
@@ -105,7 +108,7 @@ export function WayInSheet({
   onDemo,
 }: Props) {
   const off = !route
-  const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
+  const note = routeNote && copy[routeNote]
   const links = (...buttons: ReactNode[]) => <View style={styles.links}>{buttons}</View>
   let head: ReactNode
   let actions: ReactNode

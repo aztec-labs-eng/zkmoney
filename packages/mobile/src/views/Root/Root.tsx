@@ -18,7 +18,7 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
-import { signInRoute } from "../../logic/passkey/passkey"
+import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
@@ -268,6 +268,7 @@ export function Root({
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  const note = routeNote(state?.network, route)
   useTick(
     (!!state?.signIn && state.signIn.step !== "needsTag") ||
       (!!state?.account && !state.account.balance),
@@ -876,6 +877,7 @@ export function Root({
         sheet={page.sheet}
         reports={engine.reports}
         route={route?.kind}
+        routeNote={note}
         onLogIn={() => void onSignIn(last?.credentialId)}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
@@ -914,6 +916,7 @@ export function Root({
           welcome={page.welcome}
           reports={engine.reports}
           route={route?.kind}
+          routeNote={note}
           dataStayed={signOut.dataStayed}
           onCreate={() => void onSignUp()}
           onLogIn={() => void onSignIn(last?.credentialId)}

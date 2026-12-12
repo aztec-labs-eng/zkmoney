@@ -34,7 +34,7 @@ import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
-import type { SignInRoute } from "../../logic/passkey/passkey"
+import type { RouteNote, SignInRoute } from "../../logic/passkey/passkey"
 import type { Reports } from "../../logic/report/report"
 import type { KeptMissed, Welcome } from "../../logic/walletFirst/walletFirst"
 import { AccountRow } from "../AccountRow/AccountRow"
@@ -48,8 +48,10 @@ interface Props {
   welcome: Welcome
   /** The failures the person reported, for Report under a failure the welcome shows. */
   reports: Reports
-  /** Absent when this build cannot sign in. */
+  /** Absent when this build cannot sign in, and before the page names its network. */
   route?: SignInRoute["kind"]
+  /** The line under the buttons on how this build signs in. */
+  routeNote?: RouteNote
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
   /** Starts the sign-up, or goes on from where the last try stopped. */
@@ -93,6 +95,7 @@ export function WelcomeScreen({
   welcome,
   reports,
   route,
+  routeNote,
   dataStayed,
   onCreate,
   onLogIn,
@@ -120,7 +123,7 @@ export function WelcomeScreen({
     return () => handler.remove()
   }, [back, onBack])
   const off = !route
-  const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
+  const note = routeNote && copy[routeNote]
   const remove = (tag: string) =>
     Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
       { text: copy.remove.cancel, style: "cancel", onPress: () => setSwiped(undefined) },
