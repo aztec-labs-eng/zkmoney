@@ -22,9 +22,16 @@ export function isOutstandingLink(item: FeedItem): boolean {
 }
 
 /**
- * A paylink that still holds its funds, or a request nobody has paid. The Paylinks and Requests
- * pages list these; Activity does not.
+ * A request or link that has not settled: a request nobody has paid, a paylink sent and not yet
+ * claimed or refunded, or a paylink this account is still claiming. Activity leaves these out
+ * until they settle; the Requests and Paylinks pages list the open ones.
  */
-export function isListedOnItsPage(item: FeedItem): boolean {
-  return isOutstandingLink(item) || item.kind === "request"
+export function isUnsettled(item: FeedItem): boolean {
+  if (item.kind === "request") return true
+  if (item.kind === "link")
+    return (
+      (item.paylinkStatus === "awaitingClaim" || item.paylinkStatus === "expired") &&
+      FUNDING_STATUS[item.funding] !== "failed"
+    )
+  return item.kind === "tx" && !!item.link && item.pending && item.direction === "in"
 }

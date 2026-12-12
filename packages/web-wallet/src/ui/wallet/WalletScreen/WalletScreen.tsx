@@ -49,7 +49,7 @@ import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/Activi
 import { useVaultFaces } from "../../savings/vaultFaces"
 import {
   isOutstandingLink,
-  isListedOnItsPage,
+  isUnsettled,
 } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
@@ -96,7 +96,7 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectHome(feed).feed.filter((item) => !isListedOnItsPage(item))
+  const transactions = selectHome(feed).feed.filter((item) => !isUnsettled(item))
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),

@@ -35,6 +35,8 @@ import copy from "./ActivityFeedEntry.copy"
 import type { VaultFaces } from "../../savings/vaultFaces"
 import { useContactDirectory } from "../../../session/contacts"
 import { isUnclaimedLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
+import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 
 export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
 
@@ -60,6 +62,8 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
   const { page } = useSession()
   const today = localDay(useStore(page.wallClock))
   const { contacts } = useContactDirectory()
+  const claims = useClaimSources(useSession(), contacts)
+  const rows = host.feed.csv.transactions
   return entryWords(item, {
     host,
     config,
@@ -67,6 +71,7 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
     vaults,
     today,
     contacts,
+    paidLink: (request) => paidLinkFace(request, rows, claims),
   })
 }
 

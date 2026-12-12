@@ -47,7 +47,8 @@ import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import type { ActivityStatus } from "@obsidion/wallet-features/flows/activity/activityView"
 import type { VaultFaces } from "../../savings/vaultFaces"
 import copy from "./ActivityFeedEntry.copy"
-import type { ContactRow } from "@obsidion/front-core"
+import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
+import type { PaidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 
 /**
@@ -86,6 +87,8 @@ export interface WordsContext {
   today: number
   /** The account's contacts, which name a payee's tag by its saved name. */
   contacts?: readonly ContactRow[]
+  /** Who paid a paid request link, and how, where it was paid another way. */
+  paidLink?: (request: PaymentRequest) => PaidLinkFace
 }
 
 const tag = (name: string) => fmt(rowCopy.counterparty.tag, { tag: name })
@@ -184,11 +187,15 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         amount: row.amount,
       }
     }
-    case "paidLink":
+    case "paidLink": {
+      const face = ctx.paidLink?.(item.request) ?? { outside: false }
       return {
-        title: copy.title.paylink,
-        amount: requestAmountText(item.amount, "+", true),
+        title: face.payer ?? copy.title.someoneViaLink,
+        detail: face.method,
+        amount: requestAmountText(item.amount, face.outside ? "" : "+", true),
+        ...(face.outside && { neutral: true as const }),
       }
+    }
     case "withdrawal": {
       const { record, intent, registrationTag, delayed, fee } = item
       const backup = intent === "backup"

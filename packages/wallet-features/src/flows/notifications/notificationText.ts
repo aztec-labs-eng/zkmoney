@@ -369,7 +369,7 @@ export interface ClaimSources {
 }
 
 /** The payer a request asked: a split share's tag or name, or a request's contact; none if open. */
-function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
+export function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
   const { split } = request
   const payer = split
     ? claims.splits.find((s) => s.index === split.index)?.shares[split.share]?.payer

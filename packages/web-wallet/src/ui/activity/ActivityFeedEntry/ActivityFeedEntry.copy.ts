@@ -2,6 +2,8 @@ export default {
   // Proposed: a row's title names the other side.
   title: {
     paylink: "Paylink",
+    // Proposed: a paid request link whose payer nothing names.
+    someoneViaLink: "Someone via link",
     vault: "{vault} vault",
     savings: "Savings",
   },

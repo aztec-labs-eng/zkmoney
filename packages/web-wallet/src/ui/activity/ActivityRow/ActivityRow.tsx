@@ -59,6 +59,10 @@ import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts
 import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { useContactDirectory } from "../../../session/contacts"
+import { useNavigate } from "react-router-dom"
+import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
+import entryCopy from "../ActivityFeedEntry/ActivityFeedEntry.copy"
 
 export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
@@ -86,6 +90,7 @@ export function useRowBehavior(item: FeedItem): {
   const { l1TxUrl } = useL1Links()
   const { page } = useSession()
   const now = useStore(page.wallClock)
+  const navigate = useNavigate()
   switch (item.kind) {
     case "tx":
     case "link": {
@@ -218,8 +223,16 @@ export function useRowBehavior(item: FeedItem): {
             : host.open({ kind: "sentRequest", id: item.request.id }),
         actions: [],
       }
-    case "paidLink":
-      return { open: () => host.open({ kind: "requestLink", id: item.id }), actions: [] }
+    case "paidLink": {
+      // A split's share opens the split, with everyone who splits the bill.
+      const { split } = item.request
+      return {
+        open: split
+          ? () => navigate(`/splits/${split.index}`)
+          : () => host.open({ kind: "requestLink", id: item.id }),
+        actions: [],
+      }
+    }
     case "upgrade":
       return { open: () => host.open({ kind: "upgradeRun", id: item.run.run }), actions: [] }
     case "move":
@@ -631,6 +644,27 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   )
 }
 
+/** A paid request link: who paid it, and how where the money did not come into the account. */
+function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
+  const host = useActivityHost()
+  const { open } = useRowBehavior(item)
+  const { contacts } = useContactDirectory()
+  const claims = useClaimSources(useSession(), contacts)
+  const face = paidLinkFace(item.request, host.feed.csv.transactions, claims)
+  return (
+    <ActivityListRow
+      counterparty={face.payer ?? entryCopy.title.someoneViaLink}
+      timestamp={[face.method, rowTimestamp(item.ts, now)].filter(Boolean).join(" · ")}
+      amount={requestAmountText(item.amount, face.outside ? "" : "+", true)}
+      amountMuted={item.amount.atomic === 0n}
+      statusLabel={copy.status.paid}
+      avatarIcon="link"
+      onClick={open}
+      ariaLabel={copy.aria.requestLink}
+    />
+  )
+}
+
 /** The rows a feed item draws. `compact`: an unpaid request as a plain row that opens its detail. */
 export function ActivityRow({ item, compact = false }: { item: FeedItem; compact?: boolean }) {
   const host = useActivityHost()
@@ -639,18 +673,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
     case "request":
       return <RequestRow item={item} compact={compact} now={today} />
     case "paidLink":
-      return (
-        <ActivityListRow
-          counterparty={copy.counterparty.requestLink}
-          timestamp={rowTimestamp(item.ts, today)}
-          amount={requestAmountText(item.amount, "+", true)}
-          amountMuted={item.amount.atomic === 0n}
-          statusLabel={copy.status.paid}
-          avatarIcon="link"
-          onClick={() => host.open({ kind: "requestLink", id: item.id })}
-          ariaLabel={copy.aria.requestLink}
-        />
-      )
+      return <PaidLinkRow item={item} now={today} />
     case "tx":
     case "link":
       return <TxRow item={item} now={today} />

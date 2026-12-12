@@ -5,7 +5,7 @@ import {
   type FeedItem,
   type MoveItem,
 } from "@obsidion/front-core/headless"
-import { isListedOnItsPage, isUnclaimedLink } from "../paylink/unclaimedLink"
+import { isUnsettled, isUnclaimedLink } from "../paylink/unclaimedLink"
 
 export { isUnclaimedLink }
 
@@ -131,9 +131,9 @@ export function dateBounds(date: ActivityDate, now: number): { from: number; to:
 }
 
 /**
- * What the Activity page lists under its filters. Main's feed drops unpaid requests, which the
- * Requests page holds, and paylinks that still hold their funds, which the Paylinks page holds.
- * `paged`: Main's items as far as the rows read so far reach.
+ * What the Activity page lists under its filters. Main's feed drops requests and paylinks until
+ * they settle: the Requests and Paylinks pages hold the open ones. `paged`: Main's items as far
+ * as the rows read so far reach.
  */
 export function selectActivity(
   feed: Pick<Feed, "savings">,
@@ -165,7 +165,7 @@ export function selectActivity(
   return {
     account: "main",
     items: paged.filter(
-      (item) => (filters.paylinks ? isUnclaimedLink(item) : !isListedOnItsPage(item)) && keep(item),
+      (item) => (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) && keep(item),
     ),
   }
 }
