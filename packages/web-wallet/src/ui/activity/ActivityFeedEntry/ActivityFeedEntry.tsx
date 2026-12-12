@@ -184,11 +184,13 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const { open, link, tag, counterparty, status, amount, anyAmount } = row
   const compact = useCompactLayout()
   const { actions } = row
+  // A note names a sent request: a link's title, or what a request to a tag asked for.
+  const note = item.role === "incoming" ? undefined : item.request.note?.trim()
   return (
     <ActivityFeedRow
-      title={rowTitle(counterparty)}
+      title={(link && note) || rowTitle(counterparty)}
       subtitle={fmt(copy.withTime, {
-        status: link ? status : item.role === "incoming" ? copy.askedYou : copy.youAsked,
+        status: link ? status : item.role === "incoming" ? copy.askedYou : note || copy.youAsked,
         time: rowTimestamp(item.ts, today),
       })}
       amount={rowFigure(amount).replace(/^[+-]/, "")}

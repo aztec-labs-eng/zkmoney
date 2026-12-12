@@ -113,7 +113,7 @@ export function PaylinkEntry({
   ]
   return (
     <ActivityFeedRow
-      title={entryCopy.title.paylink}
+      title={(item.kind === "link" && item.link.memo?.trim()) || entryCopy.title.paylink}
       subtitle={fmt(entryCopy.withTime, {
         status: row.statusLabel ?? "",
         time: rowTimestamp(item.ts, now),

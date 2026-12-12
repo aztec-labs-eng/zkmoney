@@ -296,6 +296,7 @@ export function openPage(
     teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
+    chainClock: demoChainClock,
     now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
@@ -324,6 +325,8 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /** A demo page's chain time in place of the node's, which a demo page has none of. */
+    chainClock?: ChainClock
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -445,7 +448,7 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet, now),
+    chainClock: demoChainClock ?? chainClock(query, wallet, now),
     checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()

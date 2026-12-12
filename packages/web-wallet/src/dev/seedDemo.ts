@@ -87,11 +87,22 @@ import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import type { DialogLayers } from "../app/dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
+import { liveStore, type ChainClock, type ChainTime } from "@obsidion/front-core"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
  * contacts and interleave two accounts' history. Scoped to the keys the wallet itself writes.
  */
+/** The chain's time on a demo page, which reads no node: the page's clock when a view subscribes. */
+function demoChainClock(page: () => Pick<Page, "now">): ChainClock {
+  return liveStore<ChainTime | undefined>(undefined, {
+    whileSubscribed(set) {
+      set({ seconds: Math.floor(page().now() / 1000), lead: 0 })
+      return () => {}
+    },
+  })
+}
+
 async function resetWalletStorage(): Promise<void> {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
@@ -316,6 +327,7 @@ export async function seedDemo(
     dialogs,
     errors,
     now: testNow,
+    chainClock: demoChainClock(() => page),
     ...(mock && { screens }),
     teeSignerSource: demoTeeSigner,
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),

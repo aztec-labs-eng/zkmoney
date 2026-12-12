@@ -123,6 +123,7 @@ import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLand
 import { Opened } from "../../parts/useScreenFlow"
 import { linkSharePaid } from "@obsidion/wallet-features/splits/sharePay"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import { useDemoMode } from "../../../dev/demoFlag"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -264,6 +265,7 @@ export function ActivityDetailHost({
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps(session)
+  const demoMode = useDemoMode()
   const { checkAgain } = useWithdrawals(session)
   const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
@@ -292,7 +294,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainTime: !!paylinkDeps,
+    // A demo page has no paylink kit, but its chain clock dates its links' Cancel and Reclaim.
+    chainTime: !!paylinkDeps || demoMode.active(),
     account: paylinkDeps && accountAddress,
     rows,
     txHash: routerState?.openTxHash ?? shownHash,
