@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
 
 /** The book the send writes through. */
 const contacts = {
+  view: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   addEntry: h.addEntry,
   addOrMergeContact: h.addOrMergeContact,
   approveAutoAdded: h.approveAutoAdded,
