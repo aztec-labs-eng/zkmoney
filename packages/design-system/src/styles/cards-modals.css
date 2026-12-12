@@ -4474,7 +4474,7 @@
   min-width: 0;
 }
 .zkm-focus-sheet__footer {
-  margin: calc(var(--space-12) * -1) 0 0;
+  margin: 0;
   font-size: var(--font-size-11);
   font-weight: 500;
   line-height: 1.3;

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
@@ -26,13 +26,16 @@ import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { PayWorking } from "../../contacts/PayWorking"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import balanceCopy from "../../parts/balance.copy"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep } from "../../parts/flow/useFlowSteps"
 import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
 import { payeeName } from "@obsidion/wallet-features/contactName"
 import { useProvingOutcome } from "../../parts/hooks"
@@ -57,10 +60,12 @@ export function SharePaySheet(
     /** The balance is short of the share: Add money, then this share again once it covers it. */
     onAddMoney?: (amountAtomic: bigint) => void
     /**
-     * Pay at once, straight to the passkey: the request's own sheet already asked. The Pay sheet
-     * shows only where the balance is short or the payment can't start.
+     * The request's own sheet, shown first as a step: its Pay slides straight to the passkey, or
+     * to the Pay sheet where the balance is short or the payment can't start yet.
      */
-    autoPay?: boolean
+    intro?: (pay: () => void) => ReactNode
+    /** Close once the passkey is done, as a send to a tag does: the bell carries the payment. */
+    handOff?: boolean
   },
 ) {
   const session = useSession()
@@ -76,7 +81,8 @@ export function SharePaySheet(
         share={tagged}
         fulfilled={tagged.status === "fulfilled"}
         savesRequester={linkShareSavesRequester(contacts, tagged.contactTag)}
-        autoPay={props.autoPay}
+        intro={props.intro}
+        handOff={props.handOff}
         onClose={props.onClose}
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
@@ -99,7 +105,8 @@ function ShareSheet({
   link,
   fulfilled,
   savesRequester = false,
-  autoPay = false,
+  intro,
+  handOff = false,
   onClose,
   onAddMoney,
 }: {
@@ -109,7 +116,8 @@ function ShareSheet({
   fulfilled: boolean | undefined
   /** The payment adds the requester to the contacts. A link's sheet says so. */
   savesRequester?: boolean
-  autoPay?: boolean
+  intro?: (pay: () => void) => ReactNode
+  handOff?: boolean
   onClose: () => void
   onAddMoney?: (amountAtomic: bigint) => void
 }) {
@@ -159,25 +167,25 @@ function ShareSheet({
   )
   const unsponsored = useSponsoredActionBlock(true)
   const main = balance.main
-  const blocked = overspent || busy || !!limitError || !!unsponsored
-  const [autoStarted, setAutoStarted] = useState(false)
-  // Waiting to pay at once: the passkey step shows while the payment readies.
-  const autoWaiting =
-    autoPay && !autoStarted && s.phase === "idle" && (checking || !ready) && !blocked
-  useDomEffect(() => {
-    if (!autoPay || autoStarted || s.phase !== "idle" || checking || !ready || blocked) return
-    setAutoStarted(true)
-    void flow.pay()
-  }, [autoPay, autoStarted, s.phase, checking, ready, blocked, flow])
+  const [atIntro, setAtIntro] = useState(!!intro)
+  // The intro's Pay: the passkey at once, as the payment waits for the wallet itself. The Pay sheet
+  // shows where the balance is known short or nothing can pay it now.
+  const payFromIntro = () => {
+    setAtIntro(false)
+    if (!(overspent && !checking) && !busy && !limitError && !unsponsored) void flow.pay()
+  }
 
-  return (
+  const sheet = (
     <Modal
       variant="bare"
       label={done ? words.paid : words.title}
       className={paying || done ? "ww-pay" : "ww-focus-sheet"}
       onClose={paying ? flow.leave : onClose}
+      {...(intro && { step: "pay", stepDepth: 1 })}
     >
-      {paying || autoWaiting ? (
+      {paying && handOff ? (
+        <OperationHandOff onLeave={flow.leave} />
+      ) : paying ? (
         <PayWorking
           beat={stage === "proving" || stage === "submitting" ? "proving" : "preparing"}
           onCancel={stage === "resolving" ? flow.cancel : undefined}
@@ -254,30 +262,49 @@ function ShareSheet({
       )}
     </Modal>
   )
+  if (!intro) return sheet
+  return (
+    <ModalSteps
+      label={words.title}
+      className={flowStyles.stepped}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {atIntro ? intro(payFromIntro) : sheet}
+    </ModalSteps>
+  )
 }
 
 /**
- * Pays one request at once, straight to the passkey. The Pay sheet shows where the balance is
- * short; back from Add money, it waits for Pay.
+ * A request's own sheet, then its payment: Pay slides straight to the passkey, or to the Pay sheet
+ * where the balance is short. Back from Add money, the Pay sheet waits for Pay. Past the passkey
+ * the sheet closes and the bell carries the payment, as a send to a tag does.
  */
-export function RequestPayer({ requestId, onClose }: { requestId: string; onClose: () => void }) {
-  const [auto, setAuto] = useState(true)
-  const [shown, setShown] = useState(true)
-  const addMoneyFor = useAddMoneyFor<string>(() => {
-    setAuto(false)
-    setShown(true)
-  })
-  return shown ? (
+export function RequestPayer({
+  requestId,
+  intro,
+  onClose,
+}: {
+  requestId: string
+  intro: (pay: () => void) => ReactNode
+  onClose: () => void
+}) {
+  const [step, setStep] = useState<"intro" | "away" | "pay">("intro")
+  const addMoneyFor = useAddMoneyFor<string>(() => setStep("pay"))
+  if (step === "away") return null
+  return (
     <SharePaySheet
+      key={step}
       requestId={requestId}
-      autoPay={auto}
+      {...(step === "intro" && { intro })}
+      handOff
       onClose={onClose}
       onAddMoney={(amountAtomic) => {
-        setShown(false)
+        setStep("away")
         addMoneyFor(requestId, amountAtomic)
       }}
     />
-  ) : null
+  )
 }
 
 /**

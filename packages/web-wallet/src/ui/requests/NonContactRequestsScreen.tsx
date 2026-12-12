@@ -1,10 +1,10 @@
-import { useState, type ComponentType } from "react"
+import { useState, type ComponentType, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { WalletError, type PaymentRequest } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import {
   avatarColors,
   AvatarStack,
@@ -124,8 +124,12 @@ export function NonContactRequestsBadge() {
 export function NonContactRequestsScreen({
   Payer,
 }: {
-  /** Pays one request, from the passkey on: the app hands in the Pay sheet's payer. */
-  Payer: ComponentType<{ requestId: string; onClose: () => void }>
+  /** A request's sheet, then its payment: the app hands in the Pay sheet's payer. */
+  Payer: ComponentType<{
+    requestId: string
+    intro: (pay: () => void) => ReactNode
+    onClose: () => void
+  }>
 }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -170,14 +174,13 @@ export function NonContactRequestsScreen({
     }
     if (failures.length > 0) declineFailed(failures[0], "requests:decline-all")
   }
-  // Pay goes straight to the passkey, and paying saves the requester.
-  const [payingId, setPayingId] = useState<string | null>(null)
-  const pay = (request: PaymentRequest) =>
-    guard("send", () => {
-      setDetailId(null)
-      setPayingId(request.id)
-    })
-
+  // Pay slides straight to the passkey, and paying saves the requester. A sheet whose payment
+  // started stays up after the request leaves the list.
+  const [payStarted, setPayStarted] = useState(false)
+  const closeDetail = () => {
+    setDetailId(null)
+    setPayStarted(false)
+  }
   return (
     <SecondaryPage
       title={copy.title}
@@ -239,20 +242,33 @@ export function NonContactRequestsScreen({
           onClick={() => navigate("/settings")}
         />
       </MenuList>
-      {detail && (
-        <IncomingRequestDetailModal
-          request={detail}
-          now={now}
-          fromNonContact
-          onClose={() => setDetailId(null)}
-          onDecline={() => {
-            decline(detail.id)
-            setDetailId(null)
-          }}
-          onSend={() => pay(detail)}
+      {detailId && (detail || payStarted) && (
+        <Payer
+          key={detailId}
+          requestId={detailId}
+          onClose={closeDetail}
+          intro={(pay) =>
+            detail ? (
+              <IncomingRequestDetailModal
+                request={detail}
+                now={now}
+                fromNonContact
+                onClose={closeDetail}
+                onDecline={() => {
+                  decline(detail.id)
+                  closeDetail()
+                }}
+                onSend={() =>
+                  guard("send", () => {
+                    setPayStarted(true)
+                    pay()
+                  })
+                }
+              />
+            ) : null
+          }
         />
       )}
-      {payingId && <Payer key={payingId} requestId={payingId} onClose={() => setPayingId(null)} />}
     </SecondaryPage>
   )
 }

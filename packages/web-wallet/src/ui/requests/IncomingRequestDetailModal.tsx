@@ -57,7 +57,13 @@ export function IncomingRequestDetailModal({
   if (fromNonContact) {
     const words = copy.nonContact
     return (
-      <Modal variant="bare" label={words.title} className="ww-focus-sheet" onClose={onClose}>
+      <Modal
+        variant="bare"
+        step="request"
+        label={words.title}
+        className="ww-focus-sheet"
+        onClose={onClose}
+      >
         <FocusSheet
           title={words.title}
           plainFocus
