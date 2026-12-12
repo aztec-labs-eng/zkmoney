@@ -13,6 +13,7 @@ export function activePath(pathname: string): string {
     "/withdraw",
     "/send",
     "/links",
+    "/card",
   ]) {
     if (pathname.startsWith(p)) return p
   }

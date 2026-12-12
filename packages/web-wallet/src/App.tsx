@@ -85,6 +85,8 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+// The card tab: its screens, the card clients and the Vault contract load when the user opens it (NFR 39).
+const CardRoutes = lazy(() => import("./ui/card/CardRoutes"))
 // Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
@@ -506,6 +508,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           }
                                         />
                                       )}
+                                      <Route
+                                        path="card/*"
+                                        element={
+                                          <Suspense fallback={null}>
+                                            <CardRoutes />
+                                          </Suspense>
+                                        }
+                                      />
                                       <Route path="settings" element={<SettingsScreen />} />
                                       <Route path="activity" element={<ActivityScreen />} />
                                       <Route element={<ActionGate action="receive" />}>

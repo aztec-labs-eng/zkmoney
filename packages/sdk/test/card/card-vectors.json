@@ -1,0 +1,102 @@
+{
+  "note": "Computed by packages/sdk/test/card/generateCardVectors.ts. The secp256k1 parts are verified by Python `cryptography` (verifyVectorsWithPython.py). Poseidon2 values come from @aztec-labs/foundation and agree with Noir's poseidon2_hash.",
+  "checkedWith": "python3 cryptography (secp256k1 public key and signature)",
+  "msk": "0x0000000000000000000000000000000000000000000000001234567890abcdef",
+  "vaults": [
+    {
+      "index": 0,
+      "secretKey": "0x280cd06a541f40b42d55197c4d0adf054abbf752261f7eb00519f2b1ed5ea6ae",
+      "salt": "0x171081fd13036698a8ec4a98125020877bed1d086bd8c02ab01fab38f9a498cc",
+      "nullifierSalt": "0x15db310ad36464bd6baed065be48e6981ca1478ab8520dc67ba5cf36224d27ce"
+    },
+    {
+      "index": 1,
+      "secretKey": "0x1e700383c6f4505dcd4147560184bd762569cd409b014fea0c01ef9607a72011",
+      "salt": "0x2bae209ff7fd75e9fa1537a8d3b3df090647bf831bc0570a0812173bb8732f27",
+      "nullifierSalt": "0x176f904eaa4cb6ecd685499ddbefe13bb7d1f296c6009d589261fad6b272d504"
+    },
+    {
+      "index": 7,
+      "secretKey": "0x153f5a8e891fd74f79271c758e06944742d3675b0613c68964322ee4094fb666",
+      "salt": "0x083deede5d63ee9856778ebcf8bc10489eb6266d3d5ffb98c57d5592bdc46c6c",
+      "nullifierSalt": "0x0b6199546c319ad9b3b61e4e2c695537fb4dba305af7e6f903a1366a51146e39"
+    }
+  ],
+  "recovery": {
+    "secretKey": "0x02a6e8c785fd737b009eccd8ad5c3697be9f20936539798b2cbb990464999a7e",
+    "publicKey": "0xb37f9ac53fe5f394b73a45c39a769dd0ade7b6a66c50c0da2dc1028bf53b116729c758a2d9fe83fc899721efcfd447a7db24179f0748b7dbbd4d2959240f77c5",
+    "keyHash": "0x256d29d5ecdc8900738d21d56067dab124bc847b4069b0f389d7dc5fcf4e34a0"
+  },
+  "ids": {
+    "card": "card_0a1b2c3d",
+    "txn": "txn_9f8e7d6c",
+    "cardField": "0x00e1449a423acb41fe48bd4432afb097c2121d193b66973ee96ec69d29249735",
+    "cardHash": "0x21e9f0a3317e12cca1b8bc6c3687674bc28a71f507ceac7b7fe811c0f2890e0f",
+    "txnHash": "0x1e97a565b7c6c922cf83ac7c78aacfe17d719a086bb7be0cf9e4bc6bb66bcc27"
+  },
+  "messages": {
+    "vault": "0x000000000000000000000000000000000000000000000000000000002a2a2a2a",
+    "controller": "0x000000000000000000000000000000000000000000000000000000003b3b3b3b",
+    "record": {
+      "seq": "1760000000123",
+      "authTime": "1760000000",
+      "debitTotal": "12340000000000000000",
+      "creditTotal": "0",
+      "hash": "0x183c87cbf03b9406e818253f48362228a89ced0d8b23fcbd897a97ee58ebf0a6"
+    },
+    "withdraw": {
+      "amount": "5000000000000000000",
+      "nonce": "0x000000000000000000000000000000000000000000000000000000000000004d",
+      "expiry": "1760000600",
+      "hash": "0x2f38737174fc303ed98f78dc90fd12901239ae1dfa522b35f47705627d599e5c"
+    },
+    "card": {
+      "at": "1760000000",
+      "expiry": "1760000600",
+      "add": "0x233d3ecf5c64f2ee261e8a69c6a1fd442cc0ff138832212dbe1a7868c3d4e9a1",
+      "end": "0x2a73975df6206e22fe21476e44459fee75dfcbc4ba7d5bd467812bb6c76cae52"
+    },
+    "claim": {
+      "controller": "0x000000000000000000000000000000000000000000000000000000005d5d5d5d",
+      "expiry": "1760001800",
+      "hash": "0x1c0292090a76aeac5255ff553b99bd026452a66d267270d0c764a662f7adb1fd"
+    },
+    "session": {
+      "challenge": "00ff.1760000300000.abcd",
+      "vault": {
+        "vaultAddress": "0x2a2a2a2a",
+        "controller": "0x5d5d5d5d",
+        "vaultIndex": 0,
+        "encryptedKeys": "AAAA",
+        "instance": "{\"address\":\"0x2a2a2a2a\"}"
+      },
+      "withVault": "0x0ac93dc2c1e0507c7c0a88c8c71e290b6e2a8c08a67eb70e29558466f51d936b",
+      "challengeOnly": "0x293288f2d6ecbce4bd3ec2258b4016af6a99698833d4f4e991adecf51c718418"
+    },
+    "application": {
+      "applicant": {
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "email": "ada@example.com",
+        "birthDate": "1815-12-10",
+        "country": "GB"
+      },
+      "hash": "0x0077e50a18d13d465de42f5683eb6de87fec3d2e57d8e7f28ca3cf22be463775",
+      "message": "0x1fea05d9f18ec3ddd700a133e251492ab23dbffda46a6d87a2b2c71cf428a159"
+    },
+    "recovery": {
+      "newController": "0x000000000000000000000000000000000000000000000000000000004c4c4c4c",
+      "expiry": "1760000600",
+      "hash": "0x279ca7bcb8c5602cee003a64e4d89dfaad5b6541e5c197e7b73cfc5a2834bd00"
+    }
+  },
+  "signature": {
+    "secretKey": "13907095862997510025",
+    "publicKey": "0x312744df2596018d324577a27c6374f7cf022fb988d3970fc8c87c5f9e11498c8fa8c69b9369361a30c12b9320af210bdb7c563dfb19eed6f912a807be6e5f79",
+    "message": "0x2f38737174fc303ed98f78dc90fd12901239ae1dfa522b35f47705627d599e5c",
+    "r_hi": "283942863632070230915827402700337358409",
+    "r_lo": "181735090298705183297840632685284422778",
+    "s_hi": "107902004672438812158733882497462312320",
+    "s_lo": "222707747085469634630101699385723242386"
+  }
+}
