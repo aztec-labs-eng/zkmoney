@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import {
   linkShareSavesRequester,
   openSharePayFlow,
@@ -154,7 +154,7 @@ function ShareSheet({
     <Modal
       variant="bare"
       label={done ? words.paid : words.title}
-      className="ww-pay"
+      className={paying || done ? "ww-pay" : "ww-focus-sheet"}
       onClose={paying ? flow.leave : onClose}
     >
       {paying ? (
@@ -182,36 +182,19 @@ function ShareSheet({
           </div>
         </>
       ) : (
-        <>
-          <PayModalChrome
-            title={<PayeeTitle template={copy.payName} name={name} onOpen={openChat} />}
-            subtitle={words.caption}
-            onClose={onClose}
-          />
-          <div className="ww-pay__form">
-            <div className="ww-paylink-summary">
-              <span className="ww-paylink-summary__amount">{words.amount}</span>
-              {main && (
-                <span className="ww-paylink-summary__note" aria-busy={checking}>
-                  {fmt(copy.balance, { amount: usdAtomicFloor(main.atomic, decimals) })}
-                </span>
-              )}
-            </div>
-            {savesRequester && (
-              <p className="ww-pay__notice">
-                <Icon name="user-follow" size={16} color="currentColor" />
-                {fmt(payCopy.savesContact, { tag: share.contactTag })}
-              </p>
-            )}
-            {s.phase === "failed" ? (
-              <span className="ww-pay__error" role="alert">
-                {errorMessage(s.error)}
-              </span>
-            ) : (
-              limitError && <span className="ww-pay__error">{limitError}</span>
-            )}
-            <SponsoredActionNotice reason={unsponsored} />
-            {overspent && !checking && !busy && onAddMoney ? (
+        <FocusSheet
+          title={<PayeeTitle template={copy.payName} name={name} onOpen={openChat} />}
+          description={words.caption}
+          onClose={onClose}
+          focus={
+            <FocusAmount
+              amount={words.amount}
+              caption={main && fmt(copy.balance, { amount: usdAtomicFloor(main.atomic, decimals) })}
+              captionBusy={checking}
+            />
+          }
+          actions={
+            overspent && !checking && !busy && onAddMoney ? (
               <PrimaryGradientButton
                 title={copy.addMoney}
                 onClick={() => onAddMoney(BigInt(share.amountAtomic ?? 0))}
@@ -232,9 +215,24 @@ function ShareSheet({
                 }
                 onClick={() => void flow.pay()}
               />
-            )}
-          </div>
-        </>
+            )
+          }
+        >
+          {savesRequester && (
+            <p className="ww-pay__notice">
+              <Icon name="user-follow" size={16} color="currentColor" />
+              {fmt(payCopy.savesContact, { tag: share.contactTag })}
+            </p>
+          )}
+          {s.phase === "failed" ? (
+            <span className="ww-pay__error" role="alert">
+              {errorMessage(s.error)}
+            </span>
+          ) : (
+            limitError && <span className="ww-pay__error">{limitError}</span>
+          )}
+          <SponsoredActionNotice reason={unsponsored} />
+        </FocusSheet>
       )}
     </Modal>
   )

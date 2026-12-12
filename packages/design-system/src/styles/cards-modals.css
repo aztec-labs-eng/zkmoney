@@ -4400,3 +4400,62 @@
   font-weight: 700;
   line-height: 1;
 }
+
+/* A sheet built around one thing (FocusSheet, Paper b261L): controls, title, focus box, buttons. */
+.zkm-focus-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  width: 100%;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+}
+.zkm-focus-sheet__titles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  text-align: center;
+}
+.zkm-focus-sheet__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-24);
+  font-weight: 600;
+  line-height: 31px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.zkm-focus-sheet__description {
+  margin: 0;
+  font-size: var(--font-size-14);
+  line-height: 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.zkm-focus-sheet__focus {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-24) var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--surface-sheet-pill);
+}
+.zkm-focus-sheet__amount {
+  font-family: var(--font-display);
+  font-size: var(--font-size-48);
+  font-weight: 700;
+  line-height: 56px;
+}
+.zkm-focus-sheet__caption {
+  font-size: var(--font-size-13);
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.zkm-focus-sheet__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}

@@ -5612,6 +5612,13 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 
+/* A modal that hosts a FocusSheet (Paper b261L): a wider card on a desktop. */
+@media (min-width: 641px) {
+  .ww-modal.ww-focus-sheet {
+    width: min(480px, calc(100vw - 32px));
+  }
+}
+
 /* Contact pay modal: amount / confirm / working over the Send page. */
 .ww-pay {
   position: relative;

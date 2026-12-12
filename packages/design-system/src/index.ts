@@ -245,6 +245,12 @@ export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
 export { AccountIcon, type AccountIconProps } from "./components/AccountIcon"
 export { SheetHead, type SheetHeadProps } from "./components/SheetHead"
+export {
+  FocusSheet,
+  FocusAmount,
+  type FocusSheetProps,
+  type FocusAmountProps,
+} from "./components/FocusSheet"
 export { NotificationRow, type NotificationRowProps } from "./components/NotificationRow"
 export { PillButton, type PillButtonProps } from "./components/PillButton"
 export {

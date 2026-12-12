@@ -99,7 +99,7 @@ async function open(
 
 /** Whether the sheet still checks the share, which keeps Pay off: the balance line is busy. */
 const checking = () =>
-  document.querySelector(".ww-pay__form [aria-busy]")?.getAttribute("aria-busy")
+  document.querySelector(".zkm-focus-sheet [aria-busy]")?.getAttribute("aria-busy")
 
 it.each([
   { failed: "neither", sources: {}, known: true },
@@ -136,7 +136,9 @@ it.each([
 it("offers Add money for the share in place of Pay while the balance is short of it", async () => {
   const added: bigint[] = []
   await open({}, { main: DOLLAR, onAddMoney: (atomic) => added.push(atomic) })
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".ww-pay__form button"))
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".zkm-focus-sheet__actions button"),
+  )
   const add = buttons.find((b) => b.textContent === sheetCopy.addMoney)
   expect(add?.disabled).toBe(false)
   expect(document.querySelector(".ww-pay__error")).toBeNull()
