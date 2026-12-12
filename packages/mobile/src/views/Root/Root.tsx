@@ -1,5 +1,6 @@
 import type {
   ActivityItem,
+  BackupPlace,
   DepositToken,
   EngineFailure,
   EngineProtection,
@@ -54,7 +55,7 @@ import {
   trying,
   type SignUp,
 } from "../../logic/signUp/signUp"
-import { secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
+import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -221,10 +222,12 @@ export function Root({
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person leaves it. */
   const [signUp, setSignUp] = useState<SignUp>()
-  /** The phone key the sign-up's person picked, being made, then whose ready card shows until Done. */
+  /** The second key the sign-up's person picked, being added, then its ready card until Done. */
   const [pickedKey, setPickedKey] = useState<PickedKey>()
-  /** Why the sign-up's last phone key didn't go on, until the next pick. */
+  /** Why the sign-up's last second key didn't go on, until the next pick. */
   const [keyFailure, setKeyFailure] = useState<EngineFailure>()
+  /** Where this phone can create a backup passkey, which its OS version decides. */
+  const [backupPlaces] = useState(() => engine.backupPasskeyPlaces())
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
@@ -430,10 +433,10 @@ export function Root({
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
     setKeyFailure(undefined)
-    // A phone that can make a phone key offers it beside the passkey, once the passkey is saved.
+    // Once the passkey is saved, the phone offers the second keys it can add beside it.
     const reply = await engine.requestCreating(
       "signUp",
-      engine.phoneKeyAvailable() ? { secondKey: { phoneKey: true } } : null,
+      secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces),
     )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
@@ -447,21 +450,25 @@ export function Root({
 
   /**
    * The sign-up's second key: the phone makes a phone key, with one Face ID glance or fingerprint,
-   * and the page seals the account's key to it. A closed prompt leaves the choice up as it was.
+   * or creates a backup passkey `where` the person picked, and the page seals the account's key to
+   * it. A closed prompt leaves the choice up as it was.
    */
-  const onPhoneKey = async () => {
+  const onSecondKey = async (where?: BackupPlace) => {
     if (pickedKey) return
     const { passkey } = state?.signUp ?? {}
-    const picked = { ...(passkey && { passkey }) }
+    const picked = { ...(passkey && { passkey }), ...(where && { where }) }
     setKeyFailure(undefined)
     setPickedKey({ ...picked, added: false })
-    const reply = await engine.requestPhoneKey("signUpAction", { action: "phoneKey" })
-    setPickedKey(reply.ok ? { ...picked, added: true } : undefined)
+    const reply = where
+      ? await engine.requestBackupPasskey("signUpAction", { action: "backupPasskey", where })
+      : await engine.requestPhoneKey("signUpAction", { action: "phoneKey" })
+    const backup = reply.ok && reply.value
+    setPickedKey(reply.ok ? { ...picked, added: true, ...(backup && { backup }) } : undefined)
     if (!reply.ok && reply.failure.code !== "aborted") setKeyFailure(reply.failure)
   }
   const secondKey =
     signUp?.busy || pickedKey
-      ? secondKeyView(state?.signUp, pickedKey, keyFailure, !!state?.account)
+      ? secondKeyView(state?.signUp, pickedKey, keyFailure, !!state?.account, backupPlaces)
       : undefined
 
   const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
@@ -967,7 +974,8 @@ export function Root({
       view={secondKey}
       method={method?.kind ?? "biometrics"}
       reports={engine.reports}
-      onPhoneKey={() => void onPhoneKey()}
+      onPhoneKey={() => void onSecondKey()}
+      onBackupPasskey={(where) => void onSecondKey(where)}
       onSkip={() => void engine.request("signUpAction", { action: "skip" })}
       onDone={() => setPickedKey(undefined)}
     />

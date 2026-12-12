@@ -25,6 +25,40 @@ export const copy = {
   // Not in the table: the Poor sentence for a passkey on this phone alone. The web's says computer.
   poorPhone:
     "Your only passkey is on this phone. Reset it or switch phones and you lose your account.",
+  /** The backup passkey's option, by the places the phone offers. */
+  backupPasskey: {
+    title: "Add a backup passkey",
+    both: "On a security key or another password manager. Works on any device.",
+    // Not in the table: for an iPhone that can't use a security key's PRF, below iOS 26.4.
+    manager: "In another password manager. Works on any device.",
+  },
+  /** Where the backup passkey goes (P1.2). */
+  place: {
+    title: signupBackup.backup.createTitle,
+    /** Why it goes elsewhere, by where the sign-up's passkey lives. `manager` takes `{manager}`. */
+    lead: {
+      securityKey: signupBackup.backup.leadKey,
+      thisDevice: signupBackup.backup.leadDevice,
+      manager: signupBackup.backup.leadManager,
+      // Not in the table: for a passkey whose answer named no manager.
+      unnamed:
+        "Save it somewhere other than your password manager, so losing access to it never locks you out.",
+    },
+    securityKey: {
+      title: "A security key",
+      /** How the key reaches the phone, by platform. */
+      line: {
+        ios: "Hold it near the top of your iPhone, or plug it in.",
+        // Not in the table: Android's line.
+        android: "Hold it to your phone, or plug it in.",
+      },
+    },
+    /** `line` takes `{manager}`, the example, which the sheet leaves out where the passkey is. */
+    manager: { title: "Another password manager", line: "Like {manager}.", example: "1Password" },
+    /** The sign-up passkey's manager, which can't hold the backup. */
+    held: "Already holds your passkey. A backup there adds no protection.",
+    note: "Your backup is part of your account from the start, so it never has to move.",
+  },
   notNow: "Not now",
   // Not in the table: the phone key didn't go on, and the sheet stays with Try again.
   failed: "Your second key wasn't added.",
@@ -41,8 +75,11 @@ export const copy = {
       unsynced:
         "Your account has 2 keys. If you lose access to one, the other still opens your account.",
     } satisfies ReadyCopy,
+    /** With a backup passkey: either passkey opens the account. */
+    lead: signupBackup.accountReady.lead,
     passkey: "Passkey",
     phoneKey: "Phone key",
+    backup: signupBackup.accountReady.backup,
     /** Where the phone key lives, and what approves it, by how the phone checks its owner. */
     phoneKeyPlace: {
       faceID: "This iPhone · Face ID",
