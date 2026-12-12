@@ -10,6 +10,8 @@ import {
   exitIdOf,
 } from "../../../src/services/card/cardKeys.js"
 import { cardRequestText, signCardRequest } from "../../../src/services/card/cardSystemClient.js"
+import { cardVaultOf } from "../../../src/services/card/CardVaultService.js"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 // Written by the Card System's @zkmoney-card/vault-client (test/gen_vectors.ts). A mismatch means the wallet and the
 // Card System derive different Vaults or card keys for one account.
@@ -41,5 +43,23 @@ describe("card keys", () => {
     const signature = new SchnorrSignature(Buffer.from(headers["x-card-sig"], "hex"))
     expect(await new Schnorr().verifySignature(message, key.publicKey, signature)).toBe(true)
     expect(headers["x-card-key"]).toBe(`${file.vectors[0].cardKey.x}:${file.vectors[0].cardKey.y}`)
+  })
+
+  it("computes the Card System's Vault address for an account (same artifact, same config)", async () => {
+    const { program } = file
+    const cosigner = (await cardKeyOf(Fr.fromString(program.cosignerOfMsk))).publicKey
+    const config = {
+      cosigner,
+      payer: AztecAddress.fromStringUnsafe(Fr.fromString(program.payer).toString()),
+      settlement: AztecAddress.fromStringUnsafe(Fr.fromString(program.settlement).toString()),
+      token: AztecAddress.fromStringUnsafe(Fr.fromString(program.token).toString()),
+      dailyPayCap: BigInt(program.dailyPayCap),
+    }
+    for (const vector of file.vectors) {
+      const msk = Fr.fromString(vector.msk)
+      const card = await cardKeyOf(msk)
+      const vault = await cardVaultOf(await cardVaultKeysOf(msk, 0), card.keyHash, config)
+      expect(vault.instance.address.toString()).toBe(vector.vaultAddress)
+    }
   })
 })
