@@ -45,7 +45,10 @@ import {
   registrationFunnel,
   reorg,
   resolverDeployments,
+  readSponsoredAllowance,
   rotationView,
+  sponsorDeps,
+  sponsoredAllowance,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   selectContactDirectory,
@@ -69,8 +72,10 @@ import {
   type FeePayerEntry,
   type Namespace,
   type Page,
+  type RailQuery,
   type ReadonlyStore,
   type Requests,
+  type SponsoredAllowance,
   type RecordSet,
   type RegistryTagResolution,
   type Session,
@@ -100,6 +105,12 @@ import {
 import { backupRotationWork } from "@obsidion/wallet-features/flows/backupPasskey/backupRotationTask"
 import { backupAddReleases } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
 import { rotationExecutor } from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+import { readAllowanceUsage } from "@obsidion/wallet-features/flows/broadcasts/readAllowanceUsage"
+import {
+  accountKeys,
+  readKeysOnDone,
+} from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { absent, accountPrefix, homeOf, refuse, stageHome } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { secondKeyMap, type SecondKey } from "../platform/secondKey"
@@ -213,6 +224,10 @@ declare module "@obsidion/front-core/headless" {
     movePrice: MovePrices
     /** Whether the Savings moves and withdrawals replayed, which a re-root to a key set waits on. */
     savingsReplayed: ReadonlyStore<boolean>
+    /** The sponsored rail's allowance, which a key's add counts its sends against. */
+    sponsoredAllowance: SponsoredAllowance | null
+    /** Whether the account still waits to ride the sponsored rail, which a key's add waits on. */
+    railPending: RailQuery
   }
 }
 
@@ -416,6 +431,8 @@ export function mobilePage(
   return { ...mobile, linkStatus, linkVouchers: vouchers }
 }
 
+/** The page watches no previous account, so Settings has no account history to show. */
+const NO_HISTORY = memoryStore<AccountHistory>({ kind: "none" }).readonly
 /** The page keeps no deposit while a sweep processes it. */
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 /** The page runs no upgrade, so the bell values none. */
@@ -598,6 +615,20 @@ const mobileFront =
       oweFpcRefuel: fees.oweFpcRefuel,
     }
     const wakeBroadcasts = () => void core.wake(broadcasts.task)
+    // What a key's add reads before it starts: the keys L1 lists, and the rail's allowance.
+    const keys = accountKeys(page.query, {
+      page,
+      auth,
+      device,
+      wallet: core.wallet,
+      contractService: core.contractService,
+    })
+    const sponsorOn = (signal?: AbortSignal) => sponsorDeps({ ...sponsored, sipaDiscovery }, signal)
+    const allowance = sponsoredAllowance(
+      page.query,
+      async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
+      async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
+    )
     /** The Session this front is part of, once `openSession` built it. */
     const member = memoryStore<Session | null>(null)
     // A key's add, saved as a rotation and moved on by its Task, as the web's Session does.
@@ -642,6 +673,10 @@ const mobileFront =
     })
     // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
     // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    const railPending = sponsoredRail(
+      { wallet: core.wallet, account, contractService: core.contractService },
+      sponsored,
+    )
     const sipaAddresses = createSipaAddresses({
       page,
       store: core.sipaDeposits,
@@ -649,10 +684,7 @@ const mobileFront =
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: core.identity,
-      railPending: sponsoredRail(
-        { wallet: core.wallet, account, contractService: core.contractService },
-        sponsored,
-      ),
+      railPending,
       wakeBroadcasts,
       wake: core.wake,
     })
@@ -885,6 +917,10 @@ const mobileFront =
             }),
         } satisfies BackupPasskeyDeps,
         backupRotation: rotation?.work ?? null,
+        accountKeys: keys,
+        accountHistory: NO_HISTORY,
+        sponsoredAllowance: allowance,
+        railPending,
         /** When a key's add has its funding back, by the funding's landing. */
         backupAddRelease: backupAddReleases(page.query, core.burnDurations, {
           wallet: page.wallet,
@@ -953,6 +989,8 @@ const mobileFront =
           core.registrations.view.subscribe(wakeClaim),
           ...(core.backupRotations ? [core.backupRotations.view.subscribe(wakeClaim)] : []),
         )
+        // A finished add's key shows once the keys are read again.
+        stops.push(readKeysOnDone(keys, rotationView(core), core.identity))
         // A record written while the rotation's Task waits on its cadence is resumed at once.
         if (rotation)
           stops.push(rotation.resumeKeys.subscribe(() => void core.wake(rotation.work.task)))
