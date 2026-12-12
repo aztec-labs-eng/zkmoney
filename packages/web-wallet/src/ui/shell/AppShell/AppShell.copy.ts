@@ -7,6 +7,7 @@ export default {
     requests: "Requests",
     withdraw: "Withdraw",
     activity: "Activity",
+    card: "Card",
     settings: "Settings",
   },
   identity: {
