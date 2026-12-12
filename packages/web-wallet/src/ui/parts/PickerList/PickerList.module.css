@@ -15,12 +15,6 @@
   background: rgba(var(--ink-rgb), 0.05);
   color: var(--text-secondary);
 }
-/* The search's own clear button replaces the browser's. */
-.search input::-webkit-search-cancel-button,
-.search input::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-}
 .search input {
   flex: 1;
   min-width: 0;

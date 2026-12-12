@@ -79,7 +79,6 @@ export function PickerList({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            type="search"
             placeholder={searchLabel}
             aria-label={searchLabel}
             ref={input}
