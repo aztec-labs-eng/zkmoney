@@ -29,6 +29,9 @@ import org.json.JSONObject
 internal class NoScreenLockException :
   CodedException("WalletEngineNoScreenLock", "This phone has no screen lock, which a passkey needs.", null)
 
+/** Where a backup passkey goes, and the sign-up passkey it must not be. */
+internal class PasskeyBackup(val exclude: ByteArray, val onSecurityKey: Boolean)
+
 /**
  * Asks Android for a passkey of the build's domain through Credential Manager, or for a new one,
  * and gives the passkey's answer as the page reads it, in JSON. Android shows the sheet only for a
@@ -68,15 +71,27 @@ internal class PasskeyPrompt(private val activity: Activity) {
   /**
    * A new passkey for `userName`, as the page's `PasskeyRegistration`, with the passkey's id, or
    * null when the user dismissed the sheet. The page wrote `userHandle`; Android stores it with the
-   * passkey and hands it back at each sign-in. Throws `NoScreenLockException` on a phone with no
+   * passkey and hands it back at each sign-in. A `backup` passkey goes on a security key or in a
+   * manager other than the sign-up passkey's. Throws `NoScreenLockException` on a phone with no
    * screen lock.
    */
   suspend fun create(
     userName: String,
     userHandle: ByteArray,
     request: PasskeyRequest,
+    backup: PasskeyBackup? = null,
   ): Pair<String, ByteArray>? {
     requireScreenLock()
+    val selection = if (backup?.onSecurityKey == true) {
+      // A key with no room left for a discoverable passkey still makes one.
+      JSONObject().put("authenticatorAttachment", "cross-platform").put("residentKey", "preferred")
+    } else {
+      // A passkey in a manager on this phone.
+      JSONObject()
+        .put("authenticatorAttachment", "platform")
+        .put("residentKey", "required")
+        .put("requireResidentKey", true)
+    }
     val options = JSONObject()
       // Random, as for a sign-in: the page never picks what a passkey signs.
       .put("challenge", encode(challenge()))
@@ -88,18 +103,16 @@ internal class PasskeyPrompt(private val activity: Activity) {
       )
       // The account verifies a P-256 key alone.
       .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7)))
-      .put(
-        "authenticatorSelection",
-        JSONObject()
-          // A passkey on this phone, never a security key.
-          .put("authenticatorAttachment", "platform")
-          .put("residentKey", "required")
-          .put("requireResidentKey", true)
-          // A PRF read without user verification is another secret.
-          .put("userVerification", "required"),
-      )
+      // A PRF read without user verification is another secret.
+      .put("authenticatorSelection", selection.put("userVerification", "required"))
       .put("attestation", "none")
       .put("extensions", JSONObject().put("prf", prf(request)))
+    if (backup != null) {
+      // The manager or key that holds the sign-up passkey refuses, so the person picks another one.
+      val signUp = JSONObject().put("type", "public-key").put("id", encode(backup.exclude))
+      options.put("excludeCredentials", JSONArray().put(signUp))
+        .put("hints", JSONArray().put(if (backup.onSecurityKey) "security-key" else "client-device"))
+    }
     val created = try {
       CredentialManager.create(activity)
         .createCredential(activity, CreatePublicKeyCredentialRequest(options.toString()))
@@ -119,11 +132,12 @@ internal class PasskeyPrompt(private val activity: Activity) {
    * The PRF of `credential`, a passkey just created whose creation gave none, as the page's
    * `PasskeyAssertion`, or null when the user dismissed the sheet. Only `PasskeyCreator` may ask.
    */
-  suspend fun read(credential: ByteArray, request: PasskeyRequest): String? {
+  suspend fun read(credential: ByteArray, request: PasskeyRequest, onSecurityKey: Boolean): String? {
     val allowed = JSONObject().put("type", "public-key").put("id", encode(credential))
     val options = options(request, challenge())
       .put("allowCredentials", JSONArray().put(allowed))
       .put("extensions", JSONObject().put("prf", prf(request)))
+    if (onSecurityKey) options.put("hints", JSONArray().put("security-key"))
     val passkey = perform(options) ?: return null
     return json(passkey)
   }
@@ -208,13 +222,15 @@ internal class PasskeyPrompt(private val activity: Activity) {
 
     /**
      * The page's `PasskeyRegistration`: bytes as hex, and the credential id as base64url. The page
-     * reads the new key, its flags and its provider from the attestation object.
+     * reads the new key, its flags and its provider from the attestation object, and tells a
+     * security key by its `transports`.
      */
     private fun registration(passkey: Answer): String {
       val answer = JSONObject()
         .put("credentialId", encode(passkey.rawId))
         .put("attestationObject", hex(passkey.response.getString("attestationObject")))
         .put("clientDataJSON", hex(passkey.response.getString("clientDataJSON")))
+        .putOpt("transports", passkey.response.optJSONArray("transports"))
       // A provider may create a passkey without evaluating the salts. The page then asks `read`.
       return withAttachmentAndPrf(answer, passkey).toString()
     }
