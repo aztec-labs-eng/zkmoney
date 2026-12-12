@@ -197,6 +197,9 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   bridged: bridged(),
   kept: KEPT,
   moved: memoryStore<KeptAccount | null>(null).readonly,
+  moving: memoryStore(false).readonly,
+  switching: memoryStore(false).readonly,
+  adding: memoryStore(false).readonly,
   protection: () => Promise.resolve({}),
   queued: {
     dropped: memoryStore(undefined).readonly,
@@ -249,7 +252,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 48, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 49, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -942,6 +945,24 @@ describe("engine kept account", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toMatchObject({ ok: false })
     expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
+
+  it("a sign-out keeps the data while a key's add runs, for the account's next sign-in to go on with", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const adding = memoryStore(true)
+    const page = (open = running(
+      holding(account({ adding: adding.readonly, close: () => adding.set(false) })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget"])
     expect(page.reloads()).toBe(1)
   })
 })
@@ -1982,6 +2003,33 @@ describe("engine payments", () => {
     expect(run(page)).toEqual(left)
     await page.request("send", PAYMENT)
     expect(run(page)).toMatchObject({ amount: "5", tag: "bob" })
+  })
+
+  it("pauses payments while a key's add moves the balance, and says so", async () => {
+    const moving = memoryStore(true)
+    const page = (open = running(holding(account({ moving: moving.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.moving).toBe(true)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "backupPasskey.balanceMoving" },
+    })
+
+    moving.set(false)
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.moving).toBeUndefined())
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    { kind: "createPaylink", code: "backupPasskey.linkWaits" },
+    { kind: "moveSavings", code: "backupPasskey.savingsWaits" },
+  ])("holds a $kind until a key's add switched the account", async ({ kind, code }) => {
+    const page = (open = running(holding(account({ switching: memoryStore(true).readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(kind, PAYMENT)).toMatchObject({ ok: false, failure: { code } })
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
   })
 
   it("says the account's @tag is registering until its registration lands", async () => {
