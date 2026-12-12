@@ -3,3 +3,5 @@
 export * from "./cardApi"
 export * from "./cardClient"
 export * from "./cardMath"
+export * from "./cardSim"
+export * from "./cardTestChain"
