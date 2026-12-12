@@ -12,21 +12,47 @@ import {
 } from "../../../src/flows/card/cardScreenFlow"
 import type { CardKit } from "../../../src/flows/card/cardKit"
 
+const card = {
+  id: "card-1",
+  providerCardId: "prov-1",
+  status: "active" as const,
+  last4: "4242",
+  vault: "0xv",
+  locked: false,
+  providerFrozen: false,
+  replaced: false,
+}
 const overview: CardOverview = {
+  account: "0xa",
   application: { status: "approved" },
-  cards: [{ id: "card-1", status: "active" }],
-  vault: { address: "0xv", availableCents: "500", creditCents: "0", holds: [] },
+  cards: [card],
+  vault: {
+    address: "0xv",
+    available: "500",
+    cardCredit: "0",
+    spendPower: "500",
+    depositsFinal: "500",
+    heldForOpenPurchases: "0",
+    caps: { perPurchase: "100000", perDay: "250000" },
+  },
+  shortfall: { unpaid: "0" },
+  holds: [],
   transactions: [],
+  declines: [],
 }
 
 function fakeKit(
-  overrides: { flows?: Record<string, unknown>; service?: Partial<CardService> } = {},
+  overrides: {
+    flows?: Record<string, unknown>
+    service?: Partial<CardService>
+    providerPublicKey?: string
+  } = {},
 ) {
   const calls: unknown[][] = []
   const flows = {
     findVaults: async () => ({ vaults: [{ index: 3, address: "0x3" }], next: 4 }),
-    setUpCard: async (i: number) => (
-      calls.push(["setUp", i]), { vault: "0xv", cardId: "card-1", verified: true }
+    setUpCard: async (i: number, application: unknown) => (
+      calls.push(["setUp", i, application]), { vault: "0xv", cardId: "card-1", verified: true }
     ),
     fund: async (i: number, c: bigint) => (calls.push(["fund", i, c]), { txHash: "0x1" }),
     withdraw: async (i: number, c: bigint) => (
@@ -39,7 +65,9 @@ function fakeKit(
       calls.push(["completeExit", i, c]), { txHashes: [] }
     ),
     recoverVault: async () => ({ txHash: "0x3", appliesAt: 77 }),
-    registerAgain: async () => (calls.push(["registerAgain"]), { vault: "0xv", verified: true }),
+    registerAgain: async (...args: unknown[]) => (
+      calls.push(["registerAgain", ...args]), { vault: "0xv", verified: true }
+    ),
     ...overrides.flows,
   }
   const service = {
@@ -50,6 +78,7 @@ function fakeKit(
   } as unknown as CardService
   const kit: CardKit = {
     service,
+    providerPublicKey: overrides.providerPublicKey ?? "pem",
     flowsFor: () => flows as never,
     operate: (_summary, run) => run(flows as never, { operationId: "op" } as never),
   }
@@ -72,7 +101,7 @@ describe("card screen state", () => {
   it("keeps the card details only until they are hidden", () => {
     const shown = cardTransition(initialCardState, {
       type: "details",
-      details: { pan: "1", cvc: "2", expMonth: "1", expYear: "30" },
+      details: { pan: "1", cvc: "2" },
     })
     expect(shown.details?.pan).toBe("1")
     expect(cardTransition(shown, { type: "details", details: undefined }).details).toBeUndefined()
@@ -124,8 +153,8 @@ describe("card screen flow", () => {
     const { kit, calls } = fakeKit({ flows: { findVaults: async () => ({ vaults: [], next: 0 }) } })
     const flow = started(kit)
     await flow.refresh()
-    await flow.setUp()
-    expect(calls).toEqual([["setUp", 0]])
+    await flow.setUp({ firstName: "Ada" })
+    expect(calls).toEqual([["setUp", 0, { firstName: "Ada" }]])
   })
 
   it("shows a failure and frees the screen", async () => {
@@ -172,7 +201,7 @@ describe("card screen flow", () => {
 
   it("fails to lock when there is no card", async () => {
     const { kit } = fakeKit({
-      service: { overview: async () => ({ cards: [], transactions: [] }) },
+      service: { overview: async () => ({ ...overview, cards: [] }) },
     })
     const flow = started(kit)
     await flow.refresh()
@@ -194,7 +223,12 @@ describe("card screen flow", () => {
     await flow.recover()
     expect(flow.state.get().recoveryAppliesAt).toBe(77)
     await flow.registerAgain()
-    expect(calls).toContainEqual(["registerAgain"])
+    expect(calls).toContainEqual([
+      "registerAgain",
+      3,
+      card.id,
+      { perTxnCents: 100000n, perDayCents: 250000n, cards: [card.providerCardId] },
+    ])
   })
 
   it("shows the card number that only this browser can decrypt", async () => {
@@ -204,7 +238,7 @@ describe("card screen flow", () => {
         name: "RSA-OAEP",
         modulusLength: 2048,
         publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-1",
+        hash: "SHA-512",
       },
       true,
       ["encrypt", "decrypt"],
@@ -240,23 +274,13 @@ describe("card screen flow", () => {
           data: Buffer.from(data).toString("base64"),
         }
       }
-      return {
-        encryptedPan: await seal("4111111111111111"),
-        encryptedCvc: await seal("737"),
-        expMonth: "08",
-        expYear: "29",
-      }
+      return { encryptedPan: await seal("4111111111111111"), encryptedCvc: await seal("737") }
     }
-    const { kit } = fakeKit({ service: { sessionPublicKey: async () => pem, secrets } })
+    const { kit } = fakeKit({ service: { secrets }, providerPublicKey: pem })
     const flow = started(kit)
     await flow.refresh()
     await flow.showDetails()
-    expect(flow.state.get().details).toEqual({
-      pan: "4111111111111111",
-      cvc: "737",
-      expMonth: "08",
-      expYear: "29",
-    })
+    expect(flow.state.get().details).toEqual({ pan: "4111111111111111", cvc: "737" })
     flow.hideDetails()
     expect(flow.state.get().details).toBeUndefined()
   })

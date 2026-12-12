@@ -46,5 +46,7 @@ export function cardBuildEnv(verifier: CardEnv["verifier"]): CardEnv {
     },
     fetch: (url, init) => fetch(url, init),
     verifier,
+    // The provider's public key (PEM). The Card API has no route for it, so the build gives it.
+    providerPublicKey: env.VITE_CARD_PROVIDER_PUBLIC_KEY ?? "",
   }
 }

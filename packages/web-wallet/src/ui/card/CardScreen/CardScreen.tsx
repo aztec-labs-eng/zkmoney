@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GradientText, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import type { IdentityVerifier } from "@obsidion/front-core"
@@ -9,8 +8,8 @@ import {
   type CardState,
 } from "@obsidion/wallet-features/flows/card/cardScreenFlow"
 import {
-  declineText,
   selectCard,
+  selectDeclines,
   selectFunds,
   selectHistory,
   selectStage,
@@ -22,7 +21,7 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** The test verifier: it passes at once with a new proof hash. zkPassport replaces it. */
 const TEST_VERIFIER: IdentityVerifier = {
-  verify: async () => ({ verifier: "test", proofHash: Fr.random(), passed: true }),
+  verify: async () => ({ pass: true, age: 30, nationality: "GB", documentCountry: "GB" }),
 }
 
 const dollars = (cents: bigint) => {
@@ -76,6 +75,74 @@ function AmountForm({
   )
 }
 
+/** The fields of the provider's application, by key. `address` fields go in a nested object. */
+const FIELDS = [
+  "firstName",
+  "lastName",
+  "birthDate",
+  "nationalId",
+  "countryOfIssue",
+  "email",
+  "phoneCountryCode",
+  "phoneNumber",
+  "occupation",
+  "annualSalary",
+  "accountPurpose",
+  "expectedMonthlyVolume",
+] as const
+const ADDRESS_FIELDS = ["line1", "city", "region", "postalCode", "country"] as const
+
+function ApplicationForm({
+  disabled,
+  onSubmit,
+}: {
+  disabled: boolean
+  onSubmit: (application: Record<string, unknown>) => void
+}) {
+  const [values, setValues] = useState<Record<string, string>>({})
+  const set = (key: string) => (value: string) => setValues((v) => ({ ...v, [key]: value }))
+  const filled = [...FIELDS, "line1", "city", "postalCode", "country"].every((k) =>
+    values[k]?.trim(),
+  )
+  return (
+    <div>
+      {FIELDS.map((key) => (
+        <TextField
+          key={key}
+          label={copy.application[key]}
+          value={values[key] ?? ""}
+          onChange={set(key)}
+        />
+      ))}
+      {ADDRESS_FIELDS.map((key) => (
+        <TextField
+          key={key}
+          label={copy.application[key]}
+          value={values[key] ?? ""}
+          onChange={set(key)}
+        />
+      ))}
+      <PrimaryGradientButton
+        title={copy.apply.action}
+        isDisabled={disabled || !filled}
+        onClick={() => {
+          const application: Record<string, unknown> = {}
+          for (const key of FIELDS) application[key] = values[key]?.trim()
+          application.address = {
+            line1: values.line1?.trim(),
+            city: values.city?.trim(),
+            ...(values.region?.trim() ? { region: values.region.trim() } : {}),
+            postalCode: values.postalCode?.trim(),
+            countryCode: values.country?.trim().toUpperCase(),
+          }
+          onSubmit(application)
+        }}
+        testId="card-apply"
+      />
+    </div>
+  )
+}
+
 function failureLine(state: CardState): string | undefined {
   const failure = state.failure
   if (!failure) return undefined
@@ -104,6 +171,7 @@ export default function CardScreen() {
   const card = selectCard(overview)
   const funds = selectFunds(overview)
   const history = selectHistory(overview)
+  const declines = selectDeclines(overview)
   const working = busy !== undefined
   const error = failureLine(state)
 
@@ -128,12 +196,7 @@ export default function CardScreen() {
         {stage === "apply" && (
           <Section id="apply" title={copy.apply.title}>
             <p>{copy.apply.body}</p>
-            <PrimaryGradientButton
-              title={copy.apply.action}
-              isDisabled={working}
-              onClick={() => void flow.setUp()}
-              testId="card-apply"
-            />
+            <ApplicationForm disabled={working} onSubmit={(a) => void flow.setUp(a)} />
           </Section>
         )}
         {stage === "applying" && <p>{copy.apply.pending}</p>}
@@ -144,7 +207,7 @@ export default function CardScreen() {
             <PrimaryGradientButton
               title={copy.setup.action}
               isDisabled={working}
-              onClick={() => void flow.setUp()}
+              onClick={() => void flow.setUp({})}
               testId="card-setup"
             />
           </Section>
@@ -170,9 +233,6 @@ export default function CardScreen() {
                   </p>
                   <p>
                     {copy.details.cvc}: {state.details.cvc}
-                  </p>
-                  <p>
-                    {copy.details.expires}: {state.details.expMonth}/{state.details.expYear}
                   </p>
                   <p>{copy.details.note}</p>
                   <PrimaryGradientButton
@@ -202,13 +262,18 @@ export default function CardScreen() {
                 <p>{copy.funds.none}</p>
               ) : (
                 <ul data-testid="card-held">
-                  {funds.held.map((hold, i) => (
-                    <li key={`${hold.reason}-${i}`}>
-                      {dollars(BigInt(hold.cents))} {copy.funds.reasons[hold.reason]}
+                  {funds.held.map((hold) => (
+                    <li key={hold.txnId}>
+                      {dollars(hold.cents)} {copy.funds.holdLine}
                       {hold.merchant ? ` (${hold.merchant})` : ""}
                     </li>
                   ))}
                 </ul>
+              )}
+              {funds.unpaidCents > 0n && (
+                <p>
+                  {copy.funds.unpaid}: {dollars(funds.unpaidCents)}
+                </p>
               )}
             </Section>
 
@@ -258,18 +323,28 @@ export default function CardScreen() {
             </Section>
 
             <Section id="history" title={copy.history.title}>
-              {history.length === 0 ? (
+              {history.length === 0 && declines.length === 0 ? (
                 <p>{copy.history.none}</p>
               ) : (
                 <ul data-testid="card-history">
                   {history.map((tx) => (
                     <li key={tx.id} data-status={tx.status}>
-                      {tx.merchant} {dollars(BigInt(tx.amountCents))}{" "}
-                      {copy.history.status[tx.status]}
-                      {tx.declineReason ? ` ${declineText(tx.declineReason, copy.decline)}` : ""}
+                      {tx.merchant} {dollars(tx.cents)} {tx.status}
                     </li>
                   ))}
                 </ul>
+              )}
+              {declines.length > 0 && (
+                <>
+                  <h3>{copy.history.declines}</h3>
+                  <ul data-testid="card-declines">
+                    {declines.map((d, i) => (
+                      <li key={`${d.at}-${i}`}>
+                        {dollars(BigInt(d.amount))} {d.explanation}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
             </Section>
           </>

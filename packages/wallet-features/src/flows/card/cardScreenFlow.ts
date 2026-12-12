@@ -37,8 +37,6 @@ export interface CardCommandFailure {
 export interface CardDetails {
   pan: string
   cvc: string
-  expMonth: string
-  expYear: string
 }
 
 export interface CardState {
@@ -104,7 +102,8 @@ export interface CardScreenFlow {
   state: ReadonlyStore<CardState>
   start(signal: AbortSignal): void
   refresh(): Promise<void>
-  setUp(): Promise<void>
+  /** `application` is the provider's application fields, which only a first set-up reads. */
+  setUp(application: Record<string, unknown>): Promise<void>
   fund(cents: bigint): Promise<void>
   withdraw(cents: bigint): Promise<void>
   requestExit(cents: bigint): Promise<void>
@@ -159,9 +158,11 @@ export function openCardScreenFlow(deps: {
         const overview = await kit.service.overview()
         dispatch({ type: "overview", overview, vaultIndex: first?.index })
       }),
-    setUp: () =>
+    setUp: (application) =>
       act("setup", async (kit) => {
-        await kit.operate("Card: set up", (flows) => flows.setUpCard(state.get().vaultIndex))
+        await kit.operate("Card: set up", (flows) =>
+          flows.setUpCard(state.get().vaultIndex, application),
+        )
         await read(kit)
       }),
     fund: (cents) =>
@@ -209,13 +210,10 @@ export function openCardScreenFlow(deps: {
           .overview?.cards.find((c) => c.status === "active" || c.status === "locked")
         if (!card) throw new CardFlowError("no_card", "There is no card to show.")
         // The session key stays in this closure: the Card API only forwards its encryption.
-        const session = await makeSessionKey(await kit.service.sessionPublicKey())
+        const session = await makeSessionKey(kit.providerPublicKey)
         const secrets = await kit.service.secrets(card.id, session.sessionId)
         const plain = await session.decrypt(secrets)
-        dispatch({
-          type: "details",
-          details: { ...plain, expMonth: secrets.expMonth, expYear: secrets.expYear },
-        })
+        dispatch({ type: "details", details: plain })
       }),
     hideDetails: () => dispatch({ type: "details", details: undefined }),
     recover: () =>
@@ -227,13 +225,16 @@ export function openCardScreenFlow(deps: {
       }),
     registerAgain: () =>
       act("registerAgain", async (kit) => {
-        const profile = state.get().overview?.vault?.profile
-        if (!profile)
-          throw new CardFlowError("no_card", "The Card API gave no profile to register again.")
-        await kit.flowsFor().registerAgain(state.get().vaultIndex, {
-          perTxnCents: BigInt(profile.perTxnCents),
-          perDayCents: BigInt(profile.perDayCents),
-          cards: profile.cards,
+        const { overview, vaultIndex } = state.get()
+        const card = overview?.cards.find((c) => c.status !== "cancelled" && c.providerCardId)
+        const caps = overview?.vault?.caps
+        if (!card?.providerCardId || !caps)
+          throw new CardFlowError("no_card", "The Card API has no card and caps to register again.")
+        // The Vault's profile holds the provider's card id, and the caps it was set with.
+        await kit.flowsFor().registerAgain(vaultIndex, card.id, {
+          perTxnCents: BigInt(caps.perPurchase),
+          perDayCents: BigInt(caps.perDay),
+          cards: [card.providerCardId],
         })
         await read(kit)
       }),

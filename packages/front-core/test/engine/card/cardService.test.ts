@@ -50,7 +50,10 @@ describe("card service client", () => {
     const { service, seen } = fake((s) =>
       s.url.endsWith("/keys")
         ? { status: 200, body: { verified: true } }
-        : { status: 200, body: { amount: "5", expiry: "9", nonce: "0x2", signature: ["0x1"] } },
+        : {
+            status: 200,
+            body: { amountBaseUnits: "5", expiry: "9", nonce: "0x2", signature: ["0x1"] },
+          },
     )
     expect(
       await service.storeVaultKeys({
@@ -61,12 +64,37 @@ describe("card service client", () => {
         profile: { perTxnCents: "1", perDayCents: "2", cards: [], salt: "0x4" },
       }),
     ).toEqual({ verified: true })
-    expect((await service.cosign({ vault: "0xv", amount: "5" })).nonce).toBe("0x2")
+    expect((await service.cosign({ vault: "0xv", amount: "5", to: "0xa" })).nonce).toBe("0x2")
     expect(seen.map((s) => s.url)).toEqual([
       "http://vault-manager.test/vaults/keys",
       "http://cosigner.test/withdrawals/cosign",
     ])
-    expect(JSON.parse(seen[1]!.body!)).toEqual({ vault: "0xv", amount: "5", proof })
+    expect(JSON.parse(seen[1]!.body!)).toEqual({ vault: "0xv", amount: "5", to: "0xa", proof })
+  })
+
+  it("reads a 202 from issue as a card that the provider has not issued yet", async () => {
+    const { service } = fake(() => ({
+      status: 202,
+      body: { cardId: "c", status: "issue_pending", last4: null },
+    }))
+    expect(await service.issueCard()).toMatchObject({ status: "issue_pending" })
+  })
+
+  it("posts the application with the identity proof", async () => {
+    const { service, seen } = fake(() => ({
+      status: 200,
+      body: { applicationId: "1", status: "pending" },
+    }))
+    await service.apply({
+      application: { firstName: "Ada" },
+      identityProof: { pass: true, age: 30, nationality: "GB", documentCountry: "GB" },
+    })
+    expect(seen[0]!.url).toBe("http://card-api.test/applications")
+    expect(JSON.parse(seen[0]!.body!)).toMatchObject({
+      application: { firstName: "Ada" },
+      identityProof: { pass: true },
+      proof,
+    })
   })
 
   it("passes the session id of a card secrets call in a header", async () => {
@@ -88,7 +116,9 @@ describe("card service client", () => {
     [503, "unavailable"],
   ])("maps status %i to %s", async (status, code) => {
     const { service } = fake(() => ({ status, body: { error: "why", message: "words" } }))
-    const error = await service.cosign({ vault: "v", amount: "1" }).catch((e: unknown) => e)
+    const error = await service
+      .cosign({ vault: "v", amount: "1", to: "0xa" })
+      .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(CardServiceError)
     expect(error).toMatchObject({ code, status, reason: "why", message: "words" })
   })

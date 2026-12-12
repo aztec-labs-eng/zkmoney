@@ -83,7 +83,10 @@ const env = (fetched: { url: string; headers: Record<string, string> }[]): CardE
     fetched.push({ url, headers: init.headers })
     return { status: 200, text: async () => JSON.stringify({ cards: [], transactions: [] }) }
   },
-  verifier: { verify: async () => ({ verifier: "test", proofHash: new Fr(1n), passed: true }) },
+  verifier: {
+    verify: async () => ({ pass: true, age: 30, nationality: "GB", documentCountry: "GB" }),
+  },
+  providerPublicKey: "pem",
 })
 
 function fakeRails() {

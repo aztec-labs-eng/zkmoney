@@ -56,23 +56,3 @@ describe("account proof", () => {
     })
   })
 })
-
-describe("signed application", () => {
-  it("binds the KYC proof hash to the account", async () => {
-    const { Schnorr, SchnorrSignature } = await import("@aztec-labs/foundation/crypto/schnorr")
-    const { AztecAddress } = await import("@aztec-labs/stdlib/aztec-address")
-    const { applicationMessage, signApplication } = await import(
-      "../../../src/engine/card/accountProof"
-    )
-    const signed = await signApplication(account, new Fr(42n))
-    const address = Fr.fromHexString(signed.address)
-    const point = await AztecAddress.fromFieldUnsafe(address).toAddressPoint()
-    const signature = new SchnorrSignature(Buffer.from(signed.signature.slice(2), "hex"))
-    const verify = (hash: bigint) =>
-      applicationMessage(address, new Fr(hash)).then((m) =>
-        new Schnorr().verifySignature(m, point, signature),
-      )
-    expect(await verify(42n)).toBe(true)
-    expect(await verify(43n)).toBe(false)
-  })
-})

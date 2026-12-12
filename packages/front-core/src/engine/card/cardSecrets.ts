@@ -4,7 +4,7 @@
  * provider's answer unread. Only the browser holds the session key, so the Card API never sees the plain number.
  *
  * The scheme is the provider's (Rain's card secrets): the session id is the base64 of the 16-byte session key, encrypted
- * with RSA-OAEP (SHA-1) to the provider's public key. The card number and the CVC come back as AES-128-GCM
+ * with RSA-OAEP (SHA-512, as the provider simulator reads it) to the provider's public key. The card number and the CVC come back as AES-128-GCM
  * ciphertexts (base64 iv, base64 data with the 16-byte tag at its end) under that key.
  */
 import type { CardSecrets } from "./cardService"
@@ -34,7 +34,7 @@ export async function makeSessionKey(
   const publicKey = await crypto.subtle.importKey(
     "spki",
     pemToDer(providerPublicKeyPem),
-    { name: "RSA-OAEP", hash: "SHA-1" },
+    { name: "RSA-OAEP", hash: "SHA-512" },
     false,
     ["encrypt"],
   )

@@ -14,8 +14,8 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import type { VaultCosignature, VaultKeyMaterial, VaultService, VaultSlots } from "@obsidion/sdk"
-import { signApplication, type ProofAccount } from "./accountProof"
-import type { CardOverview, CardService, Cosignature } from "./cardService"
+import type { ProofAccount } from "./accountProof"
+import type { CardService, Cosignature, IdentityProof } from "./cardService"
 import {
   CENT,
   claimMessage,
@@ -67,6 +67,8 @@ export interface VaultChain
 export type CardFlowErrorCode =
   | "kyc_refused"
   | "application_pending"
+  | "application_rejected"
+  | "card_pending"
   | "no_card"
   | "profile_differs"
   | "cosignature_invalid"
@@ -97,7 +99,7 @@ export class PartialWithdrawal extends Error {
 
 /** Checks the person's identity. A test verifier stands in for zkPassport. */
 export interface IdentityVerifier {
-  verify(): Promise<{ verifier: string; proofHash: Fr; passed: boolean }>
+  verify(): Promise<IdentityProof>
 }
 
 export interface CardFlowsDeps {
@@ -225,13 +227,20 @@ export function createCardFlows(deps: CardFlowsDeps) {
      */
     async attachCard(
       index: number,
-      card: { cardId: string; perTxnCents?: bigint; perDayCents?: bigint },
+      card: {
+        /** The Card API's id of the card. */
+        cardId: string
+        /** The provider's id. The Vault's profile holds it. */
+        providerCardId: string
+        perTxnCents?: bigint
+        perDayCents?: bigint
+      },
     ): Promise<{ vault: string; verified: boolean }> {
       const { secrets, instance, address } = await load(index)
       const profile: VaultProfile = {
         perTxnCents: card.perTxnCents ?? DEFAULT_CAPS.perTxnCents,
         perDayCents: card.perDayCents ?? DEFAULT_CAPS.perDayCents,
-        cards: [card.cardId],
+        cards: [card.providerCardId],
       }
       const commitment = await profileCommitment(profile, secrets.profileSalt)
       const slots = await slotsOf(address)
@@ -246,7 +255,7 @@ export function createCardFlows(deps: CardFlowsDeps) {
           "The Vault holds another profile than this card and these caps.",
         )
       }
-      return registerVault(address, instance, secrets, profile)
+      return registerVault(address, instance, secrets, profile, card.cardId)
     },
 
     /**
@@ -255,37 +264,58 @@ export function createCardFlows(deps: CardFlowsDeps) {
      */
     async registerAgain(
       index: number,
+      cardId: string,
       profile: VaultProfile,
     ): Promise<{ vault: string; verified: boolean }> {
       const { secrets, instance, address } = await load(index)
-      return registerVault(address, instance, secrets, profile)
+      return registerVault(address, instance, secrets, profile, cardId)
     },
 
     /**
-     * The whole set-up of a card: the signed application, the Vault, the card, the profile and the registrations.
-     * Each step reads what exists, so the flow resumes after a failure.
+     * The whole set-up of a card: the application, the Vault, the card, the profile and the registrations. Each step
+     * reads what exists, so the flow resumes after a failure. `application` is the provider's application fields. It
+     * is read only while the account has no application.
      */
     async setUpCard(
       index: number,
+      application: Record<string, unknown>,
       caps: { perTxnCents?: bigint; perDayCents?: bigint } = {},
     ): Promise<{ vault: string; cardId: string; verified: boolean }> {
-      let overview: CardOverview = await service.overview()
-      if (overview.application?.status !== "approved") {
-        const kyc = await deps.verifier.verify()
-        if (!kyc.passed) throw new CardFlowError("kyc_refused", "The identity check did not pass.")
-        const signed = await signApplication(deps.account.proof, kyc.proofHash)
+      let overview = await service.overview()
+      if (overview.application === null) {
+        const identityProof = await deps.verifier.verify()
+        if (!identityProof.pass)
+          throw new CardFlowError("kyc_refused", "The identity check did not pass.")
         const result = await service.apply({
-          signedApplication: JSON.stringify(signed),
-          kyc: { verifier: kyc.verifier, proofHash: kyc.proofHash.toString(), passed: kyc.passed },
+          // The Card API checks that the application binds the identity proof it verifies.
+          application: {
+            ...application,
+            kycProofHash: await sha256Hex(JSON.stringify(identityProof)),
+          },
+          identityProof,
         })
-        if (result.status !== "approved")
-          throw new CardFlowError("application_pending", `The application is ${result.status}.`)
+        overview = { ...overview, application: { status: result.status } }
       }
+      const status = overview.application?.status
+      if (status === "rejected")
+        throw new CardFlowError(
+          "application_rejected",
+          "The card provider rejected the application.",
+        )
+      if (status !== "approved")
+        throw new CardFlowError("application_pending", `The application is ${String(status)}.`)
       await flows.createVault(index)
-      overview = await service.overview()
-      const card =
-        overview.cards.find((c) => c.status !== "cancelled") ?? (await service.issueCard())
-      const attached = await flows.attachCard(index, { cardId: card.id, ...caps })
+      const issued = await service.issueCard()
+      if (issued.status !== "active")
+        throw new CardFlowError("card_pending", "The card provider has not issued the card yet.")
+      const card = (await service.overview()).cards.find((c) => c.id === issued.cardId)
+      if (!card?.providerCardId)
+        throw new CardFlowError("card_pending", "The Card API has no provider card id yet.")
+      const attached = await flows.attachCard(index, {
+        cardId: card.id,
+        providerCardId: card.providerCardId,
+        ...caps,
+      })
       return { ...attached, cardId: card.id }
     },
 
@@ -300,14 +330,15 @@ export function createCardFlows(deps: CardFlowsDeps) {
      */
     async withdraw(index: number, cents: bigint): Promise<{ txHashes: string[] }> {
       const { secrets, address } = await load(index)
-      const cap = await chain.maxNoteAmount()
+      const capCents = (await chain.maxNoteAmount()) / CENT
       const txHashes: string[] = []
       let doneCents = 0n
-      for (const chunk of chunksOf(bytes(cents), cap)) {
+      for (const chunk of chunksOf(cents, capCents)) {
         try {
           const cosignature = await service.cosign({
             vault: address.toString(),
             amount: chunk.toString(),
+            to: deps.account.address.toString(),
           })
           const { txHash } = await chain.withdraw(
             address,
@@ -315,7 +346,7 @@ export function createCardFlows(deps: CardFlowsDeps) {
             checkedCosignature(cosignature, chunk, nowSeconds()),
           )
           txHashes.push(txHash)
-          doneCents += chunk / CENT
+          doneCents += chunk
         } catch (error) {
           if (txHashes.length === 0) throw error
           throw new PartialWithdrawal(error, doneCents, txHashes)
@@ -423,6 +454,7 @@ export function createCardFlows(deps: CardFlowsDeps) {
     instance: ContractInstanceWithAddress,
     secrets: VaultSecrets,
     profile: VaultProfile,
+    cardId: string,
   ) {
     const result = await service.storeVaultKeys({
       vault: address.toString(),
@@ -436,7 +468,7 @@ export function createCardFlows(deps: CardFlowsDeps) {
         salt: secrets.profileSalt.toString(),
       },
     })
-    await service.registerVault({ vault: address.toString(), cardId: profile.cards[0] })
+    await service.registerVault({ vault: address.toString(), cardId })
     return { vault: address.toString(), verified: result.verified }
   }
 }
@@ -446,11 +478,12 @@ export type CardFlows = ReturnType<typeof createCardFlows>
 /** Refuses a co-signature that does not match the request: a wrong amount, a short life or a bad shape. */
 export function checkedCosignature(
   c: Cosignature,
-  amount: bigint,
+  cents: bigint,
   nowSec: bigint,
 ): VaultCosignature {
   const expiry = BigInt(c.expiry)
-  if (BigInt(c.amount) !== amount)
+  const amount = cents * CENT
+  if (BigInt(c.amountBaseUnits) !== amount)
     throw new CardFlowError("cosignature_invalid", "The co-signature is for another amount.")
   if (expiry < nowSec + MIN_COSIGNATURE_LIFE_SECONDS)
     throw new CardFlowError("cosignature_invalid", "The co-signature expires too soon to send.")
@@ -462,4 +495,10 @@ export function checkedCosignature(
     nonce: Fr.fromHexString(c.nonce),
     signature: c.signature.map((limb) => Fr.fromHexString(limb)),
   }
+}
+
+/** The SHA-256 of `text`, as hex: the Card API's hash of an identity proof. */
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
 }

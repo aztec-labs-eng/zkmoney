@@ -1,19 +1,8 @@
 /** The words of the Card tab. */
-const decline = {
-  cardUnknown: "The card is not known.",
-  cardLocked: "The card is locked.",
-  blocked: "The card provider blocked this card.",
-  shortfall: "An earlier charge is still unpaid.",
-  changePending: "A change to the Vault has not taken effect yet.",
-  overCap: "The amount is over a spending cap.",
-  insufficientFunds: "The Vault does not hold enough funds.",
-}
-
 const copy = {
   title: "Card",
   loading: "Loading your card",
   retry: "Try again",
-  decline,
   apply: {
     title: "Apply for a card",
     body: "Your account signs the application. The identity check runs on a test verifier for now.",
@@ -40,16 +29,11 @@ const copy = {
   funds: {
     available: "Available to spend",
     credit: "Card credit",
-    held: "Held",
+    held: "Held for open purchases",
     whyHeld: "Why funds are held",
     none: "No funds are held.",
-    reasons: {
-      authorization: "Authorization for a purchase that has not cleared",
-      withdrawal: "Withdrawal in progress",
-      exit: "Independent withdrawal request",
-      forced_charge_reserve: "Reserve for charges that the provider can force",
-      debit_due: "Charge that is due",
-    } satisfies Record<string, string>,
+    holdLine: "Held until the purchase clears or expires",
+    unpaid: "Unpaid charges",
   },
   fund: { title: "Add funds", amount: "Amount in USD", action: "Add funds" },
   withdraw: {
@@ -77,13 +61,26 @@ const copy = {
   history: {
     title: "History",
     none: "No card transactions yet.",
-    status: {
-      pending: "Pending",
-      cleared: "Cleared",
-      declined: "Declined",
-      reversed: "Reversed",
-      refunded: "Refunded",
-    },
+    declines: "Declined",
+  },
+  application: {
+    firstName: "First name",
+    lastName: "Last name",
+    birthDate: "Birth date (YYYY-MM-DD)",
+    nationalId: "National ID",
+    countryOfIssue: "Country of the ID (two letters)",
+    email: "Email",
+    phoneCountryCode: "Phone country code",
+    phoneNumber: "Phone number",
+    occupation: "Occupation",
+    annualSalary: "Annual salary in USD",
+    accountPurpose: "Purpose of the account",
+    expectedMonthlyVolume: "Expected monthly volume in USD",
+    line1: "Address line",
+    city: "City",
+    region: "Region",
+    postalCode: "Postal code",
+    country: "Country (two letters)",
   },
   errors: {
     proof_refused: "The service refused your account proof. Try again.",
@@ -99,6 +96,10 @@ const copy = {
     exit_not_scheduled: "No independent withdrawal of this amount is open.",
     exit_not_ready: "The 42 days are not over yet.",
     profile_differs: "The Vault holds another card profile.",
+    application_rejected: "The card provider rejected the application.",
+    card_pending: "The card provider has not issued the card yet. Try again in a moment.",
+    no_card: "There is no card for this action.",
+    partial_withdrawal: "The withdrawal stopped part of the way.",
   } satisfies Record<string, string>,
 }
 

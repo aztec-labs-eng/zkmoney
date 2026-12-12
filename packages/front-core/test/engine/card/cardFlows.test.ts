@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PublicKeys } from "@aztec-labs/aztec.js/keys"
@@ -147,18 +148,36 @@ function fakeChain(options: { deployedIndices?: number[]; maxNote?: bigint } = {
 function fakeService(overrides: Partial<CardService> = {}) {
   const seen: Record<string, unknown[][]> = {}
   const note = (name: string, ...args: unknown[]) => void (seen[name] ??= []).push(args)
-  let overview: CardOverview = { cards: [], transactions: [] }
+  let overview: CardOverview = {
+    account: "0xa",
+    application: null,
+    cards: [],
+    vault: null,
+    shortfall: { unpaid: "0" },
+    holds: [],
+    transactions: [],
+    declines: [],
+  }
   const service: CardService = {
     async apply(application) {
       note("apply", application)
       overview = { ...overview, application: { status: "approved" } }
-      return { status: "approved" }
+      return { applicationId: "1", status: "approved" }
     },
     async issueCard() {
       note("issueCard")
-      const card = { id: "card-1", status: "active" as const }
+      const card = {
+        id: "card-1",
+        providerCardId: "prov-1",
+        status: "active" as const,
+        last4: "4242",
+        vault: null,
+        locked: false,
+        providerFrozen: false,
+        replaced: false,
+      }
       overview = { ...overview, cards: [card] }
-      return card
+      return { cardId: card.id, status: "active" as const, last4: card.last4 }
     },
     async overview() {
       return overview
@@ -171,9 +190,6 @@ function fakeService(overrides: Partial<CardService> = {}) {
     },
     async replace() {
       throw new Error("not used")
-    },
-    async sessionPublicKey() {
-      return "pem"
     },
     async secrets() {
       throw new Error("not used")
@@ -188,10 +204,10 @@ function fakeService(overrides: Partial<CardService> = {}) {
     async storeOpening(request) {
       note("storeOpening", request)
     },
-    async cosign({ vault, amount }) {
-      note("cosign", vault, amount)
+    async cosign({ vault, amount, to }) {
+      note("cosign", vault, amount, to)
       return {
-        amount,
+        amountBaseUnits: String(BigInt(amount) * CENT),
         expiry: String(NOW_MS / 1000 + 600),
         nonce: new Fr(BigInt(seen.cosign!.length)).toString(),
         signature: ["0x1", "0x2", "0x3", "0x4"],
@@ -214,7 +230,9 @@ const flowsOf = (chain: VaultChain, service: CardService, passed = true) =>
     service,
     msk: MSK,
     account: { address: ACCOUNT, proof: { secretKey: MSK, partialAddress: new Fr(0xabcdn) } },
-    verifier: { verify: async () => ({ verifier: "test", proofHash: new Fr(99n), passed }) },
+    verifier: {
+      verify: async () => ({ pass: passed, age: 30, nationality: "GB", documentCountry: "GB" }),
+    },
     now: () => NOW_MS,
   })
 
@@ -289,7 +307,8 @@ describe("attach the card", () => {
     const flows = flowsOf(fake.chain, service)
     await flows.createVault(0)
     const result = await flows.attachCard(0, {
-      cardId: "card-7f3a",
+      cardId: "card-internal",
+      providerCardId: "card-7f3a",
       perTxnCents: 100000n,
       perDayCents: 250000n,
     })
@@ -311,15 +330,17 @@ describe("attach the card", () => {
     // The Card System gets the privacy keys only, never the Vault secret key.
     expect(Object.keys(keys.keys)).toHaveLength(6)
     expect(Object.values(keys.keys)).not.toContain(secrets.secretKey.toString())
-    expect(seen.registerVault![0]![0]).toMatchObject({ cardId: "card-7f3a" })
+    expect(seen.registerVault![0]![0]).toMatchObject({ cardId: "card-internal" })
   })
 
   it("refuses a Vault whose profile is another one", async () => {
     const fake = fakeChain()
     const flows = flowsOf(fake.chain, fakeService().service)
     await flows.createVault(0)
-    await flows.attachCard(0, { cardId: "card-a" })
-    await expect(flows.attachCard(0, { cardId: "card-b" })).rejects.toMatchObject({
+    await flows.attachCard(0, { cardId: "i-a", providerCardId: "card-a" })
+    await expect(
+      flows.attachCard(0, { cardId: "i-b", providerCardId: "card-b" }),
+    ).rejects.toMatchObject({
       code: "profile_differs",
     })
   })
@@ -328,54 +349,86 @@ describe("attach the card", () => {
     const fake = fakeChain()
     const flows = flowsOf(fake.chain, fakeService().service)
     await flows.createVault(0)
-    await flows.attachCard(0, { cardId: "card-a" })
-    await flows.attachCard(0, { cardId: "card-a" })
+    await flows.attachCard(0, { cardId: "i-a", providerCardId: "card-a" })
+    await flows.attachCard(0, { cardId: "i-a", providerCardId: "card-a" })
     expect(fake.calls.initProfile).toHaveLength(1)
   })
 })
 
+const APPLICATION = { firstName: "Ada", lastName: "Lovelace" }
+
 describe("set up a card", () => {
-  it("signs the application, creates the Vault, issues the card and attaches it", async () => {
+  it("applies, creates the Vault, issues the card and attaches it with the provider's card id", async () => {
     const fake = fakeChain()
     const { service, seen } = fakeService()
-    const result = await flowsOf(fake.chain, service).setUpCard(0)
+    const result = await flowsOf(fake.chain, service).setUpCard(0, APPLICATION)
     expect(result).toMatchObject({ cardId: "card-1", verified: true })
-    const application = seen.apply![0]![0] as {
-      signedApplication: string
-      kyc: { passed: boolean; verifier: string }
+    const request = seen.apply![0]![0] as {
+      application: { kycProofHash: string; firstName: string }
+      identityProof: { pass: boolean }
     }
-    expect(JSON.parse(application.signedApplication)).toMatchObject({
-      kycProofHash: new Fr(99n).toString(),
-    })
-    expect(application.kyc).toMatchObject({ passed: true, verifier: "test" })
+    expect(request.identityProof.pass).toBe(true)
+    expect(request.application.firstName).toBe(APPLICATION.firstName)
+    // The Card API hashes the proof with SHA-256 over its JSON, and the application must bind that hash.
+    const expectedHash = createHash("sha256")
+      .update(JSON.stringify(request.identityProof))
+      .digest("hex")
+    expect(request.application.kycProofHash).toBe(expectedHash)
+    const keys = seen.storeVaultKeys![0]![0] as { profile: { cards: string[] } }
+    expect(keys.profile.cards).toEqual(["prov-1"])
+    expect(seen.registerVault![0]![0]).toMatchObject({ cardId: "card-1" })
     expect(fake.log.filter((l) => l !== "register")).toEqual(["deploy", "claim", "initProfile"])
   })
 
   it("stops when the identity check fails", async () => {
     const fake = fakeChain()
     const { service, seen } = fakeService()
-    await expect(flowsOf(fake.chain, service, false).setUpCard(0)).rejects.toMatchObject({
+    await expect(
+      flowsOf(fake.chain, service, false).setUpCard(0, APPLICATION),
+    ).rejects.toMatchObject({
       code: "kyc_refused",
     })
     expect(seen.apply).toBeUndefined()
     expect(fake.log).toEqual([])
   })
 
-  it("stops when the application is not approved", async () => {
+  it("stops when the application is pending or rejected", async () => {
     const fake = fakeChain()
-    const { service } = fakeService({ apply: async () => ({ status: "pending" }) })
-    await expect(flowsOf(fake.chain, service).setUpCard(0)).rejects.toBeInstanceOf(CardFlowError)
+    const pending = fakeService({ apply: async () => ({ applicationId: "1", status: "pending" }) })
+    await expect(
+      flowsOf(fake.chain, pending.service).setUpCard(0, APPLICATION),
+    ).rejects.toMatchObject({
+      code: "application_pending",
+    })
+    const rejected = fakeService({
+      apply: async () => ({ applicationId: "1", status: "rejected" }),
+    })
+    await expect(
+      flowsOf(fake.chain, rejected.service).setUpCard(0, APPLICATION),
+    ).rejects.toMatchObject({
+      code: "application_rejected",
+    })
     expect(fake.log).toEqual([])
   })
 
-  it("keeps the application and the card of an earlier try", async () => {
+  it("stops, with the Vault ready, while the provider has not issued the card", async () => {
+    const fake = fakeChain()
+    const { service } = fakeService({
+      issueCard: async () => ({ cardId: "c", status: "issue_pending", last4: null }),
+    })
+    await expect(flowsOf(fake.chain, service).setUpCard(0, APPLICATION)).rejects.toMatchObject({
+      code: "card_pending",
+    })
+    expect(fake.log.filter((l) => l !== "register")).toEqual(["deploy", "claim"])
+  })
+
+  it("applies only once when the set-up repeats", async () => {
     const fake = fakeChain()
     const { service, seen } = fakeService()
     const flows = flowsOf(fake.chain, service)
-    await flows.setUpCard(0)
-    await flows.setUpCard(0)
+    await flows.setUpCard(0, APPLICATION)
+    await flows.setUpCard(0, APPLICATION)
     expect(seen.apply).toHaveLength(1)
-    expect(seen.issueCard).toHaveLength(1)
   })
 })
 
@@ -398,11 +451,8 @@ describe("withdraw", () => {
     const flows = flowsOf(fake.chain, service)
     await flows.createVault(0)
     const { txHashes } = await flows.withdraw(0, 250n)
-    expect(seen.cosign!.map((c) => c[1])).toEqual([
-      String(100n * CENT),
-      String(100n * CENT),
-      String(50n * CENT),
-    ])
+    expect(seen.cosign!.map((c) => c[1])).toEqual(["100", "100", "50"])
+    expect(seen.cosign!.every((c) => c[2] === ACCOUNT.toString())).toBe(true)
     expect(fake.calls.withdraw).toHaveLength(3)
     expect(txHashes).toHaveLength(3)
     const [, salt, cosignature] = fake.calls.withdraw![0] as [
@@ -419,7 +469,7 @@ describe("withdraw", () => {
     const fake = fakeChain()
     const { service } = fakeService({
       cosign: async () => ({
-        amount: "1",
+        amountBaseUnits: "1",
         expiry: String(NOW_MS / 1000 + 600),
         nonce: "0x1",
         signature: ["0x1", "0x2", "0x3", "0x4"],
@@ -438,7 +488,7 @@ describe("withdraw", () => {
       cosign: async ({ amount }) => {
         if (++n === 2) throw new Error("the Co-signer is down")
         return {
-          amount,
+          amountBaseUnits: String(BigInt(amount) * CENT),
           expiry: String(NOW_MS / 1000 + 600),
           nonce: "0x1",
           signature: ["0x1", "0x2", "0x3", "0x4"],
@@ -463,13 +513,13 @@ describe("withdraw", () => {
 
 describe("checkedCosignature", () => {
   const good = {
-    amount: "5",
+    amountBaseUnits: String(5n * CENT),
     expiry: "1000",
     nonce: "0x9",
     signature: ["0x1", "0x2", "0x3", "0x4"],
   }
   it("accepts a matching co-signature", () => {
-    expect(checkedCosignature(good, 5n, 100n)).toMatchObject({ amount: 5n, expiry: 1000n })
+    expect(checkedCosignature(good, 5n, 100n)).toMatchObject({ amount: 5n * CENT, expiry: 1000n })
   })
   it("refuses a short life, a wrong amount and a wrong limb count", () => {
     expect(() => checkedCosignature(good, 5n, 990n)).toThrow(CardFlowError)
@@ -579,8 +629,12 @@ describe("recovery", () => {
     const { service, seen } = fakeService()
     const flows = flowsOf(fake.chain, service)
     await flows.createVault(0)
-    await flows.attachCard(0, { cardId: "card-a" })
-    await flows.registerAgain(0, { perTxnCents: 100000n, perDayCents: 250000n, cards: ["card-a"] })
+    await flows.attachCard(0, { cardId: "i-a", providerCardId: "card-a" })
+    await flows.registerAgain(0, "i-a", {
+      perTxnCents: 100000n,
+      perDayCents: 250000n,
+      cards: ["card-a"],
+    })
     expect(seen.storeVaultKeys).toHaveLength(2)
   })
 })

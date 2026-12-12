@@ -3,9 +3,9 @@
  * an account proof that the account's keys sign. The client maps each failure to a `CardServiceError` with a code that
  * a screen can show.
  *
- * Routes follow `impl-notes/design.md` §3.4 to §3.6 of the card repository. The Vault Manager's routes are in its
- * `service.ts`. The Card API and the Co-signer had no source when this client was written, so their request shapes are
- * assumptions that `CARD-NOTES.md` lists.
+ * Routes and shapes follow the services in the card repository: `card-api/src/api.ts`, `cosigner/src/cosigner.ts` and
+ * `vault-manager/src/service.ts`. The proof goes in the `x-account-proof` header (all routes) and in the `proof` field
+ * of a POST body.
  */
 import type { AccountProof } from "./accountProof"
 
@@ -76,68 +76,97 @@ export interface CardServiceDeps {
 /** The header that carries the proof of a call that has no body. */
 export const PROOF_HEADER = "x-account-proof"
 
-export interface Application {
-  /** The signed application, as the KYC step produced it. */
-  signedApplication: string
-  /** Test verifier's pass, or a zkPassport proof later. */
-  kyc: { verifier: string; proofHash: string; passed: boolean }
+/** What the identity check gives. The Card API's `TestIdentityVerifier` reads these four fields from the proof. */
+export interface IdentityProof {
+  pass: boolean
+  age: number
+  nationality: string
+  documentCountry: string
+}
+
+/** The body of `POST /applications` (`apply` of `card-api/src/api.ts`). */
+export interface ApplicationRequest {
+  /** The provider's application fields: name, birth date, national id, address and the rest. */
+  application: Record<string, unknown>
+  identityProof: IdentityProof
+  device?: unknown
 }
 
 export interface CardView {
+  /** The Card API's id. A lock, a replace, the secrets and the registration use it. */
   id: string
-  vault?: string
+  /** The provider's id. The Vault's profile holds this one. Null until the provider issues the card. */
+  providerCardId: string | null
   status: "issue_pending" | "active" | "locked" | "cancelled"
-  last4?: string
+  last4: string | null
+  vault: string | null
+  locked: boolean
+  providerFrozen: boolean
+  replaced: boolean
 }
 
-export interface HeldAmount {
-  /** Cents. */
-  cents: string
-  reason: "authorization" | "withdrawal" | "exit" | "forced_charge_reserve" | "debit_due"
-  /** What a screen says about the hold: the merchant of an authorization. */
-  merchant?: string
-}
-
-export interface CardTransaction {
-  id: string
-  cardId: string
-  status: "pending" | "cleared" | "declined" | "reversed" | "refunded"
-  /** Cents. */
-  amountCents: string
-  merchant: string
-  /** The decline reason when status is declined, in the services' own words. */
-  declineReason?: string
-  at: string
-}
-
+/** Amounts are strings of whole cents. */
 export interface CardOverview {
-  application?: { status: "none" | "pending" | "approved" | "refused" }
+  account: string
+  application: { status: "pending" | "approved" | "rejected" | string } | null
   cards: CardView[]
-  vault?: {
+  vault: {
     address: string
-    availableCents: string
-    creditCents: string
-    holds: HeldAmount[]
-    /** The caps and the cards that the Vault's profile commits to. The salt derives from the MSK. */
-    profile?: { perTxnCents: string; perDayCents: string; cards: string[] }
-  }
-  transactions: CardTransaction[]
+    available: string
+    cardCredit: string
+    spendPower: string
+    depositsFinal: string
+    heldForOpenPurchases: string
+    caps: { perPurchase: string; perDay: string }
+  } | null
+  shortfall: { unpaid: string }
+  /** Open holds: one row for each approved purchase that has not cleared. */
+  holds: HoldRow[]
+  transactions: TransactionRow[]
+  declines: DeclineRow[]
 }
 
+export interface HoldRow {
+  provider_txn_id: string
+  card_id: string
+  authorized: string
+  reserved: string
+  cleared: string
+  authorized_at: string
+}
+
+export interface TransactionRow {
+  provider_txn_id: string
+  card_id: string
+  kind: string
+  status: string
+  authorized_amount: string
+  cleared_amount: string
+  refunded_amount: string
+  authorized_at: string
+  merchant: string | null
+}
+
+export interface DeclineRow {
+  at: string
+  amount: string
+  reason: string
+  /** The reason in plain words, from the Card API. */
+  explanation: string
+}
+
+/** The provider's AES-GCM ciphertexts, base64 (`getCardSecrets` of `rain/src/client.ts`). */
 export interface CardSecrets {
-  /** The provider's AES-GCM ciphertext of the card number, base64. */
   encryptedPan: { iv: string; data: string }
   encryptedCvc: { iv: string; data: string }
-  expMonth: string
-  expYear: string
 }
 
+/** The Co-signer's answer: hex fields, and the amount in token base units. */
 export interface Cosignature {
-  /** Token base units, as a decimal string. */
-  amount: string
-  expiry: string
   nonce: string
-  /** The 4 Schnorr limbs. */
+  expiry: string
+  amountBaseUnits: string
+  /** The 4 Schnorr limbs: s.lo, s.hi, e.lo, e.hi. */
   signature: string[]
 }
 
@@ -151,24 +180,24 @@ export interface VaultKeysRequest {
 }
 
 export interface CardService {
-  apply(application: Application): Promise<{ status: "pending" | "approved" | "refused" }>
-  issueCard(): Promise<CardView>
+  apply(request: ApplicationRequest): Promise<{ applicationId: string; status: string }>
+  /** The card, active (200) or pending at the provider (202). */
+  issueCard(): Promise<{ cardId: string; status: "active" | "issue_pending"; last4: string | null }>
   overview(): Promise<CardOverview>
   lock(cardId: string): Promise<void>
   unlock(cardId: string): Promise<void>
-  replace(cardId: string): Promise<CardView>
-  /** The provider's public key that the browser encrypts its session key to. */
-  sessionPublicKey(): Promise<string>
+  replace(cardId: string): Promise<{ oldCardId: string; newCardId: string; newCardStatus: string }>
   secrets(cardId: string, sessionId: string): Promise<CardSecrets>
-  /** Tells the Card API the Vault's address and its card, once the Vault's keys are with the Vault Manager. */
-  registerVault(request: { vault: string; cardId?: string }): Promise<void>
+  /** The Card API checks the Vault with the Vault Manager, so the Vault's keys must be stored first. `cardId` is the Card API's id. */
+  registerVault(request: { vault: string; cardId: string }): Promise<void>
   storeVaultKeys(request: VaultKeysRequest): Promise<{ verified: boolean }>
   storeOpening(request: {
     vault: string
     profile?: { perTxnCents: string; perDayCents: string; cards: string[]; salt: string }
     exit?: { amountCents: string; nonce: string; salt: string }
   }): Promise<void>
-  cosign(request: { vault: string; amount: string }): Promise<Cosignature>
+  /** `amount` is whole cents. `to` is the account address that `Vault.withdraw` pays. */
+  cosign(request: { vault: string; amount: string; to: string }): Promise<Cosignature>
 }
 
 export function createCardService(deps: CardServiceDeps): CardService {
@@ -238,8 +267,6 @@ export function createCardService(deps: CardServiceDeps): CardService {
     lock: (id) => ok(call(cardApi, "POST", `/cards/${encodeURIComponent(id)}/lock`, {})),
     unlock: (id) => ok(call(cardApi, "POST", `/cards/${encodeURIComponent(id)}/unlock`, {})),
     replace: (id) => call(cardApi, "POST", `/cards/${encodeURIComponent(id)}/replace`, {}),
-    sessionPublicKey: async () =>
-      (await call<{ publicKey: string }>(cardApi, "GET", "/cards/session-public-key")).publicKey,
     // The session id is the browser's session key, encrypted to the provider. The Card API only forwards it.
     secrets: (id, sessionId) =>
       call(cardApi, "GET", `/cards/${encodeURIComponent(id)}/secrets`, undefined, {

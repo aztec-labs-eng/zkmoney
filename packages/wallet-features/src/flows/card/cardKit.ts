@@ -40,6 +40,11 @@ export interface CardEnv {
     init: { method: string; headers: Record<string, string>; body?: string },
   ) => Promise<{ status: number; text(): Promise<string> }>
   verifier: IdentityVerifier
+  /**
+   * The provider's public key (PEM, SPKI) that the browser encrypts its card-secrets session key to. The Card API has no
+   * route that serves it, so the build gives it (open item in `CARD-NOTES.md`).
+   */
+  providerPublicKey: string
 }
 
 /** The Vault calls of the user's wallet. A suite passes its fake. */
@@ -76,6 +81,7 @@ const PROOF_LIFE_SECONDS = 300n
 
 export interface CardKit {
   service: CardService
+  providerPublicKey: string
   /** The flows, with each token move recorded as the Operation `op` when one is given. */
   flowsFor(op?: OperationHandle): CardFlows
   /** Runs `run` as one user Operation, behind the prover's single-flight gate. */
@@ -165,6 +171,7 @@ export async function openCardKit(
 
   return {
     service,
+    providerPublicKey: env.providerPublicKey,
     flowsFor,
     operate: (summary, run) =>
       runOperation(
