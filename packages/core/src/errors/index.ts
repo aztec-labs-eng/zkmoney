@@ -557,6 +557,24 @@ export type ErrorCode =
   | "paylink.voucherSpent"
   /** Only the account that made a link takes it back. */
   | "paylink.notCreator"
+  /** The card service can't be reached. */
+  | "card.unreachable"
+  /** The card service did not accept this account's signature. */
+  | "card.unauthorized"
+  /** The card program is not offered where the request came from. */
+  | "card.region"
+  /** The card service refused a request. */
+  | "card.refused"
+  /** This wallet has no card program configured. */
+  | "card.notConfigured"
+  /** The account has no card Vault. */
+  | "card.noVault"
+  /** This network has no payer for card fees. */
+  | "card.feeUnavailable"
+  /** The card Vault could not be read. */
+  | "card.vaultUnread"
+  /** The card application is not approved. */
+  | "card.notApproved"
   /** An email-locked link, which this wallet no longer opens or claims. */
   | "paylink.emailUnsupported"
   /** A link's token can't be valued against the public withdrawal limit; `data.limit` is the limit. */

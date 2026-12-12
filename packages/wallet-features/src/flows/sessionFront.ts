@@ -3,9 +3,11 @@
  * `sessionTasks` joins to the shared ones. A front passes its page and what only it has, picks the
  * Task groups it runs, and adds the parts it types itself.
  */
+import { openCardFeature, type CardFeature } from "../card/cardFeature"
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
+  type CardConfig,
   broadcastDeferral,
   TransferEventScanner,
   bestEffort,
@@ -380,6 +382,8 @@ export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeI
   loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
   config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
   chain: PageChain
+  /** The card program and the host's `fetch`; absent in a build with no card. */
+  card?: { config: CardConfig; fetch: typeof fetch }
 }
 
 /** What a session's Tasks read of the front's page. */
@@ -869,6 +873,19 @@ export function sessionFront(
       async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
       async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
     )
+  const card =
+    account && token && page.card
+      ? openCardFeature({
+          config: page.card.config,
+          fetch: page.card.fetch,
+          page,
+          operations: session.operations,
+          wallet,
+          account,
+          token,
+          teeSigner: session.teeSigner,
+        })
+      : null
   const deployments = resolverDeployments(page.query, page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
@@ -1197,6 +1214,8 @@ export function sessionFront(
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
+      /** The card: its Vault, Card System client and commands; null for a visitor or a build with no card. */
+      card,
       subscriptionChecks: session.subscriptionChecks,
       get requests() {
         return open().requests
@@ -1266,6 +1285,7 @@ declare module "@obsidion/front-core/headless" {
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
     previousAccount: PreviousAccountWatcher | null
+    card: CardFeature | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task

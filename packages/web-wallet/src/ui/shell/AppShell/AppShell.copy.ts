@@ -2,6 +2,8 @@ export default {
   nav: {
     home: "Home",
     savings: "Savings",
+    // Proposed: the card tab.
+    card: "Card",
     deposit: "Deposit",
     send: "Send",
     requests: "Requests",

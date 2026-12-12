@@ -77,6 +77,11 @@ import "@rainbow-me/rainbowkit/styles.css"
 import "./ui/deposit/rainbowkit.css"
 import { rainbowkitLightCss, rainbowkitTheme } from "./session/wagmi"
 
+// The card's screens load only when the card tab opens (NFR 39).
+const CardScreen = lazy(() =>
+  import("./ui/card/CardScreen/CardScreen").then((m) => ({ default: m.CardScreen })),
+)
+
 // The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
 // a literal env comparison, so a default build folds this to null and never emits the chunk. The
 // flag has to be spelled inline here rather than imported: a re-exported const does not fold
@@ -496,6 +501,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<WalletGate />}>
                                       <Route index element={<HomeScreen />} />
                                       <Route path="savings" element={<HomeScreen />} />
+                                      <Route
+                                        path="card"
+                                        element={
+                                          <Suspense fallback={null}>
+                                            <CardScreen />
+                                          </Suspense>
+                                        }
+                                      />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/home/:name?"

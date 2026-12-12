@@ -268,6 +268,16 @@ export default {
   "paylink.balanceChanged": "The link balance changed; reopen the withdrawal",
   "paylink.deploymentUnavailable": "This link's token deployment is unavailable",
   "paylink.notCreator": "Only the account that made this link can take it back",
+  "card.unreachable": "The card service could not be reached. Check your connection and try again.",
+  "card.unauthorized":
+    "The card service did not accept this request. Reload the wallet and try again.",
+  "card.region": "Cards are not available in your region.",
+  "card.refused": "The card service refused this request. Try again later.",
+  "card.notConfigured": "Cards are not set up in this wallet yet.",
+  "card.noVault": "Set up your card first.",
+  "card.feeUnavailable": "Card transactions can't pay their fee on this network yet.",
+  "card.vaultUnread": "Your card balance could not be read. Try again.",
+  "card.notApproved": "Your card application is not approved yet.",
   "paylink.emailUnsupported": "Email-locked payment links aren't supported in this wallet.",
   "paylink.limitUnvalued":
     "This link's token cannot be checked against the {limit} withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
