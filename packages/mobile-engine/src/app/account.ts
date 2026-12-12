@@ -16,9 +16,11 @@ import {
   drawTag,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
+  memoryStore,
   registrationUiState,
   sponsoredRailPending,
   within,
+  type BackupRotationRecord,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
@@ -146,6 +148,59 @@ export async function holdsOtherAccount(
   return others.some((other) => !own.some((address) => same(address, other)))
 }
 
+/**
+ * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
+ * that signed in, as the set's root, beside the added key. Null while no switch is saved.
+ */
+export function movedKept(
+  records: readonly BackupRotationRecord[],
+  kept: KeptAccount,
+): KeptAccount | null {
+  const { plan, backup } =
+    records.find((r) => r.reroot?.switched && r.plan && !same(r.plan.address, kept.address)) ?? {}
+  if (!plan || !backup) return null
+  return { ...kept, address: plan.address, passkeys: [kept.pubkeyHex, backup.pubkeyHex] }
+}
+
+/** The phases where a key's add has ended. */
+const ADD_ENDED: readonly string[] = ["done", "recovered", "conflict"]
+/** The phases before an add's funding can have gone out. */
+const UNFUNDED: readonly string[] = ["created", "signed", "published"]
+
+type SavedAdds = { records: readonly BackupRotationRecord[]; loaded: boolean; failed: boolean }
+
+/**
+ * Whether a key's add on this phone runs on the account at `address`, the one it leaves or the key
+ * set's: its funding has gone out and it has yet to end. Until then the account's signer reports
+ * the passkey that signed in, which the add reads as the account's root, and a log out keeps the
+ * records the add goes on from: nothing else moves the balance to the key set's account. An add
+ * stopped for the person still runs, since its recovery reads the same records. Records the page
+ * can't read hold nothing here.
+ */
+export function addingKey(view: SavedAdds, address: string): boolean {
+  if (!view.loaded || view.failed) return false
+  return view.records.some((r) => {
+    const phase = r.phase === "attention" ? r.suspended ?? r.phase : r.phase
+    return (
+      !ADD_ENDED.includes(r.phase) &&
+      (r.fundings.length > 0 || !UNFUNDED.includes(phase)) &&
+      (!r.rotation ||
+        same(r.rotation.builtOver.l2Address, address) ||
+        (!!r.plan && same(r.plan.address, address)))
+    )
+  })
+}
+
+/** Whether a key's add runs on a Session's account, by its identity and its saved adds. */
+export function addRunsOn(session: {
+  identity: ReadonlyStore<{ value: { address: string } | null }>
+  backupRotations: { view: ReadonlyStore<SavedAdds> } | null
+}): boolean {
+  const identity = session.identity.get().value
+  const view = session.backupRotations?.view.get()
+  return !!identity && !!view && addingKey(view, identity.address)
+}
+
 /** Signs accounts in on `ctx`'s wallet. */
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, network, l1ChainId } = ctx
@@ -206,13 +261,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
     const { backup, passkey } = found
+    const own = { pubkey: found.pubkeyHex, sign: page.sign }
+    /** Whether a key's add runs on the account, once its Session reads its records. */
+    let addRuns = () => false
     const signerOver = (passkeys: readonly string[]) =>
-      accountSigner(
-        passkeys,
-        { pubkey: found.pubkeyHex, sign: page.sign },
-        page.phoneKey,
-        page.payment.hear,
-      )
+      accountSigner(passkeys, own, page.phoneKey, page.payment.hear, () => addRuns())
     const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
@@ -256,6 +309,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       held: page.payment.holdsTasks,
       ...(second && { second }),
     })
+    addRuns = () => addRunsOn(session)
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
     // first payment does not wait for it between its confirm and its passkey.
@@ -332,6 +386,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const kept: KeptAccount = {
+      version: 1,
+      msk: found.msk.toString(),
+      address: recipient.toString(),
+      pubkeyHex: found.pubkeyHex,
+      passkeys: found.passkeys,
+      tag,
+      credentialId,
+      ...(backup && { backup }),
+      ...(passkey && { passkey }),
+    }
+    const rotations = session.backupRotations
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
         arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
@@ -378,17 +444,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
-      kept: {
-        version: 1,
-        msk: found.msk.toString(),
-        address: recipient.toString(),
-        pubkeyHex: found.pubkeyHex,
-        passkeys: found.passkeys,
-        tag,
-        credentialId,
-        ...(backup && { backup }),
-        ...(passkey && { passkey }),
-      },
+      kept,
+      moved: rotations
+        ? derived([rotations.view], (view) => movedKept(view.records, kept))
+        : memoryStore<KeptAccount | null>(null).readonly,
       protection: () =>
         protectionOf({
           passkeys: found.passkeys,

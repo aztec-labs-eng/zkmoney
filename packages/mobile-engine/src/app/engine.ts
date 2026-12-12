@@ -140,6 +140,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** `kept` moved to the key set a key's add switched the account to, once the switch is saved. */
+  moved: ReadonlyStore<KeptAccount | null>
   /** The account's keys, as Settings' Account protection shows them, read each time. */
   protection(): Promise<EngineProtection>
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
@@ -728,8 +730,33 @@ export function createEngine(deps: EngineDeps): Engine {
       running = next
     })
   }
+  /**
+   * A key's add moves the account to its key set. Once the switch is saved, the page opens again
+   * on the set's account, where the add's Task goes on. With Face ID or fingerprint unlock on, the
+   * app keeps that account; with it off, the page opens on sign-in, and the account's next sign-in
+   * goes on with the add.
+   */
+  const followMove = (held: OpenedAccount) => {
+    let reloading = false
+    const moved = () => {
+      const next = held.moved.get()
+      if (!next || reloading) return
+      reloading = true
+      // A key that failed to keep would reopen the one-key account, which moves again: no reload.
+      const { keeper } = deps
+      const kept =
+        keeper && prefs.get().biometricUnlock ? keeper.keep(next) : keepFor({ ...held, kept: next })
+      void bestEffort(
+        "unknown",
+        kept.then(() => true),
+      ).then((done) => done && deps.reload())
+    }
+    moved()
+    return held.moved.subscribe(moved)
+  }
   let stopEndings = () => {}
   let stopDraft = () => {}
+  let stopMove = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
   let stopFees = () => {}
@@ -765,6 +792,7 @@ export function createEngine(deps: EngineDeps): Engine {
     stopEndings = followEndings(held)
     stopDraft = followDraft(held)
     await keepFor(held)
+    stopMove = followMove(held)
     return { address: held.address, ...(held.tag && { tag: held.tag }) }
   }
   /**
@@ -1054,6 +1082,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async signOut() {
+      stopMove()
       opened.get()?.close()
       try {
         // The kept key goes first: it would open the account again at the next launch. The data
@@ -1257,6 +1286,7 @@ export function createEngine(deps: EngineDeps): Engine {
       requests.close()
       stopEndings()
       stopDraft()
+      stopMove()
       stopBalance()
       stopDropped()
       stopFees()
