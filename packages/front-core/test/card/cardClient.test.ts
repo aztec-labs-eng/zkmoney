@@ -41,11 +41,11 @@ function fakeCardSystem(answers: Record<string, { status?: number; body: unknown
   return { calls, fetch: fetchFake }
 }
 
-function vaultHandle(index: number): VaultHandle {
+function vaultHandle(index: number, deployer = ACCOUNT): VaultHandle {
   return {
     index,
     address: `0x${(index + 1).toString(16).padStart(64, "0")}`,
-    account: ACCOUNT,
+    account: deployer,
     registration: () => ({ vault: `vault-${index}`, constructorArgs: ["0x1"] }),
     sign: async (method, path, body, time) => `sig(${method} ${path} ${body} ${time})`,
     cardSalt: (cardId) => `0xsalt-${cardId}`,
@@ -78,8 +78,9 @@ function fakeChain(over: { deployedAt?: number[]; state?: VaultChainState; maxNo
   let chainState = over.state ?? state()
   const chain: CardChain = {
     unitsPerCent: UNITS,
+    chainNow: async () => BigInt(NOW),
     maxNoteUnits: async () => over.maxNote ?? 1000n * UNITS,
-    vaultAt: async (i) => (log.push(`vaultAt ${i}`), vaultHandle(i)),
+    vaultAt: async (i, deployer) => (log.push(`vaultAt ${i}`), vaultHandle(i, deployer)),
     isDeployed: async (v) => deployed.has(v.index),
     registerLocally: async (v) => void log.push(`registerLocally ${v.index}`),
     deploy: async (v) => {
@@ -387,7 +388,11 @@ describe("the independent withdrawal", () => {
     const f = fakeChain({ deployedAt: [0], state: state({ exitUnits: 900n * UNITS, exitApplyAt: BigInt(NOW + 3600) }) })
     const { c } = client(f.chain)
     await c.find()
-    expect((await c.limits()).exit).toEqual({ requestedCents: 900n, applyAt: BigInt(NOW + 3600) })
+    expect((await c.limits()).exit).toEqual({
+      requestedCents: 900n,
+      applyAt: BigInt(NOW + 3600),
+      ready: false,
+    })
   })
 
   it("will not pay out before the delay is over", async () => {
@@ -442,6 +447,21 @@ describe("caps", () => {
 })
 
 describe("recovery", () => {
+  it("finds the Vault of the previous account and names the new controller", async () => {
+    const { chain, log } = fakeChain({ deployedAt: [1] })
+    const { c } = client(chain)
+    expect(await c.recoverVault("0xold", "0xnew")).toBe(vaultHandle(1).address)
+    expect(log.at(-1)).toBe("recover 0xnew")
+    expect(c.vault).toBeUndefined()
+  })
+
+  it("finds nothing to recover when the previous account has no Vault", async () => {
+    const { chain, log } = fakeChain()
+    const { c } = client(chain)
+    expect(await c.recoverVault("0xold", "0xnew")).toBeUndefined()
+    expect(log.some((l) => l.startsWith("recover"))).toBe(false)
+  })
+
   it("asks the chain port to recover and to request a controller change", async () => {
     const { chain, log } = fakeChain({ deployedAt: [0] })
     const { c } = client(chain)

@@ -22,6 +22,7 @@ import eye from "../../assets/phone/eye.svg"
 import flashlight from "../../assets/phone/flashlight.svg"
 import earn from "../../assets/phone/earn.svg"
 import payments_arrows from "../../assets/phone/payments-arrows.svg"
+import card from "../../assets/phone/card.svg"
 
 const sources = {
   "home": home,
@@ -48,6 +49,7 @@ const sources = {
   "flashlight": flashlight,
   "earn": earn,
   "payments-arrows": payments_arrows,
+  "card": card,
 } as const
 
 export type PhoneIconName = keyof typeof sources

@@ -15,6 +15,7 @@
     "build": "rm -rf dist && tsc -b tsconfig.build.json",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:hermes": "node scripts/hermes-check.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && eslint --max-warnings 0"
   },

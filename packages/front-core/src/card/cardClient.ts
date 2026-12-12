@@ -64,10 +64,15 @@ export interface WithdrawChunk {
 export interface CardChain {
   /** Base units in one cent of the token. */
   readonly unitsPerCent: bigint
+  /** The chain's latest block time in unix seconds. A delay on chain counts in this time, not the clock's. */
+  chainNow(): Promise<bigint>
   /** The most one token transfer moves, in base units. */
   maxNoteUnits(): Promise<bigint>
-  /** Derives the Vault at `index`: keys and address, no chain read. */
-  vaultAt(index: number): Promise<VaultHandle>
+  /**
+   * Derives the Vault at `index`: keys and address, no chain read. `deployer` is the account that
+   * deployed it, which is the session's account unless a recovery names the previous one.
+   */
+  vaultAt(index: number, deployer?: string): Promise<VaultHandle>
   isDeployed(vault: VaultHandle): Promise<boolean>
   /** Gives the PXE the Vault's keys, so it can read and spend the Vault's notes. */
   registerLocally(vault: VaultHandle): Promise<void>
@@ -160,7 +165,8 @@ export interface CardHistory {
 export interface CardLimits {
   caps: CapsView
   controllerPending: boolean
-  exit: { requestedCents: bigint; applyAt: bigint } | undefined
+  /** `ready`: the exit delay is over, so `exit` can pay it out. */
+  exit: { requestedCents: bigint; applyAt: bigint; ready: boolean } | undefined
 }
 
 /** The wallet refused a card call because of the Vault's own state, before it sent anything. */
@@ -210,10 +216,6 @@ export class CardClient {
 
   get vault(): VaultHandle | undefined {
     return this.vaultHandle
-  }
-
-  private now(): bigint {
-    return BigInt(this.deps.now())
   }
 
   private require(): VaultHandle {
@@ -389,14 +391,19 @@ export class CardClient {
   async limits(): Promise<CardLimits> {
     const vault = this.require()
     const s = await this.deps.chain.readState(vault)
+    const now = await this.deps.chain.chainNow()
     const per = this.deps.chain.unitsPerCent
     return {
-      caps: effectiveCaps(s, this.now(), per),
+      caps: effectiveCaps(s, now, per),
       controllerPending: s.pendingController !== "0x" + "0".repeat(64) && s.controllerApplyAt > 0n,
       exit:
         s.exitApplyAt === 0n
           ? undefined
-          : { requestedCents: centsOf(s.exitUnits, per), applyAt: s.exitApplyAt },
+          : {
+              requestedCents: centsOf(s.exitUnits, per),
+              applyAt: s.exitApplyAt,
+              ready: now >= s.exitApplyAt,
+            },
     }
   }
 
@@ -432,8 +439,24 @@ export class CardClient {
     const vault = this.require()
     const s = await this.deps.chain.readState(vault)
     if (s.exitApplyAt === 0n || s.exitUnits === 0n) throw new CardStateError("exit_not_open")
-    if (this.now() < s.exitApplyAt) throw new CardStateError("exit_delay")
+    if ((await this.deps.chain.chainNow()) < s.exitApplyAt) throw new CardStateError("exit_delay")
     await this.deps.chain.exit(vault, splitExit(s.exitUnits, await this.deps.chain.maxNoteUnits()))
+  }
+
+  /**
+   * Recovery after the account changed: finds the Vault that `previousAccount` deployed, from this
+   * master secret's recovery key, and names `newController` its controller. The change applies after
+   * the Vault's change delay. Gives the Vault's address, or undefined where none is found.
+   */
+  async recoverVault(previousAccount: string, newController: string): Promise<string | undefined> {
+    for (let i = 0; i <= MAX_VAULT_INDEX; i++) {
+      const candidate = await this.deps.chain.vaultAt(i, previousAccount)
+      if (!(await this.deps.chain.isDeployed(candidate))) continue
+      await this.deps.chain.registerLocally(candidate)
+      await this.deps.chain.recover(candidate, newController)
+      return candidate.address
+    }
+    return undefined
   }
 
   requestController(newController: string) {
