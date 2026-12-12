@@ -11,5 +11,7 @@ The focus box is a filled, rounded box that centers what it holds. `FocusAmount`
 large amount and a quiet `caption`, such as the balance. Pass any other node for a different
 subject.
 
+`plainFocus` drops the box, so the amount sits on the sheet itself, as the Payment request sheet draws it (Figma 2637:49539). `actionsRow` puts the buttons side by side, sharing the width, and `footer` adds a quiet centered line under them, such as what the main action also does.
+
 The sheet is transparent: the host dialog draws the card and its padding, and on phones docks it as
 the bottom sheet. Leave out `onBack` and `onClose` for a sheet with no controls' row.

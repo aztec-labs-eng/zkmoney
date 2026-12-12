@@ -47,3 +47,21 @@ export const TwoButtons: Story = {
     onBack: noop,
   },
 }
+
+/** Figma 2637:49539: a request from someone outside the contacts, the amount on the sheet. */
+export const PlainFocus: Story = {
+  args: {
+    title: "Payment request",
+    focus: <FocusAmount amount="$42.00" caption="Requested Jun 15, 7:25 PM" />,
+    plainFocus: true,
+    actions: (
+      <>
+        <PrimaryGradientButton title="Decline" buttonStyle="secondary" onClick={noop} />
+        <PrimaryGradientButton title="Pay" onClick={noop} />
+      </>
+    ),
+    actionsRow: true,
+    footer: "Paying adds @mina.zk.money to your contacts.",
+    onClose: noop,
+  },
+}

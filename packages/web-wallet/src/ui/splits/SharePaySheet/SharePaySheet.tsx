@@ -56,6 +56,11 @@ export function SharePaySheet(
     onClose: () => void
     /** The balance is short of the share: Add money, then this share again once it covers it. */
     onAddMoney?: (amountAtomic: bigint) => void
+    /**
+     * Pay at once, straight to the passkey: the request's own sheet already asked. The Pay sheet
+     * shows only where the balance is short or the payment can't start.
+     */
+    autoPay?: boolean
   },
 ) {
   const session = useSession()
@@ -70,6 +75,8 @@ export function SharePaySheet(
       <ShareSheet
         share={tagged}
         fulfilled={tagged.status === "fulfilled"}
+        savesRequester={linkShareSavesRequester(contacts, tagged.contactTag)}
+        autoPay={props.autoPay}
         onClose={props.onClose}
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
@@ -92,6 +99,7 @@ function ShareSheet({
   link,
   fulfilled,
   savesRequester = false,
+  autoPay = false,
   onClose,
   onAddMoney,
 }: {
@@ -99,8 +107,9 @@ function ShareSheet({
   link?: ShareLink
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
-  /** The payment adds the requester to the contacts, so the sheet says so. */
+  /** The payment adds the requester to the contacts. A link's sheet says so. */
   savesRequester?: boolean
+  autoPay?: boolean
   onClose: () => void
   onAddMoney?: (amountAtomic: bigint) => void
 }) {
@@ -138,6 +147,7 @@ function ShareSheet({
     if (pathname !== chatPath) navigate(chatPath)
   }
   const paying = s.phase === "paying"
+  const stage = s.phase === "paying" ? s.stage : undefined
   const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
@@ -149,6 +159,16 @@ function ShareSheet({
   )
   const unsponsored = useSponsoredActionBlock(true)
   const main = balance.main
+  const blocked = overspent || busy || !!limitError || !!unsponsored
+  const [autoStarted, setAutoStarted] = useState(false)
+  // Waiting to pay at once: the passkey step shows while the payment readies.
+  const autoWaiting =
+    autoPay && !autoStarted && s.phase === "idle" && (checking || !ready) && !blocked
+  useDomEffect(() => {
+    if (!autoPay || autoStarted || s.phase !== "idle" || checking || !ready || blocked) return
+    setAutoStarted(true)
+    void flow.pay()
+  }, [autoPay, autoStarted, s.phase, checking, ready, blocked, flow])
 
   return (
     <Modal
@@ -157,13 +177,11 @@ function ShareSheet({
       className={paying || done ? "ww-pay" : "ww-focus-sheet"}
       onClose={paying ? flow.leave : onClose}
     >
-      {paying ? (
+      {paying || autoWaiting ? (
         <PayWorking
-          beat={s.stage === "proving" || s.stage === "submitting" ? "proving" : "preparing"}
-          onCancel={s.stage === "resolving" ? flow.cancel : undefined}
-          hint={
-            s.stage === "proving" || s.stage === "submitting" ? undefined : <LocalPasskeyHint />
-          }
+          beat={stage === "proving" || stage === "submitting" ? "proving" : "preparing"}
+          onCancel={stage === "resolving" ? flow.cancel : undefined}
+          hint={stage === "proving" || stage === "submitting" ? undefined : <LocalPasskeyHint />}
         />
       ) : done ? (
         <>
@@ -218,7 +236,7 @@ function ShareSheet({
             )
           }
         >
-          {savesRequester && (
+          {savesRequester && link && (
             <p className="ww-pay__notice">
               <Icon name="user-follow" size={16} color="currentColor" />
               {fmt(payCopy.savesContact, { tag: share.contactTag })}
@@ -236,6 +254,30 @@ function ShareSheet({
       )}
     </Modal>
   )
+}
+
+/**
+ * Pays one request at once, straight to the passkey. The Pay sheet shows where the balance is
+ * short; back from Add money, it waits for Pay.
+ */
+export function RequestPayer({ requestId, onClose }: { requestId: string; onClose: () => void }) {
+  const [auto, setAuto] = useState(true)
+  const [shown, setShown] = useState(true)
+  const addMoneyFor = useAddMoneyFor<string>(() => {
+    setAuto(false)
+    setShown(true)
+  })
+  return shown ? (
+    <SharePaySheet
+      requestId={requestId}
+      autoPay={auto}
+      onClose={onClose}
+      onAddMoney={(amountAtomic) => {
+        setShown(false)
+        addMoneyFor(requestId, amountAtomic)
+      }}
+    />
+  ) : null
 }
 
 /**

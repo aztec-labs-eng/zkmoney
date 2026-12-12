@@ -44,6 +44,7 @@ import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./ui/requests/NonContactRequestsScreen"
+import { RequestPayer } from "./ui/splits/SharePaySheet/SharePaySheet"
 import { RequestsScreen } from "./ui/activity/RequestsScreen/RequestsScreen"
 import {
   NON_CONTACT_REQUESTS_PATH,
@@ -653,7 +654,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           />
                                           <Route
                                             path={NON_CONTACT_REQUESTS_PATH}
-                                            element={<NonContactRequestsScreen />}
+                                            element={
+                                              <NonContactRequestsScreen Payer={RequestPayer} />
+                                            }
                                           />
                                           <Route path="pay-ways" element={<PayWaysScreen />} />
                                           <Route path="splits/new" element={<SplitFormScreen />} />

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ComponentType } from "react"
 import { useNavigate } from "react-router-dom"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
@@ -37,7 +37,6 @@ import {
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import styles from "./NonContactRequestsScreen.module.css"
-import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -122,7 +121,12 @@ export function NonContactRequestsBadge() {
  * The separate inbox for payment requests from people outside the contact book. They never reach
  * Activity, Home or notifications; paying one saves the requester as a contact.
  */
-export function NonContactRequestsScreen() {
+export function NonContactRequestsScreen({
+  Payer,
+}: {
+  /** Pays one request, from the passkey on: the app hands in the Pay sheet's payer. */
+  Payer: ComponentType<{ requestId: string; onClose: () => void }>
+}) {
   const navigate = useNavigate()
   const session = useSession()
   const guard = useScreenFlow(
@@ -166,20 +170,13 @@ export function NonContactRequestsScreen() {
     }
     if (failures.length > 0) declineFailed(failures[0], "requests:decline-all")
   }
-  // Same route as the Activity feed's Send-on-request; ContactPayScreen saves the unsaved requester.
+  // Pay goes straight to the passkey, and paying saves the requester.
+  const [payingId, setPayingId] = useState<string | null>(null)
   const pay = (request: PaymentRequest) =>
-    guard("send", () =>
-      navigate(`/contacts/${encodeURIComponent(request.contactTag)}/send`, {
-        state: {
-          request: {
-            id: request.id,
-            tag: request.contactTag,
-            amount: savedRequestAmountDisplay(request),
-            note: request.note,
-          },
-        },
-      }),
-    )
+    guard("send", () => {
+      setDetailId(null)
+      setPayingId(request.id)
+    })
 
   return (
     <SecondaryPage
@@ -255,6 +252,7 @@ export function NonContactRequestsScreen() {
           onSend={() => pay(detail)}
         />
       )}
+      {payingId && <Payer key={payingId} requestId={payingId} onClose={() => setPayingId(null)} />}
     </SecondaryPage>
   )
 }

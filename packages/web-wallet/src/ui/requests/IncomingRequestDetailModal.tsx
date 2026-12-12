@@ -5,6 +5,8 @@ import { settleStep } from "../parts/flow/useFlowSteps"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
+  FocusAmount,
+  FocusSheet,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
@@ -17,7 +19,8 @@ import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/
 
 /**
  * The sheet for a pending request to you: Decline or go pay it. A request from outside the
- * contact book carries a warning, and paying it saves the requester.
+ * contact book is its own sheet (Figma 2637:49539): a warning, the requester's tag to their chat,
+ * and Pay, which saves the requester.
  */
 export function IncomingRequestDetailModal({
   request,
@@ -51,6 +54,61 @@ export function IncomingRequestDetailModal({
         if (pathname !== chatPath) navigate(chatPath)
       }
     : undefined
+  if (fromNonContact) {
+    const words = copy.nonContact
+    return (
+      <Modal variant="bare" label={words.title} className="ww-focus-sheet" onClose={onClose}>
+        <FocusSheet
+          title={words.title}
+          plainFocus
+          focus={<FocusAmount amount={amount} />}
+          actionsRow
+          actions={
+            <>
+              <PrimaryGradientButton
+                title={copy.decline}
+                buttonStyle="secondary"
+                onClick={onDecline}
+              />
+              <PrimaryGradientButton title={words.pay} onClick={onSend} />
+            </>
+          }
+          footer={fmt(words.savesContact, { handle })}
+          onClose={onClose}
+        >
+          <div className="ww-withdraw__warning" data-tone="warning" role="note">
+            <span className="ww-withdraw__warning-head">
+              <Icon name="shield-exclamation" size={16} />
+              {fmt(words.notContact, { handle })}
+            </span>
+            <div className="ww-withdraw__warning-body">
+              <p>{words.warning}</p>
+            </div>
+          </div>
+          <div className="ww-txd__card">
+            <ConfirmationSheetDetailRow
+              label={words.requestedBy}
+              value={
+                openChat ? (
+                  <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
+                    {`@${handle}`}
+                  </button>
+                ) : (
+                  `@${handle}`
+                )
+              }
+            />
+            {request.note && <ConfirmationSheetDetailRow label={copy.note} value={request.note} />}
+            <ConfirmationSheetDetailRow
+              label={copy.date}
+              value={whenLabel(request.createdAt, now)}
+            />
+            <ConfirmationSheetDetailRow label={copy.fee} value={copy.free} />
+          </div>
+        </FocusSheet>
+      </Modal>
+    )
+  }
   // Hosted, so Send slides the pay sheet in over it.
   return (
     <ModalSteps
@@ -79,24 +137,12 @@ export function IncomingRequestDetailModal({
           }
           onClose={onClose}
         />
-        {fromNonContact && (
-          <div className="ww-withdraw__warning" data-tone="warning" role="note">
-            <span className="ww-withdraw__warning-head">
-              <Icon name="shield-exclamation" size={16} />
-              {fmt(copy.notContact, { handle })}
-            </span>
-            <div className="ww-withdraw__warning-body">
-              <p>{copy.notContactWarning}</p>
-            </div>
-          </div>
-        )}
         <div className="ww-txd__card">
-          {fromNonContact && <ConfirmationSheetDetailRow label={copy.from} value={handle} />}
           <ConfirmationSheetDetailRow
             label={copy.status}
             value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" clock={false} />}
           />
-          {!fromNonContact && <ConfirmationSheetDetailRow label={copy.to} value={handle} />}
+          <ConfirmationSheetDetailRow label={copy.to} value={handle} />
           {request.note && <ConfirmationSheetDetailRow label={copy.note} value={request.note} />}
           <ConfirmationSheetDetailRow label={copy.date} value={whenLabel(request.createdAt, now)} />
           <ConfirmationSheetDetailRow label={copy.fee} value={copy.free} />

@@ -8,10 +8,16 @@ export interface FocusSheetProps {
   description?: ReactNode
   /** The thing the sheet is about, such as an amount, in a filled box. */
   focus: ReactNode
+  /** The focus sits on the sheet, with no box. */
+  plainFocus?: boolean
   /** Lines between the box and the buttons, such as a notice or an error. */
   children?: ReactNode
   /** The sheet's buttons, stacked. */
   actions: ReactNode
+  /** The buttons side by side, sharing the width. */
+  actionsRow?: boolean
+  /** A quiet centered line under the buttons, such as what the main action also does. */
+  footer?: ReactNode
   onClose?: () => void
   onBack?: () => void
 }
@@ -24,8 +30,11 @@ export function FocusSheet({
   title,
   description,
   focus,
+  plainFocus = false,
   children,
   actions,
+  actionsRow = false,
+  footer,
   onClose,
   onBack,
 }: FocusSheetProps) {
@@ -55,9 +64,18 @@ export function FocusSheet({
         <h2 className="zkm-focus-sheet__title">{title}</h2>
         {description && <p className="zkm-focus-sheet__description">{description}</p>}
       </div>
-      <div className="zkm-focus-sheet__focus">{focus}</div>
+      <div
+        className={`zkm-focus-sheet__focus${plainFocus ? " zkm-focus-sheet__focus--plain" : ""}`}
+      >
+        {focus}
+      </div>
       {children}
-      <div className="zkm-focus-sheet__actions">{actions}</div>
+      <div
+        className={`zkm-focus-sheet__actions${actionsRow ? " zkm-focus-sheet__actions--row" : ""}`}
+      >
+        {actions}
+      </div>
+      {footer && <p className="zkm-focus-sheet__footer">{footer}</p>}
     </div>
   )
 }
