@@ -6,7 +6,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
@@ -36,7 +36,7 @@ import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboar
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
-import type { KeptAccount, MadePhoneKey, PasskeyAssertion, SignUpPasskey } from "../protocol"
+import type { KeptAccount, PasskeyAssertion, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -61,7 +61,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeyOf, sealPhoneKey } from "./phoneKey"
+import { accountSigner, phoneKeyOf, sealSecondKey } from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { quoteSavingsMove } from "./savingsMove"
 import {
@@ -476,9 +476,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
-    /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
-    sealPhoneKey: (creation: PasskeyCreation, made: MadePhoneKey, signal: AbortSignal) =>
-      sealPhoneKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), made, signal),
+    /** Seals the master key a sign-up's passkey derives to its second key. */
+    sealSecondKey: (creation: PasskeyCreation, second: BackupKeyCreation, signal: AbortSignal) =>
+      sealSecondKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), second, signal),
     /**
      * The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that
      * passkey, then `second` when the sign-up added one.

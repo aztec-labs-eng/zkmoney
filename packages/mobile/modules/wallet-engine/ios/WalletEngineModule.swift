@@ -298,7 +298,7 @@ public final class WalletEngineModule: Module {
   private static let creating: Set<String> = ["createPasskey", "signUp"]
   /// The page's requests that make a phone key (`PhoneKeyMethod` in its protocol).
   private static let phoneKeyMaking: Set<String> = ["signUpAction"]
-  /// The page's requests that create a backup passkey.
+  /// The page's requests that create a backup passkey (`BackupPasskeyMethod` in its protocol).
   private static let backupCreating: Set<String> = ["signUpAction"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?

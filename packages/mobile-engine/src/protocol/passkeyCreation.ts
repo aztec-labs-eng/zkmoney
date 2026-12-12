@@ -14,14 +14,29 @@ export interface PasskeyRegistration {
   prfFirst?: string
   prfSecond?: string
   attachment?: "platform" | "cross-platform"
+  /** How the authenticator connects, such as `usb` or `nfc`, when the platform reports it. */
+  transports?: string[]
 }
 
 /**
- * The app's answer in place of a passkey's when it opened no passkey sheet: the phone has no screen
- * lock, which iOS and Android need to create or use a passkey.
+ * The app's answer in place of a passkey's. `noScreenLock`: it opened no passkey sheet, as the phone
+ * has no screen lock, which iOS and Android need to create or use a passkey. `excluded`: the
+ * manager the person picked holds the passkey a backup's creation excluded.
  */
 export interface PasskeyRefused {
-  refused: "noScreenLock"
+  refused: "noScreenLock" | "excluded"
+}
+
+/** Where a backup passkey goes: a security key, or a password manager. */
+export type BackupPlace = "securityKey" | "manager"
+
+/**
+ * What a backup passkey's creation adds to a passkey's: the sign-up passkey's credential id,
+ * base64url, which the manager that holds it refuses, and where the person picked.
+ */
+export interface PasskeyBackup {
+  exclude: string
+  where: BackupPlace
 }
 
 /** A creation recorded for a build that cannot ask iOS, as `createPasskey` would receive it. */

@@ -242,6 +242,16 @@ An account can hold a second key beside its passkey: the phone key, a P-256 key 
 - **The passkey still opens the account.** A sign-in reads the phone key's public key, so a new account whose @tag still registers opens with its passkey alone too.
 - **Settings shows the account's keys.** `accountProtection` rates the passkey that signed in, as its creation or its sign-in answer gave it, and names the second key: this phone's phone key, ready or stopped since Face ID changed, a passkey, or another phone's phone key. The page tells that last one by the `zkpk` that starts its credential id on L1, since every second key installs as a backup envelope.
 
+## A backup passkey at sign-up
+
+A sign-up can add a backup passkey as its second key, in place of a phone key, as the web wallet's sign-up does. The rules are the web's: the page runs passkey-web's `runBackupPasskeyCreation` on a phone, which admits the backup's manager, refuses the sign-up passkey's own manager, and reads the PRF again when the creation gave none (`createBackupPasskey`, in `src/app/passkeyCreation.ts`). The page seals the master key to the backup through the same shared code as a phone key (`sealSecondKey`, in `src/app/phoneKey.ts`).
+
+- **The app says which second keys it offers.** `signUp`'s `secondKey` carries `phoneKey` when the phone can make one and `backupPasskey` when the app can create one. The page waits at `choosing` while it can offer either, and the sign-up's `phoneKey` says whether it offers a phone key, which it does not while the phone holds one that may sign.
+- **The person picks where it goes.** `signUpAction`'s `backupPasskey` names a security key or a password manager, and the page asks the app for a passkey there, with the sign-up passkey's credential id to exclude (`PasskeyBackup`, in the creation's body). A manager that holds the excluded passkey answers `PasskeyRefused` `excluded`, and the page words it as passkey-web's same-manager refusal. The page sends it through `requestBackupPasskey`, which lets the app create one passkey that never signs in the app.
+- **A refused or closed creation goes back to `choosing`.** The person picks again, or goes on with the passkey alone. A passkey the web's rules refused stays where it was made, since the page can't delete it. A backup whose credential id is longer than a backup key carries is refused as the web refuses it.
+- **The iOS app can't use a security key yet.** Its sign-in and its payments ask only for a passkey on the phone, so a backup on a security key opens the account on the web, not in the app.
+- **The ready card rates both keys.** Once the backup is sealed, `signUpAction` answers its rating, as the sign-up's passkey is rated: its manager, whether it is a security key, and whether it lives on one device.
+
 ## Proving
 
 A transaction carries one proof, the Chonk proof, and making it is the step that needs a phone's memory and time. The app makes it natively when its build holds [the native prover](./native-prover.md) of the page's Aztec version. Otherwise the page makes it with bb.js, as the web wallet does on an iPhone. The state's `prover` says which.
