@@ -85,6 +85,10 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+// The card screen (ZKM-2669): a separate chunk, and only in builds that name a Card System.
+const CardScreen = import.meta.env.VITE_CARD_API_URL
+  ? lazy(() => import("./ui/card/CardScreen").then((m) => ({ default: m.CardScreen })))
+  : null
 // Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
@@ -508,6 +512,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       )}
                                       <Route path="settings" element={<SettingsScreen />} />
                                       <Route path="activity" element={<ActivityScreen />} />
+                                      {CardScreen && (
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardScreen />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                       <Route element={<ActionGate action="receive" />}>
                                         <Route path="receive" element={<ReceiveScreen />} />
                                       </Route>

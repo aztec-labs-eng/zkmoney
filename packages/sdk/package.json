@@ -17,6 +17,12 @@
       "import": "./dist/donation.js",
       "require": "./dist/donation.js"
     },
+    "./card": {
+      "source": "./src/card.ts",
+      "types": "./dist/card.d.ts",
+      "import": "./dist/card.js",
+      "require": "./dist/card.js"
+    },
     "./test": {
       "source": "./src/test.ts",
       "import": "./dist/test.js",

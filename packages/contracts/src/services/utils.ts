@@ -197,6 +197,16 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   return _cachedBroadcasterArtifact
 }
 
+/** Loads the card Vault artifact (zk.money card, c4-base-1 design). Cached once per process. */
+let _cachedCardVaultArtifact: Promise<ContractArtifact> | null = null
+
+export const getCardVaultArtifact = (): Promise<ContractArtifact> => {
+  _cachedCardVaultArtifact ??= import("../artifacts/lazy/card_vault.js").then((m) =>
+    loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
+  return _cachedCardVaultArtifact
+}
+
 /** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 

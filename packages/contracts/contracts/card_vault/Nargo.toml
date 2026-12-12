@@ -1,0 +1,11 @@
+# The CardVault of the zk.money card. Source of truth: aztec-labs-eng/zkmoney-card, contracts/card_vault (branch
+# c4-base-1). This copy must match it byte for byte; the card client's address computation depends on it.
+[package]
+name = "card_vault"
+type = "contract"
+compiler_version = ">=0.25.0"
+
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-node", tag = "v6.0.0", directory = "noir-projects/aztec-nr/aztec" }
+schnorr = { git = "https://github.com/noir-lang/schnorr", tag = "v0.4.0" }
+oxide_token_contract = { path = "../../../../vendor/oxide/noir-projects/oxide_token_contract" }

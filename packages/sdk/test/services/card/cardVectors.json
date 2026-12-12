@@ -1,0 +1,51 @@
+{
+  "vectors": [
+    {
+      "msk": "0x01",
+      "vault0": {
+        "vaultSecret": "0x19ee72b4ad692be19b182837813aca75933a40bc97ef86b67f3b73f39c0341f2",
+        "salt": "0x123575e03929ebde0b4ac66fbb012e8b245b2fb256ab275774cd62fc1c22abbd",
+        "ownerSecret": "0x2e579fa0b1ad4d9016d2644b424f55bfaeb31c0f792b9e439ed0e006e611cd54",
+        "ownerHash": "0x04201cd20a3aaef37b587479f58d2aff4a073360cead330374fce50092c78dee"
+      },
+      "cardKey": {
+        "x": "0x27e67255da7a53be9b4cd00ae3d7c66e88c3052b3b36c322918a9d82e06e9b1b",
+        "y": "0x1b7ccc324d0b8f0bdfb7d1fa703b5044e202e61e052b8d9d9de713ae5a19f5ac",
+        "keyHash": "0x00d2f9c1547f53fe243b97a5e1f3010823db5d16848533e74157b3b338b2003f"
+      },
+      "exitId0": "0x15f14194ba31d52fd36086d1911a90db32c4b371dc6ef44362e5541bf67375bf",
+      "vaultAddress": "0x0970f1116a81dda883d572a15e4fb294241c7f91370473b53a5214e0302aa59e"
+    },
+    {
+      "msk": "0x2a0d1fb04c0e5f61a3b1f1c3d0e9e7d6c5b4a39281706f5e4d3c2b1a09080706",
+      "vault0": {
+        "vaultSecret": "0x11567c641d6157e074fac8d0e0a6227328080b7127c78c76dc8b50de141813aa",
+        "salt": "0x0ac56601f4eaafb6fbbaacf5d49edeaffeaa2e955127f0ced9688d5d1d3050f4",
+        "ownerSecret": "0x1922ed5ee8894b879fad55b8cdf3b4d63013080f23a90fb0866090f786b8b5ab",
+        "ownerHash": "0x0a45dee049cbb697e5f43a3c7aaba7bc84348088eb2a5653eb07cd58bb580d5d"
+      },
+      "cardKey": {
+        "x": "0x1ff7e6693beaa18bd614cf6134cb71f655ea438588b4f3b35cc48018220baadb",
+        "y": "0x20dacae4128fe1a7a99141d1a70e531210c960566722cbdb78170aee4048459c",
+        "keyHash": "0x1a7ef9fd2a1429850cc609b6c6f8f3f36a173c2ea2be230cb237f84d89afdc9a"
+      },
+      "exitId0": "0x199963aecc91c8ec50fac5d5aaa41afe2d9028621a7c57eaff4a08abfd3ac981",
+      "vaultAddress": "0x2bdd583a2053345d450a420c7ba1002df8a70796957fc06266675e0a4ad717cd"
+    }
+  ],
+  "cardRef": {
+    "cardId": "card_1",
+    "ref": "0x2c6fe33f2f2819f76f04662c00480d2e594346741ee84f502b688aedc2d38741"
+  },
+  "program": {
+    "cosignerOfMsk": "0x05",
+    "payer": "0x01",
+    "settlement": "0x02",
+    "token": "0x03",
+    "dailyPayCap": "10000000000000000000000"
+  },
+  "requestText": {
+    "input": ["post", "/cards/c1/lock", "1700000000000", ""],
+    "text": "POST\n/cards/c1/lock\n1700000000000\n"
+  }
+}
