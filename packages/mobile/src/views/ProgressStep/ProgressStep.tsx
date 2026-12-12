@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Animated, Easing, StyleSheet, View } from "react-native"
 import { Icon, space, Text, usePalette, useReduceMotion } from "@obsidion/mobile-ds"
+import { copy } from "./ProgressStep.copy"
 
 /** A step done, the one in progress, or one still to come. */
 export type StepState = "done" | "now" | "next"
@@ -21,7 +22,11 @@ export function ProgressStep({
 }) {
   const { color } = usePalette()
   return (
-    <View style={styles.step}>
+    <View
+      style={styles.step}
+      accessible
+      accessibilityLabel={[title, line, copy[state]].filter(Boolean).join(", ")}
+    >
       <View style={styles.rail}>
         {state === "done" ? (
           <View style={[styles.dot, { backgroundColor: color.good }]}>
