@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "test": "vitest run",
     "test:browser": "node --test 'test/browser/*.browser.mjs'",
+    "test:phone-key-parity": "node scripts/phone-key-parity.mjs",
     "test:browser:webkit": "BROWSERS=chromium,webkit node --test 'test/browser/*.browser.mjs'"
   },
   "dependencies": {
