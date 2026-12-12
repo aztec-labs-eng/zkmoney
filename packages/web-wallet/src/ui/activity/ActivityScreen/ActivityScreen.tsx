@@ -47,7 +47,6 @@ import {
   activeFilters,
   dayOf,
   groupByDay,
-  isUnclaimedLink,
   NO_FILTERS,
   removeFilter,
   selectActivity,
@@ -68,6 +67,7 @@ import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/spl
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
+import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 
 function downloadCsv(csv: string, fileName: string): void {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
@@ -151,7 +151,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed, 0).received.length
-  const unclaimed = feed.items.filter(isUnclaimedLink).length
+  const unclaimed = feed.items.filter(isOutstandingLink).length
   const applied = activeFilters(filters)
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
   // A split's unpaid shares list as one entry, which opens the split.
