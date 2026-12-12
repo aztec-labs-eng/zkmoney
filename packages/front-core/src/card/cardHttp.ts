@@ -56,10 +56,10 @@ export async function cardRequest<T>(
     )
   }
   if (!response.ok) {
-    const error = (parsed as { error?: { code?: string; message?: string } | string } | undefined)
-      ?.error
-    const code = typeof error === "string" ? error : error?.code ?? "error"
-    const message = typeof error === "string" ? error : error?.message ?? `HTTP ${response.status}`
+    // The services send `{ error: "text", code: "code" }`.
+    const body = (parsed ?? {}) as { error?: unknown; code?: unknown }
+    const message = typeof body.error === "string" ? body.error : `HTTP ${response.status}`
+    const code = typeof body.code === "string" ? body.code : "error"
     throw new CardServiceError(response.status, code, message)
   }
   return parsed as T

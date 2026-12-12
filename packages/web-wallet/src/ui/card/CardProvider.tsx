@@ -20,7 +20,7 @@ import { useScreenFlow } from "../parts/useScreenFlow"
 
 /** The identity step. A build with the zkPassport verifier replaces it; this one shows the stub and sends no proof. */
 export const stubKyc: KycStep = {
-  collect: async () => ({ encryptedKyc: "", kycProof: "" }),
+  collect: async () => ({ kycProof: "" }),
 }
 
 /** The compiled Vault, if this build carries it. `import.meta.glob` finds nothing when the file is absent. */

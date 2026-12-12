@@ -121,45 +121,73 @@ export function cardStatusView(card: { status: string; userLocked: boolean; regi
 
 export interface HistoryRowView {
   id: string
-  merchant: string
-  amount: string
+  title: string
+  /** The amount an approval holds. Absent for a decline: the Card System keeps none. */
+  amount?: string
   status: string
   /** Plain words for a decline. Absent for other states. */
   reason?: string
-  unpaid?: string
   at: number
 }
 
-/** The history rows, newest first. A credit shows with a plus sign. */
-export function historyRows(
-  items: readonly {
-    id: string
-    merchant: string
-    amount: string
-    status: string
-    declineReason?: string
-    shortfall?: string
-    at: number
-  }[],
-): HistoryRowView[] {
-  return [...items]
-    .sort((a, b) => b.at - a.at)
-    .map((item) => {
-      const amount = BigInt(item.amount)
-      const status =
-        (copy.history.status as Readonly<Record<string, string>>)[item.status] ?? item.status
-      const unpaid =
-        item.shortfall && BigInt(item.shortfall) > 0n ? usd(BigInt(item.shortfall)) : undefined
-      return {
-        id: item.id,
-        merchant: item.merchant,
-        amount: amount < 0n ? `+${usd(-amount)}` : usd(amount),
-        status,
-        ...(item.status === "declined" ? { reason: declineWords(item.declineReason) } : {}),
-        ...(unpaid ? { unpaid } : {}),
-        at: item.at,
+/**
+ * The history rows, newest first, from the Card API's decisions and approvals. A decision is one request to the card.
+ * An approved one takes its amount and status from its approval. A declined one shows its reason in plain words.
+ */
+export function historyRows(history: {
+  approvals: readonly { provider_txn_id: string; amount: string; status: string }[]
+  decisions: readonly {
+    provider_txn_id: string
+    approved: boolean
+    reason: string
+    decided_at: number
+  }[]
+}): HistoryRowView[] {
+  const approvals = new Map(history.approvals.map((a) => [a.provider_txn_id, a]))
+  const seen = new Set<string>()
+  return [...history.decisions]
+    .sort((a, b) => b.decided_at - a.decided_at)
+    .flatMap((d, i): HistoryRowView[] => {
+      // Repeat requests of one payment (increments) show once, at their newest decision.
+      if (d.approved && seen.has(d.provider_txn_id)) return []
+      seen.add(d.provider_txn_id)
+      const id = `${d.provider_txn_id}-${i}`
+      if (!d.approved) {
+        return [
+          {
+            id,
+            title: copy.history.payment,
+            status: copy.history.status.declined,
+            reason: declineWords(d.reason),
+            at: d.decided_at,
+          },
+        ]
       }
+      const approval = approvals.get(d.provider_txn_id)
+      const status = approval
+        ? (copy.history.approval as Readonly<Record<string, string>>)[approval.status] ??
+          approval.status
+        : copy.history.status.pending
+      return [
+        {
+          id,
+          title: copy.history.payment,
+          ...(approval ? { amount: usd(BigInt(approval.amount)) } : {}),
+          status,
+          at: d.decided_at,
+        },
+      ]
     })
+}
+
+/** What unpaid card payments the Vault owes: the shortfall of each transaction note, summed. */
+export function shortfallOf(
+  txns: readonly { debitTotal: bigint; clawback: bigint; settled: bigint }[],
+): bigint {
+  return txns.reduce((sum, t) => {
+    const owed = t.debitTotal + t.clawback - t.settled
+    return owed > 0n ? sum + owed : sum
+  }, 0n)
 }
 
 /**
@@ -186,13 +214,10 @@ export function capsOfPeriods(
   }
 }
 
-/** Each reason that holds funds, with its words and its amount. Zero amounts drop out. */
-export function heldRows(held: readonly { reason: string; amount: string }[]) {
-  return held
-    .filter((h) => BigInt(h.amount) > 0n)
-    .map((h) => ({
-      reason: h.reason,
-      words: (copy.withdraw.held as Readonly<Record<string, string>>)[h.reason] ?? h.reason,
-      amount: usd(BigInt(h.amount)),
-    }))
+/** The words of each reason that holds funds. A code with no words keeps its text. */
+export function heldRows(reasons: readonly string[]) {
+  return reasons.map((reason) => ({
+    reason,
+    words: (copy.withdraw.held as Readonly<Record<string, string>>)[reason] ?? reason,
+  }))
 }

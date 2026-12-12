@@ -6,7 +6,11 @@
 import { writeFileSync } from "node:fs"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  applicationHash,
+  applicationMessage,
   cardHash,
+  claimMessage,
+  sessionMessage,
   cardMessage,
   deriveRecoverySecretKey,
   deriveVaultNullifierSalt,
@@ -55,6 +59,24 @@ const withdraw = { amount: 5_000_000_000_000_000_000n, nonce: new Fr(77), expiry
 const card = { at: 1_760_000_000n, expiry: 1_760_000_600n }
 const recovery = { newController: new Fr(0x4c4c4c4cn), expiry: 1_760_000_600n }
 
+const claim = { controller: new Fr(0x5d5d5d5dn), expiry: 1_760_001_800n }
+const sessionChallenge = "00ff.1760000300000.abcd"
+const sessionVault = {
+  vaultAddress: "0x2a2a2a2a",
+  controller: "0x5d5d5d5d",
+  vaultIndex: 0,
+  encryptedKeys: "AAAA",
+  instance: '{"address":"0x2a2a2a2a"}',
+}
+const applicant = {
+  firstName: "Ada",
+  lastName: "Lovelace",
+  email: "ada@example.com",
+  birthDate: "1815-12-10",
+  country: "GB",
+}
+const applicantHash = applicationHash(applicant)
+
 const signingKey = 0xc0ffee0123456789n
 const signingMessage = await withdrawMessage({ vault, controller, ...withdraw })
 const sig = signK1(signingKey, signingMessage)
@@ -98,6 +120,22 @@ const out = {
       expiry: dec(card.expiry),
       add: hex(await cardMessage("add", { vault, cardHash: cardH, ...card })),
       end: hex(await cardMessage("end", { vault, cardHash: cardH, ...card })),
+    },
+    claim: {
+      controller: hex(claim.controller),
+      expiry: dec(claim.expiry),
+      hash: hex(await claimMessage({ vault, ...claim })),
+    },
+    session: {
+      challenge: sessionChallenge,
+      vault: sessionVault,
+      withVault: hex(await sessionMessage(sessionChallenge, sessionVault)),
+      challengeOnly: hex(await sessionMessage(sessionChallenge)),
+    },
+    application: {
+      applicant,
+      hash: hex(applicantHash),
+      message: hex(await applicationMessage(applicantHash)),
     },
     recovery: {
       newController: hex(recovery.newController),

@@ -34,6 +34,13 @@ export default {
     kycBody:
       "Scan this code with the zkPassport app. The app proves your identity without sharing your documents.",
     kycStub: "The identity check is not connected in this build.",
+    fields: {
+      firstName: "First name",
+      lastName: "Last name",
+      email: "Email",
+      birthDate: "Date of birth (YYYY-MM-DD)",
+      country: "Country (2-letter code)",
+    },
     start: "Create my card",
     steps: {
       vault: "Creating your Vault",
@@ -76,7 +83,7 @@ export default {
 
   details: {
     title: "Card details",
-    last4: "Card ending in",
+    card: "Your card",
     reveal: "Show card number",
     hide: "Hide",
     number: "Card number",
@@ -126,11 +133,13 @@ export default {
     fastNote: "We co-sign a fast withdrawal after we check that the funds are free.",
     heldTitle: "Funds on hold",
     held: {
-      open_authorizations: "Card purchases that are not settled yet",
-      unconfirmed_deposits: "Deposits that are not final yet",
-      pending_exit: "An independent withdrawal in progress",
-      recent_card_activity: "A short reserve after recent card use",
-      shortfall: "A payment that is not paid yet",
+      card_credit_cannot_be_withdrawn: "Card credit stays on the card",
+      open_card_payments_need_funds: "Card purchases that are not settled yet",
+      deposits_not_final: "Deposits that are not final yet",
+      withdrawal_quote_open: "A withdrawal that is waiting to be sent",
+      independent_withdrawal_waiting: "An independent withdrawal in progress",
+      unpaid_card_payments: "A payment that is not paid yet",
+      reserve_after_recent_card_use: "A short reserve after recent card use",
     },
     independentTitle: "Withdraw without us",
     independentNote:
@@ -153,7 +162,13 @@ export default {
       reversed: "Reversed",
       refunded: "Refunded",
     },
-    shortfall: "Not paid yet",
+    payment: "Card payment",
+    approval: {
+      open: "Pending",
+      settling: "Pending",
+      settled: "Settled",
+      released: "Released",
+    },
     declines: {
       insufficient_funds: "Your Vault did not hold enough funds.",
       cap_txn: "The purchase was above your per-purchase cap.",

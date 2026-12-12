@@ -1,10 +1,11 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/card/card.copy"
 import { finishCard, runApply, type ApplyStage } from "@obsidion/wallet-features/card/cardPort"
+import type { Applicant } from "@obsidion/front-core"
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCard } from "./CardProvider"
-import { CARD_PATH, CardScreen, ErrorNote, Note, useAction } from "./cardParts"
+import { CARD_PATH, CardScreen, ErrorNote, Field, Note, useAction } from "./cardParts"
 import styles from "./card.module.css"
 
 const STAGE_WORDS: Record<ApplyStage, string> = {
@@ -20,10 +21,18 @@ const STAGE_WORDS: Record<ApplyStage, string> = {
  * build shows its stub.
  */
 export function ApplyScreen() {
-  const { port, overview, reload, now } = useCard()
+  const { port, overview, reload } = useCard()
   const navigate = useNavigate()
   const [accepted, setAccepted] = useState(false)
   const [stage, setStage] = useState<ApplyStage | undefined>()
+  const [applicant, setApplicant] = useState<Applicant>({
+    firstName: "",
+    lastName: "",
+    email: "",
+    birthDate: "",
+    country: "",
+  })
+  const complete = Object.values(applicant).every((v) => v.trim() !== "")
   const loaded = overview.status === "ready" ? overview.value : undefined
   const vault = loaded?.vault
   const application = loaded?.application
@@ -31,7 +40,7 @@ export function ApplyScreen() {
   const start = useAction(async () => {
     await runApply(port, {
       vault,
-      termsAcceptedAt: Math.floor(now() / 1000),
+      applicant,
       onStage: setStage,
     })
   }, reload)
@@ -70,11 +79,7 @@ export function ApplyScreen() {
   if (application && application.status !== "declined") {
     return (
       <CardScreen title={copy.apply.title}>
-        <Note testId="card-apply-pending">
-          {application.status === "needs_info"
-            ? `${copy.apply.needsInfo} ${application.reason ?? ""}`
-            : copy.apply.pending}
-        </Note>
+        <Note testId="card-apply-pending">{copy.apply.pending}</Note>
       </CardScreen>
     )
   }
@@ -83,9 +88,7 @@ export function ApplyScreen() {
     <CardScreen title={copy.apply.title}>
       <p>{copy.apply.intro}</p>
       {application?.status === "declined" && (
-        <Note testId="card-apply-declined">
-          {copy.apply.declined} {application.reason ?? ""}
-        </Note>
+        <Note testId="card-apply-declined">{copy.apply.declined}</Note>
       )}
       <h3>{copy.apply.termsTitle}</h3>
       <ul className={styles.list} data-testid="card-terms">
@@ -102,6 +105,15 @@ export function ApplyScreen() {
         />
         {copy.apply.accept}
       </label>
+      {(Object.keys(applicant) as (keyof Applicant)[]).map((field) => (
+        <Field
+          key={field}
+          label={copy.apply.fields[field]}
+          value={applicant[field]}
+          onChange={(value) => setApplicant({ ...applicant, [field]: value })}
+          testId={`card-applicant-${field}`}
+        />
+      ))}
       <h3>{copy.apply.kycTitle}</h3>
       <p>{copy.apply.kycBody}</p>
       <div className={styles.qr} data-testid="card-kyc-stub">
@@ -111,7 +123,7 @@ export function ApplyScreen() {
       <ErrorNote message={start.error} />
       <PrimaryGradientButton
         title={copy.apply.start}
-        isDisabled={!accepted}
+        isDisabled={!accepted || !complete}
         isLoading={start.busy}
         onClick={() => void start.run()}
         testId="card-apply-start"

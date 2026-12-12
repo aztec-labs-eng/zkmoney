@@ -3,13 +3,14 @@
  * port, so the screens run with no services and no chain.
  */
 import type {
+  Applicant,
   ApplicationView,
   CardClient,
   CardView,
-  VaultBalanceView,
+  VaultView,
 } from "@obsidion/front-core/headless"
 import type { CardVault, CardVaultState } from "@obsidion/sdk"
-import { cardErrorWords } from "./cardView"
+import { cardErrorWords, shortfallOf } from "./cardView"
 
 export type CardPort = Pick<
   CardClient,
@@ -37,13 +38,18 @@ export type CardPort = Pick<
   | "changeController"
 >
 
+/** A card of the Card API, and whether the Vault holds it yet. */
+export type CardEntry = CardView & { registered: boolean }
+
 /** Everything the card home reads. A read that failed carries its message, never an empty value. */
 export interface CardOverview {
   vault: CardVault | undefined
   vaultState: CardVaultState | undefined
   application: ApplicationView | undefined
-  cards: CardView[]
-  balances: VaultBalanceView | undefined
+  cards: CardEntry[]
+  balances: VaultView | undefined
+  /** What the Vault owes for unpaid card payments, from its transaction notes. */
+  shortfall: bigint
   /** One message per read that failed, in the client's own words. */
   errors: { vaultState?: string; application?: string; cards?: string; balances?: string }
 }
@@ -60,6 +66,7 @@ export async function loadCardOverview(port: CardPort): Promise<CardOverview> {
     application: undefined,
     cards: [],
     balances: undefined,
+    shortfall: 0n,
     errors: {},
   }
   if (!vault) return empty
@@ -82,12 +89,16 @@ export async function loadCardOverview(port: CardPort): Promise<CardOverview> {
     port.cards(),
     port.balances(),
   ])
-  if (vaultState.status === "fulfilled") overview.vaultState = vaultState.value
-  else overview.errors.vaultState = cardErrorWords(vaultState.reason)
+  if (vaultState.status === "fulfilled") {
+    overview.vaultState = vaultState.value
+    overview.shortfall = shortfallOf(vaultState.value.txns)
+  } else overview.errors.vaultState = cardErrorWords(vaultState.reason)
   if (application.status === "fulfilled") overview.application = application.value
   else overview.errors.application = cardErrorWords(application.reason)
-  if (cards.status === "fulfilled") overview.cards = cards.value
-  else overview.errors.cards = cardErrorWords(cards.reason)
+  if (cards.status === "fulfilled") {
+    const onVault = new Set((overview.vaultState?.cards ?? []).map((c) => c.cardHash.toBigInt()))
+    overview.cards = cards.value.map((c) => ({ ...c, registered: onVault.has(BigInt(c.cardHash)) }))
+  } else overview.errors.cards = cardErrorWords(cards.reason)
   if (balances.status === "fulfilled") overview.balances = balances.value
   else overview.errors.balances = cardErrorWords(balances.reason)
   return overview
@@ -101,7 +112,7 @@ export type ApplyStage = "vault" | "session" | "apply" | "done"
  */
 export async function runApply(
   port: CardPort,
-  args: { vault: CardVault | undefined; termsAcceptedAt: number; onStage(stage: ApplyStage): void },
+  args: { vault: CardVault | undefined; applicant: Applicant; onStage(stage: ApplyStage): void },
 ): Promise<{ vault: CardVault; application: ApplicationView }> {
   let vault = args.vault
   if (!vault) {
@@ -111,7 +122,7 @@ export async function runApply(
   args.onStage("session")
   await port.openSession(vault)
   args.onStage("apply")
-  const application = await port.apply(vault, args.termsAcceptedAt)
+  const application = await port.apply(vault, args.applicant)
   args.onStage("done")
   return { vault, application }
 }

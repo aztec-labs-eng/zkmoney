@@ -1,3 +1,4 @@
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
 import type { CardVault } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
@@ -5,6 +6,20 @@ import { parseCardConfig } from "../../src/card/cardConfig"
 import { loadCardOverview, runApply, type CardPort } from "../../src/card/cardPort"
 
 const UNREACHABLE = "The card service is not reachable"
+const APPROVED = {
+  status: "approved",
+  providerStatus: null,
+  applicationHash: "0x1",
+  acceptedTermsAt: 1,
+  updatedAt: 1,
+} as const
+const APPLICANT = {
+  firstName: "Ada",
+  lastName: "Lovelace",
+  email: "ada@example.com",
+  birthDate: "1815-12-10",
+  country: "GB",
+}
 const vault = { index: 0, address: { toString: () => "0xvault" } } as unknown as CardVault
 
 /** A port whose members each reject, so a test overrides only what it reads. */
@@ -51,16 +66,18 @@ describe("loadCardOverview", () => {
       port({
         discover: async () => [vault],
         openSession: async () => undefined,
-        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
-        application: async () => ({ status: "approved", updatedAt: 1 }),
+        vaultState: async () => ({ deployed: true, claimed: true, caps: [], cards: [], txns: [] }),
+        application: async () => APPROVED,
         cards: async () => [
           {
             cardId: "c1",
             cardHash: "0x1",
             status: "active",
             userLocked: false,
-            last4: "4242",
-            registered: true,
+            providerStatus: null,
+            providerLockSynced: true,
+            vault: null,
+            replacedBy: null,
             createdAt: 1,
           },
         ],
@@ -83,12 +100,47 @@ describe("loadCardOverview", () => {
         openSession: async () => {
           throw new Error(UNREACHABLE)
         },
-        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
+        vaultState: async () => ({ deployed: true, claimed: true, caps: [], cards: [], txns: [] }),
       }),
     )
     expect(overview.errors.application).toBe(UNREACHABLE)
     expect(overview.errors.balances).toBe(UNREACHABLE)
     expect(overview.vaultState?.deployed).toBe(true)
+  })
+
+  it("marks a card as on the Vault only when the Vault holds its card hash", async () => {
+    // Fails if the card shows as usable before its Card note is on the Vault.
+    const view = (cardId: string, cardHash: string) => ({
+      cardId,
+      cardHash,
+      status: "active" as const,
+      userLocked: false,
+      providerStatus: null,
+      providerLockSynced: true,
+      vault: null,
+      replacedBy: null,
+      createdAt: 1,
+    })
+    const overview = await loadCardOverview(
+      port({
+        discover: async () => [vault],
+        openSession: async () => undefined,
+        vaultState: async () => ({
+          deployed: true,
+          claimed: true,
+          caps: [],
+          cards: [{ cardHash: new Fr(1n), activeFrom: 0n, activeUntil: 0n }],
+          txns: [],
+        }),
+        application: async () => APPROVED,
+        cards: async () => [view("on", "0x1"), view("off", "0x2")],
+        balances: async () => Promise.reject(new Error(UNREACHABLE)),
+      }),
+    )
+    expect(overview.cards.map((c) => [c.cardId, c.registered])).toEqual([
+      ["on", true],
+      ["off", false],
+    ])
   })
 
   it("reuses an open session", async () => {
@@ -98,7 +150,7 @@ describe("loadCardOverview", () => {
         hasSession: true,
         discover: async () => [vault],
         openSession,
-        vaultState: async () => ({ deployed: true, caps: [], cards: [], txns: [] }),
+        vaultState: async () => ({ deployed: true, claimed: true, caps: [], cards: [], txns: [] }),
         application: async () => undefined,
         cards: async () => [],
         balances: async () => {
@@ -119,15 +171,15 @@ describe("runApply", () => {
       port({
         createVault: async () => {
           order.push("createVault")
-          return { vault, txHash: "0x1" }
+          return { vault, txHash: "0x1", claimTxHash: "0x2" }
         },
         openSession: async () => void order.push("openSession"),
         apply: async () => {
           order.push("apply")
-          return { status: "pending", updatedAt: 1 }
+          return { ...APPROVED, status: "pending" }
         },
       }),
-      { vault: undefined, termsAcceptedAt: 5, onStage: (s) => stages.push(s) },
+      { vault: undefined, applicant: APPLICANT, onStage: (s) => stages.push(s) },
     )
     expect(order).toEqual(["createVault", "openSession", "apply"])
     expect(stages).toEqual(["vault", "session", "apply", "done"])
@@ -140,9 +192,9 @@ describe("runApply", () => {
       port({
         createVault,
         openSession: async () => undefined,
-        apply: async () => ({ status: "pending", updatedAt: 1 }),
+        apply: async () => ({ ...APPROVED, status: "pending" }),
       }),
-      { vault, termsAcceptedAt: 5, onStage: () => undefined },
+      { vault, applicant: APPLICANT, onStage: () => undefined },
     )
     expect(createVault).not.toHaveBeenCalled()
   })
@@ -157,7 +209,7 @@ describe("runApply", () => {
           },
           apply,
         }),
-        { vault, termsAcceptedAt: 5, onStage: () => undefined },
+        { vault, applicant: APPLICANT, onStage: () => undefined },
       ),
     ).rejects.toThrow("invalid_session")
     expect(apply).not.toHaveBeenCalled()

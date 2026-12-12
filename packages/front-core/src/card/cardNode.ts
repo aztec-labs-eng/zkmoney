@@ -35,8 +35,8 @@ export interface NodeCardClientArgs {
   now: () => number
 }
 
-/** A KYC step with no proof: for a run against the false provider, which approves every name but `Decline`. */
-export const noKyc: KycStep = { collect: async () => ({ encryptedKyc: "", kycProof: "" }) }
+/** A KYC step with no proof: for a Card API whose KYC verifier takes any proof. The test verifier of the Card API takes the proof `ok`. */
+export const noKyc: KycStep = { collect: async () => ({ kycProof: "" }) }
 
 export function createCardClient(args: NodeCardClientArgs): CardClient {
   const vaults = new CardVaultService(args.wallet, {

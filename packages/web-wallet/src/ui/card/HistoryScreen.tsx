@@ -12,25 +12,23 @@ export function HistoryScreen() {
   const { port } = useCard()
   const flow = useScreenFlow({ port }, (latest) => openLoadFlow(() => latest().port.history()))
   const state = useStore(flow.state)
+  const rows = state.status === "ready" ? historyRows(state.value) : []
 
   return (
     <CardScreen title={copy.history.title}>
       {state.status === "loading" && <p>{copy.loading}</p>}
       {state.status === "failed" && <ErrorNote message={state.words} />}
-      {state.status === "ready" && state.value.length === 0 && (
+      {state.status === "ready" && rows.length === 0 && (
         <p data-testid="card-history-empty">{copy.history.empty}</p>
       )}
-      {state.status === "ready" && state.value.length > 0 && (
+      {state.status === "ready" && rows.length > 0 && (
         <div className={styles.history} data-testid="card-history">
-          {historyRows(state.value).map((row) => (
+          {rows.map((row) => (
             <div key={row.id} className={styles.item} data-testid={`card-history-${row.id}`}>
               <span>
-                {row.merchant} {row.amount}
+                {row.title} {row.amount ?? ""}
               </span>
-              <span className={styles.label}>
-                {row.status}
-                {row.unpaid ? ` - ${copy.history.shortfall} ${row.unpaid}` : ""}
-              </span>
+              <span className={styles.label}>{row.status}</span>
               {row.reason && <span className={styles.label}>{row.reason}</span>}
             </div>
           ))}

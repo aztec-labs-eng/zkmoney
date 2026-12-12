@@ -18,6 +18,7 @@ const present = existsSync(path)
 /** The functions the wallet calls, with the number of arguments it passes (`cardVaultService.ts`). */
 const CALLS: Record<string, number> = {
   constructor: 9,
+  claim: 5,
   add_card: 7,
   end_card: 7,
   set_caps: 2,
@@ -27,7 +28,7 @@ const CALLS: Record<string, number> = {
   withdraw: 6,
   repay: 2,
 }
-const STORAGE = ["control", "caps", "purse", "cards", "txns"]
+const STORAGE = ["control", "caps", "images", "purse", "cards", "txns"]
 
 describe.skipIf(!present)("the compiled Vault", () => {
   const artifact = loadCardVaultArtifact(present ? JSON.parse(readFileSync(path, "utf8")) : {})

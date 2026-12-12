@@ -6,13 +6,14 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  PROVIDER_CODE_RAIN,
+  applicationHash,
   applicationMessage,
-  cardHash as hashCard,
-  k1PublicKeyHex,
-  providerIdField,
+  k1PublicKeyUncompressedHex,
+  k1SignatureCompactHex,
+  packVaultKeys,
   sessionMessage,
   signK1,
+  vaultInstanceField,
   type CardVault,
   type CardVaultService,
   type CardVaultState,
@@ -23,32 +24,35 @@ import {
 } from "@obsidion/sdk"
 import { CardApiClient, CosignerClient } from "./cardClients"
 import {
+  decryptCardDetails,
   encryptToServiceKey,
   makeCardDetailsRequest,
-  decryptCardDetails,
   type CardDetails,
 } from "./cardDetailsCrypto"
 import { CardServiceError } from "./cardHttp"
 import type {
+  Applicant,
   ApplicationView,
   CardCoSignature,
   CardView,
-  HistoryItem,
-  VaultBalanceView,
+  HistoryResponse,
+  LockResult,
+  VaultRegistration,
+  VaultView,
   WireSignature,
-  WithdrawalCoSignature,
+  WithdrawalQuote,
 } from "./cardTypes"
 
-/** The KYC step as an interface (UFR 1): the zkPassport verifier fills it. */
+/** The identity step as an interface (UFR 1): the zkPassport verifier fills it with a proof. */
 export interface KycStep {
-  /** Runs the step (the QR scan and the proof) and returns what the application carries. */
-  collect(): Promise<{ encryptedKyc: string; kycProof: string }>
+  /** Runs the step (the QR scan and the proof) and returns the proof the application carries. */
+  collect(): Promise<{ kycProof: unknown }>
 }
 
 export interface CardClientConfig {
   apiUrl: string
   cosignerUrl: string
-  /** The Vault Manager's RSA-OAEP public key (SPKI, base64): the session carries the Vault key encrypted to it. */
+  /** The Vault Manager's RSA-OAEP public key (PEM or SPKI base64): the session carries the privacy keys encrypted to it. */
   vaultManagerKey: string
   fetch?: typeof fetch
 }
@@ -65,20 +69,18 @@ export interface CardClientDeps {
   kyc: KycStep
 }
 
-const dec = (v: bigint) => v.toString()
-const toWire = (s: K1Signature): WireSignature => ({
-  r_hi: dec(s.r_hi),
-  r_lo: dec(s.r_lo),
-  s_hi: dec(s.s_hi),
-  s_lo: dec(s.s_lo),
-})
+/** How long a `claim` stays valid, in seconds. */
+const CLAIM_TTL = 1800
 
-/** 0x-hex of a point as `x || y` into the limbs a Vault takes. */
+const dec = (v: bigint) => v.toString()
+
+/** A 65-byte uncompressed public key (hex, with or without `0x`) as the limbs a Vault takes. */
 export function parsePublicKey(hex: string): K1PublicKey {
   const body = hex.replace(/^0x/, "")
-  if (body.length !== 128)
-    throw new CardServiceError(0, "bad_key", "A service key must be 64 bytes of x and y")
-  const limb = (i: number) => BigInt(`0x${body.slice(i * 32, (i + 1) * 32)}`)
+  if (body.length !== 130 || !body.startsWith("04")) {
+    throw new CardServiceError(0, "bad_key", "A service key must be 65 bytes, uncompressed")
+  }
+  const limb = (i: number) => BigInt(`0x${body.slice(2 + i * 32, 2 + (i + 1) * 32)}`)
   return { x: [limb(0), limb(1)], y: [limb(2), limb(3)] }
 }
 
@@ -89,37 +91,12 @@ const parseSignature = (s: WireSignature): K1Signature => ({
   s_lo: BigInt(s.s_lo),
 })
 
-function toCoSignature(w: CardCoSignature): CoSignature {
-  return {
-    publicKey: parsePublicKey(w.signerPublicKey),
-    signature: parseSignature(w.signature),
-    at: BigInt(w.at),
-    expiry: BigInt(w.expiry),
-  }
-}
-
-function toWithdrawCoSignature(w: WithdrawalCoSignature): WithdrawCoSignature {
-  return { ...toCoSignature(w), nonce: Fr.fromHexString(w.nonce) }
-}
-
-/** The fields of an application that its hash covers, in a fixed order. */
-export function canonicalApplication(body: {
-  encryptedKyc: string
-  kycProof: string
-  termsAcceptedAt: number
-  device: { userAgent: string; language: string }
-}): string {
-  return JSON.stringify([
-    body.encryptedKyc,
-    body.kycProof,
-    body.termsAcceptedAt,
-    body.device.userAgent,
-    body.device.language,
-  ])
-}
+/** Two addresses as hex strings are the same address. */
+const sameAddress = (a: string, b: string) => BigInt(a) === BigInt(b)
 
 export class CardClient {
   private token: string | undefined
+  private cosignerKey: K1PublicKey | undefined
   private readonly api: CardApiClient
   private readonly cosigner: CosignerClient
 
@@ -136,18 +113,24 @@ export class CardClient {
     return this.token !== undefined
   }
 
-  // ---- the Vault: discovery, deploy, funding (UFR 6, 21; SFR 23) ----
+  // ---- the Vault: discovery, deploy, claim, funding (UFR 6, 21; SFR 23) ----
 
   /** Finds this account's Vaults on chain by index. A new device with the master secret gets the same list. */
   discover(): Promise<CardVault[]> {
     return this.deps.vaults.discover(this.deps.msk)
   }
 
-  /** Derives and deploys the Vault at `index` (private deploy: the account is its controller). */
-  async createVault(index: number): Promise<{ vault: CardVault; txHash: string }> {
+  /**
+   * Derives and deploys the Vault at `index`, then claims it: the recovery key signs the account as the first
+   * controller. Two transactions. A crash between them leaves a Vault that `openSession` claims.
+   */
+  async createVault(
+    index: number,
+  ): Promise<{ vault: CardVault; txHash: string; claimTxHash: string }> {
     const vault = await this.deps.vaults.derive(this.deps.msk, index)
     const { txHash } = await this.deps.vaults.deploy(vault)
-    return { vault, txHash }
+    const claim = await this.deps.vaults.claim(vault, this.claimExpiry())
+    return { vault, txHash, claimTxHash: claim.txHash }
   }
 
   /** Moves `amount` token base units from the account to the Vault: one token transfer. */
@@ -159,47 +142,54 @@ export class CardClient {
     return this.deps.vaults.state(vault)
   }
 
+  private claimExpiry(): bigint {
+    return BigInt(this.deps.now() + CLAIM_TTL)
+  }
+
   // ---- the session (UFR 1, SFR 1) ----
 
-  /** Opens a Card API session with the recovery key. The Vault key goes to the Vault Manager, encrypted. */
+  /**
+   * Opens a Card API session with the recovery key and registers the Vault with the Vault Manager in the same
+   * request. The registration carries the 128-byte privacy-key blob encrypted to the Vault Manager. The Vault secret
+   * key does not leave the device. A deployed Vault with no controller is claimed first: the Vault Manager checks
+   * the controller on chain.
+   */
   async openSession(vault: CardVault): Promise<void> {
+    await this.deps.vaults.claimIfNeeded(vault, this.claimExpiry())
     const { challenge } = await this.api.challenge()
-    const message = await sessionMessage({
-      challenge: Fr.fromHexString(challenge),
-      vault: vault.address.toField(),
-    })
+    const registration: VaultRegistration = {
+      vaultAddress: vault.address.toString(),
+      controller: this.deps.account.toString(),
+      vaultIndex: vault.index,
+      encryptedKeys: await encryptToServiceKey(
+        this.deps.config.vaultManagerKey,
+        new Uint8Array(await packVaultKeys(vault)),
+      ),
+      instance: await vaultInstanceField(vault),
+    }
+    const message = await sessionMessage(challenge, { ...registration })
     const signature = signK1(vault.recovery.secretKey, message)
-    const encryptedVaultKey = await encryptToServiceKey(
-      this.deps.config.vaultManagerKey,
-      new Uint8Array(vault.secretKey.toBuffer()),
-    )
     const session = await this.api.openSession({
       challenge,
-      vault: vault.address.toString(),
-      account: this.deps.account.toString(),
-      recoveryPublicKey: k1PublicKeyHex(vault.recovery.publicKey),
-      signature: toWire(signature),
-      encryptedVaultKey,
+      publicKey: k1PublicKeyUncompressedHex(vault.recovery.publicKey),
+      signature: k1SignatureCompactHex(signature),
+      vault: registration,
     })
-    this.token = session.token
+    this.token = session.session
   }
 
   // ---- apply and issue (UFR 1) ----
 
-  /** Submits the application: the KYC step, the terms time and a recovery-key signature over the body hash. */
-  async apply(vault: CardVault, termsAcceptedAt: number): Promise<ApplicationView> {
-    const kyc = await this.deps.kyc.collect()
-    const device = {
-      userAgent: typeof navigator === "undefined" ? "node" : navigator.userAgent,
-      language: typeof navigator === "undefined" ? "en" : navigator.language,
-    }
-    const body = { ...kyc, termsAcceptedAt, device }
-    const applicationHash = providerIdField(canonicalApplication(body))
-    const signature = signK1(vault.recovery.secretKey, await applicationMessage(applicationHash))
+  /** Submits the application: the applicant's details, the identity proof and a recovery-key signature. */
+  async apply(vault: CardVault, applicant: Applicant): Promise<ApplicationView> {
+    const { kycProof } = await this.deps.kyc.collect()
+    const hash = applicationHash({ ...applicant })
+    const signature = signK1(vault.recovery.secretKey, await applicationMessage(hash))
     return this.api.apply({
-      ...body,
-      applicationHash: applicationHash.toString(),
-      signature: toWire(signature),
+      application: applicant,
+      signature: k1SignatureCompactHex(signature),
+      kycProof,
+      acceptedTerms: true,
     })
   }
 
@@ -214,13 +204,27 @@ export class CardClient {
     return card
   }
 
+  private async coSignature(w: CardCoSignature): Promise<CoSignature> {
+    this.cosignerKey ??= parsePublicKey((await this.cosigner.key()).publicKey)
+    return {
+      publicKey: this.cosignerKey,
+      signature: parseSignature(w.signature),
+      at: BigInt(w.at),
+      expiry: BigInt(w.expiry),
+    }
+  }
+
   /** The Co-signer checks that the card is the user's, signs, and the wallet sends `add_card` (SFR 9). */
   async addCard(vault: CardVault, card: CardView): Promise<{ txHash: string }> {
     const cosig = await this.cosigner.addCard({
       vault: vault.address.toString(),
       cardId: card.cardId,
     })
-    return this.deps.vaults.addCard(vault, Fr.fromHexString(card.cardHash), toCoSignature(cosig))
+    return this.deps.vaults.addCard(
+      vault,
+      Fr.fromHexString(card.cardHash),
+      await this.coSignature(cosig),
+    )
   }
 
   // ---- the card (UFR 4-5, 7, 12, 14) ----
@@ -229,32 +233,29 @@ export class CardClient {
     return this.api.cards()
   }
 
-  lock(cardId: string) {
+  lock(cardId: string): Promise<LockResult> {
     return this.api.lock(cardId)
   }
 
-  unlock(cardId: string) {
+  unlock(cardId: string): Promise<LockResult> {
     return this.api.unlock(cardId)
   }
 
   /** Replaces a card: the service issues the new one, then one transaction ends the old and adds the new. */
   async replace(vault: CardVault, old: CardView): Promise<CardView> {
-    const next = await this.api.replace(old.cardId)
+    const { newCard } = await this.api.replace(old.cardId)
     const vaultId = vault.address.toString()
     const [end, add] = await Promise.all([
       this.cosigner.endCard({ vault: vaultId, cardId: old.cardId }),
-      this.cosigner.addCard({ vault: vaultId, cardId: next.cardId }),
+      this.cosigner.addCard({ vault: vaultId, cardId: newCard.cardId }),
     ])
     await this.deps.vaults.replaceCard(
       vault,
       Fr.fromHexString(old.cardHash),
-      Fr.fromHexString(next.cardHash),
-      {
-        end: toCoSignature(end),
-        add: toCoSignature(add),
-      },
+      Fr.fromHexString(newCard.cardHash),
+      { end: await this.coSignature(end), add: await this.coSignature(add) },
     )
-    return next
+    return newCard
   }
 
   /**
@@ -264,15 +265,15 @@ export class CardClient {
   async revealDetails(cardId: string): Promise<CardDetails> {
     const { publicKey } = await this.api.detailsKey()
     const { encryptedKey, key } = await makeCardDetailsRequest(publicKey)
-    const response = await this.api.details(cardId, { encryptedKey })
+    const response = await this.api.details(cardId, { encryptedSessionKey: encryptedKey })
     return decryptCardDetails(response, key)
   }
 
-  history(): Promise<HistoryItem[]> {
-    return this.api.history().then((r) => r.items)
+  history(): Promise<HistoryResponse> {
+    return this.api.history()
   }
 
-  balances(): Promise<VaultBalanceView> {
+  balances(): Promise<VaultView> {
     return this.api.vault()
   }
 
@@ -283,13 +284,33 @@ export class CardClient {
     return this.deps.vaults.setCaps(vault, caps)
   }
 
-  /** The fast withdrawal: the Co-signer reserves the funds and signs, then the wallet sends `withdraw`. */
+  /**
+   * The fast withdrawal: the Co-signer reserves the funds and signs, then the wallet sends `withdraw`. The quote must
+   * name this account as the controller and this amount: otherwise the Vault would refuse it, or pay another sum.
+   */
   async withdraw(vault: CardVault, amount: bigint): Promise<{ txHash: string }> {
-    const cosig = await this.cosigner.withdrawal({
+    const quote: WithdrawalQuote = await this.cosigner.withdrawal({
       vault: vault.address.toString(),
       amount: dec(amount),
     })
-    return this.deps.vaults.withdraw(vault, amount, toWithdrawCoSignature(cosig))
+    if (
+      !sameAddress(quote.controller, this.deps.account.toString()) ||
+      BigInt(quote.amount) !== amount
+    ) {
+      throw new CardServiceError(
+        0,
+        "bad_quote",
+        "The Co-signer quote is for another controller or amount",
+      )
+    }
+    const cosig: WithdrawCoSignature = {
+      publicKey: (this.cosignerKey ??= parsePublicKey((await this.cosigner.key()).publicKey)),
+      signature: parseSignature(quote.signature),
+      at: 0n,
+      expiry: BigInt(quote.expiry),
+      nonce: Fr.fromHexString(quote.nonce),
+    }
+    return this.deps.vaults.withdraw(vault, amount, cosig)
   }
 
   /** The independent withdrawal needs no service: request, wait the delay, complete. */
@@ -318,10 +339,5 @@ export class CardClient {
       return this.deps.vaults.setControllerByRecovery(vault, newController, expiry)
     }
     return this.deps.vaults.setController(vault, newController)
-  }
-
-  /** The hash a card gets for a provider card ID (for checks against the Vault's notes). */
-  cardHashOf(providerCardId: string) {
-    return hashCard(PROVIDER_CODE_RAIN, providerCardId)
   }
 }

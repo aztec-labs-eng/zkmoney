@@ -28,9 +28,7 @@ export const CARD_DOMAINS = {
   vaultSecretKey: domainField("zkm-vault-sk-v1"),
   vaultSalt: domainField("zkm-vault-salt-v1"),
   vaultNullifierSalt: domainField("zkm-vault-nsalt-v1"),
-  /** Messages the recovery key signs for the Card API. */
-  session: domainField("zkm-session-v1"),
-  application: domainField("zkm-application-v1"),
+  claim: domainField("zkm-claim"),
 } as const
 
 /** Token base units of one US cent: the Oxide token has 18 decimals. */
@@ -202,12 +200,54 @@ export function recoveryMessage(m: { vault: Fr; newController: Fr; expiry: bigin
   return poseidon2Hash([CARD_DOMAINS.recovery, m.vault, m.newController, new Fr(m.expiry)])
 }
 
-/** The message the recovery key signs to open a Card API session: the server's challenge and the Vault. */
-export function sessionMessage(m: { challenge: Fr; vault: Fr }): Promise<Fr> {
-  return poseidon2Hash([CARD_DOMAINS.session, m.challenge, m.vault])
+/** The message the recovery key signs for `claim`: the first controller of a Vault. */
+export function claimMessage(m: { vault: Fr; controller: Fr; expiry: bigint }): Promise<Fr> {
+  return poseidon2Hash([CARD_DOMAINS.claim, m.vault, m.controller, new Fr(m.expiry)])
 }
 
-/** The message the recovery key signs over an application: the hash of the application body. */
-export function applicationMessage(applicationHash: Fr): Promise<Fr> {
-  return poseidon2Hash([CARD_DOMAINS.application, applicationHash])
+/** JSON with sorted keys: the wallet and the Card API hash the same text. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(value)
+}
+
+/** Message kinds inside `DOMAIN_RECOVERY`, as `@card/card-api` fixes them: 0 a session, 1 an application. */
+const KIND_SESSION = 0n
+const KIND_APPLICATION = 1n
+
+/**
+ * The message the recovery key signs to open a Card API session. It covers the challenge and, with a Vault
+ * registration, the registration text, so a changed address, controller or key blob fails the signature.
+ */
+export function sessionMessage(challenge: string, vault?: Record<string, unknown>): Promise<Fr> {
+  const text = vault ? `${challenge}|${canonicalJson(vault)}` : challenge
+  return poseidon2Hash([CARD_DOMAINS.recovery, new Fr(KIND_SESSION), providerIdField(text)])
+}
+
+/** The hash of an application body: SHA-256 of its canonical JSON, top byte cleared. */
+export function applicationHash(application: Record<string, unknown>): Fr {
+  return providerIdField(canonicalJson(application))
+}
+
+/** The message the recovery key signs over an application hash. */
+export function applicationMessage(hash: Fr): Promise<Fr> {
+  return poseidon2Hash([CARD_DOMAINS.recovery, new Fr(KIND_APPLICATION), hash])
+}
+
+/** A public key as the Card API sends it: 65 bytes, uncompressed, hex. */
+export function k1PublicKeyUncompressedHex(key: K1PublicKey): string {
+  return `04${k1PublicKeyHex(key).slice(2)}`
+}
+
+/** A signature as the Card API takes it: `r || s`, 64 bytes, hex. */
+export function k1SignatureCompactHex(s: K1Signature): string {
+  const half = (hi: bigint, lo: bigint) => join(hi, lo).toString(16).padStart(64, "0")
+  return `${half(s.r_hi, s.r_lo)}${half(s.s_hi, s.s_lo)}`
 }

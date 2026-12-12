@@ -33,11 +33,7 @@ export function CardHome() {
         <ErrorNote message={errors.application} />
         {application && (
           <Note testId="card-application-status">
-            {application.status === "declined"
-              ? `${copy.apply.declined} ${application.reason ?? ""}`
-              : application.status === "needs_info"
-              ? `${copy.apply.needsInfo} ${application.reason ?? ""}`
-              : copy.apply.pending}
+            {application.status === "declined" ? copy.apply.declined : copy.apply.pending}
           </Note>
         )}
         <PrimaryGradientButton
@@ -49,7 +45,7 @@ export function CardHome() {
     )
   }
   const card = cards.find((c) => c.status !== "cancelled")
-  const shortfall = balances ? BigInt(balances.shortfall) : 0n
+  const { shortfall } = overview.value
   return (
     <CardScreen title={copy.title} backTo={null}>
       <ErrorNote message={errors.cards ?? errors.balances ?? errors.vaultState} />
@@ -74,11 +70,7 @@ export function CardHome() {
         </Note>
       )}
       {card ? (
-        <Row
-          label={`${copy.details.last4} ${card.last4}`}
-          value={cardStatusView(card).status}
-          testId="card-status"
-        />
+        <Row label={copy.details.card} value={cardStatusView(card).status} testId="card-status" />
       ) : (
         <ReissueCard />
       )}

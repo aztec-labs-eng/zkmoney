@@ -22,23 +22,41 @@ const card = (over: Record<string, unknown> = {}) => ({
   cardHash: "0x1",
   status: "active",
   userLocked: false,
-  last4: "4242",
+  providerStatus: null,
+  providerLockSynced: true,
+  vault: null,
+  replacedBy: null,
   registered: true,
   createdAt: 1,
   ...over,
 })
 
 const balances = (over: Record<string, unknown> = {}) => ({
+  vault: "0x7",
   tokens: String(dollars(100)),
   credit: "0",
-  withdrawable: String(dollars(60)),
-  held: [{ reason: "open_authorizations", amount: String(dollars(40)) }],
-  caps: { perTxn: String(dollars(50)), perDay: String(dollars(200)) },
-  shortfall: "0",
-  syncedAt: NOW_S,
+  available: String(dollars(60)),
+  pending: String(dollars(40)),
+  syncedAt: NOW_MS,
+  whyNotWithdrawable: ["open_card_payments_need_funds"],
   ...over,
 })
 
+const approved = {
+  status: "approved",
+  providerStatus: null,
+  applicationHash: "0x1",
+  acceptedTermsAt: 1,
+  updatedAt: 1,
+}
+
+const APPLICANT = {
+  firstName: "Ada",
+  lastName: "Lovelace",
+  email: "ada@example.com",
+  birthDate: "1815-12-10",
+  country: "GB",
+}
 const NEVER = 0xffffffffffffffffn
 const period = (txn: number, day: number, from = 0n, until = NEVER) => ({
   txnCap: BigInt(dollars(txn)),
@@ -50,6 +68,7 @@ const period = (txn: number, day: number, from = 0n, until = NEVER) => ({
 /** The Vault's notes as the sdk reads them: one open caps period, no exit, no cards. */
 const vaultState = (over: Partial<CardVaultState> = {}): CardVaultState => ({
   deployed: true,
+  claimed: true,
   control: {
     controller: vault.address,
     controllerNext: vault.address,
@@ -74,8 +93,8 @@ function fakePort(over: Record<string, unknown> = {}) {
     fund: vi.fn(async () => ({ txHash: "0xfund" })),
     vaultState: vi.fn(async () => vaultState()),
     openSession: vi.fn(async () => undefined),
-    apply: vi.fn(async () => ({ status: "pending", updatedAt: 1 })),
-    application: vi.fn(async () => ({ status: "approved", updatedAt: 1 })),
+    apply: vi.fn(async () => ({ ...approved, status: "pending" })),
+    application: vi.fn(async () => approved),
     issueAndAddCard: vi.fn(async () => card()),
     addCard: vi.fn(async () => ({ txHash: "0xadd" })),
     cards: vi.fn(async () => [card()]),
@@ -89,7 +108,7 @@ function fakePort(over: Record<string, unknown> = {}) {
       expiryYear: 2030,
       name: "A Person",
     })),
-    history: vi.fn(async () => []),
+    history: vi.fn(async () => ({ approvals: [], decisions: [], vaultTxs: [] })),
     balances: vi.fn(async () => balances()),
     setCaps: vi.fn(async () => ({ txHash: "0xcaps" })),
     withdraw: vi.fn(async () => ({ txHash: "0xwithdraw" })),
@@ -173,12 +192,31 @@ describe("card home", () => {
   it("shows the Vault balance, the card and its status from the services and the chain", async () => {
     await show("/", fakePort())
     expect(text("card-balance")).toBe("$100.00")
-    expect(text("card-status")).toContain("4242")
+    expect(text("card-status")).toContain(copy.details.card)
     expect(text("card-status")).toContain(copy.details.status.active)
   })
 
   it("shows what is owed when a payment is unpaid", async () => {
-    await show("/", fakePort({ balances: async () => balances({ shortfall: String(dollars(5)) }) }))
+    await show(
+      "/",
+      fakePort({
+        vaultState: async () =>
+          vaultState({
+            txns: [
+              {
+                txnHash: new Fr(1n),
+                seq: 1n,
+                authTime: 1n,
+                debitTotal: BigInt(dollars(5)),
+                creditTotal: 0n,
+                clawback: 0n,
+                settled: 0n,
+                dayCounted: 0n,
+              },
+            ],
+          }),
+      }),
+    )
     expect(text("card-shortfall")).toContain("$5.00")
   })
 
@@ -225,11 +263,15 @@ describe("apply", () => {
     expect(text("card-kyc-stub")).toBe(copy.apply.kycStub)
     expect(isDisabled("card-apply-start")).toBe(true)
     await act(async () => byId("card-accept")!.click())
+    expect(isDisabled("card-apply-start")).toBe(true)
+    for (const [field, value] of Object.entries(APPLICANT)) {
+      await type(`card-applicant-${field}`, value)
+    }
     expect(isDisabled("card-apply-start")).toBe(false)
     await click("card-apply-start")
     expect(port.createVault).toHaveBeenCalledWith(0)
     expect(port.openSession).toHaveBeenCalled()
-    expect(port.apply).toHaveBeenCalledWith(vault, NOW_S)
+    expect(port.apply).toHaveBeenCalledWith(vault, APPLICANT)
   })
 
   it("shows the failed step's error", async () => {
@@ -240,6 +282,9 @@ describe("apply", () => {
     })
     await show("/apply", port)
     await act(async () => byId("card-accept")!.click())
+    for (const [field, value] of Object.entries(APPLICANT)) {
+      await type(`card-applicant-${field}`, value)
+    }
     await click("card-apply-start")
     expect(text("card-error")).toContain("invalid_session")
     expect(port.apply).not.toHaveBeenCalled()
@@ -255,11 +300,11 @@ describe("apply", () => {
 
   it("shows a decline with the provider's reason and lets the user try again", async () => {
     const port = fresh({
-      application: async () => ({ status: "declined", reason: "Name did not match", updatedAt: 1 }),
+      application: async () => ({ ...approved, status: "declined" }),
       discover: async () => [vault],
     })
     await show("/apply", port)
-    expect(text("card-apply-declined")).toContain("Name did not match")
+    expect(text("card-apply-declined")).toContain(copy.apply.declined)
     expect(byId("card-apply-start")).not.toBeNull()
   })
 })
@@ -386,8 +431,9 @@ describe("withdraw", () => {
   it("shows what can be withdrawn and why the rest is held", async () => {
     await show("/withdraw", fakePort())
     expect(text("card-withdrawable")).toContain("$60.00")
-    expect(text("card-held-open_authorizations")).toContain("$40.00")
-    expect(text("card-held-open_authorizations")).toContain(copy.withdraw.held.open_authorizations)
+    expect(text("card-held-open_card_payments_need_funds")).toBe(
+      copy.withdraw.held.open_card_payments_need_funds,
+    )
   })
 
   it("asks the Co-signer path for a fast withdrawal of the typed amount", async () => {
@@ -442,32 +488,48 @@ describe("withdraw", () => {
 })
 
 describe("history", () => {
-  it("shows status, amount, merchant and a decline's reason in plain words", async () => {
+  it("shows status, amount and a decline's reason in plain words", async () => {
     const port = fakePort({
-      history: async () => [
-        {
-          id: "t1",
-          cardId: "card_1",
-          status: "settled",
-          amount: String(dollars(12)),
-          merchant: "Cafe",
-          at: 2,
-        },
-        {
-          id: "t2",
-          cardId: "card_1",
-          status: "declined",
-          amount: String(dollars(90)),
-          merchant: "Shop",
-          at: 3,
-          declineReason: "cap_txn",
-        },
-      ],
+      history: async () => ({
+        approvals: [
+          {
+            provider_txn_id: "t1",
+            card_id: "card_1",
+            amount: String(dollars(12)),
+            backing: String(dollars(12)),
+            status: "settled",
+            reason: "ok",
+            auth_time: 1,
+            decided_at: 2,
+          },
+        ],
+        decisions: [
+          {
+            provider_txn_id: "t1",
+            card_id: "card_1",
+            approved: true,
+            reason: "ok",
+            system_decline: false,
+            latency_ms: 5,
+            decided_at: 2,
+          },
+          {
+            provider_txn_id: "t2",
+            card_id: "card_1",
+            approved: false,
+            reason: "cap_txn",
+            system_decline: false,
+            latency_ms: 5,
+            decided_at: 3,
+          },
+        ],
+        vaultTxs: [],
+      }),
     })
     await show("/history", port)
-    expect(text("card-history-t1")).toContain("Cafe")
-    expect(text("card-history-t1")).toContain("$12.00")
-    expect(text("card-history-t2")).toContain(copy.history.declines.cap_txn)
+    expect(text("card-history-t1-1")).toContain("$12.00")
+    expect(text("card-history-t1-1")).toContain(copy.history.approval.settled)
+    expect(text("card-history-t2-0")).toContain(copy.history.declines.cap_txn)
   })
 
   it("says so when there is no activity, and shows the error when the read fails", async () => {

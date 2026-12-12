@@ -23,6 +23,11 @@ const b64 = {
   },
 }
 
+/** The DER bytes of an RSA public key given as PEM, or as bare base64 of the SPKI DER. */
+function spkiBytes(key: string): Uint8Array<ArrayBuffer> {
+  return b64.decode(key.replace(/-----(BEGIN|END) PUBLIC KEY-----/g, "").replace(/\s+/g, ""))
+}
+
 export interface CardDetailsRequestKey {
   /** What the request carries: the AES key, encrypted to the provider. */
   encryptedKey: string
@@ -37,7 +42,7 @@ export async function makeCardDetailsRequest(
 ): Promise<CardDetailsRequestKey> {
   const rsa = await subtle.importKey(
     "spki",
-    b64.decode(providerPublicKey),
+    spkiBytes(providerPublicKey),
     { name: "RSA-OAEP", hash: "SHA-256" },
     false,
     ["encrypt"],
@@ -68,7 +73,6 @@ export interface CardDetails {
   cvc: string
   expiryMonth: number
   expiryYear: number
-  name: string
 }
 
 /** Decrypts the provider's answer on the device. A wrong key or a changed ciphertext throws. */
@@ -84,9 +88,8 @@ export async function decryptCardDetails(
   return {
     number,
     cvc,
-    expiryMonth: response.expiryMonth,
-    expiryYear: response.expiryYear,
-    name: response.name,
+    expiryMonth: Number(response.expiryMonth),
+    expiryYear: Number(response.expiryYear),
   }
 }
 
@@ -98,7 +101,7 @@ export async function encryptToServiceKey(
 ): Promise<string> {
   const rsa = await subtle.importKey(
     "spki",
-    b64.decode(publicKey),
+    spkiBytes(publicKey),
     { name: "RSA-OAEP", hash: "SHA-256" },
     false,
     ["encrypt"],

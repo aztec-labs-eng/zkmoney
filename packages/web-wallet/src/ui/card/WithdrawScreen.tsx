@@ -34,14 +34,14 @@ export function WithdrawScreen() {
     if (vault && exit?.state === "ready") await port.completeExit(vault, exit.units)
   }, reload)
 
-  const held = balances ? heldRows(balances.held) : []
+  const held = balances ? heldRows(balances.whyNotWithdrawable) : []
   return (
     <CardScreen title={copy.withdraw.title}>
       <ErrorNote message={loaded?.errors.balances} />
       {balances && (
         <Row
           label={copy.withdraw.available}
-          value={usd(BigInt(balances.withdrawable))}
+          value={usd(BigInt(balances.available))}
           testId="card-withdrawable"
         />
       )}
@@ -49,7 +49,9 @@ export function WithdrawScreen() {
         <div data-testid="card-held">
           <h3>{copy.withdraw.heldTitle}</h3>
           {held.map((h) => (
-            <Row key={h.reason} label={h.words} value={h.amount} testId={`card-held-${h.reason}`} />
+            <p key={h.reason} data-testid={`card-held-${h.reason}`}>
+              {h.words}
+            </p>
           ))}
         </div>
       )}

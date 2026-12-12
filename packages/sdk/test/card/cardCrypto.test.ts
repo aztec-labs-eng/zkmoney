@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import {
+  applicationHash,
+  applicationMessage,
+  claimMessage,
+  sessionMessage,
+  k1PublicKeyUncompressedHex,
+  k1SignatureCompactHex,
   CARD_DOMAINS,
   cardHash,
   cardMessage,
@@ -124,6 +130,79 @@ describe("message hashes", () => {
         }),
       ),
     ).toBe(m.recovery.hash)
+  })
+})
+
+describe("messages of the Card API and the claim", () => {
+  const m = vectors.messages
+
+  it("hashes the claim, the session and the application as the Card API does", async () => {
+    // The session and application values were also computed by `@card/card-api` (see CARD-NOTES.md).
+    expect(
+      hex(
+        await claimMessage({
+          vault: fr(m.vault),
+          controller: fr(m.claim.controller),
+          expiry: BigInt(m.claim.expiry),
+        }),
+      ),
+    ).toBe(m.claim.hash)
+    expect(hex(await sessionMessage(m.session.challenge, m.session.vault))).toBe(
+      m.session.withVault,
+    )
+    expect(hex(await sessionMessage(m.session.challenge))).toBe(m.session.challengeOnly)
+    const h = applicationHash(m.application.applicant)
+    expect(hex(h)).toBe(m.application.hash)
+    expect(hex(await applicationMessage(h))).toBe(m.application.message)
+  })
+
+  it("covers the registration in the session: a changed field changes the message", async () => {
+    const changed = { ...m.session.vault, controller: "0x1" }
+    expect(hex(await sessionMessage(m.session.challenge, changed))).not.toBe(m.session.withVault)
+  })
+
+  it("sends keys and signatures in the shapes the Card API reads", () => {
+    const pub = k1PublicKey(BigInt(vectors.signature.secretKey))
+    expect(k1PublicKeyUncompressedHex(pub)).toHaveLength(130)
+    expect(k1PublicKeyUncompressedHex(pub).startsWith("04")).toBe(true)
+    const sig = signK1(BigInt(vectors.signature.secretKey), fr(vectors.signature.message))
+    expect(k1SignatureCompactHex(sig)).toHaveLength(128)
+  })
+})
+
+describe("vectors of the Card System services", () => {
+  // `services-vectors.json` is `packages/crypto/vectors.json` of the card repo, made by Python `cryptography`.
+  const services = JSON.parse(
+    readFileSync(new URL("./services-vectors.json", import.meta.url), "utf8"),
+  ) as {
+    signatures: {
+      secret_key: string
+      x: string
+      y: string
+      message: string
+      r: string
+      s: string
+    }[]
+    id_fields: { id: string; field: string }[]
+  }
+
+  it("hashes provider IDs to the same fields", () => {
+    for (const v of services.id_fields) {
+      expect(providerIdField(v.id).toBigInt()).toBe(BigInt(`0x${v.field}`))
+    }
+  })
+
+  it("derives the same public keys and verifies their signatures", () => {
+    for (const v of services.signatures) {
+      const pub = k1PublicKey(BigInt(`0x${v.secret_key}`))
+      expect(k1PublicKeyUncompressedHex(pub)).toBe(`04${v.x}${v.y}`)
+      const half = (h: string) => [BigInt(`0x${h}`) >> 128n, BigInt(`0x${h}`) & ((1n << 128n) - 1n)]
+      const [r_hi, r_lo] = half(v.r)
+      const [s_hi, s_lo] = half(v.s)
+      expect(
+        verifyK1(pub, { r_hi: r_hi!, r_lo: r_lo!, s_hi: s_hi!, s_lo: s_lo! }, fr(`0x${v.message}`)),
+      ).toBe(true)
+    }
   })
 })
 

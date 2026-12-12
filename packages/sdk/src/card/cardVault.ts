@@ -15,6 +15,7 @@ import {
   CompleteAddress,
   computePartialAddress,
   getContractInstanceFromInstantiationParams,
+  SerializableContractInstance,
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import {
@@ -173,6 +174,8 @@ export interface CardVaultTxnNote {
 export interface CardVaultState {
   /** False until the Vault's constructor notes are on chain and synced here. */
   deployed: boolean
+  /** False until `claim` put the first controller on chain. A deployed Vault with no controller waits for it. */
+  claimed: boolean
   control?: CardVaultControl
   purse?: CardVaultPurse
   caps: CardVaultCapsPeriod[]
@@ -275,7 +278,8 @@ export async function readCardVaultState(
   ])
   const first = control[0]
   return {
-    deployed: first !== undefined,
+    deployed: caps.length > 0,
+    claimed: first !== undefined,
     control: first ? decodeControlNote(first) : undefined,
     purse: purse[0] ? decodePurseNote(purse[0]) : undefined,
     caps: caps.map(decodeCapsNote),
@@ -311,4 +315,31 @@ export function makeCardVaultSpendMetadataResolver(vault: CardVault): SpendMetad
       masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(vault.secretKey),
     }
   }
+}
+
+/** The 128-byte privacy-key blob the Vault Manager takes: nsk, ivsk, ovsk, tsk, 32 bytes each (`packKeys` of vault-l2). */
+export async function packVaultKeys(vault: Pick<CardVault, "secretKey">): Promise<Uint8Array> {
+  const keys = await deriveKeys(vault.secretKey)
+  return Buffer.concat([
+    keys.masterNullifierHidingSecretKey.toBuffer(),
+    keys.masterIncomingViewingSecretKey.toBuffer(),
+    keys.masterOutgoingViewingSecretKey.toBuffer(),
+    keys.masterTaggingSecretKey.toBuffer(),
+  ])
+}
+
+/**
+ * The plaintext `instance` field of a Vault registration: the contract instance and the two public keys that the
+ * privacy keys do not hold (`instanceField` of vault-l2). It holds no secret.
+ */
+export async function vaultInstanceField(
+  vault: Pick<CardVault, "secretKey" | "instance">,
+): Promise<string> {
+  const keys = await deriveKeys(vault.secretKey)
+  return JSON.stringify({
+    instance: new SerializableContractInstance(vault.instance).toBuffer().toString("hex"),
+    address: vault.instance.address.toString(),
+    mspk: keys.masterMessageSigningPublicKey.toString(),
+    fbpk: keys.masterFallbackPublicKey.toString(),
+  })
 }

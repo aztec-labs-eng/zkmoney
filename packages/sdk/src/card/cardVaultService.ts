@@ -32,6 +32,7 @@ import {
   type CardVaultState,
 } from "./cardVault.js"
 import {
+  claimMessage,
   k1KeyHash,
   recoveryMessage,
   signK1,
@@ -191,6 +192,36 @@ export class CardVaultService extends ServiceBase {
     this.deps.onSent?.(label("deploy"), txHash)
     await this.waitMined(txHash)
     return { txHash }
+  }
+
+  /**
+   * Sets the Vault's first controller to the account. The recovery key signs `(vault, controller, expiry)`, so only
+   * the holder of the master secret can claim a Vault, however early another caller sent the constructor. It works
+   * once. `expiry` is Unix seconds and also bounds the transaction.
+   */
+  async claim(vault: CardVault, expiry: bigint): Promise<CardVaultTxResult> {
+    const message = await claimMessage({
+      vault: vault.address.toField(),
+      controller: this.account.toField(),
+      expiry,
+    })
+    const signature = signK1(vault.recovery.secretKey, message)
+    return this.sendPlain(vault, "claim", [
+      this.account,
+      expiry,
+      vault.recovery.publicKey.x,
+      vault.recovery.publicKey.y,
+      signature,
+    ])
+  }
+
+  /**
+   * Claims a deployed Vault that has no controller yet, such as after a crash between the deploy and the claim.
+   * Returns the claim's result, or undefined when there was nothing to claim.
+   */
+  async claimIfNeeded(vault: CardVault, expiry: bigint): Promise<CardVaultTxResult | undefined> {
+    const state = await this.state(vault)
+    return state.deployed && !state.claimed ? this.claim(vault, expiry) : undefined
   }
 
   /** The deposit: one Oxide token transfer to the Vault address (UFR 6). */

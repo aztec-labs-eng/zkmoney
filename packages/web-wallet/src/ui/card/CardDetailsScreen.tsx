@@ -39,11 +39,7 @@ export function CardDetailsScreen() {
   const view = cardStatusView(card)
   return (
     <CardScreen title={copy.details.title}>
-      <Row
-        label={`${copy.details.last4} ${card.last4}`}
-        value={view.status}
-        testId="card-details-status"
-      />
+      <Row label={copy.details.card} value={view.status} testId="card-details-status" />
       {view.needsVault && (
         <>
           <Note testId="card-not-on-vault">{copy.details.notOnVault}</Note>

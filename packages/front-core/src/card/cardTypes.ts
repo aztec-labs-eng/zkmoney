@@ -1,8 +1,8 @@
 /**
- * The wire types of the Card System's two HTTP services the wallet calls: the Card API and the Co-signer
- * (`impl-notes/briefs/services.md` §8-9 of the card repo). Amounts are decimal strings of token base units
- * (18 decimals, 1 US cent = 10^16). Fields and keys are 0x-hex strings. Times are Unix seconds, except
- * provider times, which are milliseconds.
+ * The wire types of the Card System's two HTTP services the wallet calls: the Card API (`packages/card-api`) and the
+ * Co-signer (`packages/cosigner`) of the card repo. They follow what those services send and take. Amounts are
+ * decimal strings of token base units (18 decimals, 1 US cent = 10^16). Fields are 0x-hex strings. Times are Unix
+ * seconds unless a name says milliseconds.
  */
 
 /** A secp256k1 signature in the limbs Noir takes, each a decimal string. */
@@ -13,52 +13,61 @@ export interface WireSignature {
   s_lo: string
 }
 
-/** A secp256k1 public key as `x || y`: 0x-hex of 64 bytes. */
-export type WirePublicKey = string
-
 export interface SessionChallenge {
   challenge: string
 }
 
+/** The Vault registration that rides on the session request. The Vault Manager checks it against the chain. */
+export interface VaultRegistration {
+  vaultAddress: string
+  /** The account that claimed the Vault. The Vault Manager checks it against the control note's controller. */
+  controller: string
+  vaultIndex: number
+  /** The 128-byte privacy-key blob (nsk, ivsk, ovsk, tsk), RSA-OAEP (SHA-256) encrypted to the Vault Manager, base64. */
+  encryptedKeys: string
+  /** The Vault's contract instance as JSON text. It holds no secret. */
+  instance: string
+}
+
 export interface SessionRequest {
   challenge: string
-  /** The Vault the session is for. */
-  vault: string
-  /** The account that deployed the Vault: the controller the Vault Manager checks against `Controller.current`. */
-  account: string
-  recoveryPublicKey: WirePublicKey
-  /** Over `sessionMessage(challenge, vault)`. */
-  signature: WireSignature
-  /** The Vault secret key, RSA-OAEP encrypted to the Vault Manager key (base64). */
-  encryptedVaultKey: string
+  /** The recovery public key: 65 bytes, uncompressed, hex. */
+  publicKey: string
+  /** `r || s`, 64 bytes, hex, over `sessionMessage(challenge, vault)`. */
+  signature: string
+  vault?: VaultRegistration
 }
 
 export interface SessionResponse {
-  token: string
-  /** Unix seconds. */
-  expiresAt: number
+  /** The bearer token of the Card API and the Co-signer. */
+  session: string
+  userId: string
+}
+
+/** What the applicant types. The Card API sends these to the provider. */
+export interface Applicant {
+  firstName: string
+  lastName: string
+  email: string
+  birthDate: string
+  country: string
 }
 
 export interface ApplicationRequest {
-  /** KYC fields, encrypted to the provider (base64 ciphertext). */
-  encryptedKyc: string
-  /** The zkPassport proof, or an empty string where the KYC verifier is a stub. */
-  kycProof: string
-  termsAcceptedAt: number
-  /** Device evidence the provider asks for. */
-  device: { userAgent: string; language: string }
-  /** The hash of the body above, as a Field. */
-  applicationHash: string
-  /** The recovery key's signature over `applicationMessage(applicationHash)`. */
-  signature: WireSignature
+  application: Applicant
+  /** `r || s` hex over `applicationMessage(applicationHash(application))`. */
+  signature: string
+  kycProof: unknown
+  acceptedTerms: true
 }
 
-export type ApplicationStatus = "pending" | "approved" | "declined" | "needs_info"
+export type ApplicationStatus = "pending" | "approved" | "declined"
 
 export interface ApplicationView {
   status: ApplicationStatus
-  /** The provider's reason in plain text, when it declined or asks for more. */
-  reason?: string
+  providerStatus: string | null
+  applicationHash: string
+  acceptedTermsAt: number
   updatedAt: number
 }
 
@@ -66,22 +75,38 @@ export type CardStatus = "active" | "locked" | "frozen" | "cancelled"
 
 export interface CardView {
   cardId: string
+  status: CardStatus
+  userLocked: boolean
+  providerStatus: string | null
+  providerLockSynced: boolean
   /** The Field the Vault names the card by, 0x-hex. */
   cardHash: string
-  status: CardStatus
-  /** True when the user locked the card. A provider freeze shows as `frozen`. */
-  userLocked: boolean
-  last4: string
-  /** Set when a replacement card exists. */
-  replacedBy?: string
-  /** True once the Vault holds the card (its Card note is synced). */
-  registered: boolean
+  vault: string | null
+  replacedBy: string | null
   createdAt: number
 }
 
+export interface LockResult {
+  cardId: string
+  locked: boolean
+  /** False while the provider lock still retries. The card declines at once either way. */
+  providerSynced: boolean
+}
+
+export interface ReplaceResult {
+  newCard: CardView
+  oldCardId: string
+  providerCancelled: boolean
+}
+
+export interface CardDetailsKey {
+  /** The provider's RSA public key, PEM. */
+  publicKey: string
+}
+
 export interface CardDetailsRequest {
-  /** The AES key, RSA-OAEP encrypted to the provider key (base64). */
-  encryptedKey: string
+  /** The AES key, RSA-OAEP (SHA-256) encrypted to the provider key, base64. */
+  encryptedSessionKey: string
 }
 
 export interface EncryptedValue {
@@ -92,60 +117,62 @@ export interface EncryptedValue {
 export interface CardDetailsResponse {
   encryptedPan: EncryptedValue
   encryptedCvc: EncryptedValue
-  expiryMonth: number
-  expiryYear: number
-  name: string
+  expiryMonth: string
+  expiryYear: string
 }
 
-export interface CardDetailsKey {
-  /** The provider's RSA public key, SPKI DER, base64. */
-  publicKey: string
-}
-
-export type CardTransactionStatus = "pending" | "settled" | "declined" | "reversed" | "refunded"
-
-export interface HistoryItem {
-  id: string
-  cardId: string
-  status: CardTransactionStatus
-  /** Token base units. Negative for a credit. */
-  amount: string
-  merchant: string
+/** The Vault's balances as the Card API reads them. Token base units as decimal strings. */
+export interface VaultView {
+  vault: string
+  /** What a fast withdrawal can take now. */
+  available: string
+  credit: string
+  tokens: string
+  /** Backing that open card payments hold. */
+  pending: string
   /** Unix milliseconds. */
-  at: number
-  /** The decline reason code (`insufficient_funds`, `cap_txn`, ...), when declined. */
-  declineReason?: string
-  /** True while the Vault owes part of this payment (a shortfall). */
-  shortfall?: string
+  syncedAt: number
+  /** One code for each reason that holds funds. */
+  whyNotWithdrawable: string[]
+}
+
+export interface ApprovalRow {
+  provider_txn_id: string
+  card_id: string
+  amount: string
+  backing: string
+  status: "open" | "settling" | "settled" | "released"
+  reason: string
+  auth_time: number
+  decided_at: number
+}
+
+export interface DecisionRow {
+  provider_txn_id: string
+  card_id: string | null
+  approved: boolean
+  /** `ok`, or the decline code: `insufficient_funds`, `cap_txn`, `cap_day`, ... */
+  reason: string
+  system_decline: boolean
+  latency_ms: number
+  decided_at: number
+}
+
+export interface VaultTxRow {
+  id: number
+  kind: string
+  provider_txn_id: string | null
+  seq: number | null
+  status: string
+  tx_hash: string | null
+  block: number | null
+  started_at: number
 }
 
 export interface HistoryResponse {
-  items: HistoryItem[]
-}
-
-export type HeldReason =
-  | "open_authorizations"
-  | "unconfirmed_deposits"
-  | "pending_exit"
-  | "recent_card_activity"
-  | "shortfall"
-
-export interface VaultBalanceView {
-  /** Final tokens in the Vault. */
-  tokens: string
-  credit: string
-  /** The part a fast withdrawal can take now. */
-  withdrawable: string
-  /** Each reason that holds funds, with its amount. */
-  held: { reason: HeldReason; amount: string }[]
-  caps: {
-    perTxn: string
-    perDay: string
-    pending?: { perTxn: string; perDay: string; appliesAt: number }
-  }
-  shortfall: string
-  /** The Authorizer's last view of the Vault. Unix seconds. */
-  syncedAt: number
+  approvals: ApprovalRow[]
+  decisions: DecisionRow[]
+  vaultTxs: VaultTxRow[]
 }
 
 export interface WithdrawalRequest {
@@ -153,13 +180,16 @@ export interface WithdrawalRequest {
   amount: string
 }
 
-/** The Co-signer's answer. `nonce` is the key of its `withdrawals` row. */
-export interface WithdrawalCoSignature {
+/** The Co-signer's quote. `controller` is the account it signed for: the wallet checks it. */
+export interface WithdrawalQuote {
+  vault: string
+  controller: string
+  amount: string
   nonce: string
-  at: number
   expiry: number
-  signerPublicKey: WirePublicKey
+  message: string
   signature: WireSignature
+  signatureHex: string
 }
 
 export interface CardCoSignRequest {
@@ -168,8 +198,18 @@ export interface CardCoSignRequest {
 }
 
 export interface CardCoSignature {
-  at: number
-  expiry: number
-  signerPublicKey: WirePublicKey
+  vault: string
+  cardHash: string
+  at: string
+  expiry: string
+  message: string
   signature: WireSignature
+  signatureHex: string
+}
+
+/** `GET /key` of the Co-signer. */
+export interface CosignerKey {
+  /** 65 bytes, uncompressed, hex. */
+  publicKey: string
+  keyHash: string
 }

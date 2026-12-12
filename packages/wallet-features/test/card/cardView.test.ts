@@ -11,6 +11,7 @@ import {
   heldRows,
   historyRows,
   parseUsd,
+  shortfallOf,
   usd,
 } from "../../src/card/cardView"
 
@@ -137,37 +138,56 @@ describe("card status", () => {
   })
 })
 
-describe("history and held funds", () => {
-  it("orders newest first, shows credits with a plus and a decline with its reason", () => {
-    const rows = historyRows([
-      { id: "a", merchant: "Cafe", amount: String(500n * CENT), status: "settled", at: 1 },
-      { id: "b", merchant: "Shop", amount: String(-300n * CENT), status: "refunded", at: 3 },
-      {
-        id: "c",
-        merchant: "Bar",
-        amount: String(100n * CENT),
-        status: "declined",
-        declineReason: "cap_day",
-        at: 2,
-      },
-    ])
-    expect(rows.map((r) => r.id)).toEqual(["b", "c", "a"])
-    expect(rows[0]?.amount).toBe("+$3.00")
+describe("history, held funds and shortfall", () => {
+  const decision = (id: string, approved: boolean, reason: string, at: number) => ({
+    provider_txn_id: id,
+    approved,
+    reason,
+    decided_at: at,
+  })
+
+  it("orders newest first, takes an approval's amount and status, and a decline's reason", () => {
+    const rows = historyRows({
+      approvals: [{ provider_txn_id: "a", amount: String(500n * CENT), status: "settled" }],
+      decisions: [
+        decision("a", true, "ok", 1),
+        decision("c", false, "cap_day", 2),
+        decision("b", true, "ok", 3),
+      ],
+    })
+    expect(rows.map((r) => r.id.split("-")[0])).toEqual(["b", "c", "a"])
+    expect(rows[0]?.status).toBe(copy.history.status.pending)
     expect(rows[1]?.reason).toBe(copy.history.declines.cap_day)
+    expect(rows[2]?.amount).toBe("$5.00")
+    expect(rows[2]?.status).toBe(copy.history.approval.settled)
     expect(rows[2]?.reason).toBeUndefined()
   })
 
-  it("lists only the reasons that hold funds, in words", () => {
-    const rows = heldRows([
-      { reason: "open_authorizations", amount: String(250n * CENT) },
-      { reason: "pending_exit", amount: "0" },
-    ])
-    expect(rows).toEqual([
+  it("shows a payment once when an increment repeats its request", () => {
+    const rows = historyRows({
+      approvals: [],
+      decisions: [decision("a", true, "ok", 1), decision("a", true, "ok", 2)],
+    })
+    expect(rows).toHaveLength(1)
+  })
+
+  it("gives words for each reason that holds funds", () => {
+    expect(heldRows(["open_card_payments_need_funds", "new_code"])).toEqual([
       {
-        reason: "open_authorizations",
-        words: copy.withdraw.held.open_authorizations,
-        amount: "$2.50",
+        reason: "open_card_payments_need_funds",
+        words: copy.withdraw.held.open_card_payments_need_funds,
       },
+      { reason: "new_code", words: "new_code" },
     ])
+  })
+
+  it("sums what the Vault owes from its transaction notes", () => {
+    expect(
+      shortfallOf([
+        { debitTotal: 10n, clawback: 0n, settled: 4n },
+        { debitTotal: 5n, clawback: 1n, settled: 6n },
+        { debitTotal: 5n, clawback: 0n, settled: 9n },
+      ]),
+    ).toBe(6n)
   })
 })

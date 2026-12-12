@@ -56,6 +56,34 @@
       "add": "0x233d3ecf5c64f2ee261e8a69c6a1fd442cc0ff138832212dbe1a7868c3d4e9a1",
       "end": "0x2a73975df6206e22fe21476e44459fee75dfcbc4ba7d5bd467812bb6c76cae52"
     },
+    "claim": {
+      "controller": "0x000000000000000000000000000000000000000000000000000000005d5d5d5d",
+      "expiry": "1760001800",
+      "hash": "0x1c0292090a76aeac5255ff553b99bd026452a66d267270d0c764a662f7adb1fd"
+    },
+    "session": {
+      "challenge": "00ff.1760000300000.abcd",
+      "vault": {
+        "vaultAddress": "0x2a2a2a2a",
+        "controller": "0x5d5d5d5d",
+        "vaultIndex": 0,
+        "encryptedKeys": "AAAA",
+        "instance": "{\"address\":\"0x2a2a2a2a\"}"
+      },
+      "withVault": "0x0ac93dc2c1e0507c7c0a88c8c71e290b6e2a8c08a67eb70e29558466f51d936b",
+      "challengeOnly": "0x293288f2d6ecbce4bd3ec2258b4016af6a99698833d4f4e991adecf51c718418"
+    },
+    "application": {
+      "applicant": {
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "email": "ada@example.com",
+        "birthDate": "1815-12-10",
+        "country": "GB"
+      },
+      "hash": "0x0077e50a18d13d465de42f5683eb6de87fec3d2e57d8e7f28ca3cf22be463775",
+      "message": "0x1fea05d9f18ec3ddd700a133e251492ab23dbffda46a6d87a2b2c71cf428a159"
+    },
     "recovery": {
       "newController": "0x000000000000000000000000000000000000000000000000000000004c4c4c4c",
       "expiry": "1760000600",
