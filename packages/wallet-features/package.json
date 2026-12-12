@@ -16,7 +16,8 @@
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
     "test:hermes": "node scripts/hermes-check.mjs",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && eslint --max-warnings 0"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && eslint --max-warnings 0",
+    "test:card": "vitest run --config vitest.card.config.ts"
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "v6.0.0",
