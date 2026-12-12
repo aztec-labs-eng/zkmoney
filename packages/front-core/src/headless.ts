@@ -7,3 +7,5 @@ export * from "./utils"
 export * from "./types"
 export * from "./xmtp"
 export * from "./oxide"
+// The Card System client: nothing in the root bundle imports it, so only the card tab loads it.
+export * from "./card"
