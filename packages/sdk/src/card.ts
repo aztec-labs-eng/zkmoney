@@ -19,6 +19,7 @@ export { cosignatureLimbs, type CosignatureBody } from "./card/cosignature.js"
 export {
   CardVaultService,
   type CardAccount,
+  type CardToken,
   type CardSystemConfig,
   type VaultHandle,
   type VaultInit,

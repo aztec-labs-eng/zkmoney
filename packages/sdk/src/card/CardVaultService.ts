@@ -25,7 +25,6 @@ import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ServiceBase, type BaseServiceMethodOptions } from "../services/ServiceBase.js"
-import type { TokenService } from "../services/token/TokenService.js"
 import { buildOperationCall } from "../services/paylink/claim/paylinkClaimSubmit.js"
 import { resolveFeePaymentMethod } from "../services/helpers/feeResolution.js"
 import { buildTeeOperation } from "../services/tee/teeOperation.js"
@@ -51,6 +50,12 @@ export interface CardAccount {
   getAddress(): AztecAddress
   makeSpendMetadataResolver(): Promise<SpendMetadataResolver>
   makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver>
+}
+
+/** The token the Vaults hold: a `TokenService` is one. */
+export interface CardToken {
+  readonly tokenAddress: AztecAddress
+  getTokenContract(): Promise<Contract>
 }
 
 /** The Card System contracts every Vault names. */
@@ -105,7 +110,7 @@ export class CardVaultService extends ServiceBase {
   constructor(
     wallet: ObsidionWallet,
     private readonly account: CardAccount,
-    private readonly tokenService: TokenService,
+    private readonly tokenService: CardToken,
     teeSigner: RegisteredTeeSigner,
     private readonly msk: Fr,
     private readonly config: CardSystemConfig,

@@ -21,6 +21,8 @@ export interface CardClientConfig {
   signer: CardSessionSigner
   /** The bound of one request, in milliseconds. Default 20 000. */
   timeoutMs?: number
+  /** Headers every request carries, such as the geo headers a local stack has no edge to set. */
+  headers?: Record<string, string>
   /** The fetch to use; the page's by default. */
   fetch?: typeof fetch
 }
@@ -162,11 +164,16 @@ export class CardClient {
       { publicKey },
     )
     const signature = await signChallenge(nonce)
-    const opened = await this.call<{ token: string }>(this.settings.cardApiUrl, "POST", "/session", {
-      publicKey,
-      nonce,
-      signature,
-    })
+    const opened = await this.call<{ token: string }>(
+      this.settings.cardApiUrl,
+      "POST",
+      "/session",
+      {
+        publicKey,
+        nonce,
+        signature,
+      },
+    )
     if (typeof opened.token !== "string") {
       throw new WalletError("cardService.malformed", "POST /session")
     }
@@ -222,7 +229,11 @@ export class CardClient {
   }
 
   lock(cardId: string): Promise<{ locked: true; providerApplied: boolean }> {
-    return this.authed(this.settings.cardApiUrl, "POST", `/cards/${encodeURIComponent(cardId)}/lock`)
+    return this.authed(
+      this.settings.cardApiUrl,
+      "POST",
+      `/cards/${encodeURIComponent(cardId)}/lock`,
+    )
   }
 
   unlock(cardId: string): Promise<{ locked: false; providerApplied: boolean }> {
@@ -281,7 +292,11 @@ export class CardClient {
   }
 
   vault(vault: string): Promise<VaultFigures> {
-    return this.authed(this.settings.vaultApiUrl, "GET", `/vault?vault=${encodeURIComponent(vault)}`)
+    return this.authed(
+      this.settings.vaultApiUrl,
+      "GET",
+      `/vault?vault=${encodeURIComponent(vault)}`,
+    )
   }
 
   /**
@@ -321,6 +336,7 @@ export class CardClient {
     const answered = this.doFetch(`${base}${path}`, {
       method,
       headers: {
+        ...this.settings.headers,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         ...headers,
       },

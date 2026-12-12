@@ -31,7 +31,10 @@ const msk = process.env.CARD_MSK ? Fr.fromString(process.env.CARD_MSK) : Fr.rand
 const step = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
   try {
     const out = await run()
-    console.log(`ok   ${name}`, JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? String(v) : v)))
+    console.log(
+      `ok   ${name}`,
+      JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? String(v) : v)),
+    )
     return out
   } catch (err) {
     console.error(`FAIL ${name}`, cardRefusal(err) ?? err)
@@ -82,7 +85,9 @@ if (application.status !== "approved") {
 const requestId = await cardRequestId(msk, 0, 0)
 const { cardId } = await step("issue card", () => client.issueCard(requestId))
 console.log(
-  `card commitment ${(await cardCommitment(cardId, vault.salt)).toString()} (the Vault holds this after init)`,
+  `card commitment ${(
+    await cardCommitment(cardId, vault.salt)
+  ).toString()} (the Vault holds this after init)`,
 )
 await step("cards", () => client.cards())
 await step("lock", () => client.lock(cardId))
