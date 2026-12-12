@@ -17,7 +17,7 @@ final class PhoneKeyInvalidatedException: Exception, @unchecked Sendable {
 /// The account's second key, made on this phone: a P-256 key in the Secure Enclave that signs as a
 /// passkey would. Only the faces or fingers set up when it was made approve it
 /// (`.biometryCurrentSet`), never the passcode. The account installs it as a backup passkey, with a
-/// random credential id and a random secret that stands in for a passkey's PRF output: the page
+/// marked credential id and a random secret that stands in for a passkey's PRF output: the page
 /// seals the account's master key under it. The secret is a Keychain item behind the same faces or
 /// fingers. A marker item that opens with no check holds the credential id, the public key and the
 /// Face ID or Touch ID state of the time, so the app reads the key's state without a sheet. All
@@ -197,7 +197,7 @@ enum PhoneKey {
     }
     // 0x04, then x and y.
     guard point.count == 65 else { throw failure(errSecDecode) }
-    let credentialId = try random(16)
+    let credentialId = idMark + (try random(12))
     let secret = try random(32)
     let secretAccess = try access(.biometryCurrentSet)
     try add(
@@ -287,6 +287,10 @@ enum PhoneKey {
     let status = SecItemAdd(attributes as CFDictionary, nil)
     guard status == errSecSuccess else { throw failure(status) }
   }
+
+  /// The first bytes of every phone key's credential id, `zkpk`: another phone's page tells a phone
+  /// key from a backup passkey on the account by them.
+  private static let idMark = Data("zkpk".utf8)
 
   private static func random(_ count: Int) throws -> Data {
     var bytes = Data(count: count)

@@ -25,7 +25,7 @@ export interface PhoneKeyState {
  * backup passkey's.
  */
 export interface MadePhoneKey {
-  /** 16 random bytes, base64url. */
+  /** 16 bytes, base64url: `zkpk`, which names a phone key on the account, then 12 random bytes. */
   credentialId: string
   /** 64 bytes x‖y hex. */
   pubkey: string
