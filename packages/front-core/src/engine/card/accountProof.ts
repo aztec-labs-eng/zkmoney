@@ -40,22 +40,58 @@ export function accountProofMessage(address: Fr, nonce: Fr, expiry: bigint): Pro
   return poseidon2Hash([new Fr(DOM_AUTH), address, nonce, new Fr(expiry)])
 }
 
+/** The account's address, and a Schnorr signature of `message(address)` by its address secret. */
+async function signWithAddressSecret(
+  account: ProofAccount,
+  message: (address: Fr) => Promise<Fr>,
+): Promise<{ address: Fr; signature: SchnorrSignature }> {
+  const keys = await deriveKeys(account.secretKey)
+  const preaddress = await computePreaddress(await keys.publicKeys.hash(), account.partialAddress)
+  const addressSecret = await computeAddressSecret(preaddress, keys.masterIncomingViewingSecretKey)
+  const address = (await computeAddress(keys.publicKeys, account.partialAddress)).toField()
+  return {
+    address,
+    signature: await new Schnorr().constructSignature(await message(address), addressSecret),
+  }
+}
+
+const hexOf = (signature: SchnorrSignature) => `0x${signature.toBuffer().toString("hex")}`
+
 export async function signAccountProof(
   account: ProofAccount,
   nonce: Fr,
   expiry: bigint,
 ): Promise<AccountProof> {
-  const keys = await deriveKeys(account.secretKey)
-  const preaddress = await computePreaddress(await keys.publicKeys.hash(), account.partialAddress)
-  const addressSecret = await computeAddressSecret(preaddress, keys.masterIncomingViewingSecretKey)
-  const address = (await computeAddress(keys.publicKeys, account.partialAddress)).toField()
-  const message = await accountProofMessage(address, nonce, expiry)
-  const signature = await new Schnorr().constructSignature(message, addressSecret)
+  const { address, signature } = await signWithAddressSecret(account, (a) =>
+    accountProofMessage(a, nonce, expiry),
+  )
   return {
     address: address.toString(),
     nonce: nonce.toString(),
     expiry: expiry.toString(),
-    signature: `0x${signature.toBuffer().toString("hex")}`,
+    signature: hexOf(signature),
+  }
+}
+
+/** Domain separator of the signed application: ASCII "cardapp". */
+export const DOM_APPLICATION = 0x63617264617070n
+
+export function applicationMessage(address: Fr, kycProofHash: Fr): Promise<Fr> {
+  return poseidon2Hash([new Fr(DOM_APPLICATION), address, kycProofHash])
+}
+
+/** The account signs its card application. The message binds the hash of the KYC proof (FR: KYC bound to the application). */
+export async function signApplication(
+  account: ProofAccount,
+  kycProofHash: Fr,
+): Promise<{ address: string; kycProofHash: string; signature: string }> {
+  const { address, signature } = await signWithAddressSecret(account, (a) =>
+    applicationMessage(a, kycProofHash),
+  )
+  return {
+    address: address.toString(),
+    kycProofHash: kycProofHash.toString(),
+    signature: hexOf(signature),
   }
 }
 
@@ -67,7 +103,10 @@ export type ProofVerdict =
  * The server's verifier, as the card repository has it. The wallet keeps it for its own tests: a proof that this
  * accepts is a proof the services accept.
  */
-export async function verifyAccountProof(proof: AccountProof, nowSec: bigint): Promise<ProofVerdict> {
+export async function verifyAccountProof(
+  proof: AccountProof,
+  nowSec: bigint,
+): Promise<ProofVerdict> {
   let address: Fr
   let nonce: Fr
   let expiry: bigint

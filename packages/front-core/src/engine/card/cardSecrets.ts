@@ -13,7 +13,9 @@ export interface SessionKey {
   /** What the Card API forwards. */
   sessionId: string
   /** Decrypts the provider's answer. */
-  decrypt(secrets: Pick<CardSecrets, "encryptedPan" | "encryptedCvc">): Promise<{ pan: string; cvc: string }>
+  decrypt(
+    secrets: Pick<CardSecrets, "encryptedPan" | "encryptedCvc">,
+  ): Promise<{ pan: string; cvc: string }>
 }
 
 const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))

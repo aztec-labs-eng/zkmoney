@@ -11,22 +11,22 @@ import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr"
 
 /** ASCII labels: each secret has its own domain. */
 const LABEL = {
-  vaultSecret: new Fr(0x7a6b6d2d7661756c742d736bn), // "zkm-vault-sk"
-  deploySalt: new Fr(0x7a6b6d2d7661756c742d73616c74n), // "zkm-vault-salt"
-  controllerSalt: new Fr(0x7a6b6d2d7661756c742d63746cn), // "zkm-vault-ctl"
-  profileSalt: new Fr(0x7a6b6d2d7661756c742d70726fn), // "zkm-vault-pro"
-  exitSalt: new Fr(0x7a6b6d2d7661756c742d657874n), // "zkm-vault-ext"
-  recovery: new Fr(0x7a6b6d2d7661756c742d726563n), // "zkm-vault-rec"
+  vaultSecret: 0x7a6b6d2d7661756c742d736bn, // "zkm-vault-sk"
+  deploySalt: 0x7a6b6d2d7661756c742d73616c74n, // "zkm-vault-salt"
+  controllerSalt: 0x7a6b6d2d7661756c742d63746cn, // "zkm-vault-ctl"
+  profileSalt: 0x7a6b6d2d7661756c742d70726fn, // "zkm-vault-pro"
+  exitSalt: 0x7a6b6d2d7661756c742d657874n, // "zkm-vault-ext"
+  recovery: 0x7a6b6d2d7661756c742d726563n, // "zkm-vault-rec"
 }
 
 /** Domain separators of the Vault contract's hashes. */
 export const VAULT_DOMAIN = {
-  controller: new Fr(0x6361726463746cn),
-  withdraw: new Fr(0x636172647764n),
-  exit: new Fr(0x63617264657874n),
-  recover: new Fr(0x636172647263n),
-  claim: new Fr(0x63617264636cn),
-  profile: new Fr(0x6361726470726fn),
+  controller: 0x6361726463746cn,
+  withdraw: 0x636172647764n,
+  exit: 0x63617264657874n,
+  recover: 0x636172647263n,
+  claim: 0x63617264636cn,
+  profile: 0x6361726470726fn,
 }
 
 /** One cent in token base units: the token has 18 decimals, and 1 token is 1 USD. */
@@ -46,7 +46,7 @@ export interface VaultSecrets {
 }
 
 export async function vaultSecrets(msk: Fr, index: number): Promise<VaultSecrets> {
-  const derive = (label: Fr) => poseidon2Hash([label, msk, new Fr(index)])
+  const derive = (label: bigint) => poseidon2Hash([new Fr(label), msk, new Fr(index)])
   return {
     index,
     secretKey: await derive(LABEL.vaultSecret),
@@ -70,11 +70,11 @@ export async function signLimbs(message: Fr, key: GrumpkinScalar): Promise<Fr[]>
 }
 
 export function controllerCommitment(controller: AztecAddress | Fr, salt: Fr): Promise<Fr> {
-  return poseidon2Hash([VAULT_DOMAIN.controller, controller, salt])
+  return poseidon2Hash([new Fr(VAULT_DOMAIN.controller), controller, salt])
 }
 
 export function exitCommitment(amount: bigint, nonce: Fr, salt: Fr): Promise<Fr> {
-  return poseidon2Hash([VAULT_DOMAIN.exit, new Fr(amount), nonce, salt])
+  return poseidon2Hash([new Fr(VAULT_DOMAIN.exit), new Fr(amount), nonce, salt])
 }
 
 export function withdrawMessage(
@@ -85,7 +85,7 @@ export function withdrawMessage(
   nonce: Fr,
 ): Promise<Fr> {
   return poseidon2Hash([
-    VAULT_DOMAIN.withdraw,
+    new Fr(VAULT_DOMAIN.withdraw),
     vault,
     to,
     new Fr(amount),
@@ -95,11 +95,11 @@ export function withdrawMessage(
 }
 
 export function claimMessage(vault: AztecAddress | Fr, controller: Fr): Promise<Fr> {
-  return poseidon2Hash([VAULT_DOMAIN.claim, vault, controller])
+  return poseidon2Hash([new Fr(VAULT_DOMAIN.claim), vault, controller])
 }
 
 export function recoverMessage(vault: AztecAddress | Fr, controller: Fr, nonce: Fr): Promise<Fr> {
-  return poseidon2Hash([VAULT_DOMAIN.recover, vault, controller, nonce])
+  return poseidon2Hash([new Fr(VAULT_DOMAIN.recover), vault, controller, nonce])
 }
 
 /** The caps and the cards of a Vault. The Vault stores only the commitment. The Card System needs the opening. */
@@ -125,7 +125,7 @@ export async function cardHash(cardId: string): Promise<Fr> {
 export async function profileCommitment(profile: VaultProfile, salt: Fr): Promise<Fr> {
   const cards = await Promise.all(profile.cards.map(cardHash))
   return poseidon2Hash([
-    VAULT_DOMAIN.profile,
+    new Fr(VAULT_DOMAIN.profile),
     new Fr(profile.perTxnCents),
     new Fr(profile.perDayCents),
     new Fr(cards.length),

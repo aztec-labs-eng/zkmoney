@@ -35,7 +35,12 @@ export class CardServiceError extends Error {
   readonly status: number | undefined
   /** The service's own error name, such as `not_controller`. */
   readonly reason: string | undefined
-  constructor(code: CardErrorCode, status: number | undefined, reason: string | undefined, message: string) {
+  constructor(
+    code: CardErrorCode,
+    status: number | undefined,
+    reason: string | undefined,
+    message: string,
+  ) {
     super(message)
     this.name = "CardServiceError"
     this.code = code
@@ -53,7 +58,10 @@ export function errorCodeOfStatus(status: number): CardErrorCode {
   return "unknown"
 }
 
-type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+type Fetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+) => Promise<{
   status: number
   text(): Promise<string>
 }>
@@ -180,9 +188,18 @@ export function createCardService(deps: CardServiceDeps): CardService {
     }
     let res: Awaited<ReturnType<Fetch>>
     try {
-      res = await deps.fetch(`${base.replace(/\/+$/, "")}${path}`, { method, headers, body: payload })
+      res = await deps.fetch(`${base.replace(/\/+$/, "")}${path}`, {
+        method,
+        headers,
+        body: payload,
+      })
     } catch (cause) {
-      throw new CardServiceError("network", undefined, undefined, `The service did not answer ${path}: ${String(cause)}`)
+      throw new CardServiceError(
+        "network",
+        undefined,
+        undefined,
+        `The service did not answer ${path}: ${String(cause)}`,
+      )
     }
     const text = await res.text()
     let parsed: unknown
@@ -202,7 +219,12 @@ export function createCardService(deps: CardServiceDeps): CardService {
       )
     }
     if (parsed === undefined)
-      throw new CardServiceError("unknown", res.status, undefined, `${path} answered with text that is no JSON.`)
+      throw new CardServiceError(
+        "unknown",
+        res.status,
+        undefined,
+        `${path} answered with text that is no JSON.`,
+      )
     return parsed as T
   }
   const { cardApi, cosigner, vaultManager } = deps.endpoints

@@ -26,7 +26,10 @@ function fake(answer: (seen: Seen) => { status: number; body?: unknown } | Error
       seen.push(call)
       const out = answer(call)
       if (out instanceof Error) throw out
-      return { status: out.status, text: async () => (out.body === undefined ? "" : JSON.stringify(out.body)) }
+      return {
+        status: out.status,
+        text: async () => (out.body === undefined ? "" : JSON.stringify(out.body)),
+      }
     },
   })
   return { service, seen }
@@ -45,16 +48,32 @@ describe("card service client", () => {
 
   it("posts the Vault keys to the Vault Manager and the co-signature request to the Co-signer", async () => {
     const { service, seen } = fake((s) =>
-      s.url.endsWith("/keys") ? { status: 200, body: { verified: true } } : { status: 200, body: { amount: "5", expiry: "9", nonce: "0x2", signature: ["0x1"] } },
+      s.url.endsWith("/keys")
+        ? { status: 200, body: { verified: true } }
+        : { status: 200, body: { amount: "5", expiry: "9", nonce: "0x2", signature: ["0x1"] } },
     )
-    expect(await service.storeVaultKeys({ vault: "0xv", instance: "ab", controllerSalt: "0x3", keys: {}, profile: { perTxnCents: "1", perDayCents: "2", cards: [], salt: "0x4" } })).toEqual({ verified: true })
+    expect(
+      await service.storeVaultKeys({
+        vault: "0xv",
+        instance: "ab",
+        controllerSalt: "0x3",
+        keys: {},
+        profile: { perTxnCents: "1", perDayCents: "2", cards: [], salt: "0x4" },
+      }),
+    ).toEqual({ verified: true })
     expect((await service.cosign({ vault: "0xv", amount: "5" })).nonce).toBe("0x2")
-    expect(seen.map((s) => s.url)).toEqual(["http://vault-manager.test/vaults/keys", "http://cosigner.test/withdrawals/cosign"])
+    expect(seen.map((s) => s.url)).toEqual([
+      "http://vault-manager.test/vaults/keys",
+      "http://cosigner.test/withdrawals/cosign",
+    ])
     expect(JSON.parse(seen[1]!.body!)).toEqual({ vault: "0xv", amount: "5", proof })
   })
 
   it("passes the session id of a card secrets call in a header", async () => {
-    const { service, seen } = fake(() => ({ status: 200, body: { encryptedPan: { iv: "a", data: "b" } } }))
+    const { service, seen } = fake(() => ({
+      status: 200,
+      body: { encryptedPan: { iv: "a", data: "b" } },
+    }))
     await service.secrets("c1", "SESSION")
     expect(seen[0]!.headers["x-session-id"]).toBe("SESSION")
   })
