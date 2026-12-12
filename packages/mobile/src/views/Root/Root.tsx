@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   DepositToken,
   EngineFailure,
+  EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
@@ -99,6 +100,7 @@ import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -141,6 +143,13 @@ interface Props {
 
 /** How long the chat with someone who just got a request says so. */
 const ASKED_SHOWN_MS = 4_000
+
+/**
+ * How long Settings waits to read the account's keys again after a read failed, doubled for each
+ * try, and how many times it tries again.
+ */
+const PROTECTION_RETRY_MS = 3_000
+const PROTECTION_RETRIES = 4
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
@@ -624,6 +633,30 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  // Settings reads the account's keys each time it opens, so a phone key that stopped shows. The read
+  // carries on into Account protection, and a failed one runs again a few times, as while the page
+  // reopens the account iOS ended.
+  const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
+  const address = account?.address
+  const readsKeys = tab === "settings" || tab === "protection"
+  useEffect(() => {
+    if (!readsKeys || !address) return
+    let live = true
+    let again: ReturnType<typeof setTimeout> | undefined
+    const read = (tries: number) =>
+      void engine.request("accountProtection", null).then((reply) => {
+        if (!live) return
+        if (reply.ok) setProtection({ address, keys: reply.value })
+        else if (tries < PROTECTION_RETRIES)
+          again = setTimeout(() => read(tries + 1), PROTECTION_RETRY_MS * 2 ** tries)
+      })
+    read(0)
+    return () => {
+      live = false
+      clearTimeout(again)
+    }
+  }, [engine, readsKeys, address])
+  const keys = protection && protection.address === address ? protection.keys : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
@@ -1268,11 +1301,20 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  protection={keys}
+                  onProtection={() => open("protection")}
                   showingWork={showingWork}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
                   onBack={() => open(bar)}
+                />
+              )}
+              {holds === "protection" && account && (
+                <AccountProtectionScreen
+                  protection={keys}
+                  method={method?.kind ?? "biometrics"}
+                  onBack={() => open("settings")}
                 />
               )}
               {holds === "contacts" && account && (
