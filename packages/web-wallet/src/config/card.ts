@@ -30,7 +30,10 @@ export function cardBuildEnv(verifier: CardEnv["verifier"]): CardEnv {
   const address = (name: string) => {
     const value = env[name]
     if (!value)
-      throw new Error(`${name} is not set. The card tab needs it to find the user's Vault.`)
+      throw new WalletError(
+        "config.invalid",
+        `${name} is not set. The card tab needs it to find the user's Vault.`,
+      )
     return AztecAddress.fromStringUnsafe(value)
   }
   return {
