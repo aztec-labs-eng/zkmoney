@@ -16,6 +16,7 @@ const config: CardConfig = {
     cosignerRegistry: "0x3",
     maxNote: String(1000n * U),
   },
+  senders: [],
   signerImages: [],
   defaultCaps: { perTx: String(100n * U), perDay: String(300n * U) },
   managerKey: "ab".repeat(32),
@@ -84,11 +85,11 @@ function world() {
       expect(args.perTx).toBe(100n * U)
       return tx("create")
     },
-    registration: async () => ({
+    registration: async (_i, managerKey) => ({
       vault: "0xva17",
       controller: "0xacc",
       salt: "42",
-      keysCiphertext: "box",
+      keysCiphertext: `box:${managerKey}`,
     }),
     deposit: async (_i, amount) => tx(`deposit:${amount}`),
     withdrawCosigned: async (_i, cosign) => tx(`withdraw:${cosign.amountUnits}`),
@@ -128,6 +129,7 @@ function world() {
       return { locked: false, providerApplied: true }
     },
     details: async () => ({}),
+    config: async () => ({ vaultManagerPublicKey: "cd".repeat(32) }),
     register: async (id, body) => {
       w.calls.push(`register:${id}:${body.keysCiphertext}`)
       w.cards = w.cards.map((c) => (c.card_id === id ? { ...c, registration: "registered" } : c))
@@ -199,7 +201,7 @@ describe("card flow setup", () => {
     await flow.next()
     expect(w.sent).toEqual(["create"])
     expect(w.calls).toContain("op.sent:0xcreate")
-    expect(w.calls).toContain("register:card-1:box")
+    expect(w.calls).toContain(`register:card-1:box:${"cd".repeat(32)}`)
 
     const state = flow.state.get()
     expect(state.phase).toBe("ready")
@@ -225,7 +227,7 @@ describe("card flow setup", () => {
     await flow.refresh()
     await flow.next()
     expect(w.sent).toEqual([])
-    expect(w.calls).toContain("register:card-1:box")
+    expect(w.calls).toContain(`register:card-1:box:${"cd".repeat(32)}`)
   })
 
   it("shows a failed load as failed, not empty", async () => {
@@ -313,7 +315,7 @@ describe("card flow with a registered card", () => {
     await flow.replaceCard()
     expect(w.calls).toContain("issue:req-0-1:card-1")
     expect(w.sent).toEqual(["replace:card-1:card-2"])
-    expect(w.calls).toContain("register:card-2:box")
+    expect(w.calls).toContain(`register:card-2:box:${"cd".repeat(32)}`)
     expect(
       flow.state
         .get()

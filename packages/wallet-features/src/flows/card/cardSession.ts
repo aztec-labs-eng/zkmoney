@@ -41,6 +41,7 @@ export function lazyCardClient(
     lock: async (cardId) => (await client()).lock(cardId),
     unlock: async (cardId) => (await client()).unlock(cardId),
     details: async (cardId, sessionId) => (await client()).details(cardId, sessionId),
+    config: async () => (await client()).config(),
     register: async (cardId, body) => (await client()).register(cardId, body),
     vault: async (vault) => (await client()).vault(vault),
     withdraw: async (vault, amount) => (await client()).withdraw(vault, amount),

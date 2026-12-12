@@ -14,12 +14,17 @@ export interface CardConfig {
     /** The token's `max_note_amount`, in base units, as decimal text. */
     maxNote: string
   }
+  /** The Card System accounts that send notes to a Vault, such as a card credit: their addresses. */
+  senders: string[]
   /** The Signer images the user accepts on a new Vault (at most four), as field text. */
   signerImages: string[]
   /** The caps of a new Vault, in base units, as decimal text. */
   defaultCaps: { perTx: string; perDay: string }
-  /** The Vault Manager's X25519 public key, 32 bytes of hex: the Vault's privacy keys are sealed to it. */
-  managerKey: string
+  /**
+   * The Vault Manager's X25519 public key, 32 bytes of hex. The Card API's `/config` gives it, and
+   * this value stands in when the API does not: the Vault's privacy keys are sealed to it.
+   */
+  managerKey?: string
   /** The provider's public key (SPKI, base64): card details are encrypted to it. */
   providerKey?: string
 }
@@ -69,12 +74,17 @@ export function parseCardConfig(text: string | undefined): CardConfigResult {
         cosignerRegistry: pattern(raw.system.cosignerRegistry, ADDRESS, "system.cosignerRegistry"),
         maxNote: pattern(raw.system.maxNote, UNITS, "system.maxNote"),
       },
+      senders: (Array.isArray(raw.senders) ? raw.senders : []).map((a, i) =>
+        pattern(a, ADDRESS, `senders[${i}]`),
+      ),
       signerImages: images.map((image, i) => pattern(image, FIELD, `signerImages[${i}]`)),
-      managerKey: pattern(raw.managerKey, MANAGER_KEY, "managerKey"),
       defaultCaps: {
         perTx: pattern(raw.defaultCaps.perTx, UNITS, "defaultCaps.perTx"),
         perDay: pattern(raw.defaultCaps.perDay, UNITS, "defaultCaps.perDay"),
       },
+    }
+    if (raw.managerKey !== undefined) {
+      config.managerKey = pattern(raw.managerKey, MANAGER_KEY, "managerKey")
     }
     if (typeof raw.providerKey === "string") config.providerKey = raw.providerKey
     return { ok: true, config }

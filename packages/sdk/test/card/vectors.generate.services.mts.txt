@@ -1,14 +1,4 @@
 import { cardCommitment, sessionMessage, userIdOf, signMessage, verifySchnorr } from "/data/worktrees/zkmoney-card/c4-signer-1-svc/packages/services/src/record.ts";
-import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin";
-import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr";
 const salt = BigInt("0x26e5944ac01b472de5dabfc0a16c8cde271a66b28a3ff93229c7ea64a574c5c6");
-console.log("servicesCommitment", "0x"+(await cardCommitment("rain","card-0001",salt)).toString(16));
-const sm = await sessionMessage(555n);
-console.log("sessionMessage555", sm.toString());
-const sk = GrumpkinScalar.fromBuffer(Buffer.from("152dda0a40a0bcc0d2ead49a82a39f860d1b9d09a610578d1dfba3d1d20182cd".padStart(64,"0"),"hex"));
-const pk = await new Schnorr().computePublicKey(sk);
-console.log(pk.x.toString(), pk.y.toString());
-const s1 = await signMessage(sm, sk); const s2 = await signMessage(sm, sk);
-console.log(JSON.stringify(s1), JSON.stringify(s1)===JSON.stringify(s2));
-console.log(await verifySchnorr(sm, {x: pk.x.toString(), y: pk.y.toString()}, s1));
-console.log("userId", await userIdOf({x: pk.x.toString(), y: pk.y.toString()}));
+console.log("servicesCommitment", "0x"+(await cardCommitment("rain","card-0001",salt)).toString(16).padStart(64,"0"));
+console.log("sessionMessage555", (await sessionMessage(555n)).toString());

@@ -134,9 +134,9 @@ export class CardClient {
   private readonly doFetch: typeof fetch
   private readonly timeoutMs: number
 
-  constructor(private readonly config: CardClientConfig) {
-    this.doFetch = config.fetch ?? ((...args) => fetch(...args))
-    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  constructor(private readonly settings: CardClientConfig) {
+    this.doFetch = settings.fetch ?? ((...args) => fetch(...args))
+    this.timeoutMs = settings.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
   // ------------------------------------------------------------------ session
@@ -154,15 +154,15 @@ export class CardClient {
   }
 
   private async openSession(): Promise<string> {
-    const { publicKey, signChallenge } = this.config.signer
+    const { publicKey, signChallenge } = this.settings.signer
     const { nonce } = await this.call<{ nonce: string }>(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "POST",
       "/session/challenge",
       { publicKey },
     )
     const signature = await signChallenge(nonce)
-    const opened = await this.call<{ token: string }>(this.config.cardApiUrl, "POST", "/session", {
+    const opened = await this.call<{ token: string }>(this.settings.cardApiUrl, "POST", "/session", {
       publicKey,
       nonce,
       signature,
@@ -197,32 +197,37 @@ export class CardClient {
 
   // ------------------------------------------------------------------ Card API
 
+  /** The Card API's public settings: the Vault Manager's X25519 key (32 bytes, hex). No session. */
+  config(): Promise<{ vaultManagerPublicKey: string }> {
+    return this.call(this.settings.cardApiUrl, "GET", "/config")
+  }
+
   /** Applies for a card with the KYC data. One application per account: a repeat reads the same one. */
   apply(kyc: Record<string, unknown>): Promise<{ status: ApplicationStatus }> {
-    return this.authed(this.config.cardApiUrl, "POST", "/apply", { kyc })
+    return this.authed(this.settings.cardApiUrl, "POST", "/apply", { kyc })
   }
 
   /** The application's status. A 404 `no_application` refusal means none was made. */
   application(): Promise<{ status: ApplicationStatus }> {
-    return this.authed(this.config.cardApiUrl, "GET", "/application")
+    return this.authed(this.settings.cardApiUrl, "GET", "/application")
   }
 
   /** Issues a card. The same `requestId` finds the same card, so a retry never makes two. */
   issueCard(requestId: string, replaces?: string): Promise<{ cardId: string }> {
-    return this.authed(this.config.cardApiUrl, "POST", "/cards/issue", { requestId, replaces })
+    return this.authed(this.settings.cardApiUrl, "POST", "/cards/issue", { requestId, replaces })
   }
 
   cards(): Promise<CardRow[]> {
-    return this.authed(this.config.cardApiUrl, "GET", "/cards")
+    return this.authed(this.settings.cardApiUrl, "GET", "/cards")
   }
 
   lock(cardId: string): Promise<{ locked: true; providerApplied: boolean }> {
-    return this.authed(this.config.cardApiUrl, "POST", `/cards/${encodeURIComponent(cardId)}/lock`)
+    return this.authed(this.settings.cardApiUrl, "POST", `/cards/${encodeURIComponent(cardId)}/lock`)
   }
 
   unlock(cardId: string): Promise<{ locked: false; providerApplied: boolean }> {
     return this.authed(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "POST",
       `/cards/${encodeURIComponent(cardId)}/unlock`,
     )
@@ -230,7 +235,7 @@ export class CardClient {
 
   cancel(cardId: string): Promise<{ cancelled: true; providerApplied: boolean }> {
     return this.authed(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "POST",
       `/cards/${encodeURIComponent(cardId)}/cancel`,
     )
@@ -242,7 +247,7 @@ export class CardClient {
    */
   details(cardId: string, sessionId: string): Promise<unknown> {
     return this.authed(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "GET",
       `/cards/${encodeURIComponent(cardId)}/details`,
       undefined,
@@ -253,7 +258,7 @@ export class CardClient {
   /** Registers the card on its Vault. A card keeps its first Vault for ever. */
   register(cardId: string, body: RegistrationBody): Promise<{ status: string }> {
     return this.authed(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "POST",
       `/cards/${encodeURIComponent(cardId)}/register`,
       body,
@@ -262,7 +267,7 @@ export class CardClient {
 
   registration(cardId: string): Promise<{ status: string; vault?: string }> {
     return this.authed(
-      this.config.cardApiUrl,
+      this.settings.cardApiUrl,
       "GET",
       `/cards/${encodeURIComponent(cardId)}/registration`,
     )
@@ -272,11 +277,11 @@ export class CardClient {
 
   /** The addresses of the Vaults the account registered with the Card System. */
   vaults(): Promise<string[]> {
-    return this.authed(this.config.vaultApiUrl, "GET", "/vaults")
+    return this.authed(this.settings.vaultApiUrl, "GET", "/vaults")
   }
 
   vault(vault: string): Promise<VaultFigures> {
-    return this.authed(this.config.vaultApiUrl, "GET", `/vault?vault=${encodeURIComponent(vault)}`)
+    return this.authed(this.settings.vaultApiUrl, "GET", `/vault?vault=${encodeURIComponent(vault)}`)
   }
 
   /**
@@ -284,7 +289,7 @@ export class CardClient {
    * and says in `availableUnits` how much the Vault could release.
    */
   withdraw(vault: string, amountUnits: bigint): Promise<CosignBody> {
-    return this.authed(this.config.vaultApiUrl, "POST", "/withdraw", {
+    return this.authed(this.settings.vaultApiUrl, "POST", "/withdraw", {
       vault,
       amountUnits: amountUnits.toString(),
     })
@@ -292,7 +297,7 @@ export class CardClient {
 
   history(vault: string): Promise<HistoryBody> {
     return this.authed(
-      this.config.vaultApiUrl,
+      this.settings.vaultApiUrl,
       "GET",
       `/history?vault=${encodeURIComponent(vault)}`,
     )

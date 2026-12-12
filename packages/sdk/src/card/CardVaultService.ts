@@ -17,9 +17,12 @@ import {
 } from "@aztec-labs/stdlib/contract"
 import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import type { SpendMetadata, SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type {
+  SpendMetadata,
+  SpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
-import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ServiceBase, type BaseServiceMethodOptions } from "../services/ServiceBase.js"
 import type { TokenService } from "../services/token/TokenService.js"
@@ -40,6 +43,16 @@ import {
   type VaultView,
 } from "./vaultView.js"
 
+/**
+ * The account that controls the Vaults. An `ObsidionAccount` is one; a sandbox test gives a test
+ * account with the resolvers of its token harness.
+ */
+export interface CardAccount {
+  getAddress(): AztecAddress
+  makeSpendMetadataResolver(): Promise<SpendMetadataResolver>
+  makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver>
+}
+
 /** The Card System contracts every Vault names. */
 export type CardSystemConfig = {
   batcher: AztecAddress
@@ -47,6 +60,11 @@ export type CardSystemConfig = {
   cosignerRegistry: AztecAddress
   /** The token's `max_note_amount`: the most one Vault call moves. */
   maxNote: bigint
+  /**
+   * The Card System accounts that send token notes to the Vault, such as a card credit. The token
+   * tags each note with its sender, so this wallet finds those notes only when it knows the sender.
+   */
+  senders?: AztecAddress[]
 }
 
 /** One Vault of the account, registered in the wallet's PXE. */
@@ -86,7 +104,7 @@ export class CardVaultService extends ServiceBase {
 
   constructor(
     wallet: ObsidionWallet,
-    private readonly account: ObsidionAccount,
+    private readonly account: CardAccount,
     private readonly tokenService: TokenService,
     teeSigner: RegisteredTeeSigner,
     private readonly msk: Fr,
@@ -113,6 +131,9 @@ export class CardVaultService extends ServiceBase {
     const { secretKey, salt } = await vaultSecrets(this.msk, index)
     const instance = await vaultInstance(secretKey, salt, artifact)
     await this.wallet.registerContract(instance, artifact, secretKey)
+    // The Vault tags its own notes, so it is its own sender; the PXE skips it as a local account.
+    await this.wallet.registerSender(instance.address)
+    for (const sender of this.config.senders ?? []) await this.wallet.registerSender(sender)
     const { publicKeys } = await deriveKeys(secretKey)
     return {
       index,

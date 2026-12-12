@@ -2,7 +2,6 @@
 // first load does not carry it, and the Vault artifact it fetches stays in a chunk of its own.
 
 export {
-  RAIN_L2_ENCODING_TAG,
   RAIN_PROVIDER_TAG,
   asciiField,
   cardCommitment,
@@ -19,6 +18,7 @@ export {
 export { cosignatureLimbs, type CosignatureBody } from "./card/cosignature.js"
 export {
   CardVaultService,
+  type CardAccount,
   type CardSystemConfig,
   type VaultHandle,
   type VaultInit,

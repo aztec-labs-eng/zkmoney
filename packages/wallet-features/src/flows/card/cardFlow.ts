@@ -43,6 +43,7 @@ type Client = Pick<
   | "lock"
   | "unlock"
   | "details"
+  | "config"
   | "register"
   | "vault"
   | "withdraw"
@@ -202,7 +203,11 @@ export function openCardFlow(deps: CardFlowDeps): CardFlow {
 
   const register = async (cardId: string) => {
     const c = await chain()
-    await deps.client.register(cardId, await c.registration(MAIN_VAULT))
+    const managerKey =
+      (await bestEffort("unknown", deps.client.config()))?.vaultManagerPublicKey ??
+      deps.config.managerKey
+    if (!managerKey) throw new WalletError("config.invalid", "no Vault Manager key")
+    await deps.client.register(cardId, await c.registration(MAIN_VAULT, managerKey))
   }
 
   const flow: CardFlow = {

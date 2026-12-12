@@ -20,18 +20,15 @@ const VAULT_KEY = asciiField("zkm-vault-key")
 const VAULT_SALT = asciiField("zkm-vault-salt")
 const RECOVERY = asciiField("zkm-recovery")
 const SESSION = asciiField("zkm-session")
-/** The domain of the session challenge message: `services/src/record.ts` `SESSION_DOMAIN`. */
 const CARD_REQUEST = asciiField("zkm-card-request")
-const SESSION_DOMAIN = asciiField("zkmoney-card.session.v1")
-
 /**
- * The provider tag of Rain in the card commitment. The services' Signer signs commitments under tag
- * 1 (`PROVIDER_TAGS.rain`), so a Vault must hold the commitment under tag 1. The Card System's
- * `l2/encoding.ts` uses the ASCII text "rain" instead: that is a mismatch to settle on its side.
+ * The domain of the session challenge message, `SESSION_DOMAIN` of the services' `record.ts`. It is
+ * the label of the session key too: the Card System uses one label for both.
  */
-export const RAIN_PROVIDER_TAG = new Fr(1n)
-/** The tag `l2/encoding.ts` `cardCommitment("rain", …)` uses. Kept for the vector test only. */
-export const RAIN_L2_ENCODING_TAG = asciiField("rain")
+const SESSION_DOMAIN = SESSION
+
+/** The provider tag of Rain in the card commitment: its name as an ASCII field. */
+export const RAIN_PROVIDER_TAG = asciiField("rain")
 
 /** The secret key and the address salt of Vault `index` of an account. */
 export async function vaultSecrets(

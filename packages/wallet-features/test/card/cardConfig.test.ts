@@ -5,6 +5,7 @@ const valid = {
   cardApiUrl: "http://127.0.0.1:23102/",
   vaultApiUrl: "http://127.0.0.1:23103",
   system: { batcher: "0x01", signerRegistry: "0x02", cosignerRegistry: "0x03", maxNote: "1000000" },
+  senders: ["0xabc"],
   signerImages: ["0x1234"],
   defaultCaps: { perTx: "500", perDay: "2000" },
   managerKey: "ab".repeat(32),
@@ -23,6 +24,11 @@ describe("parseCardConfig", () => {
       expect(parsed.config.cardApiUrl).toBe("http://127.0.0.1:23102")
       expect(parsed.config.signerImages).toEqual(["0x1234"])
     }
+  })
+
+  it("takes the Manager key from the API when the config has none", () => {
+    const { managerKey: _unused, ...withoutKey } = valid
+    expect(parseCardConfig(JSON.stringify(withoutKey)).ok).toBe(true)
   })
 
   it.each([

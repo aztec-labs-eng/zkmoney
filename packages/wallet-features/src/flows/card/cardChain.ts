@@ -42,7 +42,8 @@ export interface CardChain {
   /** The id of the issue request of card number `generation` of Vault `index`. */
   requestId(index: number, generation: number): Promise<string>
   create(index: number, args: { cardId: string; perTx: bigint; perDay: bigint }): Promise<SentTx>
-  registration(index: number): Promise<RegistrationBody>
+  /** The registration body of Vault `index`, its keys sealed to the Manager's key (32 bytes, hex). */
+  registration(index: number, managerKey: string): Promise<RegistrationBody>
   deposit(index: number, amount: bigint): Promise<SentTx>
   withdrawCosigned(index: number, cosign: CosignBody): Promise<SentTx>
   requestWithdrawal(index: number, amount: bigint): Promise<SentTx>
@@ -84,6 +85,7 @@ export async function openCardChain(
     signerRegistry: AztecAddress.fromStringUnsafe(system.signerRegistry),
     cosignerRegistry: AztecAddress.fromStringUnsafe(system.cosignerRegistry),
     maxNote: BigInt(system.maxNote),
+    senders: config.senders.map((sender) => AztecAddress.fromStringUnsafe(sender)),
   })
 
   const sent = async (
@@ -136,17 +138,13 @@ export async function openCardChain(
         }),
       )
     },
-    async registration(index) {
+    async registration(index, managerKey) {
       const vault = await service.vault(index)
       return {
         vault: vault.address.toString(),
         controller: account.getAddress().toString(),
         salt: vault.salt.toBigInt().toString(),
-        keysCiphertext: await card.sealVaultKeys(
-          vault.instance,
-          vault.secretKey,
-          config.managerKey,
-        ),
+        keysCiphertext: await card.sealVaultKeys(vault.instance, vault.secretKey, managerKey),
       }
     },
     async deposit(index, amount) {

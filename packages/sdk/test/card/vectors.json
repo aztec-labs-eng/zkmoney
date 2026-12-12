@@ -1,5 +1,5 @@
 {
-  "source": "Computed in the Card System repos: l2 at zkmoney-card c4-signer-1 f881cdd, services at c4-signer-1-svc c0c4ef7. The generator scripts sit beside this file as vectors.generate.*.mts.txt.",
+  "source": "Computed in the Card System repos: l2 at zkmoney-card c4-signer-1 f881cdd, services at c4-signer-1-svc bac7d15. The generator scripts sit beside this file as vectors.generate.*.mts.txt.",
   "msk": "0x00000000000000000000000000000000000000018ee90ff6c373e0ee4e3f0ad2",
   "vaults": [
     {
@@ -27,10 +27,8 @@
   },
   "userId": "0x2e44b530c70cc3c6fca2b3d70e0f599c6beb289410fd3ae78089da6ee89c9e77",
   "cardId": "card-0001",
-  "cardCommitmentServicesTag1": "0x197c8e0797c4772c751b91b55265fc9572cab39e3f2c934311627f5cb07a9722",
-  "cardCommitmentL2AsciiRain": "0x16bd174f3b8b2bd93657ea934b04cf941979390bb3a7e9b793ab1a25e7e77383",
   "sessionNonce": "555",
-  "sessionMessage": "0x2e59b124a85efce3159e0502d087a0a49d6707047a2d3283e0e1852a34a39554",
+  "sessionMessage": "0x102ed4e8deac5c7ef786b7502f9ceaf2902aa94f729a10293dbdd7332c9ba4d1",
   "keybox": {
     "managerPrivateRaw": "0707070707070707070707070707070707070707070707070707070707070707",
     "managerPublicRaw": "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d",
@@ -46,5 +44,6 @@
       "masterFallbackPublicKey": "0x09"
     },
     "box": "eyJ2IjoxLCJlcGsiOiI1NWNkNGUwYWIzMDlkOTMxODgzNDFkYmQ3MjlhMzUyMDQ3YzUzMTZlNTEzNzY3M2I5NTUyNDgzMDUwZDEyMDQ2IiwiaXYiOiJlMzk2Yjk3MDQ4ZDJhMjVkMWEzODJhMDAiLCJjdCI6ImEwNGU5NDVkZmNjOWRkMGZjZTdjNDBmODk0MDAxODAxM2Y5ZDBkYTMxZTA5M2NlMjUzNzViYTE1MTVkMmJlMjA5ZDk3ZTYxYTViODQ2ZmQ0MmU3N2U4ZmNlMTI1MjY3ZTkxYmU4ZWNjMmE1YTM4ZTk3NDlhYTMyYWEzZTE0MjBiNTZhNWQ0YWExYmEyOGYwYjFlMGZhNzRlMjZhNGI5YWVmNGQxMmQyNjhiODNmMmNiYTcyMDEyMDg0ODBiNDI2YTNjYTFjMDM4NmRlMWFkMzIxMjJlNDI2ZTExNDliNDBmYTQzMzlkZWRiNjQ1Y2YxYjI5N2RhODA1YTA2ZjcxZDljYTg4ODc1MWY2MGMzZWY5Y2FmYTljZWFlZTE5ODNkZDVjZjA0ODU2MjAxZTY2MzMyZDk2M2E2ODdiMDJmMDliYjJiMDc2MGMwM2YzOWUyNmQ2OWNlNWVjOGI5YWE2M2E0MzNlZGYzYTVlMzJhMWRjY2UxMTA4MGUwMjJhN2QyZmIxMjkxODQ2ZTRmZjllMDJmM2EyN2Q0NmY1OTE1NmFmZjgwODZiNjAxNThlM2QzMTE3ZjJiYzdmYjg3ZGNlZDNjM2E1Yzc1ZTIzZmI4ZTIyYjkxNTUzMjE3ZDhlNjY0NGI3NDFjMTcwMDlmNzI4MzQxY2IyYzg5MGJjOWJiMGVlYzhmOWU4ZDY1OTYzMDZjODY0YThiNWNiODNhMzJmYzFjZjNiY2VhZTc1ZmVlYjU1YjFkOTk4ZDUyZDk2ZDFhNjU4ZTYwOTY0In0="
-  }
+  },
+  "cardCommitment": "0x16bd174f3b8b2bd93657ea934b04cf941979390bb3a7e9b793ab1a25e7e77383"
 }

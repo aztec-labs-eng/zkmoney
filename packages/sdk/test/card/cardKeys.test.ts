@@ -3,7 +3,6 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import { describe, expect, it } from "vitest"
 import {
-  RAIN_L2_ENCODING_TAG,
   cardCommitment,
   cardRequestId,
   publicKeyOf,
@@ -44,18 +43,9 @@ describe("card keys against the Card System vectors", () => {
     ])
   })
 
-  it("commits a card under the services' provider tag", async () => {
+  it("commits a card as l2/encoding.ts and the services do", async () => {
     const salt = Fr.fromString(vectors.vaults[0]!.salt)
-    expect((await cardCommitment(vectors.cardId, salt)).toString()).toBe(
-      vectors.cardCommitmentServicesTag1,
-    )
-  })
-
-  it("commits a card under the l2 encoding's tag when asked", async () => {
-    const salt = Fr.fromString(vectors.vaults[0]!.salt)
-    const commitment = await cardCommitment(vectors.cardId, salt, RAIN_L2_ENCODING_TAG)
-    expect(commitment.toString()).toBe(vectors.cardCommitmentL2AsciiRain)
-    expect(vectors.cardCommitmentL2AsciiRain).not.toBe(vectors.cardCommitmentServicesTag1)
+    expect((await cardCommitment(vectors.cardId, salt)).toString()).toBe(vectors.cardCommitment)
   })
 
   it("hashes the session challenge as the services do", async () => {
