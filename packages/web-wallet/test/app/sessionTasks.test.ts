@@ -2,6 +2,7 @@
 // What an account session's tasks read from its deps when they run, not when they are built.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Network } from "@obsidion/core/constants"
 import {
   encodeRecord,
   fixed,
@@ -145,6 +146,7 @@ describe("an account session's tasks", () => {
       "claimReversalReports",
       "reorgReports",
       "backupAddEndingReports",
+      "bugReportChecks",
       "payerApprovals",
       "incomingRequestTrim",
       "ensContactNames",
@@ -162,7 +164,8 @@ describe("an account session's tasks", () => {
       {},
       {},
       {
-        front: (page) => webFront(page, { ...webPorts(testDemo()), run: new Set() }),
+        front: (page) =>
+          webFront(page, { ...webPorts(testDemo(), Network.TESTNET), run: new Set() }),
         secretKey: Fr.random(),
       },
     )
@@ -172,8 +175,11 @@ describe("an account session's tasks", () => {
     expect(new Set(asked)).toEqual(new Set([MANIFEST_URL]))
   })
 
-  it("need the catch-up and wallet-opened ports only while the groups that read them run", () => {
-    const { catchUp, markWalletOpened, ...phone } = webPorts(testDemo())
+  it("need the catch-up, wallet-opened and fixed-report ports only while the groups that read them run", () => {
+    const { catchUp, markWalletOpened, fixedBugReports, ...phone } = webPorts(
+      testDemo(),
+      Network.TESTNET,
+    )
     const front = (ports: FrontPorts) => ({
       front: (page: SessionDeps["page"]) => webFront(page, ports),
     })
@@ -204,6 +210,12 @@ describe("an account session's tasks", () => {
       expect.objectContaining({
         code: "config.invalid",
         detail: expect.stringContaining("catchUp port"),
+      }),
+    )
+    expect(() => open([], {}, {}, front({ ...phone, catchUp, markWalletOpened }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("fixedBugReports port"),
       }),
     )
   })
@@ -332,7 +344,7 @@ describe("an account session's messaging", () => {
       [],
       {},
       { visible: shown.readonly },
-      { front: (page) => webFront(page, { ...webPorts(testDemo()), messaging }) },
+      { front: (page) => webFront(page, { ...webPorts(testDemo(), Network.TESTNET), messaging }) },
     )
     return { session, shown, clients }
   }

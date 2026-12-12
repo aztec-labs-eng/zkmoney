@@ -12,6 +12,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type {
   After,
+  BugReport,
   ContactDirectory,
   FeedBase,
   Milestones,
@@ -120,6 +121,7 @@ export function notificationSources(
   previousMove: ReadonlyStore<PreviousMove | undefined | "unread">,
   requests: Pick<Requests, "view" | "loaded">,
   contacts: ReadonlyStore<ContactDirectory>,
+  bugReports: ReadonlyStore<RecordSet<BugReport>>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -135,6 +137,7 @@ export function notificationSources(
       requests.view,
       requests.loaded,
       contacts,
+      bugReports,
     ] as const,
     (
       feed,
@@ -149,6 +152,7 @@ export function notificationSources(
       requestRecords,
       requestsLoaded,
       directory,
+      bugReports,
     ) => ({
       rows: rows.records,
       links: rows.links,
@@ -171,6 +175,7 @@ export function notificationSources(
           : new Set<string>(),
       account: identity.value?.address,
       previousAccount,
+      bugReports: bugReports.records,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.
@@ -193,6 +198,8 @@ export function notificationSources(
         !registrations.failed &&
         requestsLoaded &&
         (directory.hydrated || directory.failed) &&
+        bugReports.loaded &&
+        !bugReports.failed &&
         identity.loaded &&
         started,
     }),

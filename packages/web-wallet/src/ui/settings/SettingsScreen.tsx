@@ -30,6 +30,11 @@ import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal
 import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
+import { BUG_REPORTS_PATH } from "./settingsPaths"
+import {
+  bugReportsListed,
+  fixedBugReportCount,
+} from "@obsidion/wallet-features/settings/bugReports"
 import {
   ConfigProfileModal,
   FeaturesModal,
@@ -43,7 +48,7 @@ import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/
 import { AccountHistorySheet } from "../backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../parts/usageData.copy"
-import copy from "./SettingsScreen.copy"
+import copy from "@obsidion/wallet-features/settings/SettingsScreen/SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 /** The chosen-name claim under this build's asks. */
@@ -82,13 +87,16 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  const { database, device, identity: entered, page } = useSession()
+  const { bugReports, database, device, identity: entered, page } = useSession()
   const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
+  const reportsListed = useStore(bugReports.list, bugReportsListed)
+  const sentReports = useStore(bugReports.list, (set) => set.records.length)
+  const fixedReports = useStore(bugReports.list, fixedBugReportCount)
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -143,6 +151,27 @@ export function SettingsScreen() {
             </span>
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
+
+          {reportsListed && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-settings__banner"
+              onClick={() => navigate(BUG_REPORTS_PATH)}
+            >
+              <IconCircle name="history-clock" glyphSize={24} />
+              <span className="ww-settings__banner-text">
+                <span>{copy.bugReports}</span>
+                {sentReports > 0 && <span>{fmt(copy.bugReportsSent, { count: sentReports })}</span>}
+              </span>
+              {fixedReports > 0 && (
+                <StatusBadge
+                  label={fmt(copy.bugReportsFixed, { count: fixedReports })}
+                  badgeStyle="paid"
+                />
+              )}
+              <Icon name="chevron-right" size={16} color="#fff" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -353,6 +382,8 @@ export function SettingsScreen() {
         <BugReportModal
           analyticsConsent={consent}
           onAnalyticsConsent={setConsent}
+          onSent={bugReports.sent}
+          network={config.network}
           onClose={() => setModal(undefined)}
         />
       )}

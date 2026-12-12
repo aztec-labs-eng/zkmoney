@@ -162,6 +162,7 @@ import { movePrices, type MovePrices } from "./savings/movePrice"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
+import { bugReportChecks, type FixedBugReports } from "./settings/bugReportChecks"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -286,6 +287,7 @@ function views(
     derived([history], previousMoveOf),
     requests,
     session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
+    session.bugReports.list,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -446,6 +448,11 @@ export interface FrontPorts {
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
   /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
   messaging?: MessagingPort
+  /**
+   * Reads the published list of fixed bug reports on the page's network. The `notifications` group
+   * needs it.
+   */
+  fixedBugReports?: FixedBugReports
 }
 
 /**
@@ -463,13 +470,18 @@ export function sessionFront(
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore } = core
   const runs = (group: TaskGroup) => !front.run || front.run.has(group)
-  const { catchUp, markWalletOpened } = front
+  const { catchUp, markWalletOpened, fixedBugReports } = front
   if (!catchUp && runs("catchUp"))
     throw new WalletError("config.invalid", "the catchUp group runs without the catchUp port")
   if (!markWalletOpened && runs("reports"))
     throw new WalletError(
       "config.invalid",
       "the reports group runs without the markWalletOpened port",
+    )
+  if (!fixedBugReports && runs("notifications"))
+    throw new WalletError(
+      "config.invalid",
+      "the notifications group runs without the fixedBugReports port",
     )
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
@@ -590,6 +602,9 @@ export function sessionFront(
         notifications,
       ),
       backupAddEndingReports(sources, notifications),
+      ...(fixedBugReports
+        ? [bugReportChecks({ reports: session.bugReports, check: fixedBugReports })]
+        : []),
     ]),
     ...tagged(
       "contacts",

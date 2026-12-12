@@ -43,6 +43,9 @@ export interface BridgeChains {
   chains: readonly { chainId: number; name: string }[]
 }
 
+/** How much of a fixed bug report the bell quotes, so the line after it stays in view. */
+const QUOTE_CHARS = 90
+
 export interface NotificationText {
   title: string
   description: string
@@ -460,6 +463,15 @@ export function notificationText(
                 amount: usdAtomicFloor(withdrawalSent(record)),
                 to: shortL1Addr(record.to),
               }),
+      }
+    }
+    case "bugReportFixed": {
+      const { text } = about.report
+      return {
+        title: copy.bugReport.fixed,
+        description: fmt(copy.bugReport.fixedDescription, {
+          text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1)}…` : text,
+        }),
       }
     }
     case "event":

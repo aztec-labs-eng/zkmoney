@@ -43,6 +43,8 @@ import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./ui/requests/NonContactRequestsScreen"
+import { BugReportsScreen } from "./ui/settings/BugReportsScreen/BugReportsScreen"
+import { BUG_REPORTS_PATH } from "./ui/settings/settingsPaths"
 import { RequestsScreen } from "./ui/activity/RequestsScreen/RequestsScreen"
 import {
   NON_CONTACT_REQUESTS_PATH,
@@ -532,6 +534,10 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       )}
                                       <Route path="settings" element={<SettingsScreen />} />
+                                      <Route
+                                        path={BUG_REPORTS_PATH}
+                                        element={<BugReportsScreen />}
+                                      />
                                       <Route path="activity" element={<ActivityScreen />} />
                                       <Route element={<ActionGate action="receive" />}>
                                         <Route path="receive" element={<ReceiveScreen />} />

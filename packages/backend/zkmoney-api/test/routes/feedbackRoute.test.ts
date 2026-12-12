@@ -86,6 +86,27 @@ describe("POST /feedback", () => {
     const [subject, text] = send.mock.calls[0]
     expect(subject).toMatch(/^\[zk\.money\] Bug report #[0-9a-f]{8} — Balance not updating$/)
     expect(text).toContain("Message:\nBalance not updating")
+    expect(text).not.toContain("Bug report id:")
+  })
+
+  it("mails a bug report's id, which CI later finds in its Linear issue", async () => {
+    const id = "bug-mainnet-0123456789abcdef01234567"
+    const res = await post({ kind: "bug", text: "Balance not updating", bug_report_id: id })
+    expect(res.status).toBe(204)
+    expect(send.mock.calls[0][1]).toContain(`Bug report id: ${id}`)
+  })
+
+  it("rejects a bug report id that is not one a wallet mints, and does not send", async () => {
+    for (const bug_report_id of [
+      "bug-testnet-0123456789abcdef01234567",
+      "bug-mainnet-0123456789ABCDEF01234567",
+      "bug-mainnet-0123456789abcdef0123456",
+      "bug-mainnet-0123456789abcdef01234567\nSpoofed: line",
+    ]) {
+      const res = await post({ kind: "bug", text: "Broken", bug_report_id })
+      expect(res.status).toBe(400)
+    }
+    expect(send).not.toHaveBeenCalled()
   })
 
   it("gives every submission its own subject", async () => {

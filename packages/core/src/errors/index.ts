@@ -719,6 +719,8 @@ export type ErrorCode =
   | "prover.assertionFailed"
   /** The node did not answer a request; the transport error rides as `cause`. */
   | "node.unreachable"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */

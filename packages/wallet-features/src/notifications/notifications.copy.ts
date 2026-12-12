@@ -45,6 +45,10 @@ export default {
     failedDescription: "Your {amount} stayed in your wallet on {network}.",
     otherChain: "the other network",
   },
+  bugReport: {
+    fixed: "A bug you reported is fixed",
+    fixedDescription: "“{text}” Retry the flow.",
+  },
   paymentBridge: {
     filled: "Payment bridged",
     filledDescription: "Your {amount} reached @{tag} on Ethereum.",

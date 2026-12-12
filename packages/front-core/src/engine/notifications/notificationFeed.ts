@@ -31,6 +31,7 @@ import {
 import { isBridgeInPending } from "../deposits/bridgeIns"
 import type { Loaded } from "../store/recordSource"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
+import type { BugReport } from "../bugReports/bugReports"
 import type { PaymentRequest } from "../messaging/requests"
 import {
   bridgeEntries,
@@ -75,6 +76,7 @@ export type NotificationTarget =
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
   | { type: "previous.move" }
+  | { type: "bugReport.list" }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -107,6 +109,8 @@ export type NotificationAbout =
     }
   /** Funds at the account's earlier address: moving, left to move, or moved. */
   | { kind: "previousMove"; state: PreviousMove["state"] }
+  /** A bug report this device sent that the team marked fixed. */
+  | { kind: "bugReportFixed"; report: BugReport }
   /** A share of someone's split bill this account was tagged in: owed, then paid. */
   | { kind: "splitShare"; request: PaymentRequest }
   /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
@@ -140,6 +144,8 @@ export interface NotificationSources extends BridgeSources {
   /** The move of funds left at the account's earlier address, as the wallet's watcher reads it. */
   previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
+  /** The bug reports this device sent. */
+  bugReports: readonly BugReport[]
   bridgeIns: Loaded<BridgeInRecord>
   /** The account's requests: the bell lists the split shares it was tagged in. */
   requests: readonly PaymentRequest[]
@@ -391,6 +397,25 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   })
 }
 
+/** One entry per bug report the team marked fixed; it rings when first seen, whatever its age. */
+function bugReportEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.bugReports.flatMap((report): DerivedNotification[] =>
+    report.fixedAt === undefined
+      ? []
+      : [
+          {
+            id: `bug-report:fixed:${report.id}`,
+            about: { kind: "bugReportFixed", report },
+            timestampMs: report.fixedAt,
+            severity: "success",
+            icon: "ladybug",
+            pending: false,
+            target: { type: "bugReport.list" },
+          },
+        ],
+  )
+}
+
 /**
  * One entry per share of a contact's split this account was tagged in, under one id while it is
  * owed and once it is paid. A share first listed paid after the window, as a restored device reads
@@ -544,6 +569,7 @@ export function deriveNotifications(
     ...previousMoveEntries(sources),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
+    ...bugReportEntries(sources),
     ...splitShareEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]

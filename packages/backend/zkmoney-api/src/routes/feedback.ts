@@ -8,6 +8,13 @@ import type { Mailer } from "../mailgun.js"
 import { viewerKey } from "./events.js"
 
 /**
+ * The id a wallet gives its bug report, which names the wallet's network. The email carries it
+ * into the Linear issue, and CI publishes it once that issue is completed
+ * (.github/scripts/publish-fixed-bug-reports.mjs).
+ */
+export const BUG_REPORT_ID = /^bug-(staging|mainnet)-[0-9a-f]{24}$/
+
+/**
  * Settings feedback and bug-report sheets. Email-only — no table: unlike error reports these are
  * read by humans, not queried. Free text is size-capped, not shape-validated. Rating-only feedback
  * is valid; bug reports need text.
@@ -21,6 +28,7 @@ export const FeedbackSchema = z
     platform: z.string().max(32).optional(),
     // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
     app_version: z.string().max(64).optional(),
+    bug_report_id: z.string().regex(BUG_REPORT_ID).optional(),
   })
   .refine((f) => (f.kind === "bug" ? !!f.text?.trim() : !!f.rating || !!f.text?.trim()), {
     message: "empty submission",
@@ -75,6 +83,7 @@ export function emailText(
     `Platform: ${f.platform ?? "unknown"}`,
     `App version: ${f.app_version ?? "unknown"}`,
     `Report id: ${f.session_id ?? "unknown"}`,
+    f.bug_report_id ? `Bug report id: ${f.bug_report_id}` : null,
     `Submission id: ${submissionId}`,
     `User agent: ${userAgent ?? "unknown"}`,
     `Time: ${new Date().toISOString()}`,

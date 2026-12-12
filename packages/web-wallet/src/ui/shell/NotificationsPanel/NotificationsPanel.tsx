@@ -50,6 +50,7 @@ const ICON: Record<string, string> = {
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
+  "ladybug": "bug",
 }
 
 /** What opening an entry does; null when it has nothing to open here. */

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
   memoryStore,
+  type BugReport,
   type ContactDirectory,
   type ContactRow,
   type FeedBase,
@@ -39,6 +40,7 @@ async function sourcesOf(
   ops: OperationRecord[] = [],
   requestsLoaded = true,
   contacts: ContactDirectory = { contacts: [], hydrated: true, failed: false },
+  bugReports: RecordSet<BugReport> = read([]),
 ) {
   const feed = {
     oldVersionWithdrawals: [],
@@ -71,6 +73,7 @@ async function sourcesOf(
     memoryStore<PreviousMove | undefined | "unread">(previousMove).readonly,
     { view: memoryStore([]).readonly, loaded: memoryStore(requestsLoaded).readonly },
     memoryStore(contacts).readonly,
+    memoryStore(bugReports).readonly,
   )
   sources.subscribe(() => {})
   await Promise.resolve()
@@ -118,6 +121,13 @@ describe("the bell's sources", () => {
     expect(await read(true, false)).toMatchObject({ loaded: true, contactTags: new Set(["honk"]) })
     expect(await read(false, false)).toMatchObject({ loaded: false, contactTags: new Set() })
     expect(await read(true, true)).toMatchObject({ loaded: true, contactTags: new Set() })
+  })
+
+  it.each<[string, RecordSet<BugReport>]>([
+    ["unread", { records: [], loaded: false, failed: false }],
+    ["failed", { records: [], loaded: true, failed: true }],
+  ])("are not loaded while the bug reports are %s", async (_, bugReports) => {
+    expect((await sourcesOf([], MOVING, false, [], true, undefined, bugReports)).loaded).toBe(false)
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {

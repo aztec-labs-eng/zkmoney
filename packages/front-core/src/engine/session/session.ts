@@ -41,6 +41,7 @@ import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
 import { bestEffort } from "../errors"
 import { createNotifications } from "../notifications/notifications"
+import { createBugReports } from "../bugReports/bugReports"
 import { createOperations, operationIndex } from "../operations/operations"
 import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
@@ -294,6 +295,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
+    bugReports: createBugReports({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
     rotationMarks: createRotationMarks({ db }),
     accountRecord,
@@ -425,6 +427,8 @@ export function openSession(deps: SessionDeps): Session {
     savedPreviousAccount: core.savedPreviousAccount,
     /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
     rotationMarks: core.rotationMarks,
+    /** The bug reports this device sent, and which the team fixed. */
+    bugReports: core.bugReports,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()

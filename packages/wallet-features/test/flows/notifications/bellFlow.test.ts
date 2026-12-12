@@ -19,6 +19,7 @@ const SOURCES: NotificationSources = {
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   rotations: [],
   deposits: { records: [], loaded: true, failed: false },
   withdrawals: { records: [], hydrated: true },
