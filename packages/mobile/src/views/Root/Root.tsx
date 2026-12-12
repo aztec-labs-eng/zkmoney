@@ -56,6 +56,7 @@ import {
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
+import type { AddedKey } from "../../logic/keyAdd/keyAdd"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -102,6 +103,7 @@ import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
+import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -171,6 +173,7 @@ type PageSheet =
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
+  | { kind: "keyAdd"; key?: AddedKey }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -911,6 +914,15 @@ export function Root({
         }}
         onClose={() => closeSheet(pageSheet)}
       />
+    ) : account && pageSheet?.kind === "keyAdd" ? (
+      <KeyAddSheet
+        engine={engine}
+        picked={pageSheet.key}
+        method={method?.kind ?? "biometrics"}
+        passkey={keys?.passkey}
+        places={backupPlaces}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "rename" ? (
       <RenameSheet
         engine={engine}
@@ -1320,8 +1332,11 @@ export function Root({
               )}
               {holds === "protection" && account && (
                 <AccountProtectionScreen
+                  engine={engine}
                   protection={keys}
                   method={method?.kind ?? "biometrics"}
+                  places={backupPlaces}
+                  onAdd={(key) => openSheet({ kind: "keyAdd", key })}
                   onBack={() => open("settings")}
                 />
               )}
