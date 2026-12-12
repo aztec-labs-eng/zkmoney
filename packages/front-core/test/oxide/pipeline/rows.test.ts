@@ -59,6 +59,28 @@ describe("across two rows", () => {
     expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
   })
 
+  it("claims one row's deposit while the other row's token fails its event read, and the other's on a later pass", async () => {
+    const w = await twoRows()
+    const dai = await w.announced(1)
+    w.pay(dai.address, ONE)
+    w.sweep(dai, 7n)
+    const savings = await w.announced(2, { l2Token: SAVINGS_L2_TOKEN })
+    w.pay(savings.address, 5n * ONE, SUSDS)
+    w.sweep(savings, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: 5n * ONE - SAVINGS_FEE })
+    w.l2.eventsError = (l2Token) =>
+      l2Token === SAVINGS_L2_TOKEN.toLowerCase() ? new Error("immutables not stored") : undefined
+
+    const { scanned, claimed } = await w.pass()
+
+    expect(scanned).toMatchObject({ failed: 0, complete: false })
+    expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
+
+    w.l2.eventsError = () => undefined
+    expect((await w.pass()).scanned).toMatchObject({ failed: 0, complete: true })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n, 8n])
+  })
+
   it("reads a row's history afresh while its portal has no cursor, and then moves every row's", async () => {
     const w = await twoRows()
     const sipa = await w.derive(salt(1))
