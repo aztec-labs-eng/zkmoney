@@ -50,7 +50,7 @@ interface Props {
   reports: Reports
   /** Absent when this build cannot sign in, and before the page names its network. */
   route?: SignInRoute["kind"]
-  /** The line under the buttons on how this build signs in. */
+  /** The line under the buttons on how this build signs in. `unavailable` turns them off too. */
   routeNote?: RouteNote
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
@@ -122,8 +122,8 @@ export function WelcomeScreen({
     })
     return () => handler.remove()
   }, [back, onBack])
-  // Until the page names its network the welcome takes no tap, so only a build that cannot sign in
-  // dims its buttons.
+  // Before the page names its network the actions take no tap, and Log in may already spin for the
+  // launch's ask, so only a build the page says cannot sign in turns them off.
   const off = routeNote === "unavailable"
   const note = routeNote && copy[routeNote]
   const remove = (tag: string) =>
@@ -172,7 +172,7 @@ export function WelcomeScreen({
           <Button
             title={retry ? copy.tryAgain : copy.create}
             busy={asks("signUp")}
-            isDisabled={!ready || route !== "prompt"}
+            isDisabled={!ready || off || route === "recorded"}
             onPress={onCreate}
           />
           <Button
