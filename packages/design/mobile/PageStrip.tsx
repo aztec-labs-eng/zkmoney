@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, {
@@ -8,7 +8,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated"
 import { PageDots, pageCommit, slideTo, type PageDotsProps, type PageMotion } from "./PageDots"
-import { fadeShare, pageTarget, rubberBand, stripHeight } from "./pager"
+import { fadeShare, pageTarget, rubberBand, slideHeight } from "./pager"
 import { space } from "./tokens"
 
 /**
@@ -61,20 +61,22 @@ export function PageStrip({
       runOnJS(commit)(target)
     },
   })
-  // Until every page has its height, the page that shows sizes the strip and the others lie over it.
+  // The page that shows stays in the strip's flow and the others lie over it, so the strip has that
+  // page's height whatever the UI thread has drawn. Once every page has its height, the slide sizes the
+  // strip on the UI thread. Nothing a render changes moves the strip, as a tab's first render would if
+  // every page lay over it before the UI thread gave it a height.
   const heights = useRef(pages.map(() => 0))
   const measured = useSharedValue(heights.current)
-  const [ready, setReady] = useState(false)
   const onHeight = (index: number) => (event: LayoutChangeEvent) => {
     heights.current = pages.map((_, page) =>
       page === index ? event.nativeEvent.layout.height : heights.current[page] ?? 0,
     )
     measured.value = heights.current
-    if (!ready && heights.current.every((height) => height > 0)) setReady(true)
   }
   const sized = useAnimatedStyle(() => {
     const standing = reduce.value ? Math.round(position.value) : position.value
-    return ready ? { height: stripHeight(measured.value, standing) } : {}
+    const height = slideHeight(measured.value, standing)
+    return height === undefined ? {} : { height }
   })
   return (
     <GestureDetector gesture={swipe}>
@@ -85,7 +87,6 @@ export function PageStrip({
               key={page}
               index={index}
               shown={index === at}
-              over={ready || index !== at}
               width={width}
               motion={slide}
               onLayout={onHeight(index)}
@@ -104,17 +105,14 @@ export function PageStrip({
 function StripPage({
   index,
   shown,
-  over,
   width,
   motion,
   onLayout,
   children,
 }: {
   index: number
-  /** The page that shows, the one VoiceOver and TalkBack reach. */
+  /** The page that shows, the one VoiceOver and TalkBack reach, and the one that sizes the strip. */
   shown: boolean
-  /** It lies over the strip, rather than sizing it. */
-  over: boolean
   width: number
   motion: PageMotion
   onLayout(event: LayoutChangeEvent): void
@@ -131,7 +129,7 @@ function StripPage({
   )
   return (
     <Animated.View
-      style={[over && styles.over, slid]}
+      style={[!shown && styles.over, slid]}
       onLayout={onLayout}
       pointerEvents={shown ? "box-none" : "none"}
       accessibilityElementsHidden={!shown}

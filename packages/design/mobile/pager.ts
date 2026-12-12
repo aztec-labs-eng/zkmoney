@@ -63,3 +63,13 @@ export function stripHeight(heights: readonly number[], position: number) {
   const high = heights[above] || low
   return low + (high - low) * (at - below)
 }
+
+/**
+ * The height the slide gives the strip at `position`: none until every page has its height, while the
+ * page that shows sizes the strip by itself, then the height between the two pages it stands between.
+ */
+export function slideHeight(heights: readonly number[], position: number) {
+  "worklet"
+  // stripHeight is defined above, so this worklet's closure holds it.
+  return heights.every((height) => height > 0) ? stripHeight(heights, position) : undefined
+}
