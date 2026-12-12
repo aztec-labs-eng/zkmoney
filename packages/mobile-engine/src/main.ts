@@ -11,6 +11,7 @@ import {
   nativeHold,
   nativeHost,
   nativeKeeper,
+  nativePhoneKey,
   nativeRelease,
   nativeSign,
   nativeStoreKey,
@@ -43,6 +44,7 @@ async function openPage() {
   const payment = createPaymentStage(now)
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
+  const phoneKey = nativePhoneKey(window)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
@@ -57,6 +59,7 @@ async function openPage() {
           visible,
           rpId: __PASSKEY_RP_ID__,
           sign: nativeSign(window),
+          phoneKey,
           payment,
           usage,
           origin,
@@ -70,6 +73,7 @@ async function openPage() {
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
+    phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
     prefs: pagePrefs(),

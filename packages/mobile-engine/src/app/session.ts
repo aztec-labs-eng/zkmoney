@@ -88,8 +88,10 @@ import {
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
+import type { BackupPasskeyDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
+import { secondKeyMap, type SecondKey } from "../platform/secondKey"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
@@ -197,6 +199,8 @@ declare module "@obsidion/front-core/headless" {
     savingsLine: ReadonlyStore<SavingsLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
+    /** Whether the Savings moves and withdrawals replayed, which a re-root to a key set waits on. */
+    savingsReplayed: ReadonlyStore<boolean>
   }
 }
 
@@ -389,6 +393,8 @@ export function mobilePage(
   return { ...mobile, linkStatus, linkVouchers: vouchers }
 }
 
+/** The page runs no re-root, which alone waits on Savings' replay. */
+const NOT_REPLAYED = memoryStore(false).readonly
 /** The page keeps no deposit while a sweep processes it. */
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 /** The page runs no upgrade, so the bell values none. */
@@ -435,14 +441,18 @@ type MobileDevice = PendingDepositsDevice &
   TicketDeviceKeys & { passkeyMap: string | null; credentialId: string | null }
 
 /**
- * The Session's device: the phone's ticket keys, with no passkey map, as the app remembers the
- * account's tag itself, and no parked deposit, which only the web's e2e funding does.
+ * The Session's device: the phone's ticket keys, a passkey map that names only a sign-up's second
+ * key, as the app remembers the account's tag itself, and no parked deposit, which only the web's
+ * e2e funding does.
  */
-const mobileDevice = (keys: ReadonlyStore<TicketDeviceKeys>): ReadonlyStore<MobileDevice> =>
+const mobileDevice = (
+  keys: ReadonlyStore<TicketDeviceKeys>,
+  passkeyMap: string | null,
+): ReadonlyStore<MobileDevice> =>
   derived([keys] as const, (ticket) => ({
     ...ticket,
     pendingDeposits: null,
-    passkeyMap: null,
+    passkeyMap,
     credentialId: null,
   }))
 
@@ -456,10 +466,12 @@ const mobileFront =
     sync: AccountSyncDeps,
     /** The XMTP network the config profile names, which the account's client joins. */
     xmtpEnv: WebXmtpEnv,
+    /** The device's passkey map, which names a sign-up's second key for its registration. */
+    passkeyMap: string | null,
   ): SessionFront =>
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
-    const device = mobileDevice(page.ticketKeys)
+    const device = mobileDevice(page.ticketKeys, passkeyMap)
     if (!account || !balanceStore || !contacts)
       throw new WalletError("invariant", "the Session has no account")
     // Built already: the Session's token waits until a payment or a request to a contact asks for it.
@@ -805,6 +817,10 @@ const mobileFront =
           (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
         ),
         backupChainReads: backupChainReads(page.query, { ...core, page, auth }),
+        // The page adds no key after sign-up, so nothing reads these: a sign-up's phone key seals
+        // through the web's sign-up backup alone.
+        backupPasskeyDeps: absent<BackupPasskeyDeps>("backup passkey add"),
+        savingsReplayed: NOT_REPLAYED,
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,
@@ -896,6 +912,8 @@ export interface AccountSessionDeps {
   xmtpEnv: WebXmtpEnv
   /** While true, the Session's background tasks hold: a payment is sending. */
   held: ReadonlyStore<boolean>
+  /** A sign-up's second key, which the account's registration installs beside its passkey. */
+  second?: SecondKey
 }
 
 /** Where the Session keeps, under the account's prefix, which account pays on each ClaimFPC. */
@@ -981,6 +999,7 @@ export async function openAccountSession(
     signerOver,
     xmtpEnv,
     held,
+    second,
   }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
@@ -1037,6 +1056,7 @@ export async function openAccountSession(
         },
         sync,
         xmtpEnv,
+        second ? secondKeyMap(second, address) : null,
       ),
     ),
     page,
