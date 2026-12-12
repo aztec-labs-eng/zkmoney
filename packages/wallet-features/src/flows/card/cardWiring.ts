@@ -5,6 +5,7 @@
  * card tab never fetches them.
  */
 import { WalletError } from "@obsidion/core/errors"
+import type { CardVaultService } from "@obsidion/sdk/card"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -108,6 +109,8 @@ export interface CardClientParts {
   account: Account
   tokenService: TokenService
   teeSigner: RegisteredTeeSigner
+  /** Signs a spend of the account's own notes, for a deposit. Absent: the account makes its own. */
+  accountSpendMetadata?: ConstructorParameters<typeof CardVaultService>[4]
   /** The account's master secret: every Vault key derives from it. */
   msk: Fr
   program: CardProgramConfig
@@ -125,7 +128,13 @@ export async function buildCardClient(parts: CardClientParts): Promise<OpenedCar
   const sdk = await import("@obsidion/sdk/card")
   const accountAddress = account.getAddress().toString()
   const token = await tokenService.fetchTokenInformation()
-  const service = new sdk.CardVaultService(parts.wallet, account, tokenService, parts.teeSigner)
+  const service = new sdk.CardVaultService(
+    parts.wallet,
+    account,
+    tokenService,
+    parts.teeSigner,
+    parts.accountSpendMetadata,
+  )
   const unitsPerCent = unitsPerCentOf(token.decimals)
   const programValues = {
     token: tokenService.tokenAddress.toString(),

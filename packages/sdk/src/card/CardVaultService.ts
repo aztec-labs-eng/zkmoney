@@ -8,6 +8,7 @@ import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet, TxHashCallback } from "../obsidion/ObsidionWallet.js"
 import type { Operation } from "../oxide/index.js"
 import { ServiceBase, type MethodOptions } from "../services/ServiceBase.js"
@@ -65,6 +66,8 @@ export class CardVaultService extends ServiceBase {
     private readonly account: Account,
     private readonly tokenService: TokenService,
     teeSigner: RegisteredTeeSigner | undefined,
+    /** What the enclave needs to sign a spend of the account's own notes (a deposit). Default: the account's. */
+    private readonly accountSpendMetadata?: SpendMetadataResolver,
   ) {
     super(wallet, teeSigner)
   }
@@ -183,11 +186,18 @@ export class CardVaultService extends ServiceBase {
     options: VaultOptions & Parameters<TokenService["sendToken"]>[2],
   ) {
     const base = await this.getSendOptions(this.from, options)
+    const resolveSpendMetadata =
+      options?.resolveSpendMetadata ??
+      this.accountSpendMetadata ??
+      (this.account instanceof ObsidionAccount
+        ? await this.account.makeSpendMetadataResolver()
+        : undefined)
     const sent = await this.tokenService.sendToken(
       AztecAddress.fromStringUnsafe(plan.address),
       amountUnits.toString(),
       {
         ...options,
+        resolveSpendMetadata,
         useRawAmount: true,
         sendOptions: { ...base, onTxHash: options?.onTxHash } as typeof base,
       },
