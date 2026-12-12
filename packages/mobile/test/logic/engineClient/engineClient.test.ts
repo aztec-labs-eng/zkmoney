@@ -43,6 +43,9 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
     requestPhoneKey: (method) =>
       answer().then((text) => text ?? `{"ok":true,"value":"phone key ${method}"}`),
     phoneKeyAvailable: () => true,
+    requestBackupPasskey: (method) =>
+      answer().then((text) => text ?? `{"ok":true,"value":"backup passkey ${method}"}`),
+    backupPasskeyPlaces: () => ["manager"],
     passkeyDomain: () => null,
     rememberedAccounts: () => phone.remembered,
     forgetRememberedAccount(credentialId) {
@@ -137,6 +140,12 @@ test("only a confirmed payment, sign-up or second key goes the way that lets iOS
     value: "phone key signUpAction",
   })
   assert.equal(client.phoneKeyAvailable(), true)
+  const backup = { action: "backupPasskey", where: "manager" } as const
+  assert.deepEqual(await client.requestBackupPasskey("signUpAction", backup), {
+    ok: true,
+    value: "backup passkey signUpAction",
+  })
+  assert.deepEqual(client.backupPasskeyPlaces(), ["manager"])
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {
     ok: true,
     value: "plain findTag",
