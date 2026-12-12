@@ -8,6 +8,7 @@ import {
   type CardProgram,
   cardChainOf,
   cardClientOf,
+  completeIndependentWithdrawal,
   ensureCard,
   fundCardVault,
   loadCardProgram,
@@ -154,6 +155,16 @@ export function CardScreen() {
           })}
         >
           Independent withdrawal
+        </button>
+        <button
+          type="button"
+          disabled={busy || !view.vault}
+          onClick={run("Complete independent withdrawal", async (program) => {
+            await completeIndependentWithdrawal(cardSession, await chain(), program, 10n ** 18n, 0)
+            return "paid to your account"
+          })}
+        >
+          Complete withdrawal
         </button>
         <button type="button" disabled={busy} onClick={refresh}>
           Refresh

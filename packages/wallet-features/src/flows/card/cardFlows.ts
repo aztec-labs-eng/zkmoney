@@ -235,3 +235,20 @@ export async function requestIndependentWithdrawal(
   const { service } = await vaultServiceOf(session, chain, program)
   return service.requestExit(units, chain.account, await exitIdOf(msk, n))
 }
+
+/**
+ * Completes an independent withdrawal request once its delay has passed (User FR 20). A request above one token
+ * transfer completes in several calls: the Vault keeps the rest as a request with the same time.
+ */
+export async function completeIndependentWithdrawal(
+  session: CardSession,
+  chain: CardChain,
+  program: CardProgram,
+  units: bigint,
+  n: number,
+) {
+  const msk = await mskOf(session)
+  const { service } = await vaultServiceOf(session, chain, program)
+  const token = await chain.tokenService.getTokenContract()
+  return service.completeExit(await exitIdOf(msk, n), units, token, chain.accountSpendMetadata)
+}
