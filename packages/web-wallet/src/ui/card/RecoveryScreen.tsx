@@ -1,6 +1,6 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import copy from "@obsidion/wallet-features/card/card.copy"
+import { parseAccountAddress } from "@obsidion/wallet-features/card/cardAddress"
 import type { CardVault } from "@obsidion/sdk"
 import { useState } from "react"
 import { useCard } from "./CardProvider"
@@ -13,21 +13,16 @@ import { CardScreen, ErrorNote, Field, Note, Row, useAction } from "./cardParts"
  */
 export function RecoveryScreen() {
   const { port, overview, reload } = useCard()
-  const vault = overview.status === "ready" ? overview.overview.vault : undefined
+  const vault = overview.status === "ready" ? overview.value.vault : undefined
   const [found, setFound] = useState<CardVault[] | undefined>()
   const [address, setAddress] = useState("")
 
   const find = useAction(async () => {
     setFound(await port.discover())
   }, reload)
+  const target = parseAccountAddress(address)
   const change = useAction(async (byRecovery: boolean) => {
-    if (!vault) throw new Error(copy.recovery.none)
-    let target: AztecAddress
-    try {
-      target = AztecAddress.fromStringUnsafe(address.trim())
-    } catch {
-      throw new Error(copy.recovery.invalid)
-    }
+    if (!vault || !target) return
     await port.changeController(vault, target, { byRecovery })
     setAddress("")
   }, reload)
@@ -46,7 +41,12 @@ export function RecoveryScreen() {
       />
       {found && found.length === 0 && <Note testId="card-recovery-none">{copy.recovery.none}</Note>}
       {found?.map((v) => (
-        <Row key={v.index} label={`${copy.recovery.found} #${v.index}`} value={v.address.toString()} testId={`card-vault-${v.index}`} />
+        <Row
+          key={v.index}
+          label={`${copy.recovery.found} #${v.index}`}
+          value={v.address.toString()}
+          testId={`card-vault-${v.index}`}
+        />
       ))}
       <h3>{copy.recovery.controllerTitle}</h3>
       <p>{copy.recovery.controllerNote}</p>
@@ -56,11 +56,14 @@ export function RecoveryScreen() {
         onChange={setAddress}
         testId="card-controller-input"
       />
+      {address.trim() !== "" && !target && (
+        <Note testId="card-controller-invalid">{copy.invalidAddress}</Note>
+      )}
       <ErrorNote message={change.error} />
       {change.done && <Note testId="card-controller-sent">{copy.recovery.sent}</Note>}
       <PrimaryGradientButton
         title={copy.recovery.byOld}
-        isDisabled={!vault || address.trim() === ""}
+        isDisabled={!vault || !target}
         isLoading={change.busy}
         onClick={() => void change.run(false)}
         testId="card-controller-old"
@@ -68,7 +71,7 @@ export function RecoveryScreen() {
       <PrimaryGradientButton
         title={copy.recovery.byRecovery}
         buttonStyle="secondary"
-        isDisabled={!vault || address.trim() === ""}
+        isDisabled={!vault || !target}
         isLoading={change.busy}
         onClick={() => void change.run(true)}
         testId="card-controller-recovery"

@@ -35,7 +35,11 @@ export async function openCardClient(
   kyc: KycStep,
 ): Promise<CardClient> {
   const msk = await session.auth.getSecretKey()
-  if (!msk) throw new WalletError("wallet.notReady", "the wallet has no master secret to open the card with")
+  if (!msk)
+    throw new WalletError(
+      "wallet.notReady",
+      "the wallet has no master secret to open the card with",
+    )
   const kit = await accountKitOf(session)
   const teeSigner = await session.teeSigner.ready()
   const token = await kit.tokenService.getContractAddress()

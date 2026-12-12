@@ -138,7 +138,11 @@ export interface VaultBalanceView {
   withdrawable: string
   /** Each reason that holds funds, with its amount. */
   held: { reason: HeldReason; amount: string }[]
-  caps: { perTxn: string; perDay: string; pending?: { perTxn: string; perDay: string; appliesAt: number } }
+  caps: {
+    perTxn: string
+    perDay: string
+    pending?: { perTxn: string; perDay: string; appliesAt: number }
+  }
   shortfall: string
   /** The Authorizer's last view of the Vault. Unix seconds. */
   syncedAt: number

@@ -24,7 +24,7 @@ export function ApplyScreen() {
   const navigate = useNavigate()
   const [accepted, setAccepted] = useState(false)
   const [stage, setStage] = useState<ApplyStage | undefined>()
-  const loaded = overview.status === "ready" ? overview.overview : undefined
+  const loaded = overview.status === "ready" ? overview.value : undefined
   const vault = loaded?.vault
   const application = loaded?.application
 

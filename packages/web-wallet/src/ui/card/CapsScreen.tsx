@@ -1,6 +1,6 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/card/card.copy"
-import { capsOfSettings, capsView, parseUsd } from "@obsidion/wallet-features/card/cardView"
+import { capsOfPeriods, capsView, parseUsd } from "@obsidion/wallet-features/card/cardView"
 import { useState } from "react"
 import { useCard } from "./CardProvider"
 import { CardScreen, ErrorNote, Field, Note, Row, useAction } from "./cardParts"
@@ -11,20 +11,22 @@ import { CardScreen, ErrorNote, Field, Note, Row, useAction } from "./cardParts"
  */
 export function CapsScreen() {
   const { port, overview, reload, now } = useCard()
-  const loaded = overview.status === "ready" ? overview.overview : undefined
+  const loaded = overview.status === "ready" ? overview.value : undefined
   const vault = loaded?.vault
-  const settings = loaded?.vaultState?.settings
+  const periods = loaded?.vaultState?.caps
   const [txn, setTxn] = useState("")
   const [day, setDay] = useState("")
   const txnUnits = parseUsd(txn)
   const dayUnits = parseUsd(day)
   const set = useAction(async () => {
-    if (!vault || txnUnits === undefined || dayUnits === undefined) throw new Error(copy.caps.invalid)
+    if (!vault || txnUnits === undefined || dayUnits === undefined) return
     await port.setCaps(vault, { txn: txnUnits, day: dayUnits })
     setTxn("")
     setDay("")
   }, reload)
-  const view = settings ? capsView(capsOfSettings(settings), Math.floor(now() / 1000)) : undefined
+  const seconds = Math.floor(now() / 1000)
+  const caps = periods ? capsOfPeriods(periods, seconds) : undefined
+  const view = caps ? capsView(caps, seconds) : undefined
   return (
     <CardScreen title={copy.caps.title}>
       <ErrorNote message={loaded?.errors.vaultState} />
@@ -34,15 +36,27 @@ export function CapsScreen() {
           <Row label={copy.caps.perDay} value={view.perDay} testId="card-cap-day" />
           {view.pending && (
             <Note testId="card-caps-pending">
-              {copy.caps.pending} {view.pending.left}: {view.pending.perTxn} / {view.pending.perDay}.{" "}
-              {copy.caps.pendingNote}
+              {copy.caps.pending} {view.pending.left}: {view.pending.perTxn} / {view.pending.perDay}
+              . {copy.caps.pendingNote}
             </Note>
           )}
         </>
       )}
       <h3>{copy.caps.newCaps}</h3>
-      <Field label={copy.caps.perTxn} value={txn} onChange={setTxn} testId="card-caps-txn-input" inputMode="decimal" />
-      <Field label={copy.caps.perDay} value={day} onChange={setDay} testId="card-caps-day-input" inputMode="decimal" />
+      <Field
+        label={copy.caps.perTxn}
+        value={txn}
+        onChange={setTxn}
+        testId="card-caps-txn-input"
+        inputMode="decimal"
+      />
+      <Field
+        label={copy.caps.perDay}
+        value={day}
+        onChange={setDay}
+        testId="card-caps-day-input"
+        inputMode="decimal"
+      />
       <ErrorNote message={set.error} />
       {set.done && <Note testId="card-caps-sent">{copy.caps.sent}</Note>}
       <PrimaryGradientButton

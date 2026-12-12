@@ -7,8 +7,9 @@ import type {
   CardClient,
   CardView,
   VaultBalanceView,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { CardVault, CardVaultState } from "@obsidion/sdk"
+import { cardErrorWords } from "./cardView"
 
 export type CardPort = Pick<
   CardClient,
@@ -47,8 +48,6 @@ export interface CardOverview {
   errors: { vaultState?: string; application?: string; cards?: string; balances?: string }
 }
 
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
 /**
  * Reads the account's card state: the Vault from the chain by index, then the services' views. A new device with
  * the master secret gets the same result (UFR 21). Reads after the Vault do not stop one another.
@@ -69,10 +68,10 @@ export async function loadCardOverview(port: CardPort): Promise<CardOverview> {
     if (!port.hasSession) await port.openSession(vault)
   } catch (error) {
     // Without a session each service read fails with the same reason, so show it once on each.
-    const reason = message(error)
+    const reason = cardErrorWords(error)
     overview.errors = { application: reason, cards: reason, balances: reason }
     overview.vaultState = await port.vaultState(vault).catch((e: unknown) => {
-      overview.errors.vaultState = message(e)
+      overview.errors.vaultState = cardErrorWords(e)
       return undefined
     })
     return overview
@@ -84,13 +83,13 @@ export async function loadCardOverview(port: CardPort): Promise<CardOverview> {
     port.balances(),
   ])
   if (vaultState.status === "fulfilled") overview.vaultState = vaultState.value
-  else overview.errors.vaultState = message(vaultState.reason)
+  else overview.errors.vaultState = cardErrorWords(vaultState.reason)
   if (application.status === "fulfilled") overview.application = application.value
-  else overview.errors.application = message(application.reason)
+  else overview.errors.application = cardErrorWords(application.reason)
   if (cards.status === "fulfilled") overview.cards = cards.value
-  else overview.errors.cards = message(cards.reason)
+  else overview.errors.cards = cardErrorWords(cards.reason)
   if (balances.status === "fulfilled") overview.balances = balances.value
-  else overview.errors.balances = message(balances.reason)
+  else overview.errors.balances = cardErrorWords(balances.reason)
   return overview
 }
 

@@ -43,7 +43,7 @@ export default function CardRoutes() {
           </CardScreen>
         ) : (
           <CardScreen title={copy.title} backTo={null}>
-            <ErrorNote message={state.message} />
+            <ErrorNote message={state.words} />
             <PrimaryGradientButton
               title={copy.retry}
               onClick={() => window.location.reload()}

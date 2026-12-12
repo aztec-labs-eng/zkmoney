@@ -9,6 +9,14 @@ export default {
   notConfigured:
     "The card is not set up in this build. The Card API address and the Vault contract are missing.",
   noArtifact: "This build has no card Vault contract. Add the compiled Vault and rebuild.",
+  /** The words of a Card System service's error codes. */
+  errors: {
+    unreachable: "The card service is not reachable. Check your connection and try again.",
+    invalid_session: "Your card session ended. Open the card tab again.",
+    stale_vault: "We could not read your Vault just now. Try again in a moment.",
+    bad_response: "The card service sent an answer we cannot read.",
+  },
+  invalidAddress: "Enter a valid account address.",
 
   apply: {
     title: "Get a card",
@@ -23,7 +31,8 @@ export default {
     ],
     accept: "I accept the card terms",
     kycTitle: "Verify your identity",
-    kycBody: "Scan this code with the zkPassport app. The app proves your identity without sharing your documents.",
+    kycBody:
+      "Scan this code with the zkPassport app. The app proves your identity without sharing your documents.",
     kycStub: "The identity check is not connected in this build.",
     start: "Create my card",
     steps: {
@@ -84,7 +93,8 @@ export default {
       "A lock does not stop a forced charge. We leave a forced charge unpaid in the Vault, and you owe it.",
     ],
     replace: "Replace card",
-    replaceNote: "A new card gets a new number. The old card stops taking new purchases. Old charges still settle.",
+    replaceNote:
+      "A new card gets a new number. The old card stops taking new purchases. Old charges still settle.",
     status: {
       active: "Active",
       locked: "Locked by you",
@@ -100,7 +110,8 @@ export default {
     perTxn: "Per purchase",
     perDay: "Per day",
     pending: "Applies in",
-    pendingNote: "A new cap applies after a delay, so no one can raise it in a hurry. Until then, the old cap holds.",
+    pendingNote:
+      "A new cap applies after a delay, so no one can raise it in a hurry. Until then, the old cap holds.",
     newCaps: "New caps",
     submit: "Set caps",
     invalid: "Enter both caps above zero.",

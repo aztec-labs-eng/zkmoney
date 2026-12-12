@@ -3,7 +3,11 @@
  * master secret, the index and the Card System's public settings (design §2.1, SFR 23). Reads of its private notes
  * live here too. The transactions live in `CardVaultService`.
  */
-import { loadContractArtifact, type ContractArtifact, type NoirCompiledContract } from "@aztec-labs/aztec.js/abi"
+import {
+  loadContractArtifact,
+  type ContractArtifact,
+  type NoirCompiledContract,
+} from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -13,7 +17,11 @@ import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
-import { deriveKeys, deriveMasterNullifierHidingSecretKey, type PublicKeys } from "@aztec-labs/stdlib/keys"
+import {
+  deriveKeys,
+  deriveMasterNullifierHidingSecretKey,
+  type PublicKeys,
+} from "@aztec-labs/stdlib/keys"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -115,26 +123,34 @@ export async function deriveCardVault(
   }
 }
 
-/** What the Vault's `Settings` note holds now (`notes.nr`). Times are Unix seconds. */
-export interface CardVaultSettings {
+/** `NEVER` in `main.nr`: an `until`, `active_until` or `exit_at` that is not set. Times are Unix seconds. */
+export const CARD_NEVER = 0xffffffffffffffffn
+
+/** The `ControlNote`: who controls the Vault and who co-signs, each with its next value and time. */
+export interface CardVaultControl {
   controller: AztecAddress
   controllerNext: AztecAddress
   controllerAt: bigint
-  image: Fr
-  imageNext: Fr
-  imageAt: bigint
+  /** Hash of the Co-signer's public key. */
   cosigner: Fr
   cosignerNext: Fr
   cosignerAt: bigint
-  txnCap: bigint
-  dayCap: bigint
-  txnCapNext: bigint
-  dayCapNext: bigint
-  capsAt: bigint
+}
+
+/** The `PurseNote`: card credit and the independent exit. */
+export interface CardVaultPurse {
   /** Card credit, in token base units. */
   credit: bigint
   exitAmount: bigint
   exitAt: bigint
+}
+
+/** One `CapsNote`: the caps of one period. A change ends the open period and opens the next at its time. */
+export interface CardVaultCapsPeriod {
+  txnCap: bigint
+  dayCap: bigint
+  from: bigint
+  until: bigint
 }
 
 export interface CardVaultCardNote {
@@ -145,31 +161,24 @@ export interface CardVaultCardNote {
 
 export interface CardVaultTxnNote {
   txnHash: Fr
-  cardHash: Fr
   seq: bigint
   authTime: bigint
   debitTotal: bigint
   creditTotal: bigint
   clawback: bigint
   settled: bigint
-}
-
-export interface CardVaultDayNote {
-  day: bigint
-  spent: bigint
+  dayCounted: bigint
 }
 
 export interface CardVaultState {
-  /** False until the Vault's constructor note is on chain and synced here. */
+  /** False until the Vault's constructor notes are on chain and synced here. */
   deployed: boolean
-  settings?: CardVaultSettings
+  control?: CardVaultControl
+  purse?: CardVaultPurse
+  caps: CardVaultCapsPeriod[]
   cards: CardVaultCardNote[]
   txns: CardVaultTxnNote[]
-  days: CardVaultDayNote[]
 }
-
-/** `NEVER` in `main.nr`: an `active_until` that has not been set. */
-export const CARD_NEVER = 0xffffffffffffffffn
 
 const field = (items: Fr[], i: number): Fr => {
   const v = items[i]
@@ -179,27 +188,24 @@ const field = (items: Fr[], i: number): Fr => {
 const big = (items: Fr[], i: number): bigint => field(items, i).toBigInt()
 const addr = (items: Fr[], i: number): AztecAddress => new AztecAddress(field(items, i))
 
-/** The packed fields of a `Settings` note, in struct order. */
-export function decodeSettings(items: Fr[]): CardVaultSettings {
+/** The packed fields of a `ControlNote`, in struct order. */
+export function decodeControlNote(items: Fr[]): CardVaultControl {
   return {
     controller: addr(items, 0),
     controllerNext: addr(items, 1),
     controllerAt: big(items, 2),
-    image: field(items, 3),
-    imageNext: field(items, 4),
-    imageAt: big(items, 5),
-    cosigner: field(items, 6),
-    cosignerNext: field(items, 7),
-    cosignerAt: big(items, 8),
-    txnCap: big(items, 9),
-    dayCap: big(items, 10),
-    txnCapNext: big(items, 11),
-    dayCapNext: big(items, 12),
-    capsAt: big(items, 13),
-    credit: big(items, 14),
-    exitAmount: big(items, 15),
-    exitAt: big(items, 16),
+    cosigner: field(items, 3),
+    cosignerNext: field(items, 4),
+    cosignerAt: big(items, 5),
   }
+}
+
+export function decodePurseNote(items: Fr[]): CardVaultPurse {
+  return { credit: big(items, 0), exitAmount: big(items, 1), exitAt: big(items, 2) }
+}
+
+export function decodeCapsNote(items: Fr[]): CardVaultCapsPeriod {
+  return { txnCap: big(items, 0), dayCap: big(items, 1), from: big(items, 2), until: big(items, 3) }
 }
 
 export function decodeCardNote(items: Fr[]): CardVaultCardNote {
@@ -209,41 +215,45 @@ export function decodeCardNote(items: Fr[]): CardVaultCardNote {
 export function decodeTxnNote(items: Fr[]): CardVaultTxnNote {
   return {
     txnHash: field(items, 0),
-    cardHash: field(items, 1),
-    seq: big(items, 2),
-    authTime: big(items, 3),
-    debitTotal: big(items, 4),
-    creditTotal: big(items, 5),
-    clawback: big(items, 6),
-    settled: big(items, 7),
+    seq: big(items, 1),
+    authTime: big(items, 2),
+    debitTotal: big(items, 3),
+    creditTotal: big(items, 4),
+    clawback: big(items, 5),
+    settled: big(items, 6),
+    dayCounted: big(items, 7),
   }
 }
 
-export function decodeDayNote(items: Fr[]): CardVaultDayNote {
-  return { day: big(items, 0), spent: big(items, 1) }
+/** Who controls the Vault and who co-signs at `now`: a next value applies once its time has passed. */
+export function controlAt(c: CardVaultControl, now: bigint) {
+  return {
+    controller: now >= c.controllerAt ? c.controllerNext : c.controller,
+    cosigner: now >= c.cosignerAt ? c.cosignerNext : c.cosigner,
+  }
 }
 
-/** The settings in force at `now`: a delayed value applies once its time has passed. */
-export function settingsAt(s: CardVaultSettings, now: bigint) {
+/** The caps period in force at `now`, and the period that waits for its time, if a change is pending. */
+export function capsPeriodsAt(periods: readonly CardVaultCapsPeriod[], now: bigint) {
   return {
-    controller: now >= s.controllerAt ? s.controllerNext : s.controller,
-    cosigner: now >= s.cosignerAt ? s.cosignerNext : s.cosigner,
-    image: now >= s.imageAt ? s.imageNext : s.image,
-    txnCap: now >= s.capsAt ? s.txnCapNext : s.txnCap,
-    dayCap: now >= s.capsAt ? s.dayCapNext : s.dayCap,
+    inForce: periods.find((p) => p.from <= now && now < p.until),
+    pending: periods
+      .filter((p) => p.from > now)
+      .sort((a, b) => (a.from < b.from ? -1 : 1))
+      .at(0),
   }
 }
 
 /**
- * Reads the Vault's active notes through the PXE: the one note-preimage read it exposes. The Vault's
- * keys must be registered (`CardVaultService.register`). The layouts are `notes.nr`'s `Packable` order.
+ * Reads the Vault's active notes through the PXE: the one note-preimage read it exposes. The Vault's keys must be
+ * registered (`CardVaultService.register`). The layouts are `notes.nr`'s `Packable` order.
  */
 export async function readCardVaultState(
   wallet: ObsidionWallet,
   vault: CardVault,
   artifact: ContractArtifact,
 ): Promise<CardVaultState> {
-  const read = async (state: string): Promise<NoteDao[]> => {
+  const read = async (state: string): Promise<Fr[][]> => {
     const slot = artifact.storageLayout[state]?.slot
     if (!slot) throw new Error(`the Vault artifact has no storage ${state}`)
     const filter: NotesFilter = {
@@ -253,21 +263,24 @@ export async function readCardVaultState(
       status: NoteStatus.ACTIVE,
       scopes: [vault.address],
     }
-    return wallet.getNotes(filter)
+    const notes: NoteDao[] = await wallet.getNotes(filter)
+    return notes.map((n) => n.note.items)
   }
-  const [settings, cards, txns, days] = await Promise.all([
-    read("settings"),
+  const [control, purse, caps, cards, txns] = await Promise.all([
+    read("control"),
+    read("purse"),
+    read("caps"),
     read("cards"),
     read("txns"),
-    read("days"),
   ])
-  const first = settings[0]
+  const first = control[0]
   return {
     deployed: first !== undefined,
-    settings: first ? decodeSettings(first.note.items) : undefined,
-    cards: cards.map((n) => decodeCardNote(n.note.items)),
-    txns: txns.map((n) => decodeTxnNote(n.note.items)),
-    days: days.map((n) => decodeDayNote(n.note.items)),
+    control: first ? decodeControlNote(first) : undefined,
+    purse: purse[0] ? decodePurseNote(purse[0]) : undefined,
+    caps: caps.map(decodeCapsNote),
+    cards: cards.map(decodeCardNote),
+    txns: txns.map(decodeTxnNote),
   }
 }
 
@@ -283,7 +296,9 @@ export function makeCardVaultSpendMetadataResolver(vault: CardVault): SpendMetad
       )
     }
     if (nullified.creationTxHash.equals(TxHash.zero())) {
-      throw new Error("[cardVaultSpendMetadataResolver] the Vault note has no creation tx: it is not settled")
+      throw new Error(
+        "[cardVaultSpendMetadataResolver] the Vault note has no creation tx: it is not settled",
+      )
     }
     const ownerAddressPreimage = await CompleteAddress.create(
       vault.address,
@@ -297,4 +312,3 @@ export function makeCardVaultSpendMetadataResolver(vault: CardVault): SpendMetad
     }
   }
 }
-

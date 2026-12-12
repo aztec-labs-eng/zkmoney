@@ -8,11 +8,11 @@ import { CardScreen, ErrorNote, Field, Note, useAction } from "./cardParts"
 /** Adds funds to the Vault: one private token transfer from the account to the Vault address (UFR 6). */
 export function FundScreen() {
   const { port, overview, reload } = useCard()
-  const vault = overview.status === "ready" ? overview.overview.vault : undefined
+  const vault = overview.status === "ready" ? overview.value.vault : undefined
   const [text, setText] = useState("")
   const units = parseUsd(text)
   const fund = useAction(async () => {
-    if (!vault || units === undefined) throw new Error(copy.fund.invalid)
+    if (!vault || units === undefined) return
     await port.fund(vault, units)
     setText("")
   }, reload)

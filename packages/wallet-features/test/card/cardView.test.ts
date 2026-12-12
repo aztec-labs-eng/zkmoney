@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import copy from "../../src/card/card.copy"
 import {
   CENT,
+  capsOfPeriods,
   capsView,
   cardStatusView,
   declineWords,
@@ -12,6 +13,10 @@ import {
   parseUsd,
   usd,
 } from "../../src/card/cardView"
+
+const FIVE_HOURS = `5${copy.duration.hours} 1${copy.duration.minutes}`
+const FORTY_TWO_DAYS = `42${copy.duration.days} 0${copy.duration.hours}`
+const THREE_HOURS = `3${copy.duration.hours} 2${copy.duration.minutes}`
 
 describe("amounts", () => {
   it("shows token units as dollars rounded half up to the cent", () => {
@@ -38,9 +43,7 @@ describe("amounts", () => {
 describe("declines", () => {
   it("says each decline reason in plain words", () => {
     for (const reason of Object.keys(copy.history.declines)) {
-      expect(declineWords(reason)).toBe(
-        (copy.history.declines as Record<string, string>)[reason],
-      )
+      expect(declineWords(reason)).toBe((copy.history.declines as Record<string, string>)[reason])
     }
   })
 
@@ -58,7 +61,11 @@ describe("caps", () => {
     const pending = { perTxn: 200n * 100n * CENT, perDay: 900n * 100n * CENT, appliesAt: 10_000 }
     const view = capsView({ ...caps, pending }, 10_000 - 3_600 * 5 - 60)
     expect(view.perTxn).toBe("$100.00")
-    expect(view.pending).toEqual({ perTxn: "$200.00", perDay: "$900.00", left: "5h 1m" })
+    expect(view.pending).toEqual({
+      perTxn: "$200.00",
+      perDay: "$900.00",
+      left: FIVE_HOURS,
+    })
   })
 
   it("shows the new caps in force once their time has passed", () => {
@@ -66,6 +73,26 @@ describe("caps", () => {
     const view = capsView({ ...caps, pending }, 10_000)
     expect(view.perTxn).toBe("$200.00")
     expect(view.pending).toBeUndefined()
+  })
+})
+
+describe("caps periods", () => {
+  const NEVER = 0xffffffffffffffffn
+  it("reads the caps in force and the next period from the Vault's notes", () => {
+    const periods = [
+      { txnCap: 1n * CENT, dayCap: 5n * CENT, from: 0n, until: 100n },
+      { txnCap: 2n * CENT, dayCap: 9n * CENT, from: 100n, until: NEVER },
+    ]
+    expect(capsOfPeriods(periods, 50)).toEqual({
+      perTxn: 1n * CENT,
+      perDay: 5n * CENT,
+      pending: { perTxn: 2n * CENT, perDay: 9n * CENT, appliesAt: 100 },
+    })
+    expect(capsOfPeriods(periods, 100)).toEqual({ perTxn: 2n * CENT, perDay: 9n * CENT })
+  })
+
+  it("has no caps when no period holds the time", () => {
+    expect(capsOfPeriods([], 5)).toBeUndefined()
   })
 })
 
@@ -81,22 +108,32 @@ describe("independent withdrawal", () => {
   })
 
   it("writes a wait in days, hours and minutes", () => {
-    expect(duration(42 * 86_400)).toBe("42d 0h")
-    expect(duration(3 * 3_600 + 61)).toBe("3h 2m")
+    expect(duration(42 * 86_400)).toBe(FORTY_TWO_DAYS)
+    expect(duration(3 * 3_600 + 61)).toBe(THREE_HOURS)
     expect(duration(0)).toBe(copy.duration.now)
   })
 })
 
 describe("card status", () => {
   it("lets the user lock an active card and unlock a card the user locked, not a frozen one", () => {
-    expect(cardStatusView({ status: "active", userLocked: false, registered: true }).canToggleLock).toBe(true)
-    expect(cardStatusView({ status: "locked", userLocked: true, registered: true }).canToggleLock).toBe(true)
-    expect(cardStatusView({ status: "frozen", userLocked: false, registered: true }).canToggleLock).toBe(false)
-    expect(cardStatusView({ status: "cancelled", userLocked: false, registered: true }).canToggleLock).toBe(false)
+    expect(
+      cardStatusView({ status: "active", userLocked: false, registered: true }).canToggleLock,
+    ).toBe(true)
+    expect(
+      cardStatusView({ status: "locked", userLocked: true, registered: true }).canToggleLock,
+    ).toBe(true)
+    expect(
+      cardStatusView({ status: "frozen", userLocked: false, registered: true }).canToggleLock,
+    ).toBe(false)
+    expect(
+      cardStatusView({ status: "cancelled", userLocked: false, registered: true }).canToggleLock,
+    ).toBe(false)
   })
 
   it("flags a card that is not on the Vault", () => {
-    expect(cardStatusView({ status: "active", userLocked: false, registered: false }).needsVault).toBe(true)
+    expect(
+      cardStatusView({ status: "active", userLocked: false, registered: false }).needsVault,
+    ).toBe(true)
   })
 })
 
@@ -105,7 +142,14 @@ describe("history and held funds", () => {
     const rows = historyRows([
       { id: "a", merchant: "Cafe", amount: String(500n * CENT), status: "settled", at: 1 },
       { id: "b", merchant: "Shop", amount: String(-300n * CENT), status: "refunded", at: 3 },
-      { id: "c", merchant: "Bar", amount: String(100n * CENT), status: "declined", declineReason: "cap_day", at: 2 },
+      {
+        id: "c",
+        merchant: "Bar",
+        amount: String(100n * CENT),
+        status: "declined",
+        declineReason: "cap_day",
+        at: 2,
+      },
     ])
     expect(rows.map((r) => r.id)).toEqual(["b", "c", "a"])
     expect(rows[0]?.amount).toBe("+$3.00")
@@ -119,7 +163,11 @@ describe("history and held funds", () => {
       { reason: "pending_exit", amount: "0" },
     ])
     expect(rows).toEqual([
-      { reason: "open_authorizations", words: copy.withdraw.held.open_authorizations, amount: "$2.50" },
+      {
+        reason: "open_authorizations",
+        words: copy.withdraw.held.open_authorizations,
+        amount: "$2.50",
+      },
     ])
   })
 })

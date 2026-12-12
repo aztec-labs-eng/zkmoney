@@ -22,7 +22,12 @@ import {
   type WithdrawCoSignature,
 } from "@obsidion/sdk"
 import { CardApiClient, CosignerClient } from "./cardClients"
-import { encryptToServiceKey, makeCardDetailsRequest, decryptCardDetails, type CardDetails } from "./cardDetailsCrypto"
+import {
+  encryptToServiceKey,
+  makeCardDetailsRequest,
+  decryptCardDetails,
+  type CardDetails,
+} from "./cardDetailsCrypto"
 import { CardServiceError } from "./cardHttp"
 import type {
   ApplicationView,
@@ -71,7 +76,8 @@ const toWire = (s: K1Signature): WireSignature => ({
 /** 0x-hex of a point as `x || y` into the limbs a Vault takes. */
 export function parsePublicKey(hex: string): K1PublicKey {
   const body = hex.replace(/^0x/, "")
-  if (body.length !== 128) throw new CardServiceError(0, "bad_key", "A service key must be 64 bytes of x and y")
+  if (body.length !== 128)
+    throw new CardServiceError(0, "bad_key", "A service key must be 64 bytes of x and y")
   const limb = (i: number) => BigInt(`0x${body.slice(i * 32, (i + 1) * 32)}`)
   return { x: [limb(0), limb(1)], y: [limb(2), limb(3)] }
 }
@@ -158,7 +164,10 @@ export class CardClient {
   /** Opens a Card API session with the recovery key. The Vault key goes to the Vault Manager, encrypted. */
   async openSession(vault: CardVault): Promise<void> {
     const { challenge } = await this.api.challenge()
-    const message = await sessionMessage({ challenge: Fr.fromHexString(challenge), vault: vault.address.toField() })
+    const message = await sessionMessage({
+      challenge: Fr.fromHexString(challenge),
+      vault: vault.address.toField(),
+    })
     const signature = signK1(vault.recovery.secretKey, message)
     const encryptedVaultKey = await encryptToServiceKey(
       this.deps.config.vaultManagerKey,
@@ -187,7 +196,11 @@ export class CardClient {
     const body = { ...kyc, termsAcceptedAt, device }
     const applicationHash = providerIdField(canonicalApplication(body))
     const signature = signK1(vault.recovery.secretKey, await applicationMessage(applicationHash))
-    return this.api.apply({ ...body, applicationHash: applicationHash.toString(), signature: toWire(signature) })
+    return this.api.apply({
+      ...body,
+      applicationHash: applicationHash.toString(),
+      signature: toWire(signature),
+    })
   }
 
   application() {
@@ -203,7 +216,10 @@ export class CardClient {
 
   /** The Co-signer checks that the card is the user's, signs, and the wallet sends `add_card` (SFR 9). */
   async addCard(vault: CardVault, card: CardView): Promise<{ txHash: string }> {
-    const cosig = await this.cosigner.addCard({ vault: vault.address.toString(), cardId: card.cardId })
+    const cosig = await this.cosigner.addCard({
+      vault: vault.address.toString(),
+      cardId: card.cardId,
+    })
     return this.deps.vaults.addCard(vault, Fr.fromHexString(card.cardHash), toCoSignature(cosig))
   }
 
@@ -229,10 +245,15 @@ export class CardClient {
       this.cosigner.endCard({ vault: vaultId, cardId: old.cardId }),
       this.cosigner.addCard({ vault: vaultId, cardId: next.cardId }),
     ])
-    await this.deps.vaults.replaceCard(vault, Fr.fromHexString(old.cardHash), Fr.fromHexString(next.cardHash), {
-      end: toCoSignature(end),
-      add: toCoSignature(add),
-    })
+    await this.deps.vaults.replaceCard(
+      vault,
+      Fr.fromHexString(old.cardHash),
+      Fr.fromHexString(next.cardHash),
+      {
+        end: toCoSignature(end),
+        add: toCoSignature(add),
+      },
+    )
     return next
   }
 
@@ -264,7 +285,10 @@ export class CardClient {
 
   /** The fast withdrawal: the Co-signer reserves the funds and signs, then the wallet sends `withdraw`. */
   async withdraw(vault: CardVault, amount: bigint): Promise<{ txHash: string }> {
-    const cosig = await this.cosigner.withdrawal({ vault: vault.address.toString(), amount: dec(amount) })
+    const cosig = await this.cosigner.withdrawal({
+      vault: vault.address.toString(),
+      amount: dec(amount),
+    })
     return this.deps.vaults.withdraw(vault, amount, toWithdrawCoSignature(cosig))
   }
 
@@ -284,7 +308,11 @@ export class CardClient {
   // ---- recovery (UFR 21-22) ----
 
   /** After a passkey change: the old account (or the recovery key) hands the Vault to the new account. */
-  changeController(vault: CardVault, newController: AztecAddress, opts: { byRecovery: boolean; expiry?: bigint }) {
+  changeController(
+    vault: CardVault,
+    newController: AztecAddress,
+    opts: { byRecovery: boolean; expiry?: bigint },
+  ) {
     if (opts.byRecovery) {
       const expiry = opts.expiry ?? BigInt(this.deps.now() + 300)
       return this.deps.vaults.setControllerByRecovery(vault, newController, expiry)

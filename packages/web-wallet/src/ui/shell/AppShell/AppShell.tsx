@@ -140,8 +140,7 @@ const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
 /** Savings shows only once its deployment is known. The Card tab shows only in a build that has a card config. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter(
-    (item) =>
-      (item.path !== "/savings" || savings) && (item.path !== "/card" || cardTabEnabled),
+    (item) => (item.path !== "/savings" || savings) && (item.path !== "/card" || cardTabEnabled),
   )
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24

@@ -20,12 +20,12 @@ export function CardHome() {
   if (overview.status === "failed") {
     return (
       <CardScreen title={copy.title} backTo={null}>
-        <ErrorNote message={overview.message} />
+        <ErrorNote message={overview.words} />
         <PrimaryGradientButton title={copy.retry} onClick={reload} testId="card-retry" />
       </CardScreen>
     )
   }
-  const { vault, application, cards, balances, errors } = overview.overview
+  const { vault, application, cards, balances, errors } = overview.value
   if (!vault || application === undefined || application.status !== "approved") {
     // No Vault, or no approved application: the way on is the apply flow, which shows the application's status.
     return (
@@ -36,8 +36,8 @@ export function CardHome() {
             {application.status === "declined"
               ? `${copy.apply.declined} ${application.reason ?? ""}`
               : application.status === "needs_info"
-                ? `${copy.apply.needsInfo} ${application.reason ?? ""}`
-                : copy.apply.pending}
+              ? `${copy.apply.needsInfo} ${application.reason ?? ""}`
+              : copy.apply.pending}
           </Note>
         )}
         <PrimaryGradientButton
@@ -60,7 +60,11 @@ export function CardHome() {
           </div>
           <Row label={copy.home.balance} value="" />
           {BigInt(balances.credit) > 0n && (
-            <Row label={copy.home.credit} value={usd(BigInt(balances.credit))} testId="card-credit" />
+            <Row
+              label={copy.home.credit}
+              value={usd(BigInt(balances.credit))}
+              testId="card-credit"
+            />
           )}
         </>
       )}
@@ -91,7 +95,7 @@ export function CardHome() {
 /** An approved application with no card yet: issue it, and put it on the Vault. */
 function ReissueCard() {
   const { port, overview, reload } = useCard()
-  const vault = overview.status === "ready" ? overview.overview.vault : undefined
+  const vault = overview.status === "ready" ? overview.value.vault : undefined
   const issue = useAction(async () => {
     if (vault) await port.issueAndAddCard(vault)
   }, reload)

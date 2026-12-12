@@ -120,9 +120,14 @@ export function verifyK1(key: K1PublicKey, signature: K1Signature, message: Fr):
     x: join(key.x[0], key.x[1]),
     y: join(key.y[0], key.y[1]),
   })
-  return secp256k1.verify(sig.toCompactRawBytes(), be32(message.toBigInt()), point.toRawBytes(false), {
-    prehash: false,
-  })
+  return secp256k1.verify(
+    sig.toCompactRawBytes(),
+    be32(message.toBigInt()),
+    point.toRawBytes(false),
+    {
+      prehash: false,
+    },
+  )
 }
 
 /** A provider ID as a Field: SHA-256 of its UTF-8 bytes with the top byte cleared. */

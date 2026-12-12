@@ -1,4 +1,5 @@
 import { InfoBox, ScreenNavBar } from "@obsidion/web-ds"
+import { cardErrorWords } from "@obsidion/wallet-features/card/cardView"
 import { useCallback, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import styles from "./card.module.css"
@@ -18,7 +19,10 @@ export function CardScreen({
   const navigate = useNavigate()
   return (
     <div className={styles.screen} data-testid="card-screen">
-      <ScreenNavBar title={title} onLeading={backTo === null ? undefined : () => navigate(backTo)} />
+      <ScreenNavBar
+        title={title}
+        onLeading={backTo === null ? undefined : () => navigate(backTo)}
+      />
       <div className={styles.body}>{children}</div>
     </div>
   )
@@ -73,7 +77,15 @@ export function Field({
   )
 }
 
-export function Row({ label, value, testId }: { label: string; value: ReactNode; testId?: string }) {
+export function Row({
+  label,
+  value,
+  testId,
+}: {
+  label: string
+  value: ReactNode
+  testId?: string
+}) {
   return (
     <div className={styles.row} data-testid={testId}>
       <span className={styles.label}>{label}</span>
@@ -109,7 +121,11 @@ export function useAction<A extends unknown[]>(
         setState({ busy: false, done: true })
         after?.()
       } catch (error) {
-        setState({ busy: false, done: false, error: error instanceof Error ? error.message : String(error) })
+        setState({
+          busy: false,
+          done: false,
+          error: cardErrorWords(error),
+        })
       }
     },
     [action, after],

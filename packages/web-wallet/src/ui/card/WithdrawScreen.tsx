@@ -11,23 +11,25 @@ import { CardScreen, ErrorNote, Field, Note, Row, useAction } from "./cardParts"
  */
 export function WithdrawScreen() {
   const { port, overview, reload, now } = useCard()
-  const loaded = overview.status === "ready" ? overview.overview : undefined
+  const loaded = overview.status === "ready" ? overview.value : undefined
   const vault = loaded?.vault
   const balances = loaded?.balances
-  const settings = loaded?.vaultState?.settings
+  const purse = loaded?.vaultState?.purse
   const [text, setText] = useState("")
   const units = parseUsd(text)
 
   const fast = useAction(async () => {
-    if (!vault || units === undefined) throw new Error(copy.withdraw.invalid)
+    if (!vault || units === undefined) return
     await port.withdraw(vault, units)
     setText("")
   }, reload)
   const request = useAction(async () => {
-    if (!vault || units === undefined) throw new Error(copy.withdraw.invalid)
+    if (!vault || units === undefined) return
     await port.requestExit(vault, units)
   }, reload)
-  const exit = settings ? exitView({ amount: settings.exitAmount, at: settings.exitAt }, Math.floor(now() / 1000)) : undefined
+  const exit = purse
+    ? exitView({ amount: purse.exitAmount, at: purse.exitAt }, Math.floor(now() / 1000))
+    : undefined
   const complete = useAction(async () => {
     if (vault && exit?.state === "ready") await port.completeExit(vault, exit.units)
   }, reload)

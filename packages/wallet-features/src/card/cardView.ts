@@ -27,6 +27,18 @@ export function parseUsd(text: string): bigint | undefined {
   return cents === 0n ? undefined : cents * CENT
 }
 
+/**
+ * What a failed card call says. A Card System service sends a code: a known code has words here, and any other code
+ * keeps the service's own message, so a refusal is never hidden. Any other error shows its message.
+ */
+export function cardErrorWords(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  const known =
+    typeof code === "string" ? (copy.errors as Readonly<Record<string, string>>)[code] : undefined
+  if (known) return known
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** The decline reason of a transaction, in plain words. */
 export function declineWords(reason: string | undefined): string {
   if (reason === undefined) return copy.history.declineOther
@@ -96,7 +108,8 @@ export function exitView(exit: { amount: bigint; at: bigint }, now: number): Exi
 
 /** What the card shows for its status, and whether the user can lock or unlock it. */
 export function cardStatusView(card: { status: string; userLocked: boolean; registered: boolean }) {
-  const status = (copy.details.status as Readonly<Record<string, string>>)[card.status] ?? card.status
+  const status =
+    (copy.details.status as Readonly<Record<string, string>>)[card.status] ?? card.status
   return {
     status,
     // A provider freeze or a cancelled card cannot be locked or unlocked by the user.
@@ -133,8 +146,10 @@ export function historyRows(
     .sort((a, b) => b.at - a.at)
     .map((item) => {
       const amount = BigInt(item.amount)
-      const status = (copy.history.status as Readonly<Record<string, string>>)[item.status] ?? item.status
-      const unpaid = item.shortfall && BigInt(item.shortfall) > 0n ? usd(BigInt(item.shortfall)) : undefined
+      const status =
+        (copy.history.status as Readonly<Record<string, string>>)[item.status] ?? item.status
+      const unpaid =
+        item.shortfall && BigInt(item.shortfall) > 0n ? usd(BigInt(item.shortfall)) : undefined
       return {
         id: item.id,
         merchant: item.merchant,
@@ -147,18 +162,27 @@ export function historyRows(
     })
 }
 
-/** The Vault's caps as `capsView` takes them: the value in force, and the next value with its time. */
-export function capsOfSettings(s: {
-  txnCap: bigint
-  dayCap: bigint
-  txnCapNext: bigint
-  dayCapNext: bigint
-  capsAt: bigint
-}): CapsInput {
+/**
+ * The Vault's caps periods as `capsView` takes them: the period in force at `now` (Unix seconds), and the next one
+ * with the time it starts. Undefined when no period holds `now`.
+ */
+export function capsOfPeriods(
+  periods: readonly { txnCap: bigint; dayCap: bigint; from: bigint; until: bigint }[],
+  now: number,
+): CapsInput | undefined {
+  const at = BigInt(now)
+  const inForce = periods.find((p) => p.from <= at && at < p.until)
+  if (!inForce) return undefined
+  const next = periods
+    .filter((p) => p.from > at)
+    .sort((a, b) => (a.from < b.from ? -1 : 1))
+    .at(0)
   return {
-    perTxn: s.txnCap,
-    perDay: s.dayCap,
-    pending: { perTxn: s.txnCapNext, perDay: s.dayCapNext, appliesAt: Number(s.capsAt) },
+    perTxn: inForce.txnCap,
+    perDay: inForce.dayCap,
+    ...(next
+      ? { pending: { perTxn: next.txnCap, perDay: next.dayCap, appliesAt: Number(next.from) } }
+      : {}),
   }
 }
 

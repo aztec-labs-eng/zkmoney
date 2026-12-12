@@ -129,9 +129,10 @@ export class CardVaultService extends ServiceBase {
   /** The tokens the Vault holds, from the token's private balance of the Vault address. */
   async tokenBalance(vault: CardVault): Promise<bigint> {
     const token = await this.tokenService.getTokenContract()
-    const { result } = await token.methods
-      .balance_of!(vault.address)
-      .simulate({ from: this.account, additionalScopes: [vault.address] })
+    const { result } = await token.methods.balance_of!(vault.address).simulate({
+      from: this.account,
+      additionalScopes: [vault.address],
+    })
     return BigInt(result.toString())
   }
 
@@ -168,6 +169,13 @@ export class CardVaultService extends ServiceBase {
       "constructor",
       { salt: vault.instance.salt, publicKeys: vault.publicKeys, universalDeploy: true },
     )
+    // The deploy must land on the address the wallet derived: a mismatch means the artifact or the args differ.
+    const instance = await deploy.getInstance()
+    if (!instance.address.equals(vault.address)) {
+      throw new Error(
+        `the Vault deploys to ${instance.address.toString()}, not the derived ${vault.address.toString()}`,
+      )
+    }
     const base = await this.wallet.getDefaultSendOptions(this.account)
     const sent = await deploy.send({
       from: this.account,
@@ -175,6 +183,8 @@ export class CardVaultService extends ServiceBase {
       additionalScopes: [vault.address],
       skipClassPublication: true,
       skipInstancePublication: true,
+      // `register` above put the instance and its keys in the PXE.
+      skipRegistration: true,
       wait: NO_WAIT,
     })
     const txHash = sent.txHash.toString()
@@ -205,7 +215,15 @@ export class CardVaultService extends ServiceBase {
 
   /** `add_card` with no co-signature: a direct Vault change, active after the user change delay. */
   addCardDirect(vault: CardVault, cardHash: Fr): Promise<CardVaultTxResult> {
-    return this.sendPlain(vault, "add_card", [cardHash, false, 0n, 0n, ZERO_KEY.x, ZERO_KEY.y, ZERO_SIGNATURE])
+    return this.sendPlain(vault, "add_card", [
+      cardHash,
+      false,
+      0n,
+      0n,
+      ZERO_KEY.x,
+      ZERO_KEY.y,
+      ZERO_SIGNATURE,
+    ])
   }
 
   /** `end_card`, co-signed: the card takes no new debit from the co-signed time. */
@@ -305,7 +323,11 @@ export class CardVaultService extends ServiceBase {
   }
 
   /** `withdraw` with a Co-signer signature: the fast withdrawal (UFR 15-16). Spends Vault tokens. */
-  withdraw(vault: CardVault, amount: bigint, cosig: WithdrawCoSignature): Promise<CardVaultTxResult> {
+  withdraw(
+    vault: CardVault,
+    amount: bigint,
+    cosig: WithdrawCoSignature,
+  ): Promise<CardVaultTxResult> {
     return this.sendSpending(vault, "withdraw", [
       amount,
       cosig.nonce,
@@ -386,14 +408,19 @@ export class CardVaultService extends ServiceBase {
           { kind: "outerCall", interaction, additionalScopes: [vault.address] },
         ]
         const { batchCall, sendOpts } = await buildTeeOperation(
-          { wallet: this.wallet, node: this.wallet.node, paymentMethod: sendOptions.fee?.paymentMethod },
+          {
+            wallet: this.wallet,
+            node: this.wallet.node,
+            paymentMethod: sendOptions.fee?.paymentMethod,
+          },
           this.account,
           {
             tokenContract,
             signer: this.getTeeSigner(),
             operations,
             buildOperationCall: (op: Operation, capsules: Capsule[]) => {
-              if (op.kind !== "outerCall") throw new Error("the Vault sends outerCall operations only")
+              if (op.kind !== "outerCall")
+                throw new Error("the Vault sends outerCall operations only")
               return op.interaction.with({ capsules, authWitnesses: op.authwits ?? [] })
             },
             resolveSpendMetadata: makeCardVaultSpendMetadataResolver(vault),

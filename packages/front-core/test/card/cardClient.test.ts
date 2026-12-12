@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { constants, generateKeyPairSync, privateDecrypt, createCipheriv, randomBytes } from "node:crypto"
+import {
+  constants,
+  generateKeyPairSync,
+  privateDecrypt,
+  createCipheriv,
+  randomBytes,
+} from "node:crypto"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -29,6 +35,7 @@ import {
   CosignerClient,
   canonicalApplication,
   decryptCardDetails,
+  deployFundAndOpenSession,
   makeCardDetailsRequest,
   parsePublicKey,
 } from "../../src/card"
@@ -82,7 +89,10 @@ function startFakeServices(vault: CardVault, seen: Seen): Promise<{ server: Serv
     }
     if (path === "/session/challenge") return send(200, { challenge: new Fr(777).toString() })
     if (path === "/session") {
-      const message = await sessionMessage({ challenge: Fr.fromHexString(body.challenge), vault: Fr.fromHexString(body.vault) })
+      const message = await sessionMessage({
+        challenge: Fr.fromHexString(body.challenge),
+        vault: Fr.fromHexString(body.vault),
+      })
       const key = parsePublicKey(body.recoveryPublicKey)
       seen.sessionSignatureOk = verifyK1(key, fromWire(body.signature), message)
       seen.vaultKey = privateDecrypt(
@@ -93,17 +103,42 @@ function startFakeServices(vault: CardVault, seen: Seen): Promise<{ server: Serv
     }
     if (path === "/applications") {
       const hash = Fr.fromHexString(body.applicationHash)
-      seen.applicationSignatureOk = verifyK1(vault.recovery.publicKey, fromWire(body.signature), await applicationMessage(hash))
+      seen.applicationSignatureOk = verifyK1(
+        vault.recovery.publicKey,
+        fromWire(body.signature),
+        await applicationMessage(hash),
+      )
       return send(200, { status: "pending", updatedAt: 1 })
     }
     if (path === "/cards/issue") {
-      return send(200, { cardId: "card_1", cardHash: new Fr(4242).toString(), status: "active", userLocked: false, last4: "4242", registered: false, createdAt: 1 })
+      return send(200, {
+        cardId: "card_1",
+        cardHash: new Fr(4242).toString(),
+        status: "active",
+        userLocked: false,
+        last4: "4242",
+        registered: false,
+        createdAt: 1,
+      })
     }
     if (path === "/cards/add") {
       const at = 1_760_000_000n
       const expiry = at + 600n
-      const sig = signK1(COSIGNER_SK, await cardMessage("add", { vault: Fr.fromHexString(body.vault), cardHash: new Fr(4242), at, expiry }))
-      return send(200, { at: Number(at), expiry: Number(expiry), signerPublicKey: k1PublicKeyHex(cosignerKey), signature: wireSig(sig) })
+      const sig = signK1(
+        COSIGNER_SK,
+        await cardMessage("add", {
+          vault: Fr.fromHexString(body.vault),
+          cardHash: new Fr(4242),
+          at,
+          expiry,
+        }),
+      )
+      return send(200, {
+        at: Number(at),
+        expiry: Number(expiry),
+        signerPublicKey: k1PublicKeyHex(cosignerKey),
+        signature: wireSig(sig),
+      })
     }
     if (path === "/withdrawals") {
       const at = 1_760_000_000
@@ -111,9 +146,21 @@ function startFakeServices(vault: CardVault, seen: Seen): Promise<{ server: Serv
       const nonce = new Fr(99)
       const sig = signK1(
         COSIGNER_SK,
-        await withdrawMessage({ vault: Fr.fromHexString(body.vault), controller: new Fr(5), amount: BigInt(body.amount), nonce, expiry: BigInt(expiry) }),
+        await withdrawMessage({
+          vault: Fr.fromHexString(body.vault),
+          controller: new Fr(5),
+          amount: BigInt(body.amount),
+          nonce,
+          expiry: BigInt(expiry),
+        }),
       )
-      return send(200, { nonce: nonce.toString(), at, expiry, signerPublicKey: k1PublicKeyHex(cosignerKey), signature: wireSig(sig) })
+      return send(200, {
+        nonce: nonce.toString(),
+        at,
+        expiry,
+        signerPublicKey: k1PublicKeyHex(cosignerKey),
+        signature: wireSig(sig),
+      })
     }
     if (path === "/cards/details-key") return send(200, { publicKey: spki })
     if (path === "/cards/card_1/details") {
@@ -126,17 +173,30 @@ function startFakeServices(vault: CardVault, seen: Seen): Promise<{ server: Serv
       const seal = (text: string) => {
         const iv = randomBytes(12)
         const cipher = createCipheriv("aes-128-gcm", raw, iv)
-        const data = Buffer.concat([cipher.update(text, "utf8"), cipher.final(), cipher.getAuthTag()])
+        const data = Buffer.concat([
+          cipher.update(text, "utf8"),
+          cipher.final(),
+          cipher.getAuthTag(),
+        ])
         return { iv: iv.toString("base64"), data: data.toString("base64") }
       }
-      return send(200, { encryptedPan: seal("4111111111114242"), encryptedCvc: seal("123"), expiryMonth: 8, expiryYear: 2030, name: "A Person" })
+      return send(200, {
+        encryptedPan: seal("4111111111114242"),
+        encryptedCvc: seal("123"),
+        expiryMonth: 8,
+        expiryYear: 2030,
+        name: "A Person",
+      })
     }
-    if (path === "/vault") return send(503, { error: { code: "stale_vault", message: "The Vault view is old" } })
+    if (path === "/vault")
+      return send(503, { error: { code: "stale_vault", message: "The Vault view is old" } })
     send(404, { error: { code: "not_found", message: path } })
   }
   return new Promise((resolve) => {
     const server = createServer((req, res) => void handler(req, res))
-    server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }))
+    server.listen(0, "127.0.0.1", () =>
+      resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }),
+    )
   })
 }
 
@@ -166,7 +226,16 @@ describe("Card System clients against fake services", () => {
       calls.push({ method: "deposit", args: [amount] })
       return { txHash: "0xfund" }
     },
-    addCard: async (_v: CardVault, cardHash: Fr, cosig: { publicKey: K1PublicKey; at: bigint; expiry: bigint; signature: ReturnType<typeof signK1> }) => {
+    addCard: async (
+      _v: CardVault,
+      cardHash: Fr,
+      cosig: {
+        publicKey: K1PublicKey
+        at: bigint
+        expiry: bigint
+        signature: ReturnType<typeof signK1>
+      },
+    ) => {
       calls.push({ method: "addCard", args: [cardHash, cosig] })
       return { txHash: "0xadd" }
     },
@@ -195,7 +264,11 @@ describe("Card System clients against fake services", () => {
   it("refuses a call with no session and shows the service's code", async () => {
     // Fails if the client sends a request without the token, or hides the service's error code.
     const api = new CardApiClient({ baseUrl: url })
-    await expect(api.cards()).rejects.toMatchObject({ name: "CardServiceError", status: 401, code: "invalid_session" })
+    await expect(api.cards()).rejects.toMatchObject({
+      name: "CardServiceError",
+      status: 401,
+      code: "invalid_session",
+    })
     expect(seen.unauthorized).toBeGreaterThan(0)
   })
 
@@ -212,7 +285,9 @@ describe("Card System clients against fake services", () => {
     await client.openSession(vault)
     expect(client.hasSession).toBe(true)
     expect(seen.sessionSignatureOk).toBe(true)
-    expect(Buffer.from(seen.vaultKey!).toString("hex")).toBe(vault.secretKey.toBuffer().toString("hex"))
+    expect(Buffer.from(seen.vaultKey!).toString("hex")).toBe(
+      vault.secretKey.toBuffer().toString("hex"),
+    )
   })
 
   it("signs the application hash with the recovery key", async () => {
@@ -221,7 +296,14 @@ describe("Card System clients against fake services", () => {
     const view = await client.apply(vault, 1_760_000_000)
     expect(view.status).toBe("pending")
     expect(seen.applicationSignatureOk).toBe(true)
-    expect(canonicalApplication({ encryptedKyc: "a", kycProof: "b", termsAcceptedAt: 1, device: { userAgent: "u", language: "l" } })).toBe('["a","b",1,"u","l"]')
+    expect(
+      canonicalApplication({
+        encryptedKyc: "a",
+        kycProof: "b",
+        termsAcceptedAt: 1,
+        device: { userAgent: "u", language: "l" },
+      }),
+    ).toBe('["a","b",1,"u","l"]')
   })
 
   it("adds the issued card with a co-signature the Vault would accept", async () => {
@@ -232,8 +314,18 @@ describe("Card System clients against fake services", () => {
     const card = await client.issueAndAddCard(vault)
     expect(card.cardId).toBe("card_1")
     const call = calls.find((c) => c.method === "addCard")!
-    const cosig = call.args[1] as { publicKey: K1PublicKey; at: bigint; expiry: bigint; signature: ReturnType<typeof signK1> }
-    const message = await cardMessage("add", { vault: vault.address.toField(), cardHash: new Fr(4242), at: cosig.at, expiry: cosig.expiry })
+    const cosig = call.args[1] as {
+      publicKey: K1PublicKey
+      at: bigint
+      expiry: bigint
+      signature: ReturnType<typeof signK1>
+    }
+    const message = await cardMessage("add", {
+      vault: vault.address.toField(),
+      cardHash: new Fr(4242),
+      at: cosig.at,
+      expiry: cosig.expiry,
+    })
     expect(verifyK1(cosig.publicKey, cosig.signature, message)).toBe(true)
   })
 
@@ -252,7 +344,13 @@ describe("Card System clients against fake services", () => {
     const client = makeClient()
     await client.openSession(vault)
     const details = await client.revealDetails("card_1")
-    expect(details).toEqual({ number: "4111111111114242", cvc: "123", expiryMonth: 8, expiryYear: 2030, name: "A Person" })
+    expect(details).toEqual({
+      number: "4111111111114242",
+      cvc: "123",
+      expiryMonth: 8,
+      expiryYear: 2030,
+      name: "A Person",
+    })
     expect(seen.detailsKeyLength).toBe(16)
   })
 
@@ -263,8 +361,40 @@ describe("Card System clients against fake services", () => {
     const data = Buffer.concat([other.update("4111", "utf8"), other.final(), other.getAuthTag()])
     const value = { iv: iv.toString("base64"), data: data.toString("base64") }
     await expect(
-      decryptCardDetails({ encryptedPan: value, encryptedCvc: value, expiryMonth: 1, expiryYear: 2030, name: "x" }, key),
+      decryptCardDetails(
+        { encryptedPan: value, encryptedCvc: value, expiryMonth: 1, expiryYear: 2030, name: "x" },
+        key,
+      ),
     ).rejects.toThrow()
+  })
+
+  it("drives deploy, fund and session in order through the client", async () => {
+    // The script path of the end-to-end run: fails if the session opens before the Vault is funded.
+    const order: string[] = []
+    const scripted = {
+      ...vaults,
+      derive: async () => vault,
+      deploy: async () => {
+        order.push("deploy")
+        return { txHash: "0xdeploy" }
+      },
+      deposit: async (_v: CardVault, amount: bigint) => {
+        order.push(`fund ${amount}`)
+        return { txHash: "0xfund" }
+      },
+    } as unknown as CardVaultService
+    const client = new CardClient({
+      config: { apiUrl: url, cosignerUrl: url, vaultManagerKey: spki },
+      msk,
+      account: new AztecAddress(new Fr(5n)),
+      vaults: scripted,
+      now: () => 1_760_000_000,
+      kyc: { collect: async () => ({ encryptedKyc: "", kycProof: "" }) },
+    })
+    const result = await deployFundAndOpenSession(client, { amount: 1_000n })
+    expect(order).toEqual(["deploy", "fund 1000"])
+    expect(result).toMatchObject({ deployTxHash: "0xdeploy", fundTxHash: "0xfund" })
+    expect(client.hasSession).toBe(true)
   })
 
   it("shows a service refusal on balances with its reason", async () => {

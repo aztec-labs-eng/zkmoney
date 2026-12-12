@@ -45,7 +45,12 @@ const cardId = "card_0a1b2c3d"
 const txnId = "txn_9f8e7d6c"
 const cardH = await cardHash(1n, cardId)
 const txnH = await txnHash(1n, txnId)
-const record = { seq: 1_760_000_000_123n, authTime: 1_760_000_000n, debitTotal: 12_340_000_000_000_000_000n, creditTotal: 0n }
+const record = {
+  seq: 1_760_000_000_123n,
+  authTime: 1_760_000_000n,
+  debitTotal: 12_340_000_000_000_000_000n,
+  creditTotal: 0n,
+}
 const withdraw = { amount: 5_000_000_000_000_000_000n, nonce: new Fr(77), expiry: 1_760_000_600n }
 const card = { at: 1_760_000_000n, expiry: 1_760_000_600n }
 const recovery = { newController: new Fr(0x4c4c4c4cn), expiry: 1_760_000_600n }

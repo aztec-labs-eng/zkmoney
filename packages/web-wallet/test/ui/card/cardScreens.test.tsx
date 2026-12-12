@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { CardVault, CardVaultSettings } from "@obsidion/sdk"
+import type { CardVault, CardVaultState } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/card/card.copy"
 import { CENT } from "@obsidion/wallet-features/card/cardView"
 import type { CardPort } from "@obsidion/wallet-features/card/cardPort"
@@ -39,24 +39,29 @@ const balances = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-const settings = (over: Partial<CardVaultSettings> = {}): CardVaultSettings => ({
-  controller: vault.address,
-  controllerNext: vault.address,
-  controllerAt: 0n,
-  image: new Fr(1n),
-  imageNext: new Fr(1n),
-  imageAt: 0n,
-  cosigner: new Fr(2n),
-  cosignerNext: new Fr(2n),
-  cosignerAt: 0n,
-  txnCap: BigInt(dollars(50)),
-  dayCap: BigInt(dollars(200)),
-  txnCapNext: BigInt(dollars(50)),
-  dayCapNext: BigInt(dollars(200)),
-  capsAt: 0n,
-  credit: 0n,
-  exitAmount: 0n,
-  exitAt: 0n,
+const NEVER = 0xffffffffffffffffn
+const period = (txn: number, day: number, from = 0n, until = NEVER) => ({
+  txnCap: BigInt(dollars(txn)),
+  dayCap: BigInt(dollars(day)),
+  from,
+  until,
+})
+
+/** The Vault's notes as the sdk reads them: one open caps period, no exit, no cards. */
+const vaultState = (over: Partial<CardVaultState> = {}): CardVaultState => ({
+  deployed: true,
+  control: {
+    controller: vault.address,
+    controllerNext: vault.address,
+    controllerAt: 0n,
+    cosigner: new Fr(2n),
+    cosignerNext: new Fr(2n),
+    cosignerAt: 0n,
+  },
+  purse: { credit: 0n, exitAmount: 0n, exitAt: NEVER },
+  caps: [period(50, 200)],
+  cards: [],
+  txns: [],
   ...over,
 })
 
@@ -67,7 +72,7 @@ function fakePort(over: Record<string, unknown> = {}) {
     discover: vi.fn(async () => [vault]),
     createVault: vi.fn(async () => ({ vault, txHash: "0xdeploy" })),
     fund: vi.fn(async () => ({ txHash: "0xfund" })),
-    vaultState: vi.fn(async () => ({ deployed: true, settings: settings(), cards: [], txns: [], days: [] })),
+    vaultState: vi.fn(async () => vaultState()),
     openSession: vi.fn(async () => undefined),
     apply: vi.fn(async () => ({ status: "pending", updatedAt: 1 })),
     application: vi.fn(async () => ({ status: "approved", updatedAt: 1 })),
@@ -119,6 +124,8 @@ afterEach(async () => {
 })
 
 async function show(path: string, port: CardPort) {
+  // A new screen mounts afresh, as a route change does.
+  await act(async () => root.render(null))
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={[path]}>
@@ -156,7 +163,10 @@ async function type(id: string, value: string) {
 
 const isDisabled = (id: string) => {
   const el = byId(id)
-  return el?.getAttribute("aria-disabled") === "true" || (el as HTMLButtonElement | null)?.disabled === true
+  return (
+    el?.getAttribute("aria-disabled") === "true" ||
+    (el as HTMLButtonElement | null)?.disabled === true
+  )
 }
 
 describe("card home", () => {
@@ -272,7 +282,10 @@ describe("fund", () => {
   })
 
   it("shows the error of a failed transfer", async () => {
-    await show("/fund", fakePort({ fund: async () => Promise.reject(new Error("Not enough funds")) }))
+    await show(
+      "/fund",
+      fakePort({ fund: async () => Promise.reject(new Error("Not enough funds")) }),
+    )
     await type("card-fund-amount", "5")
     await click("card-fund-submit")
     expect(text("card-error")).toContain("Not enough funds")
@@ -294,7 +307,9 @@ describe("card details", () => {
   it("locks the card and says what a lock does not stop", async () => {
     const port = fakePort()
     await show("/details", port)
-    expect(text("card-lock-note")).toContain("does not stop a charge the merchant already authorized")
+    expect(text("card-lock-note")).toContain(
+      "does not stop a charge the merchant already authorized",
+    )
     expect(text("card-lock-note")).toContain("forced charge")
     await click("card-toggle-lock")
     expect(port.lock).toHaveBeenCalledWith("card_1")
@@ -314,7 +329,9 @@ describe("card details", () => {
   })
 
   it("keeps the lock on screen when the lock call fails", async () => {
-    const port = fakePort({ lock: async () => Promise.reject(new Error("The card service is not reachable")) })
+    const port = fakePort({
+      lock: async () => Promise.reject(new Error("The card service is not reachable")),
+    })
     await show("/details", port)
     await click("card-toggle-lock")
     expect(text("card-error")).toContain("not reachable")
@@ -340,13 +357,13 @@ describe("caps", () => {
   it("shows a changed cap as pending with the time left, and the old cap in force", async () => {
     // Fails if a cap that has not applied is shown as the one in force.
     const port = fakePort({
-      vaultState: async () => ({
-        deployed: true,
-        settings: settings({ txnCapNext: BigInt(dollars(80)), dayCapNext: BigInt(dollars(300)), capsAt: BigInt(NOW_S + 3 * 3600) }),
-        cards: [],
-        txns: [],
-        days: [],
-      }),
+      vaultState: async () =>
+        vaultState({
+          caps: [
+            period(50, 200, 0n, BigInt(NOW_S + 3 * 3600)),
+            period(80, 300, BigInt(NOW_S + 3 * 3600)),
+          ],
+        }),
     })
     await show("/caps", port)
     expect(text("card-cap-txn")).toContain("$50.00")
@@ -382,7 +399,9 @@ describe("withdraw", () => {
   })
 
   it("shows the Co-signer's refusal", async () => {
-    const port = fakePort({ withdraw: async () => Promise.reject(new Error("Funds are held for open purchases")) })
+    const port = fakePort({
+      withdraw: async () => Promise.reject(new Error("Funds are held for open purchases")),
+    })
     await show("/withdraw", port)
     await type("card-withdraw-amount", "99")
     await click("card-withdraw-fast")
@@ -391,26 +410,24 @@ describe("withdraw", () => {
 
   it("requests an independent withdrawal, shows the wait, then completes it", async () => {
     const waiting = fakePort({
-      vaultState: async () => ({
-        deployed: true,
-        settings: settings({ exitAmount: BigInt(dollars(20)), exitAt: BigInt(NOW_S + 42 * 86400) }),
-        cards: [],
-        txns: [],
-        days: [],
-      }),
+      vaultState: async () =>
+        vaultState({
+          purse: {
+            credit: 0n,
+            exitAmount: BigInt(dollars(20)),
+            exitAt: BigInt(NOW_S + 42 * 86400),
+          },
+        }),
     })
     await show("/withdraw", waiting)
     expect(text("card-exit-waiting")).toContain("42d")
     expect(byId("card-exit-complete")).toBeNull()
 
     const ready = fakePort({
-      vaultState: async () => ({
-        deployed: true,
-        settings: settings({ exitAmount: BigInt(dollars(20)), exitAt: BigInt(NOW_S - 1) }),
-        cards: [],
-        txns: [],
-        days: [],
-      }),
+      vaultState: async () =>
+        vaultState({
+          purse: { credit: 0n, exitAmount: BigInt(dollars(20)), exitAt: BigInt(NOW_S - 1) },
+        }),
     })
     await show("/withdraw", ready)
     await click("card-exit-complete")
@@ -428,8 +445,23 @@ describe("history", () => {
   it("shows status, amount, merchant and a decline's reason in plain words", async () => {
     const port = fakePort({
       history: async () => [
-        { id: "t1", cardId: "card_1", status: "settled", amount: String(dollars(12)), merchant: "Cafe", at: 2 },
-        { id: "t2", cardId: "card_1", status: "declined", amount: String(dollars(90)), merchant: "Shop", at: 3, declineReason: "cap_txn" },
+        {
+          id: "t1",
+          cardId: "card_1",
+          status: "settled",
+          amount: String(dollars(12)),
+          merchant: "Cafe",
+          at: 2,
+        },
+        {
+          id: "t2",
+          cardId: "card_1",
+          status: "declined",
+          amount: String(dollars(90)),
+          merchant: "Shop",
+          at: 3,
+          declineReason: "cap_txn",
+        },
       ],
     })
     await show("/history", port)
@@ -441,7 +473,10 @@ describe("history", () => {
   it("says so when there is no activity, and shows the error when the read fails", async () => {
     await show("/history", fakePort())
     expect(text("card-history-empty")).toBe(copy.history.empty)
-    await show("/history", fakePort({ history: async () => Promise.reject(new Error("invalid_session")) }))
+    await show(
+      "/history",
+      fakePort({ history: async () => Promise.reject(new Error("invalid_session")) }),
+    )
     expect(text("card-error")).toContain("invalid_session")
   })
 })
@@ -460,16 +495,23 @@ describe("recovery", () => {
     const next = new AztecAddress(new Fr(9n)).toString()
     await type("card-controller-input", next)
     await click("card-controller-recovery")
-    expect(port.changeController).toHaveBeenLastCalledWith(vault, expect.anything(), { byRecovery: true })
+    expect(port.changeController).toHaveBeenLastCalledWith(vault, expect.anything(), {
+      byRecovery: true,
+    })
     await type("card-controller-input", next)
     await click("card-controller-old")
-    expect(port.changeController).toHaveBeenLastCalledWith(vault, expect.anything(), { byRecovery: false })
+    expect(port.changeController).toHaveBeenLastCalledWith(vault, expect.anything(), {
+      byRecovery: false,
+    })
   })
 
   it("refuses an address that is not an address", async () => {
-    await show("/recovery", fakePort())
+    const port = fakePort()
+    await show("/recovery", port)
     await type("card-controller-input", "not-an-address")
-    await click("card-controller-old")
-    expect(text("card-error")).toBe(copy.recovery.invalid)
+    expect(text("card-controller-invalid")).toBe(copy.invalidAddress)
+    expect(isDisabled("card-controller-old")).toBe(true)
+    expect(isDisabled("card-controller-recovery")).toBe(true)
+    expect(port.changeController).not.toHaveBeenCalled()
   })
 })

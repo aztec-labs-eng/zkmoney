@@ -38,19 +38,28 @@ export async function cardRequest<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch (error) {
-    throw new CardServiceError(0, "unreachable", `The card service is not reachable: ${String(error)}`)
+    throw new CardServiceError(
+      0,
+      "unreachable",
+      `The card service is not reachable: ${String(error)}`,
+    )
   }
   const text = await response.text()
   let parsed: unknown
   try {
     parsed = text ? JSON.parse(text) : undefined
   } catch {
-    throw new CardServiceError(response.status, "bad_response", `The card service sent a body that is not JSON (HTTP ${response.status})`)
+    throw new CardServiceError(
+      response.status,
+      "bad_response",
+      `The card service sent a body that is not JSON (HTTP ${response.status})`,
+    )
   }
   if (!response.ok) {
-    const error = (parsed as { error?: { code?: string; message?: string } | string } | undefined)?.error
-    const code = typeof error === "string" ? error : (error?.code ?? "error")
-    const message = typeof error === "string" ? error : (error?.message ?? `HTTP ${response.status}`)
+    const error = (parsed as { error?: { code?: string; message?: string } | string } | undefined)
+      ?.error
+    const code = typeof error === "string" ? error : error?.code ?? "error"
+    const message = typeof error === "string" ? error : error?.message ?? `HTTP ${response.status}`
     throw new CardServiceError(response.status, code, message)
   }
   return parsed as T

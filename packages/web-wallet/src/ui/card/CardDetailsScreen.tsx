@@ -2,26 +2,17 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/card/card.copy"
 import { cardStatusView } from "@obsidion/wallet-features/card/cardView"
 import type { CardDetails } from "@obsidion/front-core"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useCard } from "./CardProvider"
 import { CardScreen, ErrorNote, Note, Row, useAction } from "./cardParts"
-
-/** How long the number stays on screen. */
-const REVEAL_MS = 30_000
 
 /** The card: its status, the number reveal, lock and unlock with what a lock does not stop, and replacement. */
 export function CardDetailsScreen() {
   const { port, overview, reload } = useCard()
-  const loaded = overview.status === "ready" ? overview.overview : undefined
+  const loaded = overview.status === "ready" ? overview.value : undefined
   const card = loaded?.cards.find((c) => c.status !== "cancelled")
   const vault = loaded?.vault
   const [details, setDetails] = useState<CardDetails | undefined>()
-
-  useEffect(() => {
-    if (!details) return
-    const timer = setTimeout(() => setDetails(undefined), REVEAL_MS)
-    return () => clearTimeout(timer)
-  }, [details])
 
   const reveal = useAction(async () => {
     if (card) setDetails(await port.revealDetails(card.cardId))
@@ -48,7 +39,11 @@ export function CardDetailsScreen() {
   const view = cardStatusView(card)
   return (
     <CardScreen title={copy.details.title}>
-      <Row label={`${copy.details.last4} ${card.last4}`} value={view.status} testId="card-details-status" />
+      <Row
+        label={`${copy.details.last4} ${card.last4}`}
+        value={view.status}
+        testId="card-details-status"
+      />
       {view.needsVault && (
         <>
           <Note testId="card-not-on-vault">{copy.details.notOnVault}</Note>

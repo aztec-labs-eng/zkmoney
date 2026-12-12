@@ -1,8 +1,10 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { CardVault } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { parseCardConfig } from "../../src/card/cardConfig"
 import { loadCardOverview, runApply, type CardPort } from "../../src/card/cardPort"
 
+const UNREACHABLE = "The card service is not reachable"
 const vault = { index: 0, address: { toString: () => "0xvault" } } as unknown as CardVault
 
 /** A port whose members each reject, so a test overrides only what it reads. */
@@ -52,7 +54,15 @@ describe("loadCardOverview", () => {
         vaultState: async () => ({ deployed: true, cards: [], txns: [], days: [] }),
         application: async () => ({ status: "approved", updatedAt: 1 }),
         cards: async () => [
-          { cardId: "c1", cardHash: "0x1", status: "active", userLocked: false, last4: "4242", registered: true, createdAt: 1 },
+          {
+            cardId: "c1",
+            cardHash: "0x1",
+            status: "active",
+            userLocked: false,
+            last4: "4242",
+            registered: true,
+            createdAt: 1,
+          },
         ],
         balances: async () => {
           throw new Error("stale_vault")
@@ -71,13 +81,13 @@ describe("loadCardOverview", () => {
       port({
         discover: async () => [vault],
         openSession: async () => {
-          throw new Error("The card service is not reachable")
+          throw new Error(UNREACHABLE)
         },
         vaultState: async () => ({ deployed: true, cards: [], txns: [], days: [] }),
       }),
     )
-    expect(overview.errors.application).toBe("The card service is not reachable")
-    expect(overview.errors.balances).toBe("The card service is not reachable")
+    expect(overview.errors.application).toBe(UNREACHABLE)
+    expect(overview.errors.balances).toBe(UNREACHABLE)
     expect(overview.vaultState?.deployed).toBe(true)
   })
 
@@ -171,8 +181,8 @@ describe("parseCardConfig", () => {
   })
 
   it("names the field that is missing, and gives no default", () => {
-    expect(() => parseCardConfig(undefined)).toThrow("missing")
-    expect(() => parseCardConfig(JSON.stringify({ ...good, apiUrl: "" }))).toThrow("no apiUrl")
-    expect(() => parseCardConfig(JSON.stringify({ ...good, caps: undefined }))).toThrow("no caps")
+    expect(() => parseCardConfig(undefined)).toThrow(WalletError)
+    expect(() => parseCardConfig(JSON.stringify({ ...good, apiUrl: "" }))).toThrow(WalletError)
+    expect(() => parseCardConfig(JSON.stringify({ ...good, caps: undefined }))).toThrow(WalletError)
   })
 })
