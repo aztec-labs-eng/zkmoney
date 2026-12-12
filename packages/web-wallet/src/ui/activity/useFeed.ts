@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
+  derived,
   mergedRows,
   oneKeyToRead,
   selectFeed,
@@ -32,11 +33,14 @@ export function feedRows(
   rows?: ReadonlyStore<RecordSet<Transaction>>,
   txHash?: string,
 ): ReadonlyStore<FeedSources> {
-  if (!txHash && !rows) return session.feed
-  const listed = txHash
-    ? mergedRows([rows ?? session.homeRows, session.transfers.where("hash", txHash.toLowerCase())])
-    : rows!
-  return feedSources(session.feedBase, listed)
+  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
+  const listed = rows ?? session.homeRows
+  const shown = mergedRows([listed, session.transfers.where("hash", txHash.toLowerCase())])
+  // The listed rows alone say whether the list has loaded: an opened row's read never blanks it.
+  return feedSources(
+    session.feedBase,
+    derived([shown, listed], (all, own) => ({ ...all, loaded: own.loaded, failed: own.failed })),
+  )
 }
 
 /** The feed, from the stores and what the view knows beside them. */

@@ -61,4 +61,28 @@ describe("useFeed", () => {
     expect(feed.get().links.records.map((link) => link.txHash)).toContain("0xescrowed")
     stop()
   })
+  it("stays loaded while a listed row opened by its hash reads that hash", async () => {
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    const session = openTestSession()
+    await session.transfers.record(
+      scannedRow({
+        networkId: "0xnet",
+        txHash: "0xlisted",
+        from: "alice",
+        senderL2Address: "0xa11ce",
+        to: "me",
+        token,
+        amountAtomic: 1n,
+        timestamp: Date.now(),
+      }),
+    )
+    const home = feedRows(session)
+    const stopHome = home.subscribe(() => {})
+    await vi.waitFor(() => expect(home.get().rows.loaded).toBe(true))
+    const feed = feedRows(session, undefined, "0xlisted")
+    const stop = feed.subscribe(() => {})
+    expect(feed.get().rows.loaded).toBe(true)
+    stop()
+    stopHome()
+  })
 })
