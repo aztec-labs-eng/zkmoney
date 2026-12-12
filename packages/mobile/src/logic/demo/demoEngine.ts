@@ -537,6 +537,8 @@ export function createDemoEngineClient(
       })
       return null
     },
+    // The demo account's passkey syncs, with no second key.
+    accountProtection: async () => ({ passkey: { securityKey: false, deviceBound: false } }),
     depositTokens: async () => DEMO_TOKENS,
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,

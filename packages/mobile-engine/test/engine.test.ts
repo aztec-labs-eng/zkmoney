@@ -189,6 +189,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
+  protection: () => Promise.resolve({}),
   queued: {
     dropped: memoryStore(undefined).readonly,
     hold: () => Promise.resolve(),
@@ -240,7 +241,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 44, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 45, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
