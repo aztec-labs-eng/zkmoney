@@ -8,6 +8,7 @@ This file records each guess made while building the wallet side of the settleme
 
 1. **Registration body has `constructorArgs`.** The brief lists `{vault, account, instance, keys, apiPk}`. The Card System's `registrationVerifier` also needs the twelve constructor values as `constructorArgs` (hex fields) to recompute the address. The wallet sends them. Check first.
 2. **The account deploys the Vault as a bound deployer, not as a universal deployer.** The design says `universalDeploy`. A universal deployer lets any account run the constructor first and become the controller, which breaks the threat "attacker applies with someone else's address". So the address uses `deployer = account`, and the salt comes from the master secret. The Card System does not check the deployer, so both work for it.
+2a. **Recovery names the previous account.** Because the deployer is part of the address (guess 2), a new account cannot derive the old Vault from the master secret alone. The recovery screen asks for the previous account address (the deployer) and the new owner, finds the Vault by trying indices 0 to 3 with that deployer, and sends `recover` signed by the recovery key. The brief says the same MSK always gives the same Vault address. That holds for one account. After a passkey rotation moves the account, the old Vault is found from the old account address. Check first: if the design wants a Vault address from the MSK alone, the deployer must be universal, with the constructor then open to any caller.
 3. **Key derivation.** Each key is `keccak256(MSK ‖ utf8(label)) mod group`, the scheme of `oxideAccountKeys.ts`. Labels: `zkmoney-card/vault/<i>` (Vault secret key), `.../salt`, `.../api` (API Schnorr key), `.../recovery` (recovery Schnorr key). The card commitment salt uses `.../card/<cardId>`, so a new device derives it again. The brief's `<i>` labels name the Vault and the two Schnorr keys. The salt label is mine.
 4. **Card provider name is `"rain"`.** `cardCommitment` hashes `provider:cardId`. The Card System sets `providerName: "rain"`. It is a constant in `cardWiring.ts`.
 5. **Request signature path.** The wallet signs the route path (`/v1/me`), as the server reads it. A Card System behind a path prefix that the proxy strips works. One that keeps the prefix does not. `cardApiUrl` has its trailing slash trimmed.
@@ -19,6 +20,7 @@ This file records each guess made while building the wallet side of the settleme
 11. **PXE registration of the Vault** reuses `registerPaylinkContractWithKeys` (it patches the key store for one more contract with its own keys) and `registerSender` for the Vault and the operator account.
 12. **Chain time and wall time.** `limits()` and `exit()` compare the Vault's `apply_at` values to the chain's latest block time. The HTTP `x-time` header uses the page clock.
 13. **Artifact is slimmer.** `card_vault-CardVault.json` has no `file_map`, and each function has `debug_symbols: ""` (the loader needs a string). That makes it 3.2 MB, not 6.3 MB. Error messages from Noir asserts have no source lines.
+13a. **"Is the Vault deployed" reads the node.** The wallet's `getContractMetadata` answers `unknown` for a private instance the PXE does not hold. So `isDeployed` computes the private initialization nullifier from the plan's instance and asks the node for its membership witness. A failed read counts as not deployed.
 14. **Fund and `onTxHash`.** `fund` passes `onTxHash` through `sendToken`'s `sendOptions`. It is not checked that `sendToken`'s path forwards it to `wallet.sendTx`. If it does not, the operation saves the hash after the send returns, not before.
 
 ### Config and screens
@@ -46,7 +48,6 @@ This file records each guess made while building the wallet side of the settleme
 - Polling of the application status and the card status (see guess 20).
 - Dispute forwarding: the Card System records the claim and does not forward it either.
 - 3-D Secure notifications.
-- A recovery screen for a lost account that does not yet have a session: the screen runs from the new account and asks for the Vault's owner address. The Vault of the old account is found by the old account's derived address, which the new account's MSK does not give. Recovery needs the old Vault address or MSK, and the screen takes only the new owner address.
 - A card-tab test with a real PXE and node. None ran here: no local Aztec network was started.
 
 ## Integration test
