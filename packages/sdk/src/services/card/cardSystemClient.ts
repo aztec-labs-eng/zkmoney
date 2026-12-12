@@ -111,7 +111,7 @@ export class CardSystemClient {
     const headers = await signCardRequest(
       this.key,
       method,
-      path.split("?")[0],
+      path,
       raw,
       this.deps.now(),
     )

@@ -159,13 +159,19 @@ pub contract CardVault {
         self.storage.pay_window.view_note()
     }
 
+    /// The exit requests from `offset`, ten at a time. A reader pages until a page has fewer than ten.
     #[external("utility")]
-    unconstrained fn get_exits() -> BoundedVec<ExitNote, 10> {
-        self.storage.exits.at(self.address).view_notes(aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(10))
+    unconstrained fn get_exits(offset: u32) -> BoundedVec<ExitNote, 10> {
+        self.storage.exits.at(self.address).view_notes(
+            aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(10).set_offset(offset),
+        )
     }
 
+    /// The registered cards from `offset`, ten at a time.
     #[external("utility")]
-    unconstrained fn get_cards() -> BoundedVec<CardNote, 10> {
-        self.storage.cards.at(self.address).view_notes(aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(10))
+    unconstrained fn get_cards(offset: u32) -> BoundedVec<CardNote, 10> {
+        self.storage.cards.at(self.address).view_notes(
+            aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(10).set_offset(offset),
+        )
     }
 }
