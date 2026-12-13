@@ -152,12 +152,12 @@ describe("picking a share", () => {
     expect(flow.state.get()).toEqual({ step: "pick", picked: 1 })
   })
 
-  it("opens a visitor on a split that names nobody on its next open place's ways to pay, unasked", () => {
+  it("opens a visitor on a split that names nobody on its next open place's ways to pay, unasked, where every place asks the same", () => {
     const nameless = (...states: ("owed" | "paid")[]): Split => ({
       ...SPLIT,
-      shares: states.map((state, i) => ({
+      shares: states.map((state) => ({
         payer: { open: true },
-        amountAtomic: BigInt(i + 1) * 10_000_000n,
+        amountAtomic: 10_000_000n,
         state,
       })),
     })
@@ -177,6 +177,22 @@ describe("picking a share", () => {
       step: "pay",
       share: 2,
     })
+  })
+
+  it("asks a visitor which amount on a split that names nobody, while its places differ, paid ones included", () => {
+    const split: Split = {
+      ...SPLIT,
+      shares: [10_000_000n, 20_000_000n, 30_000_000n].map((amountAtomic, i) => ({
+        payer: { open: true },
+        amountAtomic,
+        state: i === 2 ? "owed" : "paid",
+      })),
+    }
+    const { flow } = landing({ split: () => split })
+    expect(splitLandingStep(flow.state.get(), split)).toEqual({ step: "pick" })
+    flow.pick(2)
+    flow.next()
+    expect(splitLandingStep(flow.state.get(), split)).toEqual({ step: "route", share: 2 })
   })
 
   it("sends a signed-in payer the split lists on to pay their own share, whatever they tapped or others paid", () => {
@@ -215,7 +231,12 @@ describe("picking a share", () => {
   it("sends a signed-in payer who already sent a share of the split back to it, not on to the next place", () => {
     const split: Split = {
       ...SPLIT,
-      shares: SPLIT.shares.map((s) => ({ ...s, payer: { open: true }, state: "owed" as const })),
+      shares: SPLIT.shares.map((s) => ({
+        ...s,
+        payer: { open: true },
+        amountAtomic: 10_000_000n,
+        state: "owed" as const,
+      })),
     }
     const paid: Split = {
       ...split,

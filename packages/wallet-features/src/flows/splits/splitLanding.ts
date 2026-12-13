@@ -75,13 +75,13 @@ export interface SplitPicker {
   /** The open place a payer not on the list takes, when one is owed. */
   open?: number
   /**
-   * The open places a payer not on the list picks from, one per amount, when the owed ones differ in
-   * amount, then each open place already paid; unset when every owed one asks the same.
+   * The open places a payer not on the list picks from, one per amount, then each open place already
+   * paid, when the open places, paid ones included, differ in amount; unset when they all ask the same.
    */
   places?: readonly OpenPlace[]
   /**
    * The open place a payer takes without being asked who they are: the list names nobody, as the
-   * split names nobody or everyone it names has paid.
+   * split names nobody or everyone it names has paid, and every open place asks the same amount.
    */
   place?: number
   /** The list offers the signed-in payer their own share alone. */
@@ -143,8 +143,15 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
       ? [{ share, amount: shareAmount(split, s.amountAtomic), paid: true }]
       : [],
   )
+  // Paid places count: a payer sees every amount the split asked, even with one left to take.
+  const askedAmounts = new Set([
+    ...amounts.keys(),
+    ...split.shares.flatMap((s) =>
+      s.state !== "owed" && "open" in s.payer ? [s.amountAtomic] : [],
+    ),
+  ])
   const places =
-    amounts.size > 1
+    amounts.size > 0 && askedAmounts.size > 1
       ? [
           ...[...amounts].map(([atomic, share]) => ({
             share,
@@ -154,7 +161,7 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
           ...paidPlaces,
         ]
       : undefined
-  const place = open !== undefined && choices.length === 0 ? open : undefined
+  const place = open !== undefined && choices.length === 0 && !places ? open : undefined
   const pickable = [...choices.map((c) => c.share), ...amounts.values()]
   const chosen = place ?? own?.share ?? pickable.find((share) => share === picked)
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)

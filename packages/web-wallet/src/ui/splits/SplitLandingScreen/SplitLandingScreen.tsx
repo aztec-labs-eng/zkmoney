@@ -332,7 +332,10 @@ function SplitLanding({
     split,
     signedIn ? { ...(payer && { payer }), sent } : undefined,
   )
-  const view = state.step === "pick" && placing ? "places" : state.step
+  // A list that names nobody still owing opens on the amounts, with nothing to go back to.
+  const opening = splitPicker(split, payer)
+  const placesOnly = opening.choices.length === 0 && opening.places !== undefined
+  const view = state.step === "pick" && (placing || placesOnly) ? "places" : state.step
   const dir = useStepDirection(view)
   const stepRef = useViewSwap(view, dir)
   const tag = split.requester.tag
@@ -378,20 +381,22 @@ function SplitLanding({
   const body = () => {
     switch (state.step) {
       case "pick":
-        return placing ? (
+        return placing || placesOnly ? (
           <Places
             split={split}
             checking={!!state.checking}
             flow={flow}
             back={
-              <span className="ww-invite__back">
-                <TopNavIconButton
-                  variant="sheet"
-                  icon="arrow-left"
-                  ariaLabel={copy.back}
-                  onClick={() => setPlacing(false)}
-                />
-              </span>
+              !placesOnly && (
+                <span className="ww-invite__back">
+                  <TopNavIconButton
+                    variant="sheet"
+                    icon="arrow-left"
+                    ariaLabel={copy.back}
+                    onClick={() => setPlacing(false)}
+                  />
+                </span>
+              )
             }
           />
         ) : (

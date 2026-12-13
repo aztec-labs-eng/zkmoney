@@ -111,7 +111,7 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
  * crypto payment confirmed keeps its sheet, and the paid page stays. With `account`, the signed-in
  * payer goes straight on to pay a share the list takes without asking: their own, or the open place
  * where the list names nobody and never named them. Without one, a payer goes straight on to the open
- * place's ways to pay where the list names nobody. A payer who already `sent` a share of the split
+ * place's ways to pay where the list names nobody and every open place asks the same amount. A payer who already `sent` a share of the split
  * goes back to that share, whose sheet shows it paid. While their sends are unknown, the list stays,
  * `checking`, and nothing goes on to be paid.
  */

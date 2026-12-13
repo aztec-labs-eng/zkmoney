@@ -86,6 +86,19 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(splitOf()).places).toBeUndefined()
   })
 
+  it("shows every amount the open places asked, even with one left, and takes none unasked", () => {
+    const place = (dollars: bigint, state: "owed" | "paid") =>
+      ({ payer: { open: true }, amountAtomic: dollars * DOLLAR, state } as const)
+    const picker = splitPicker(splitOf({ shares: [place(10n, "paid"), place(20n, "owed")] }))
+    expect(picker.places).toEqual([
+      { share: 1, amount: "$20.00", paid: false },
+      { share: 0, amount: "$10.00", paid: true },
+    ])
+    expect(picker.place).toBeUndefined()
+    const same = [place(10n, "paid"), place(10n, "owed")]
+    expect(splitPicker(splitOf({ shares: same }))).toMatchObject({ place: 1 })
+  })
+
   it("lets a payer beside someone on the list pick any open amount", () => {
     const place = (dollars: bigint) =>
       ({ payer: { open: true }, amountAtomic: dollars * DOLLAR, state: "owed" } as const)
