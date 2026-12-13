@@ -124,6 +124,7 @@ export {
 export { IconLoader, type IconLoaderProps } from "./components/IconLoader"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"
+export { PromoArt, type PromoArtProps } from "./components/PromoArt"
 export {
   PaymentMethodGrid,
   type PaymentMethodGridProps,

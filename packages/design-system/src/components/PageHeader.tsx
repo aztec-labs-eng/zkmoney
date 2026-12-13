@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
 import { BackButton } from "./BackButton"
 import { Icon } from "./Icon"
-import { TextLink } from "./TextLink"
 
 export interface PageHeaderProps {
   title: string
@@ -11,34 +10,12 @@ export interface PageHeaderProps {
   hideBalance?: { hidden: boolean; onToggle: () => void; label: string }
   /** At the far end of the row. */
   trailing?: ReactNode
-  /**
-   * A back button before the title, for a page reached from another, as New request. `style:
-   * "link"` sets it as a text link naming the page it returns to, above the title, as the earnings
-   * calculator's "‹ Savings".
-   */
-  back?: { label: string; onClick: () => void; style?: "button" | "link" }
+  /** A back button before the title, for a page reached from another, as New request. */
+  back?: { label: string; onClick: () => void }
 }
 
 /** A shell page's title row, as "Portfolio USD 👁". */
 export function PageHeader({ title, currency, hideBalance, trailing, back }: PageHeaderProps) {
-  if (back?.style === "link")
-    return (
-      <div className="zkm-page-header-stack">
-        <TextLink
-          leadingIcon="arrow-left"
-          onClick={back.onClick}
-          className="zkm-page-header__back-link"
-        >
-          {back.label}
-        </TextLink>
-        <PageHeader
-          title={title}
-          currency={currency}
-          hideBalance={hideBalance}
-          trailing={trailing}
-        />
-      </div>
-    )
   return (
     <div className={back ? "zkm-page-header zkm-page-header--back" : "zkm-page-header"}>
       {back && <BackButton label={back.label} onClick={back.onClick} />}

@@ -3,6 +3,7 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
+  PromoArt,
   PromoCard,
   PromoCarousel,
   Section,
@@ -22,27 +23,21 @@ import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useAccountTotals } from "../accountTotals"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
-import { selectSavingsRate } from "@obsidion/front-core"
+import { selectOfferedRate, selectSavingsRate } from "@obsidion/front-core"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { useWithdrawChains } from "../../withdraw/useWithdrawChains"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
-import type { WithdrawLocationState } from "../../../session/routeStates"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
-import { AppMarks } from "../../parts/AppMarks/AppMarks"
-import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
-import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 
 /** The whole account at a glance: its total, the ways to move funds, and each account. */
 export function PortfolioScreen() {
@@ -69,10 +64,9 @@ function Portfolio() {
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const savings = useSavings(session)
-  const fresh = useFreshAddressAvailable(session) === true
-  const withdrawChains = useWithdrawChains()
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const offered = selectOfferedRate(savings)
   const figure = (value: bigint | undefined) =>
     hidden ? HIDDEN_BALANCE : value === undefined ? undefined : usdAtomicFloor(value)
   const total = figure(totals.total)
@@ -151,32 +145,30 @@ function Portfolio() {
           <Section>
             <SectionHeader title={copy.explore} />
             <PromoCarousel ariaLabel={copy.promos.label}>
-              <PromoCard
-                tone="gold"
-                title={copy.promos.paylink.title}
-                body={copy.promos.paylink.body}
-                onClick={() => guard("link", () => navigate(NEW_LINK_PATH, newLinkOpenedFrom("/")))}
-              />
-              <PromoCard
-                tone="violet"
-                title={copy.promos.apps.title}
-                art={<AppMarks />}
-                onClick={() => guard("withdraw", () => navigate("/withdraw"))}
-              />
-              {fresh && (
+              {session.splits && (
                 <PromoCard
-                  tone="green"
-                  title={copy.promos.fresh.title}
-                  art={<ChainStack chains={withdrawChains} size={26} />}
-                  onClick={() =>
-                    guard("withdraw", () =>
-                      navigate("/withdraw", {
-                        state: { withdraw: {} } satisfies WithdrawLocationState,
-                      }),
-                    )
-                  }
+                  title={copy.promos.split.title}
+                  body={copy.promos.split.body}
+                  art={<PromoArt name="link" />}
+                  onClick={() => navigate("/splits/new")}
                 />
               )}
+              <PromoCard
+                title={copy.promos.savings.title}
+                body={
+                  offered === undefined
+                    ? undefined
+                    : fmt(copy.promos.savings.body, { apy: apyPercent(offered) })
+                }
+                art={<PromoArt name="chart" />}
+                onClick={() => navigate(SAVINGS_PATH)}
+              />
+              <PromoCard
+                title={copy.promos.receive.title}
+                body={copy.promos.receive.body}
+                art={<PromoArt name="qr" />}
+                onClick={() => guard("receive", () => navigate("/receive"))}
+              />
             </PromoCarousel>
           </Section>
         </div>

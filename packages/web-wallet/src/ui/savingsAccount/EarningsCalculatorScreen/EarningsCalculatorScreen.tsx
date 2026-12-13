@@ -62,7 +62,7 @@ function Calculator() {
     <>
       <SecondaryPage
         title={copy.title}
-        back={{ label: copy.back, style: "link", onClick: () => navigate(SAVINGS_PATH) }}
+        back={{ label: copy.back, onClick: () => navigate(SAVINGS_PATH) }}
         width="wide"
         testId="earnings-calculator"
       >

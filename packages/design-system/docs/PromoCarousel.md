@@ -2,20 +2,17 @@
 category: Banners
 ---
 
-A sideways row of `PromoCard`s (300x87, 12px apart) that snaps to each card. It scrolls natively by
-touch and trackpad, a mouse can drag it, and the keyboard reaches each card in turn, which scrolls
-it into view. It has no scroll buttons. While more cards lie to one side, that edge of the track
-fades out through a mask, so the page's own background shows through. A mouse drag glides to the
-nearest card when released, and the click that ends a drag does not press the card it started on.
-`ariaLabel` names the region. The track keeps room inside its scroller for the cards' glow, so the
-row's box stays 87px tall.
+A sideways row of `PromoCard`s that snaps to each card. Where each card has room for its title (a
+row wider than 760px), three sit side by side, 16px apart. A narrower row, as on a phone, shows one
+and a half, 8px apart, each card 256px wide, so the cut card says there is more. The width comes
+from the row itself through a container query, not from the window. It scrolls natively by touch and
+trackpad, a mouse can drag it, and the keyboard reaches each card in turn, which scrolls it into
+view. It has no scroll buttons. A mouse drag glides to the nearest card when released, and the click
+that ends a drag does not press the card it started on. `ariaLabel` names the region.
 
-`PromoCard` takes a `title`, an optional 11px `body` and an `art` slot (such as a stack of network
-icons with a count), on one of three glowing fills: `gold` for the golden ticket (16px radius),
-`violet` for funding an app and `green` for bridging out (12px radius). The cards have no border.
-The fills keep their look in the light theme, and the text on them stays white. `onClick` makes the
-card a button with a 20px chevron at its right that lifts on hover and keyboard focus and shows a
-glow in its tone's color underneath (`zkm-glow zkm-glow--hover`, tinted by `--glow-color`); at rest,
-and on touch, there is no glow.
+`PromoCard` is 88px tall with a 16px radius on the card surface, as the Accounts list. It takes a
+`title` (16px, a 20px line), an optional `body` (13px, a 16px line, secondary) 4px under it, and
+`art` in its bottom-right corner, 52x54, such as a `PromoArt`. Both lines end in an ellipsis rather
+than wrap. `onClick` makes the card a button that lifts on press and shades on hover.
 
-Use it for the Explore row on Portfolio. One-off announcements use `PromoBanner`.
+Use it for the Explore row on Accounts. One-off announcements use `PromoBanner`.

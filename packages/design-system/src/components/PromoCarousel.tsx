@@ -1,13 +1,4 @@
-import {
-  Children,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type ReactNode,
-} from "react"
-import { Icon } from "./Icon"
+import { Children, useRef, type PointerEvent, type ReactNode } from "react"
 
 export interface PromoCarouselProps {
   /** `PromoCard`s. */
@@ -20,28 +11,10 @@ const DRAG_SLOP = 6
 
 /**
  * A row of `PromoCard`s that scrolls sideways: by touch or trackpad, by dragging with a mouse, and
- * by keyboard as focus moves from card to card. A fade marks each edge with more to scroll.
+ * by keyboard as focus moves from card to card. Three cards fit side by side where each has room
+ * for its title; a narrower row shows one and a half, so the cut card says there is more.
  */
 export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
-  const trackRef = useRef<HTMLUListElement>(null)
-  const [edges, setEdges] = useState({ canPrevious: false, canNext: false })
-
-  const measure = useCallback(() => {
-    const track = trackRef.current
-    if (!track) return
-    const max = track.scrollWidth - track.clientWidth
-    setEdges({ canPrevious: track.scrollLeft > 1, canNext: track.scrollLeft < max - 1 })
-  }, [])
-
-  useEffect(() => {
-    measure()
-    const track = trackRef.current
-    if (!track || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(measure)
-    observer.observe(track)
-    return () => observer.disconnect()
-  }, [measure])
-
   const drag = useRef<{ id: number; x: number; left: number; moved: boolean } | null>(null)
 
   // Touch and trackpads scroll the track natively; a mouse drags it here.
@@ -91,10 +64,6 @@ export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
     <section className="zkm-promo-carousel" aria-label={ariaLabel}>
       <ul
         className="zkm-promo-carousel__track"
-        ref={trackRef}
-        data-previous={edges.canPrevious || undefined}
-        data-next={edges.canNext || undefined}
-        onScroll={measure}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -123,19 +92,14 @@ function nearestCardLeft(track: HTMLElement) {
 export interface PromoCardProps {
   title: string
   body?: string
-  /** gold: the golden ticket; violet: funding an app; green: withdrawing to a fresh address. */
-  tone: "gold" | "violet" | "green"
-  /** Under the title, such as a stack of network icons. */
+  /** In the bottom-right corner, such as a `PromoArt`. */
   art?: ReactNode
   onClick?: () => void
   ariaLabel?: string
 }
 
-/**
- * A 300x87 promotion on a glowing tinted fill that keeps its look in every theme. With `onClick` it
- * is a button with a chevron and, on hover and keyboard focus, a glow in its tone's color.
- */
-export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoCardProps) {
+/** An 88px promotion on the card surface: a title, a line under it and art in its corner. */
+export function PromoCard({ title, body, art, onClick, ariaLabel }: PromoCardProps) {
   const content = (
     <>
       <span className="zkm-promo-card__title">{title}</span>
@@ -143,17 +107,15 @@ export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoC
       {art !== undefined && <span className="zkm-promo-card__art">{art}</span>}
     </>
   )
-  const className = `zkm-promo-card zkm-promo-card--${tone}`
-  if (!onClick) return <div className={className}>{content}</div>
+  if (!onClick) return <div className="zkm-promo-card">{content}</div>
   return (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable zkm-glow zkm-glow--hover ${className} zkm-promo-card--button`}
+      className="zkm-btn-reset zkm-pressable zkm-hover zkm-promo-card"
       aria-label={ariaLabel}
       onClick={onClick}
     >
       {content}
-      <Icon name="chevron-right" size={16} className="zkm-promo-card__chevron" />
     </button>
   )
 }

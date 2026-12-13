@@ -17,8 +17,9 @@ export default {
   explore: "Explore",
   promos: {
     label: "Explore zk.money",
-    paylink: { title: "Send by paylink", body: "Skip asking your friend for their address." },
-    apps: { title: "Send to an app, card or exchange" },
-    fresh: { title: "Withdraw" },
+    // Proposed copy, pending review.
+    split: { title: "Split a bill", body: "One paylink per friend." },
+    savings: { title: "Grow your savings", body: "Earn up to {apy} a year." },
+    receive: { title: "Receive", body: "Share your QR code." },
   },
 } as const

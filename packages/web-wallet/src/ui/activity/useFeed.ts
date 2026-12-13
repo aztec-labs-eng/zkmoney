@@ -21,6 +21,7 @@ import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { feedRows } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
@@ -80,6 +81,7 @@ export function useFeed({
   )
   const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useStore(session.page.networkId)
+  const activating = useNameClaimPending(session)
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {
@@ -97,6 +99,7 @@ export function useFeed({
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
+      activating,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
   }, [
@@ -121,6 +124,7 @@ export function useFeed({
     account,
     address,
     previousAccount,
+    activating,
   ])
   const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])
   return { feed: useStore(sources, select), registrations: records, handle }

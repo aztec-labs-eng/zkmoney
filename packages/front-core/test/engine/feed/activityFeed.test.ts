@@ -586,6 +586,13 @@ describe("selectFeed", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
   })
+
+  it("waits for the saved records only before the account is activated", () => {
+    expect(feedOf({ catchingUp: true }, { activating: true }).hydrated).toBe(true)
+    expect(
+      feedOf({ catchingUp: true, bridgeInsHydrated: false }, { activating: true }).hydrated,
+    ).toBe(false)
+  })
 })
 
 describe("selectors over the feed", () => {
