@@ -1365,11 +1365,6 @@ button.zkm-glass-circle:disabled {
   font-size: 12px;
   color: var(--text-secondary);
 }
-/* A status row holds a contact row's height: its trailing button sets that, so the row keeps it. */
-.zkm-contact-row--status {
-  box-sizing: border-box;
-  min-height: 48px;
-}
 .zkm-contact-row__leading {
   display: flex;
   flex: none;

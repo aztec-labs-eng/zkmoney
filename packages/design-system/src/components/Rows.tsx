@@ -193,7 +193,8 @@ export interface ContactStatusRowProps {
 }
 
 /** A status in a contact row's place, such as a lookup or a miss: the same avatar column, text and
- *  height as `ContactRow`, with nothing to tap, so swapping one for the other moves nothing. */
+ *  height as `ContactRow`, with nothing to tap, so swapping one for the other moves nothing. With
+ *  no subtitle its line stays empty, so the title keeps its place too. */
 export function ContactStatusRow({ leading, title, subtitle, className }: ContactStatusRowProps) {
   return (
     <div
@@ -202,7 +203,9 @@ export function ContactStatusRow({ leading, title, subtitle, className }: Contac
       <span className="zkm-contact-row__leading">{leading}</span>
       <span className="zkm-contact-row__text">
         <span className="zkm-contact-row__status">{title}</span>
-        {subtitle && <span className="zkm-contact-row__subtitle">{subtitle}</span>}
+        <span className="zkm-contact-row__subtitle" aria-hidden={!subtitle || undefined}>
+          {subtitle || "\u00a0"}
+        </span>
       </span>
     </div>
   )
