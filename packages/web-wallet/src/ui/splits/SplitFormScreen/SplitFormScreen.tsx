@@ -12,23 +12,17 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
-import { normalizeTag, type SplitPayer } from "@obsidion/front-core"
+import type { SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import {
-  filterContacts,
-  shouldResolveInline,
-} from "@obsidion/wallet-features/contacts/contactsView"
+import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 import {
   contactSearchFlowDeps,
   openContactSearchFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import tagCopy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
-import {
-  resolveTagViaRegistry,
-  verifyTag,
-} from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
@@ -90,8 +84,6 @@ export function SplitFormScreen() {
               ? Promise.resolve(DEMO_DECIMALS)
               : tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
-          typeAhead: async (tag) =>
-            (await resolveTagViaRegistry(session.page, tag)).status === "resolved",
           from,
         },
         latest,
@@ -100,8 +92,10 @@ export function SplitFormScreen() {
   const s = useStore(flow.state)
   const view = splitFormView(s)
   const [typed, setTyped] = useState("")
-  // A typed @tag is looked up as the side navigation's search does; a plain name never is.
-  const tagQuery = typed.trim().startsWith("@") && !listFull(s) ? typed : ""
+  // Whatever is typed is looked up as the side navigation's search does. A plain name is looked up
+  // quietly: only a tag the registry finds shows.
+  const tagQuery = listFull(s) ? "" : typed
+  const typedAsTag = typed.trim().startsWith("@")
   const search = useScreenFlow({ query: tagQuery }, (latest) =>
     openContactSearchFlow(contactSearchFlowDeps(session), latest),
   )
@@ -113,12 +107,10 @@ export function SplitFormScreen() {
   }
   const addKeys = useMenuKeys(suggestionList, {
     value: typed,
-    onEnter: () => {
-      if (!unfound) void add(typed)
-    },
+    onEnter: () => void add(typed),
     onClear: () => {
       setTyped("")
-      flow.typing("")
+      flow.typing()
     },
   })
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: s.decimals ?? 0 })
@@ -257,7 +249,7 @@ export function SplitFormScreen() {
   const addButton = (entry: string) => (
     <ChipButton
       label={copy.add}
-      disabled={s.checking !== undefined || unfound}
+      disabled={s.checking !== undefined}
       onClick={() => void add(entry)}
     />
   )
@@ -272,22 +264,17 @@ export function SplitFormScreen() {
           )
           .slice(0, 4)
       : []
-  const typedTag = normalizeTag(tagQuery)
-  const fresh = !!typedTag && typedTag !== ownTag && !listed(typedTag) && suggestions.length === 0
-  const waiting = fresh && lookup.kind === "none" && shouldResolveInline(contacts, tagQuery, ownTag)
-  const lookingUp = fresh && (lookup.kind === "looking-up" || waiting)
-  const match =
-    fresh && (lookup.kind === "add-offer" || lookup.kind === "not-upgraded")
+  const shows = searchShows(contacts, tagQuery, suggestions.length, lookup, ownTag)
+  const answered = typedAsTag ? shows === "results" : shows !== "idle"
+  const lookingUp = typedAsTag && shows === "looking-up"
+  const noOne = typedAsTag && shows === "no-one"
+  const foundTag =
+    answered && "tag" in lookup && !listed(lookup.tag) && !suggestions.includes(lookup.tag)
       ? lookup.tag
       : undefined
-  const reserved = fresh && lookup.kind === "reserved" ? lookup.tag : undefined
-  const noOne =
-    s.refusal === "unregistered" && s.refusedTag === normalizeTag(query)
-      ? s.refusedTag
-      : fresh && lookup.kind === "no-user-found"
-      ? lookup.tag
-      : undefined
-  const unfound = !!tagQuery && !!(lookingUp || reserved || noOne)
+  const match = lookup.kind === "add-offer" || lookup.kind === "not-upgraded" ? foundTag : undefined
+  const reserved = typedAsTag && lookup.kind === "reserved" ? foundTag : undefined
+  const shownSuggestions = !typedAsTag || shows === "results" ? suggestions : []
   const suggestionRow = (tag: string) => {
     const title = taggedPayerName(tag, contacts)
     return (
@@ -332,21 +319,23 @@ export function SplitFormScreen() {
           value={typed}
           onChange={(e) => {
             setTyped(e.target.value)
-            flow.typing(e.target.value)
+            flow.typing()
           }}
           onKeyDown={addKeys}
         />
         {query && !full && addButton(typed)}
       </div>
-      {(suggestions.length > 0 || lookingUp || match || reserved || noOne) && (
+      {(shownSuggestions.length > 0 || lookingUp || match || reserved || noOne) && (
         <div className={styles.suggestions} ref={suggestionList}>
-          {suggestions.length > 0 && (
+          {shownSuggestions.length > 0 && (
             <span className="ww-contacts__label">{copy.yourContacts}</span>
           )}
-          {suggestions.map(suggestionRow)}
+          {shownSuggestions.map(suggestionRow)}
           {lookingUp ? (
-            <div className={styles.unregistered}>
-              <GradientSpinner size={32} />
+            <div className={styles.lookingUp}>
+              <span className={styles.spinner}>
+                <GradientSpinner size={20} />
+              </span>
               <span className={styles.who}>
                 <b>{tagCopy.lookingUp}</b>
               </span>
@@ -356,17 +345,14 @@ export function SplitFormScreen() {
           ) : reserved ? (
             missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
           ) : (
-            noOne && missRow(fmt(tagCopy.notRegistered, { tag: noOne }), tagCopy.notRegisteredHint)
+            noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)
           )}
         </div>
       )}
       {full ? (
         <span className={styles.note}>{fmt(copy.full, { count: s.places.length + 1 })}</span>
       ) : (
-        s.refusal &&
-        s.refusal !== "unregistered" && (
-          <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>
-        )
+        s.refusal && <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>
       )}
     </>
   )

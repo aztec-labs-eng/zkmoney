@@ -125,6 +125,33 @@ export function inlinePanelState(
 }
 
 /**
+ * What a contact search shows for what was typed, in the side navigation, Send, New request and
+ * Split a bill alike: "Looking up" alone while the registry reads it, then the contacts that match
+ * with any tag the registry found, or "No one found" when there are none. `matches` counts the
+ * contacts the field lists for the query.
+ */
+export type SearchShows = "idle" | "looking-up" | "results" | "own" | "no-one"
+
+export function searchShows(
+  contacts: ContactRow[],
+  query: string,
+  matches: number,
+  panel: InlinePanelState,
+  ownTag?: string,
+): SearchShows {
+  if (!query.trim()) return "idle"
+  if (
+    panel.kind === "looking-up" ||
+    (panel.kind === "none" && shouldResolveInline(contacts, query, ownTag))
+  )
+    return "looking-up"
+  if (matches > 0 || (panel.kind !== "none" && panel.kind !== "no-user-found")) return "results"
+  const tag = normalizeTag(query)
+  if (tag && ownTag && normalizeTag(ownTag) === tag) return "own"
+  return "no-one"
+}
+
+/**
  * What the inline search knows of `tag`: the Registry's answer, else its last answer for the same
  * tag while that is read again.
  */

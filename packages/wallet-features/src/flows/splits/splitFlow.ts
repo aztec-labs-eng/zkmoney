@@ -7,6 +7,7 @@ import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-c
 import { fixedCents } from "../../money"
 import {
   listFull,
+  nameOf,
   payerOf,
   shownWays,
   splitFormView,
@@ -57,18 +58,15 @@ export interface SplitFlow {
   more(): void
   fewer(): void
   /**
-   * Adds a typed name or @tag, a tag once the registry holds it; false when it is refused, with the
-   * reason in the state. Nothing else is added while a tag is checked.
+   * Adds a typed name or @tag: a tag the registry holds as that tag, any other as a name. False
+   * when it is refused, with the reason in the state. Nothing else is added while a tag is checked.
    */
   add(typed: string): Promise<boolean>
   remove(place: number): void
   /** Gives a named or open place a typed name; an empty one opens it to anyone. */
   rename(place: number, name: string): void
-  /**
-   * The entry being typed changed. A typed @tag is checked against the registry, and one it doesn't
-   * hold is refused before Add; only the latest entry's answer counts.
-   */
-  typing(typed: string): void
+  /** The entry being typed changed, so the last refusal no longer applies. */
+  typing(): void
   /** Custom amounts, each starting at its even share. */
   custom(): void
   /** Sets every custom amount back to its even share. */
@@ -99,8 +97,6 @@ export function openSplitFlow(
      * checks every tag again.
      */
     registered: (tag: string) => Promise<boolean>
-    /** {@link registered} while typing: a read that skips refreshing what the registry holds. */
-    typeAhead: (tag: string) => Promise<boolean>
     /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
   },
@@ -108,7 +104,6 @@ export function openSplitFlow(
 ): SplitFlow {
   const state = memoryStore(splitScreenStart(deps.from?.total, deps.from?.note))
   const dispatch = (event: SplitScreenEvent) => state.set(splitScreenTransition(state.get(), event))
-  let typedCheck = 0
   const evenAmounts = () => {
     const s = state.get()
     const view = splitFormView({ ...s, custom: false })
@@ -123,16 +118,13 @@ export function openSplitFlow(
     fewer: () => dispatch({ type: "fewer" }),
     async add(typed) {
       if (state.get().checking || listFull(state.get())) return false
-      typedCheck++
       const first = payerOf(typed, state.get(), latest().ownTag)
+      let held = true
       if (typeof first !== "string" && "tag" in first) {
         dispatch({ type: "checking", tag: first.tag })
-        if ((await bestEffort("contact.unavailable", deps.registered(first.tag))) === false) {
-          dispatch({ type: "refused", refusal: "unregistered", tag: first.tag })
-          return false
-        }
+        held = (await bestEffort("contact.unavailable", deps.registered(first.tag))) !== false
       }
-      const payer = payerOf(typed, state.get(), latest().ownTag)
+      const payer = held ? payerOf(typed, state.get(), latest().ownTag) : nameOf(typed, state.get())
       if (typeof payer === "string") {
         dispatch({ type: "refused", refusal: payer })
         return false
@@ -142,16 +134,7 @@ export function openSplitFlow(
     },
     remove: (place) => dispatch({ type: "remove", place }),
     rename: (place, name) => dispatch({ type: "rename", place, name }),
-    typing(typed) {
-      dispatch({ type: "typing" })
-      const check = ++typedCheck
-      const entry = payerOf(typed, state.get(), latest().ownTag)
-      if (typeof entry === "string" || !("tag" in entry)) return
-      void bestEffort("contact.unavailable", deps.typeAhead(entry.tag)).then((known) => {
-        if (check === typedCheck && known === false && !state.get().checking)
-          dispatch({ type: "refused", refusal: "unregistered", tag: entry.tag })
-      })
-    },
+    typing: () => dispatch({ type: "typing" }),
     custom: evenAmounts,
     even: evenAmounts,
     setAmount: (place, value) => dispatch({ type: "amount", place, value }),

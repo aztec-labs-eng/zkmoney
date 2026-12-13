@@ -12,10 +12,7 @@ import {
   TextField,
   avatarColors,
 } from "@obsidion/web-ds"
-import {
-  filterContacts,
-  shouldResolveInline,
-} from "@obsidion/wallet-features/contacts/contactsView"
+import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 import {
   contactSearchFlowDeps,
@@ -61,7 +58,7 @@ export function RequestContactPicker({
       ).filter((c) => c.addressKind === "aztec-l2"),
     [contacts, sources, query],
   )
-  // A typed @tag no contact holds is looked up as the side navigation's search does: only one the
+  // A typed tag no contact holds is looked up as the side navigation's search does: only one the
   // registry holds gets a Request.
   const session = useSession()
   const search = useScreenFlow({ query }, (latest) =>
@@ -69,22 +66,23 @@ export function RequestContactPicker({
   )
   const panel = useInlineContactSearch(session, search, contacts, query).panel
   const typed = normalizeTag(query)
-  const fresh = !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
-  const waiting = fresh && panel.kind === "none" && shouldResolveInline(contacts, query, ownTag)
-  const lookingUp = fresh && (panel.kind === "looking-up" || waiting)
-  const offered = fresh && panel.kind === "add-offer" ? panel.tag : undefined
-  const miss = !fresh
-    ? undefined
-    : panel.kind === "not-upgraded"
-    ? {
-        title: recipientNotUpgradedCopy.title(panel.tag),
-        line: recipientNotUpgradedCopy.searchSubtitle,
-      }
-    : panel.kind === "reserved"
-    ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
-    : panel.kind === "no-user-found"
-    ? { title: fmt(tagCopy.notRegistered, { tag: panel.tag }), line: tagCopy.notRegisteredHint }
-    : undefined
+  const shows = searchShows(contacts, query, people.length, panel, ownTag)
+  const listed = !query.trim() || shows === "results" ? people : []
+  const lookingUp = shows === "looking-up"
+  const offered = shows === "results" && panel.kind === "add-offer" ? panel.tag : undefined
+  const miss =
+    shows === "no-one"
+      ? { title: tagCopy.notFound, line: tagCopy.notFoundHint }
+      : shows !== "results"
+      ? undefined
+      : panel.kind === "not-upgraded"
+      ? {
+          title: recipientNotUpgradedCopy.title(panel.tag),
+          line: recipientNotUpgradedCopy.searchSubtitle,
+        }
+      : panel.kind === "reserved"
+      ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
+      : undefined
 
   const row = (tag: string, name?: string, key = tag) => {
     const target = normalizeTag(tag) ?? tag
@@ -124,9 +122,9 @@ export function RequestContactPicker({
       {!query.trim() && people.length > 0 && (
         <span className="ww-contacts__label">{copy.recent}</span>
       )}
-      {(people.length > 0 || lookingUp || offered || miss) && (
+      {(listed.length > 0 || lookingUp || offered || miss) && (
         <div className="ww-contacts__group">
-          {people.map((c) => row(c.tag, c.name, c.id))}
+          {listed.map((c) => row(c.tag, c.name, c.id))}
           {lookingUp ? (
             <ListRow
               className={styles.status}

@@ -11,6 +11,7 @@ import {
   inlinePanelState,
   inlineResolution,
   reservedAnswer,
+  searchShows,
   selectRecipientUpgraded,
 } from "../../src/contacts/contactsView"
 import { errorCatalog } from "../../src/errorCatalog"
@@ -148,5 +149,31 @@ describe("selectRecipientUpgraded", () => {
     ["a failed read again", ready({ status: "staleRollup" }, { error: new Error("down") }), true],
   ] as const)("answers %s with %s", (_, read, expected) => {
     expect(selectRecipientUpgraded(read as QueryState<RegistryTagResolution>)).toBe(expected)
+  })
+})
+
+describe("searchShows", () => {
+  const ada = { tag: "ada", id: "ada" } as Parameters<typeof searchShows>[0][number]
+
+  it("shows only Looking up while the registry reads, even with contacts that match", () => {
+    expect(searchShows([ada], "ad", 1, { kind: "looking-up", tag: "ad" })).toBe("looking-up")
+  })
+
+  it("lists matching contacts in place of No one found", () => {
+    expect(searchShows([ada], "ad", 1, { kind: "no-user-found", tag: "ad" })).toBe("results")
+  })
+
+  it("says No one found once nothing matches and the registry has no one", () => {
+    expect(searchShows([ada], "zed", 0, { kind: "no-user-found", tag: "zed" })).toBe("no-one")
+    expect(searchShows([], "Sam Smith", 0, { kind: "none" })).toBe("no-one")
+  })
+
+  it("lists a tag the registry found with no contact to match", () => {
+    expect(searchShows([], "bo", 0, { kind: "add-offer", tag: "bo" })).toBe("results")
+  })
+
+  it("names the user's own tag and shows nothing for an empty field", () => {
+    expect(searchShows([], "@joe", 0, { kind: "none" }, "joe")).toBe("own")
+    expect(searchShows([], " ", 0, { kind: "none" })).toBe("idle")
   })
 })

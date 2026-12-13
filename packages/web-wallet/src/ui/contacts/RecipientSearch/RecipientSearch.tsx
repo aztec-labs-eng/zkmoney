@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react"
 import { getAddress, isAddress, type Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
-import { isEtherfiCash, normalizeTag, type Contact, type ContactRow } from "@obsidion/front-core"
+import { isEtherfiCash, type Contact, type ContactRow } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
@@ -19,7 +19,8 @@ import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import {
   filterContacts,
-  shouldResolveInline,
+  searchShows,
+  type InlinePanelState,
   shownContactName,
   shownContactTag,
 } from "@obsidion/wallet-features/contacts/contactsView"
@@ -102,21 +103,21 @@ export function RecipientSearch({
     [target],
   )
   const typedRating = useWalletPrivacy(session, typed)
-  const found = useMemo(() => {
+  const matching = useMemo(() => {
     if (!raw) return []
     if (!addressLike) return filterContacts(contacts, query)
     const lower = raw.toLowerCase()
     return contacts.filter((c) => c.address.toLowerCase() === lower)
   }, [contacts, query, raw, addressLike])
-  const panel = inline.panel
   const etherfi = isEtherfiCash(verdict.kind)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
-  // Nothing else answers a typed @tag: the user's own, one the registry can't hold, or one whose
-  // lookup waits out its delay.
-  const unanswered = !addressLike && found.length === 0 && panel.kind === "none"
-  const typedTag = normalizeTag(tagQuery)
-  const own = unanswered && !!ownTag && !!typedTag && typedTag === normalizeTag(ownTag)
-  const waiting = unanswered && !own && shouldResolveInline(contacts, tagQuery, ownTag)
+  // An address answers for itself; anything else is a tag search like the side navigation's.
+  const shows = addressLike
+    ? "results"
+    : searchShows(contacts, tagQuery, matching.length, inline.panel, ownTag)
+  const found = shows === "results" ? matching : []
+  const panel: InlinePanelState = shows === "results" ? inline.panel : { kind: "none" }
+  const own = shows === "own"
 
   const paste = () =>
     void bestEffort(
@@ -252,7 +253,7 @@ export function RecipientSearch({
               leading={<IconCircle name="person" glyphSize={24} />}
             />
           )}
-          {unanswered && !own && !waiting && (
+          {shows === "no-one" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
               title={tagCopy.notFound}
@@ -260,7 +261,7 @@ export function RecipientSearch({
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
-          {(panel.kind === "looking-up" || waiting) && (
+          {shows === "looking-up" && (
             <div className="ww-search__row ww-search__row--static">
               <span className="ww-search__spinner">
                 <GradientSpinner size={30} />
@@ -297,14 +298,6 @@ export function RecipientSearch({
               />,
               fmt(tagCopy.open, { tag: panel.tag }),
             )}
-          {panel.kind === "no-user-found" && found.length === 0 && (
-            <ListRow
-              className="ww-search__row ww-search__row--static"
-              title={tagCopy.notFound}
-              subtitle={tagCopy.notFoundHint}
-              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
-            />
-          )}
           {panel.kind === "reserved" && (
             <ListRow
               className="ww-search__row ww-search__row--static"

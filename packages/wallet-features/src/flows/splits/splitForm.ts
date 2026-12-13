@@ -47,8 +47,6 @@ export interface SplitScreenState {
   ways?: readonly number[]
   /** Why the last name or tag wasn't added. */
   refusal?: AddRefusal
-  /** The tag the registry doesn't hold, with an "unregistered" refusal. */
-  refusedTag?: string
   /** The tag being checked against the registry before it's added. */
   checking?: string
   creating: boolean
@@ -62,7 +60,7 @@ export type SplitScreenEvent =
   | { type: "fewer" }
   | { type: "checking"; tag: string }
   | { type: "add"; payer: NamedPayer }
-  | { type: "refused"; refusal: AddRefusal; tag?: string }
+  | { type: "refused"; refusal: AddRefusal }
   | { type: "remove"; place: number }
   /** A named or open place takes a typed name; an empty one opens the place to anyone. */
   | { type: "rename"; place: number; name: string }
@@ -117,7 +115,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return places.length > 1 && last && isOpen(last) ? { ...s, places: places.slice(0, -1) } : s
     }
     case "checking":
-      return { ...s, checking: e.tag, refusal: undefined, refusedTag: undefined }
+      return { ...s, checking: e.tag, refusal: undefined }
     case "add": {
       if (listFull(s)) return { ...s, checking: undefined }
       const open = places.findIndex(isOpen)
@@ -125,14 +123,13 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return {
         ...s,
         refusal: undefined,
-        refusedTag: undefined,
         checking: undefined,
         places:
           open < 0 ? [...places, added] : places.map((place, i) => (i === open ? added : place)),
       }
     }
     case "refused":
-      return { ...s, refusal: e.refusal, refusedTag: e.tag, checking: undefined }
+      return { ...s, refusal: e.refusal, checking: undefined }
     case "remove": {
       if (!places[e.place]) return s
       const rest = places.filter((_, i) => i !== e.place)
@@ -146,7 +143,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       return { ...s, places: places.map((p, i) => (i === e.place ? { ...p, payer } : p)) }
     }
     case "typing":
-      return s.refusal ? { ...s, refusal: undefined, refusedTag: undefined } : s
+      return s.refusal ? { ...s, refusal: undefined } : s
     case "custom":
       return {
         ...s,
@@ -257,11 +254,8 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
 export const shownWays = (s: Pick<SplitScreenState, "ways">, saved: readonly number[]) =>
   s.ways ? saved.filter((id) => s.ways!.includes(id)) : saved
 
-/**
- * Why a name or tag isn't added: nothing typed, the requester, on the list already, too long, or a
- * tag the registry doesn't hold.
- */
-export type AddRefusal = "empty" | "self" | "already" | "long" | "unregistered"
+/** Why a name or tag isn't added: nothing typed, the requester, on the list already, or too long. */
+export type AddRefusal = "empty" | "self" | "already" | "long"
 
 /**
  * Who a typed entry adds: a tag for `@tag`, else a name. Refused when it is the requester,
@@ -280,6 +274,19 @@ export function payerOf(
     if (s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)) return "already"
     return { tag }
   }
+  return nameOf(value, s)
+}
+
+/**
+ * A typed entry as a name only, such as an @tag the registry doesn't hold, which goes on the list
+ * without its "@".
+ */
+export function nameOf(
+  typed: string,
+  s: Pick<SplitScreenState, "places">,
+): { name: string } | AddRefusal {
+  const value = typed.trim().replace(/^@/, "")
+  if (!value) return "empty"
   if (!isSplitName(value)) return "long"
   const lower = value.toLowerCase()
   if (s.places.some((p) => "name" in p.payer && p.payer.name.toLowerCase() === lower))

@@ -21,7 +21,8 @@ import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import {
   filterContacts,
-  shouldResolveInline,
+  searchShows,
+  type InlinePanelState,
   shownContactName,
   shownContactTag,
 } from "@obsidion/wallet-features/contacts/contactsView"
@@ -115,16 +116,13 @@ export function TagSearchBar({
     navigate(`/contacts/${encodeURIComponent(id)}`)
   }
 
-  const filtered = query.trim() ? filterContacts(contacts, query) : []
-  const panel = inline.panel
+  const matching = query.trim() ? filterContacts(contacts, query) : []
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
-  // As Send's search: nothing else answers a typed @tag when it is the user's own, one the
-  // registry can't hold, or one whose lookup waits out its delay.
-  const unanswered = !!query.trim() && filtered.length === 0 && panel.kind === "none"
-  const typedTag = normalizeTag(query)
-  const own = unanswered && !!ownTag && !!typedTag && typedTag === normalizeTag(ownTag)
-  const waiting = unanswered && !own && shouldResolveInline(contacts, query, ownTag)
-  const open = focused && (filtered.length > 0 || panel.kind !== "none" || unanswered)
+  const shows = searchShows(contacts, query, matching.length, inline.panel, ownTag)
+  const filtered = shows === "results" ? matching : []
+  const panel: InlinePanelState = shows === "results" ? inline.panel : { kind: "none" }
+  const own = shows === "own"
+  const open = focused && shows !== "idle"
 
   const keys = useMenuKeys(results, { value: query, onClear: () => setQuery("") })
 
@@ -225,7 +223,7 @@ export function TagSearchBar({
               leading={<IconCircle name="person" glyphSize={24} />}
             />
           )}
-          {unanswered && !own && !waiting && (
+          {shows === "no-one" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
               title={copy.notFound}
@@ -233,7 +231,7 @@ export function TagSearchBar({
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
-          {(panel.kind === "looking-up" || waiting) && (
+          {shows === "looking-up" && (
             <div className="ww-search__row ww-search__row--static">
               <span className="ww-search__spinner">
                 <GradientSpinner size={30} />
@@ -264,14 +262,6 @@ export function TagSearchBar({
                 }
               />
             </button>
-          )}
-          {panel.kind === "no-user-found" && (
-            <ListRow
-              className="ww-search__row ww-search__row--static"
-              title={copy.notFound}
-              subtitle={copy.notFoundHint}
-              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
-            />
           )}
           {panel.kind === "failed" && (
             <div className="ww-search__row ww-search__row--static">

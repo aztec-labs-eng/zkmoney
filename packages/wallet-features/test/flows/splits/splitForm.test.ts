@@ -169,6 +169,6 @@ it("renames a named or open place, keeps a typed @ as a name, and opens a place 
 })
 
 it("drops the last refusal once the entry changes", () => {
-  const refused = run(base, { type: "refused", refusal: "unregistered" })
+  const refused = run(base, { type: "refused", refusal: "already" })
   expect(run(refused, { type: "typing" }).refusal).toBeUndefined()
 })

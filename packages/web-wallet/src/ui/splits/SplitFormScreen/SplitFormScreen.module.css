@@ -151,6 +151,22 @@
   gap: var(--space-12);
   padding: var(--space-8);
 }
+/* Looking up sits in line with the add row above it: the spinner centred under the + and the words
+   under the field. */
+.lookingUp {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+.spinner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+.lookingUp .who b,
 /* The one row whose title steps back: it reports a miss, not someone to pick. */
 .unregistered .who b {
   font-weight: 500;
