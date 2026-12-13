@@ -20,6 +20,7 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
+import { AfterActivation } from "../../onboarding/AfterActivation/AfterActivation"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useAccountTotals } from "../accountTotals"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
@@ -133,13 +134,6 @@ function Portfolio() {
                 subtitle={copy.invest.subtitle}
                 comingSoon={copy.comingSoon}
               />
-              <MenuListRow
-                icon="safe-line"
-                iconTone="brand"
-                title={copy.pots.title}
-                subtitle={copy.pots.subtitle}
-                comingSoon={copy.comingSoon}
-              />
             </MenuList>
           </Section>
           <Section>
@@ -174,6 +168,7 @@ function Portfolio() {
         </div>
       )}
       <ClaimLinkPrompt />
+      <AfterActivation />
     </>
   )
 }

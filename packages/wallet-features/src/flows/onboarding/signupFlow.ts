@@ -113,6 +113,8 @@ import {
   type SignInPage,
   type SignInSession,
 } from "./oxideOnboarding"
+import { stashAfterActivation } from "./afterActivation"
+import { nameClaimPending } from "../registration/openRegistration"
 import { getClaimStatus, isNameTaken, isRegistrationStage, type ClaimTagOutcome } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
@@ -580,7 +582,15 @@ export function openSignupFlow<P extends CreateTypes>(
   let fundNext = false
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /** Where an entry lands: Home, unless the visit came for another page. */
-  const destination = () => (peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
+  // A signup from another page, such as a request to pay, activates on Home first and goes back
+  // there once the account is live: the page needs the account to act for it.
+  const destination = () => {
+    if (peekClaimStash(platform.storage.tabStash)) return "/"
+    const { next } = latest()
+    if (next === undefined || !nameClaimPending(session)) return next ?? "/"
+    stashAfterActivation(platform.storage.tabStash, next)
+    return "/"
+  }
   const intoWallet = () => go(destination())
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
@@ -2075,7 +2085,10 @@ export function openSignupFlow<P extends CreateTypes>(
   return {
     state: state.readonly,
     tagField: tagInput.field,
-    typeTag: (raw: string) => typed.set(raw.replace(/^@/, "").toLowerCase()),
+    typeTag: (raw: string) => {
+      typed.set(raw.replace(/^@/, "").toLowerCase())
+      dispatch({ type: "typed" })
+    },
     fromPaylink,
     freshStart,
     returning:

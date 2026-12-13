@@ -24,15 +24,19 @@ const answering = (body: unknown, status = 200) =>
     async () => new Response(JSON.stringify(body), { status }),
   )
 
+const resolveTag = vi.fn(async () => ({ status: "notFound" as const }))
+
 let page: ProbePage
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
+  const chain = { oxideTuple: answered(tuple), resolveTag } as unknown as PageChain
   page = { config: await sandboxConfig(), chain, query: testQuery() }
 })
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  resolveTag.mockReset()
+  resolveTag.mockImplementation(async () => ({ status: "notFound" as const }))
 })
 
 describe("drawTag", () => {
@@ -56,6 +60,12 @@ describe("probeNameAvailability", () => {
     await probeNameAvailability(page, "abc-def")
     const [a, b] = fetchMock.mock.calls.map((c) => new URL(c[0]).searchParams.get("nameHash"))
     expect(a).toBe(b)
+  })
+
+  it("reads a tag the Registry holds as registered, whatever the claim server says", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    resolveTag.mockImplementation(async () => ({ status: "resolved" } as never))
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("registered")
   })
 
   it("reads a refusal, an unrecognized status and a dead network as unknown", async () => {

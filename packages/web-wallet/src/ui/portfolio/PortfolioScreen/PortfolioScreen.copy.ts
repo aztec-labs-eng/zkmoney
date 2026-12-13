@@ -12,7 +12,6 @@ export default {
     subtitle: "Earns interest on your money",
   },
   invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
-  pots: { title: "Pots", subtitle: "Set money aside for a goal" },
   comingSoon: "Coming soon",
   explore: "Explore",
   promos: {
