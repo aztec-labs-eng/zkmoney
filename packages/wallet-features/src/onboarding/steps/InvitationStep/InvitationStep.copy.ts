@@ -3,7 +3,6 @@ export default {
   tagPlaceholder: "tag",
   at: "@",
   domain: ".zk.money",
-  checking: "Checking availability…",
   continueWithPasskey: "Continue with passkey",
   createAccount: "Create account",
   cancelSignIn: "Cancel sign-in",

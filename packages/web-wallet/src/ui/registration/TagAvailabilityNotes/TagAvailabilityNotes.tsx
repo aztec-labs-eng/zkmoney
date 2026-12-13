@@ -1,4 +1,4 @@
-import { Spinner, TextLink } from "@obsidion/web-ds"
+import { TextLink } from "@obsidion/web-ds"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
@@ -16,9 +16,8 @@ const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 export function TagAvailabilityNotes({
   typed,
   valid,
-  shapeShown = typed !== "",
+  shapeShown,
   availability,
-  checking,
   resuming,
   allowBlocked = false,
   grantUnverified = false,
@@ -28,10 +27,9 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
-  /** Whether a malformed tag says why; by default whenever something is typed. */
-  shapeShown?: boolean
+  /** Whether a malformed tag says why: only once the button was tapped. */
+  shapeShown: boolean
   availability: NameAvailability
-  checking: boolean
   resuming: boolean
   allowBlocked?: boolean
   grantUnverified?: boolean
@@ -44,12 +42,6 @@ export function TagAvailabilityNotes({
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
     <>
-      {checking && (
-        <p className="ww-invite__checking">
-          <Spinner size={14} />
-          {copy.checking}
-        </p>
-      )}
       {shapeShown && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}

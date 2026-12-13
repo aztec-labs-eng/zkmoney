@@ -78,7 +78,6 @@ export function InvitationStep({
       valid={valid}
       shapeShown={shapeShown}
       availability={availability}
-      checking={false}
       resuming={resuming}
       allowBlocked={allowBlocked}
       grantUnverified={grantUnverified}
@@ -113,14 +112,9 @@ export function InvitationStep({
               disabled={busy}
             />
             <span>{copy.domain}</span>
+            {checking && <Spinner size={16} />}
           </label>
         </div>
-        {checking && (
-          <p className="ww-invite__checking">
-            <Spinner size={14} />
-            {copy.checking}
-          </p>
-        )}
         {errors}
         <PrimaryGradientButton
           title={recoverBoundGrant ? copy.continueWithPasskey : copy.createAccount}

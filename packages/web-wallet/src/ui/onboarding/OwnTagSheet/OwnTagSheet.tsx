@@ -54,14 +54,15 @@ export function OwnTagSheet(props: {
       available={() => copy.available}
       onClose={props.onClose}
     >
-      {({ available, busy, pick }) => (
+      {({ available, busy, pick, malformed, explain }) => (
         <>
           <PrimaryGradientButton
             title={props.submitLabel}
             testId="own-tag-sign-up"
-            isDisabled={!available}
+            isDisabled={!available && !malformed}
+            isDimmed={malformed}
             isLoading={busy}
-            onClick={() => void pick(props.onPick)}
+            onClick={() => (malformed ? explain() : void pick(props.onPick))}
           />
           {props.onVerify && !props.free && (
             <p className="ww-invite-modal-foot">

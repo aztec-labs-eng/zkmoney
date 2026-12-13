@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../parts/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -72,7 +72,11 @@ export function ChooseTagStep({
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner, held })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
+  const [shapeShown, setShapeShown] = useState(false)
+  // A malformed tag says why only when the button is tapped, so typing does not flash rules.
+  const malformed = !valid && !busy
   const submit = () => {
+    if (malformed) return setShapeShown(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onClaim(typed)
@@ -109,17 +113,21 @@ export function ChooseTagStep({
                 spellCheck={false}
                 autoFocus={!phone && !typed && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
-                onChange={(e) => onType(e.target.value)}
+                onChange={(e) => {
+                  setShapeShown(false)
+                  onType(e.target.value)
+                }}
                 disabled={busy}
               />
               <span>{copy.domain}</span>
+              {checking && <Spinner size={16} />}
             </label>
           </div>
           <TagAvailabilityNotes
             typed={typed}
             valid={valid}
+            shapeShown={shapeShown}
             availability={availability}
-            checking={checking}
             resuming={resuming}
             allowBlocked={allowBlocked}
             grantUnverified={grantUnverified}
@@ -143,7 +151,8 @@ export function ChooseTagStep({
                       )) ||
                     copy.claimTag
               }
-              isDisabled={!submittable}
+              isDisabled={!submittable && !malformed}
+              isDimmed={malformed}
               isLoading={busy}
               onClick={submit}
             />
