@@ -38,23 +38,7 @@ export function TagAvailabilityNotes({
 }) {
   const blocked = availability === "blocked" || availability === "blocked-reserved"
   const reserved = availability === "reserved" || availability === "blocked-reserved"
-  const registered = availability === "registered"
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const claimed = (tag: string) => (
-    <p className="ww-invite__error" role="alert">
-      {fmt(copy.taken, { tag })}
-      {onLogIn && (
-        <>
-          {" "}
-          {copy.yours}{" "}
-          <TextLink onClick={onLogIn} inline>
-            {copy.logIn}
-          </TextLink>
-          {copy.period}
-        </>
-      )}
-    </p>
-  )
   return (
     <>
       {checking && (
@@ -69,8 +53,7 @@ export function TagAvailabilityNotes({
         </p>
       )}
       {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
-      {!notice && registered && claimed(typed)}
-      {!notice && taken && !registered && !grantBound && (
+      {!notice && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
           {reserved && (!blocked || allowBlocked) ? (
             fmt(copy.beingClaimed, { tag: typed })
@@ -100,7 +83,21 @@ export function TagAvailabilityNotes({
           {notice.message}
         </p>
       )}
-      {notice?.kind === "taken" && claimed(notice.handle)}
+      {notice?.kind === "taken" && (
+        <p className="ww-invite__error" role="alert">
+          {fmt(copy.taken, { tag: notice.handle })}
+          {onLogIn && (
+            <>
+              {" "}
+              {copy.yours}{" "}
+              <TextLink onClick={onLogIn} inline>
+                {copy.logIn}
+              </TextLink>
+              {copy.period}
+            </>
+          )}
+        </p>
+      )}
     </>
   )
 }

@@ -1,5 +1,5 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { AccountServiceClient } from "../../oxide/accountServiceClient"
@@ -10,22 +10,14 @@ import { within } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import type { SignupStash } from "./signupStash"
-import type { PageChainCore } from "../page/pageChain"
 
 /** What a tag probe reads: the account service's URL and the deployment's ENS domain. */
 export interface NamePage {
   config: { accountServiceUrl: string }
-  chain: Pick<RegistrationPageChain, "oxideTuple"> & Pick<PageChainCore, "resolveTag">
+  chain: Pick<RegistrationPageChain, "oxideTuple">
 }
 
-/** `registered`: the Registry already holds the tag, which the claim server's answer does not say. */
-export type NameAvailability =
-  | "available"
-  | "reserved"
-  | "blocked"
-  | "blocked-reserved"
-  | "registered"
-  | "unknown"
+export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 
 /** The probe cannot identify a reservation holder. */
 export function nameIsUnavailable(
@@ -34,7 +26,7 @@ export function nameIsUnavailable(
 ): boolean {
   const blocked = status === "blocked" || status === "blocked-reserved"
   const reserved = status === "reserved" || status === "blocked-reserved"
-  return status === "registered" || (blocked && !allowBlocked) || (reserved && !resuming)
+  return (blocked && !allowBlocked) || (reserved && !resuming)
 }
 
 const DEBOUNCE_MS = 350
@@ -83,21 +75,12 @@ export async function probeNameAvailability(
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
   try {
-    // The tuple read counts against the same deadline as the request. The claim server answers for
-    // reservations only, so the Registry says whether the tag is already someone's.
-    const [{ status, blocked, grantValid, grantBound }, registry] = await within(
-      Promise.all([
-        readAvailability(page, handle, grantToken),
-        // A failed Registry read leaves the claim server's answer.
-        bestEffort(
-          "name.statusUnread",
-          page.chain.resolveTag(handle, { fresh: false, signIn: false }),
-        ),
-      ]),
+    // The tuple read counts against the same deadline as the request.
+    const { status, blocked, grantValid, grantBound } = await within(
+      readAvailability(page, handle, grantToken),
       "name availability",
       { ms: TIMEOUT_MS, signal },
     )
-    if (registry && registry.status !== "notFound") return { ...unknown, status: "registered" }
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
