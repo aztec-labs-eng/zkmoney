@@ -2,6 +2,8 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { tagError } from "@obsidion/wallet-features/registration/tagError"
+import copy from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
 import type { SignInStart } from "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -148,12 +150,12 @@ describe("the start role", () => {
     expect(alert()).toBeUndefined()
     await click("sign-in-login")
     expect(onConfirm).not.toHaveBeenCalled()
-    expect(alert()).toBe("No leading or trailing hyphen")
+    expect(alert()).toBe(tagError("-alice", null))
 
     await renderStart({ value: "alice", resolving: true })
     expect(alert()).toBeUndefined()
     expect(container.querySelector('label [role="status"]')?.getAttribute("aria-label")).toBe(
-      "Finding your passkey…",
+      copy.findingPasskey,
     )
   })
 
