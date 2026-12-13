@@ -1,5 +1,5 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { AccountServiceClient } from "../../oxide/accountServiceClient"
@@ -89,7 +89,10 @@ export async function probeNameAvailability(
       Promise.all([
         readAvailability(page, handle, grantToken),
         // A failed Registry read leaves the claim server's answer.
-        page.chain.resolveTag(handle, { fresh: false, signIn: false }).catch(() => undefined),
+        bestEffort(
+          "name.statusUnread",
+          page.chain.resolveTag(handle, { fresh: false, signIn: false }),
+        ),
       ]),
       "name availability",
       { ms: TIMEOUT_MS, signal },
