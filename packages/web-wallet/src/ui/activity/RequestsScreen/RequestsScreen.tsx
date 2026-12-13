@@ -19,6 +19,7 @@ import {
   NonContactRequestsEntry,
   useNonContactInbox,
 } from "../../requests/NonContactRequestsScreen"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
@@ -47,12 +48,15 @@ function Requests() {
   const activationFirst = useActivationFirst()
   const { feed } = useActivityHost()
   const others = useNonContactInbox().requests.length
-  const splits = useSplits(useSession()).records
+  const session = useSession()
+  const splits = useSplits(session).records
   const { sent, received } = selectRequests(feed)
   // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
   const sentListed = withSplitEntries(sent, splits)
-  const { hydrated } = feed
+  const claimPending = useNameClaimPending(session)
+  // Before activation there is nothing to list, so the boot's reads are not waited for.
+  const hydrated = feed.hydrated || claimPending
   const nothing =
     received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
 

@@ -45,6 +45,7 @@ import { useSavings, useSavingsAvailable } from "@obsidion/wallet-features/flows
 import { VaultDetails } from "../../savings/VaultDetails/VaultDetails"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -188,7 +189,10 @@ function Savings() {
   const savingsOffered = useSavingsAvailable(session)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
-  const { items, hydrated } = feed.savings
+  const claimPending = useNameClaimPending(session)
+  const { items } = feed.savings
+  // Before activation there are no moves, so the boot's replay is not waited for.
+  const hydrated = feed.savings.hydrated || claimPending
   const vaultNames = useVaultFaces()
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
