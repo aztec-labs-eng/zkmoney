@@ -18,6 +18,7 @@ names:
   - madztheo: &madztheo "U0AS0NYGHM5"
   - sirasistant: &sirasistant "U04HT16PGP4"
   - harryaztec: &harryaztec "U08TUE9K2N8"
+  - LeilaWang: &LeilaWang "UBLTU1NJ3"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -106,3 +107,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2671: the expired-window refund test reads the sender's balance before the refund at a stale anchor, which can
+  # predate the deposit, so the balance after the refund reads equal. It failed twice on #4579 (CI3 d451e66aabc98c3e)
+  # and passed on the third run. Remove this entry once the test reads that balance at a fresh anchor.
+  - regex: 'scripts/run_test\.sh packages/sdk test/paylink/direct/happy-path\.sandbox\.test\.ts'
+    error_regex: 'refund after the claim window expired'
+    retry: true
+    channel: *ci_channel
+    owners: [*LeilaWang]
