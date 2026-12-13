@@ -41,6 +41,15 @@ describe("filterContacts", () => {
     expect(filterContacts(rows, "zzz")).toEqual([])
   })
 
+  it("takes what follows a leading @ as the start of a tag, and matches tags only", () => {
+    const rows = [row("mo"), row("molly"), row("em"), row("smo"), row("ann", { name: "Mona" })]
+    const tags = (q: string) => filterContacts(rows, q).map((r) => r.tag)
+    expect(tags("@m")).toEqual(["mo", "molly"])
+    expect(tags("@mo")).toEqual(["mo", "molly"])
+    expect(tags("@molly.zk.money")).toEqual(["molly"])
+    expect(tags("mo")).toEqual(["mo", "molly", "smo", "ann"])
+  })
+
   it("matches a wallet address only by its first or last two characters or more", () => {
     const wallet = {
       ...row("Zed"),

@@ -8,7 +8,7 @@ import {
   EmptyState,
   GradientSpinner,
   IconCircle,
-  ListRow,
+  ContactStatusRow,
   TextField,
   avatarColors,
 } from "@obsidion/web-ds"
@@ -65,7 +65,6 @@ export function RequestContactPicker({
     openContactSearchFlow(contactSearchFlowDeps(session), latest),
   )
   const panel = useInlineContactSearch(session, search, contacts, query).panel
-  const typed = normalizeTag(query)
   const shows = searchShows(contacts, query, people.length, panel, ownTag)
   const listed = !query.trim() || shows === "results" ? people : []
   const lookingUp = shows === "looking-up"
@@ -126,21 +125,15 @@ export function RequestContactPicker({
         <div className="ww-contacts__group">
           {listed.map((c) => row(c.tag, c.name, c.id))}
           {lookingUp ? (
-            <ListRow
-              className={styles.status}
-              title={tagCopy.lookingUp}
-              subtitle={`@${typed}`}
-              leading={<GradientSpinner size={40} />}
-            />
+            <ContactStatusRow title={tagCopy.lookingUp} leading={<GradientSpinner size={24} />} />
           ) : offered ? (
             row(offered)
           ) : (
             miss && (
-              <ListRow
-                className={styles.status}
+              <ContactStatusRow
                 title={miss.title}
                 subtitle={miss.line}
-                leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+                leading={<IconCircle name="user-unfollow" size={40} glyphSize={20} />}
               />
             )
           )}

@@ -256,7 +256,7 @@ export function SplitFormScreen() {
   const listed = (tag: string) => s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)
   const suggestions =
     query && !full
-      ? filterContacts(contacts, query.replace(/^@/, ""))
+      ? filterContacts(contacts, query)
           .flatMap((c) =>
             c.addressKind === "aztec-l2" && !listed(c.tag.toLowerCase())
               ? [c.tag.toLowerCase()]
@@ -294,15 +294,17 @@ export function SplitFormScreen() {
       </button>
     )
   }
-  const missRow = (title: string, line: string) => (
-    <div className={styles.unregistered}>
-      <IconCircle name="user-unfollow" size={32} glyphSize={16} />
+  const statusRow = (mark: ReactNode, title: string, line?: string) => (
+    <div className={styles.status}>
+      <span className={styles.mark}>{mark}</span>
       <span className={styles.who}>
         <b>{title}</b>
-        <small>{line}</small>
+        {line && <small>{line}</small>}
       </span>
     </div>
   )
+  const missRow = (title: string, line: string) =>
+    statusRow(<IconCircle name="user-unfollow" size={32} glyphSize={16} />, title, line)
   const addRow = (
     <>
       <div className={styles.add} data-full={full || undefined}>
@@ -331,22 +333,13 @@ export function SplitFormScreen() {
             <span className="ww-contacts__label">{copy.yourContacts}</span>
           )}
           {shownSuggestions.map(suggestionRow)}
-          {lookingUp ? (
-            <div className={styles.lookingUp}>
-              <span className={styles.spinner}>
-                <GradientSpinner size={20} />
-              </span>
-              <span className={styles.who}>
-                <b>{tagCopy.lookingUp}</b>
-              </span>
-            </div>
-          ) : match ? (
-            suggestionRow(match)
-          ) : reserved ? (
-            missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
-          ) : (
-            noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)
-          )}
+          {lookingUp
+            ? statusRow(<GradientSpinner size={20} />, tagCopy.lookingUp)
+            : match
+            ? suggestionRow(match)
+            : reserved
+            ? missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
+            : noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)}
         </div>
       )}
       {full ? (

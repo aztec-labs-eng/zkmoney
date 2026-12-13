@@ -8,7 +8,3 @@
 .requestPickAsk[data-dimmed] {
   opacity: 0.4;
 }
-/* A typed @tag's lookup or miss, in the contact rows' place: the same height, nothing to tap. */
-.status {
-  padding: 4px 0;
-}

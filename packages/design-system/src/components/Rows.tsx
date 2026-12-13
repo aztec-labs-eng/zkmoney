@@ -184,6 +184,30 @@ export function ContactRow({
   )
 }
 
+export interface ContactStatusRowProps {
+  /** Sits in the avatar's 40px column, such as a spinner or an icon circle. */
+  leading: ReactNode
+  title: string
+  subtitle?: string
+  className?: string
+}
+
+/** A status in a contact row's place, such as a lookup or a miss: the same avatar column, text and
+ *  height as `ContactRow`, with nothing to tap, so swapping one for the other moves nothing. */
+export function ContactStatusRow({ leading, title, subtitle, className }: ContactStatusRowProps) {
+  return (
+    <div
+      className={["zkm-contact-row zkm-contact-row--status", className].filter(Boolean).join(" ")}
+    >
+      <span className="zkm-contact-row__leading">{leading}</span>
+      <span className="zkm-contact-row__text">
+        <span className="zkm-contact-row__status">{title}</span>
+        {subtitle && <span className="zkm-contact-row__subtitle">{subtitle}</span>}
+      </span>
+    </div>
+  )
+}
+
 export interface SearchResultRowProps {
   title: string
   subtitle: string

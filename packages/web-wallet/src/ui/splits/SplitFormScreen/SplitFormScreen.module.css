@@ -144,31 +144,27 @@
   margin: -6px 0 var(--space-8);
   padding-right: 28px;
 }
-/* A typed @tag the registry doesn't hold, in the menu where its contact would be. */
-.unregistered {
+/* Looking up and a miss sit in line with the add row above them: the mark centred under the +
+   and the words under the field. Each holds the height of a two-line miss, so one replacing the
+   other moves nothing. */
+.status {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-8);
-}
-/* Looking up sits in line with the add row above it: the spinner centred under the + and the words
-   under the field. */
-.lookingUp {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
+  min-height: 52px;
   padding: var(--space-8) 0;
+  box-sizing: border-box;
 }
-.spinner {
+.mark {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 32px;
   height: 32px;
 }
-.lookingUp .who b,
-/* The one row whose title steps back: it reports a miss, not someone to pick. */
-.unregistered .who b {
+/* The status title steps back: it reports a lookup or a miss, not someone to pick. */
+.status .who b {
   font-weight: 500;
   color: var(--text-secondary);
 }

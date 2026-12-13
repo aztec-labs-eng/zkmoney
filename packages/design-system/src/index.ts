@@ -54,12 +54,14 @@ export {
 export {
   SettingsRow,
   ContactRow,
+  ContactStatusRow,
   contactRowLabels,
   SearchResultRow,
   ListRow,
   ComingSoonPill,
   type SettingsRowProps,
   type ContactRowProps,
+  type ContactStatusRowProps,
   type SearchResultRowProps,
   type ListRowProps,
 } from "./components/Rows"
