@@ -10,3 +10,6 @@ action (claim, pay, share, cancel) take `actions` — the primary action uses
 `actionStyle="gradient"`, secondary "neutral".
 
 Stack rows in a plain vertical list with 8px gaps on the dark canvas.
+
+Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
+(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.

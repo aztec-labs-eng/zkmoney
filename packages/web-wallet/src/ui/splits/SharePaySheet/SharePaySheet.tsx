@@ -58,8 +58,8 @@ export function SharePaySheet(
     /** The balance is short of the share: Add money, then this share again once it covers it. */
     onAddMoney?: (amountAtomic: bigint) => void
     /**
-     * The request's own sheet, shown first as a step: its Pay slides straight to the passkey, or
-     * to the Pay sheet where the balance is short or the payment can't start yet.
+     * The request's own sheet, shown first as a step: its Pay goes straight to the passkey, or
+     * slides to the Pay sheet where the balance is known short.
      */
     intro?: (pay: () => void) => ReactNode
   },
@@ -160,12 +160,14 @@ function ShareSheet({
   const unsponsored = useSponsoredActionBlock(true)
   const main = balance.main
   const [atIntro, setAtIntro] = useState(!!intro)
-  // The intro's Pay: the passkey at once, as the payment waits for the wallet itself. The Pay sheet
-  // shows where the balance is known short or nothing can pay it now.
+  // The intro's Pay: the passkey at once, as the payment waits for the wallet itself, and a
+  // cancelled passkey comes back to the intro. Only a balance known short goes on to the Pay sheet,
+  // with Add money; a payment that fails shows its error there.
   const payFromIntro = () => {
-    setAtIntro(false)
-    if (!(overspent && !checking) && !busy && !limitError && !unsponsored) void flow.pay()
+    if (overspent && !checking) setAtIntro(false)
+    else void flow.pay()
   }
+  const showIntro = atIntro && !paying && !done && s.phase !== "failed"
 
   const sheet = (
     <Modal
@@ -258,14 +260,15 @@ function ShareSheet({
       animateHeight
       onAnimationEnd={settleStep}
     >
-      {atIntro ? intro(payFromIntro) : sheet}
+      {showIntro ? intro(payFromIntro) : sheet}
     </ModalSteps>
   )
 }
 
 /**
- * A request's own sheet, then its payment: Pay slides straight to the passkey, or to the Pay sheet
- * where the balance is short. Back from Add money, the Pay sheet waits for Pay.
+ * A request's own sheet, then its payment: Pay goes straight to the passkey, and a cancelled passkey
+ * comes back to the request's sheet. Only a balance known short slides on to the Pay sheet. Back
+ * from Add money, the Pay sheet waits for Pay.
  */
 export function RequestPayer({
   requestId,

@@ -198,6 +198,12 @@
   --space-14: 14px;
   --space-16: 16px;
   --space-20: 20px;
+
+  /* ---- Row text: a 40px avatar's row ---- */
+  /* A title, a gap and a subtitle that add up to the 40px avatar beside them. */
+  --row-title-line-height: 20px;
+  --row-text-gap: 4px;
+  --row-subtitle-line-height: 16px;
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
@@ -1193,7 +1199,7 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-row__who {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--row-text-gap);
   min-width: 0;
   flex: 1 1 0;
 }
@@ -1201,6 +1207,7 @@ button.zkm-glass-circle:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
+  line-height: var(--row-title-line-height);
   min-width: 0;
   overflow: hidden;
 }
@@ -1229,6 +1236,7 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-row__time {
   font-family: var(--font-body);
   font-size: 12px;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-activity-row__right {
@@ -1346,15 +1354,14 @@ button.zkm-glass-circle:disabled {
   min-width: 0;
   text-align: left;
 }
-/* A 20px title, 4px apart from a 16px subtitle: 40px, the avatar's height, so rows land on the 8px
-   grid. */
+/* The row text standard: a title and subtitle as tall as the avatar. */
 .zkm-contact-row__text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--row-text-gap);
   min-width: 0;
-  line-height: 20px;
+  line-height: var(--row-title-line-height);
 }
 /* A tag has no break points, so it ends in an ellipsis before the trailing view. */
 .zkm-contact-row__tag {
@@ -1366,7 +1373,7 @@ button.zkm-glass-circle:disabled {
 .zkm-contact-row__subtitle {
   font-family: var(--font-body);
   font-size: 12px;
-  line-height: 16px;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-contact-row__leading {
@@ -1396,7 +1403,7 @@ button.zkm-glass-circle:disabled {
 .zkm-contact-row__sizer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--row-text-gap);
   visibility: hidden;
 }
 
@@ -1456,12 +1463,14 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--row-text-gap);
   min-width: 0;
+  line-height: var(--row-title-line-height);
 }
 .zkm-list-row__subtitle {
   font-family: var(--font-body);
   font-size: 12px;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-list-row__floating-trailing {

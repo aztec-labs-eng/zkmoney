@@ -2550,7 +2550,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--row-text-gap);
   min-width: 0;
 }
 .zkm-menu-row__title,
@@ -2563,13 +2563,13 @@
   font-family: var(--font-display);
   font-size: var(--font-size-16);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--row-title-line-height);
   color: var(--text-primary);
 }
 .zkm-menu-row__subtitle {
   font-size: var(--font-size-13);
   font-weight: 400;
-  line-height: 1.2;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-menu-row__subtitle--positive {
@@ -3048,7 +3048,7 @@
 }
 .zkm-feature-card--icon .zkm-feature-card__text {
   flex: 1;
-  gap: var(--space-2);
+  gap: var(--row-text-gap);
 }
 .zkm-feature-card--icon .zkm-feature-card__title {
   align-self: flex-start;
@@ -3056,12 +3056,12 @@
   -webkit-background-clip: text;
   background-clip: text;
   font-size: var(--font-size-16);
-  line-height: 1.5;
+  line-height: var(--row-title-line-height);
   color: transparent;
 }
 .zkm-feature-card--icon .zkm-feature-card__body {
   font-size: var(--font-size-12);
-  line-height: 1.2;
+  line-height: var(--row-subtitle-line-height);
 }
 .zkm-feature-card__chevron {
   flex: none;
@@ -3273,17 +3273,24 @@
   background: var(--surface-empty);
   text-align: center;
 }
-/* Figma's 6px dashes and gaps, which border-style: dashed cannot set. The 2px stroke is half
-   clipped by the box, leaving a 1px line; the token colors it through the mask. */
-.zkm-empty-state::before {
-  content: "";
+/* Figma's 6px dashes and gaps, which border-style: dashed cannot set. A drawn outline, not a mask
+   image: a mask is rasterized to whole pixels, so at a fractional width or height its right or
+   bottom line could fall off. The SVG sits half a pixel in, so its 1px stroke fills the box's
+   outermost pixel on every side. */
+.zkm-empty-state__outline {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--border-empty);
+  top: 0.5px;
+  left: 0.5px;
+  width: calc(100% - 1px);
+  height: calc(100% - 1px);
+  overflow: visible;
   pointer-events: none;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
+}
+.zkm-empty-state__outline rect {
+  fill: none;
+  stroke: var(--border-empty);
+  stroke-width: 1;
+  stroke-dasharray: 6 6;
 }
 .zkm-empty-state__icon {
   display: flex;
@@ -3613,7 +3620,7 @@
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--row-text-gap);
   min-width: 0;
 }
 .zkm-feed-row__title {
@@ -3621,7 +3628,7 @@
   font-family: var(--font-display);
   font-size: var(--font-size-16);
   font-weight: 500;
-  line-height: 1.3;
+  line-height: var(--row-title-line-height);
   color: var(--text-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3630,7 +3637,7 @@
   overflow: hidden;
   font-family: var(--font-body);
   font-size: var(--font-size-12);
-  line-height: 1.3;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;

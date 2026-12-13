@@ -30,3 +30,6 @@ between groups.
 `ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
 with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a
 jump.
+
+Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
+(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.

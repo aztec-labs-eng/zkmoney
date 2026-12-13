@@ -56,3 +56,6 @@ the title, its badge, the value and two buttons no longer fit on one line.
 Use it for Portfolio's accounts, Payments' verbs, the Contacts lists and the Settings sections.
 Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a
 list of holdings with yields use `HoldingRow`.
+
+Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
+(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.

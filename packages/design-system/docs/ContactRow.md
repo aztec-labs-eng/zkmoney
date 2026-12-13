@@ -14,4 +14,9 @@ The same `tag` always yields the same avatar gradient, keeping identity consiste
 `contactRowLabels` returns the same title, subtitle and avatar-initial source without the row, for a
 list that lays contacts out in another row, such as a `MenuListRow`.
 
-With `onOpen` in place of `onClick`, the row itself is not a button: only the avatar and name open the contact, named for assistive tech by `openLabel`, and `trailing` holds its own control, such as a "Request" button that acts on its own.
+With `onOpen` in place of `onClick`, the row itself is not a button: only the avatar and name open
+the contact, named for assistive tech by `openLabel`, and `trailing` holds its own control, such as
+a "Request" button that acts on its own.
+
+Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
+(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.
