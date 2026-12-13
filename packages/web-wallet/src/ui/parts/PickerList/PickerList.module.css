@@ -50,7 +50,8 @@
   border-radius: 12px;
   text-align: left;
 }
-.row:hover {
+.row:hover,
+.row[aria-selected="true"] {
   background: var(--surface-sheet-card);
 }
 .row:disabled {
