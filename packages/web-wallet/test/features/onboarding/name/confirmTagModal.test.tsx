@@ -51,6 +51,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Icon: () => <i />,
   IconCircle: () => <i />,
+  Spinner: () => <i />,
 }))
 vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ onClose, children }: { onClose?: () => void; children?: React.ReactNode }) => (
@@ -141,6 +142,21 @@ afterEach(() => {
 })
 
 describe("the start role", () => {
+  it("keeps a malformed tag's reason until Login is tapped, and shows the lookup in the field", async () => {
+    const alert = () => container.querySelector('[role="alert"]')?.textContent
+    await renderStart({ value: "-alice" })
+    expect(alert()).toBeUndefined()
+    await click("sign-in-login")
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(alert()).toBe("No leading or trailing hyphen")
+
+    await renderStart({ value: "alice", resolving: true })
+    expect(alert()).toBeUndefined()
+    expect(container.querySelector('label [role="status"]')?.getAttribute("aria-label")).toBe(
+      "Finding your passkey…",
+    )
+  })
+
   it("Enter submits nothing until the tag resolved; then Enter and Login each fire once", async () => {
     await renderStart({ value: "alice", submitReady: false })
     await submit()

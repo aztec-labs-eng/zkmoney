@@ -16,6 +16,7 @@ const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 export function TagAvailabilityNotes({
   typed,
   valid,
+  shapeShown = typed !== "",
   availability,
   checking,
   resuming,
@@ -27,6 +28,8 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
+  /** Whether a malformed tag says why; by default whenever something is typed. */
+  shapeShown?: boolean
   availability: NameAvailability
   checking: boolean
   resuming: boolean
@@ -47,7 +50,7 @@ export function TagAvailabilityNotes({
           {copy.checking}
         </p>
       )}
-      {typed && !valid && !notice && (
+      {shapeShown && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
         </p>

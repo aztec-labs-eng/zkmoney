@@ -77,3 +77,8 @@
 .keyStatus {
   text-align: center;
 }
+/* The tag lookup's spinner, inside the field after the domain. */
+.resolving {
+  display: inline-flex;
+  margin-left: 8px;
+}

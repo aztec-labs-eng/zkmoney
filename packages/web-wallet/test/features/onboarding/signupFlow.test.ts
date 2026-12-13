@@ -576,6 +576,26 @@ describe("an activated signup's deposit sheet", () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
     expect(session.page.depositSheet.get()).toBe(asked)
   })
+
+  it("is asked for on Home when a signup from another page files its pending record", async () => {
+    const { flow, io, session, navigate } = await open(undefined, "drawn", { next: "/request" })
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockImplementationOnce(async () => {
+      await seedRegistration(pendingRecord())
+      return { kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` }
+    })
+    flow.activateAccount()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(session.page.depositSheet.get()).toBe(true)
+    expect(navigate).toHaveBeenLastCalledWith("/", expect.anything())
+  })
 })
 
 describe("a completed signup's resumed flag", () => {

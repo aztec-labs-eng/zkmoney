@@ -584,11 +584,13 @@ export function openSignupFlow<P extends CreateTypes>(
   /** Where an entry lands: Home, unless the visit came for another page. */
   // A signup from another page, such as a request to pay, activates on Home first and goes back
   // there once the account is live: the page needs the account to act for it.
-  const destination = () => {
-    if (peekClaimStash(platform.storage.tabStash)) return "/"
+  let homeFirst = false
+  const destination = (claimPending = nameClaimPending(session)) => {
+    if (homeFirst || peekClaimStash(platform.storage.tabStash)) return "/"
     const { next } = latest()
-    if (next === undefined || !nameClaimPending(session)) return next ?? "/"
+    if (next === undefined || !claimPending) return next ?? "/"
     stashAfterActivation(platform.storage.tabStash, next)
+    homeFirst = true
     return "/"
   }
   const intoWallet = () => go(destination())
@@ -1491,8 +1493,13 @@ export function openSignupFlow<P extends CreateTypes>(
     // Asked for before the identity swaps Home in, so the overlay never drops between the two. Only
     // Home shows the sheet, so an entry that lands on another page asks for none.
     // A link that pays the deposit is claimed on Home, as a ticket signup's is: no sheet asks for it.
+    // The identity is not saved yet, so the open record here says whether the claim is pending.
     const funding =
-      deposit && !fromPaylink && !isTicketSignup(rec?.terms) && !confirmed && destination() === "/"
+      deposit &&
+      !fromPaylink &&
+      !isTicketSignup(rec?.terms) &&
+      !confirmed &&
+      destination(rec !== null || nameClaimPending(session)) === "/"
     if (funding && live) session.page.depositSheet.set(true)
     try {
       await platform.session.saveIdentity(

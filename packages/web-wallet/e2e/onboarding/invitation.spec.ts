@@ -30,11 +30,13 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
 
-  // Invalid handle: inline error, no silent failure, gated.
+  // Invalid handle: gated, and silent until the visitor tries to go on.
   await input.fill("not a handle!")
-  // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
-  await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
   await expect(unlock).toBeDisabled()
+  await expect(page.getByText("Letters, numbers and hyphens only")).toHaveCount(0)
+  // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
+  await input.press("Enter")
+  await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
 
   // Valid handle: green check, enabled CTA, typed-state subhead.
   await input.fill("honktheg00se")

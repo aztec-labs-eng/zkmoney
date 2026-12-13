@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/onboarding/steps/InvitationStep/InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
@@ -55,7 +55,15 @@ export function InvitationStep({
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
+  const [shapeShown, setShapeShown] = useState(false)
+  // A malformed tag says why only when the button is tapped, so typing does not flash rules.
+  const dimmed = !valid && !busy
+  const type = (raw: string) => {
+    setShapeShown(false)
+    onType(raw)
+  }
   const activate = () => {
+    if (dimmed) return setShapeShown(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onUnlock(typed)
@@ -68,6 +76,7 @@ export function InvitationStep({
     <TagAvailabilityNotes
       typed={typed}
       valid={valid}
+      shapeShown={shapeShown}
       availability={availability}
       checking={false}
       resuming={resuming}
@@ -100,7 +109,7 @@ export function InvitationStep({
               placeholder={copy.tagPlaceholder}
               value={typed}
               autoFocus={!typed}
-              onChange={(e) => onType(e.target.value)}
+              onChange={(e) => type(e.target.value)}
               disabled={busy}
             />
             <span>{copy.domain}</span>
@@ -115,7 +124,8 @@ export function InvitationStep({
         {errors}
         <PrimaryGradientButton
           title={recoverBoundGrant ? copy.continueWithPasskey : copy.createAccount}
-          isDisabled={!submittable}
+          isDisabled={!submittable && !dimmed}
+          isDimmed={dimmed}
           isLoading={busy}
           onClick={activate}
         />
@@ -156,7 +166,7 @@ export function InvitationStep({
           placeholder={copy.tagLabel}
           value={typed}
           autoFocus={!typed}
-          onChange={(e) => onType(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           disabled={busy}
         />
         {checking ? (
@@ -174,7 +184,8 @@ export function InvitationStep({
           type="submit"
           data-testid="unlock-access"
           className="ww-invite__unlock"
-          disabled={!submittable || busy}
+          disabled={busy || (!submittable && !dimmed)}
+          aria-disabled={dimmed || undefined}
         >
           {busy ? (
             <Spinner size={14} color="#fff" />

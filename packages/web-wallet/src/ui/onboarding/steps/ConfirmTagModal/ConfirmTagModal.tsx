@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react"
-import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
@@ -168,6 +168,7 @@ function SignInAction({
   tagKeys,
   disabled,
   canSubmit,
+  dimmed,
   submit,
   submitTitle,
   onShowPasskeys,
@@ -179,6 +180,8 @@ function SignInAction({
   tagKeys?: SignInKeyChoice[]
   disabled: boolean
   canSubmit: boolean
+  /** The tag is not well formed: Login looks disabled, and a tap says what is wrong with it. */
+  dimmed: boolean
   submit: () => void
   submitTitle: string
   onShowPasskeys?: () => void
@@ -230,7 +233,8 @@ function SignInAction({
           type="button"
           className={`zkm-btn-reset zkm-pressable ww-invite-pill ${styles.alt}`}
           data-testid="sign-in-login"
-          disabled={!canSubmit}
+          disabled={!canSubmit && !dimmed}
+          aria-disabled={dimmed || undefined}
           onClick={submit}
         >
           {submitTitle}
@@ -244,7 +248,8 @@ function SignInAction({
       <PrimaryGradientButton
         title={submitTitle}
         testId={start ? "sign-in-login" : undefined}
-        isDisabled={!canSubmit}
+        isDisabled={!canSubmit && !dimmed}
+        isDimmed={dimmed}
         isLoading={start?.busy ?? false}
         onClick={submit}
       />
@@ -285,6 +290,7 @@ export function ConfirmTagModal({
   onClose: () => void
 }) {
   const [own, setOwn] = useState(normalizeTag(initialHandle) ?? "")
+  const [shapeShown, setShapeShown] = useState(false)
   const typed = start ? start.value : own
   const normalised = normalizeTag(typed)
   const valid = normalised !== null
@@ -296,7 +302,12 @@ export function ConfirmTagModal({
   const tagKeys = !selected && start?.submitReady ? start.tagKeys : undefined
   // The confirm role submits any well-formed tag; the start role only the tag that resolved.
   const canSubmit = start ? start.submitReady && !tagKeys && !selected && prepared && !busy : valid
-  const submit = () => canSubmit && onConfirm(typed)
+  // A malformed tag says why only when Login is tapped, so typing does not flash rules.
+  const dimmed = !valid && prepared && !busy && !selected
+  const submit = () => {
+    if (dimmed) return setShapeShown(true)
+    if (canSubmit) onConfirm(typed)
+  }
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
       {copy.ownNode}{" "}
@@ -379,20 +390,25 @@ export function ConfirmTagModal({
               disabled={busy}
               onChange={(e) => {
                 const next = e.target.value.replace(/^@/, "").toLowerCase()
+                setShapeShown(false)
                 if (start) start.onTagChange(next)
                 else setOwn(next)
               }}
               onBlur={start?.onTagBlur}
             />
             <span>{copy.domain}</span>
+            {start?.resolving && (
+              <span className={styles.resolving} role="status" aria-label={copy.findingPasskey}>
+                <Spinner size={18} />
+              </span>
+            )}
           </label>
         </div>
-        {start && typed && !valid && !start.notice && (
+        {shapeShown && !valid && !start?.notice && (
           <p className="ww-invite__error" role="alert">
             {tagError(typed, normalised)}
           </p>
         )}
-        {start?.resolving && <p className="ww-invite__checking">{copy.findingPasskey}</p>}
         {start?.notice && (
           <p
             className="ww-invite-modal-error"
@@ -444,6 +460,7 @@ export function ConfirmTagModal({
           tagKeys={tagKeys}
           disabled={!prepared || busy}
           canSubmit={canSubmit}
+          dimmed={dimmed}
           submit={submit}
           submitTitle={submitTitle}
           onShowPasskeys={onShowPasskeys}
