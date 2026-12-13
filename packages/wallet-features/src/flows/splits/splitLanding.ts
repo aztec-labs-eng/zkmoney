@@ -155,8 +155,7 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
         ]
       : undefined
   const place = open !== undefined && choices.length === 0 ? open : undefined
-  const pickable =
-    open === undefined ? choices.map((c) => c.share) : [...choices.map((c) => c.share), open]
+  const pickable = [...choices.map((c) => c.share), ...amounts.values()]
   const chosen = place ?? own?.share ?? pickable.find((share) => share === picked)
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)
   const people = split.shares.length + 1
