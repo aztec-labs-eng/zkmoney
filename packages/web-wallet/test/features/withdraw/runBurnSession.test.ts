@@ -1,6 +1,9 @@
 /** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
+import { ProvingStage } from "@obsidion/core/types"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxRejectedError } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -96,4 +99,77 @@ it.each([
 
   await expect(burning).rejects.toBe(thrown)
   expect(await session.withdrawals.get("burn-refused")).toMatchObject({ phase: "failed", failure })
+})
+
+const DROPPED = new Error(`Transaction ${L2_TX} was dropped. Reason: Tx dropped by P2P node`)
+const REVERTED = new Error(`Transaction ${L2_TX} was reverted`)
+const REFUSED = new TxRejectedError(L2_TX, new Error("Invalid tx: Insufficient fee per gas"), [
+  "Insufficient fee per gas",
+])
+const dropped = { status: TxStatus.DROPPED }
+const reverted = { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED }
+const NONCE = L2_TX as `0x${string}`
+const SKY_MOVE = {
+  skyMove: {
+    direction: "in",
+    factory: `0x${"fa".repeat(20)}`,
+    recipientCommitment: NONCE,
+    recoveryCommitment: NONCE,
+    relayerTip: "0",
+    nonce: NONCE,
+  },
+} as const
+const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: NONCE } } as const
+
+it.each([
+  [
+    "leaves a Sky move's burn a node answers dropped to the chain",
+    SKY_MOVE,
+    dropped,
+    DROPPED,
+    "submitting",
+  ],
+  [
+    "leaves a vault move's burn a node answers dropped to the chain",
+    VAULT_MOVE,
+    dropped,
+    DROPPED,
+    "submitting",
+  ],
+  ["fails a withdrawal's burn a node answers dropped", {}, dropped, DROPPED, "failed"],
+  ["fails a move's burn whose inclusion reverted", SKY_MOVE, reverted, REVERTED, "failed"],
+  [
+    "fails a move's burn the node refused, which never went out",
+    SKY_MOVE,
+    dropped,
+    REFUSED,
+    "failed",
+  ],
+] as const)("a burn sent past its hash %s", async (_case, kind, receipt, thrown, phase) => {
+  const node = { getTxReceipt: async () => receipt }
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
+  const expiresAtMs = Date.now() + 3_600_000
+  const burning = runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "savings", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: { ...seed, ...kind },
+        localId: "burn-sent",
+        burn: async (_record, onTxHash) => {
+          await onTxHash(L2_TX, { expiresAtMs })
+          await session.page.prover.turn(async ({ stage }) => {
+            stage(ProvingStage.Mining, op.operationId, L2_TX)
+          })
+          throw thrown
+        },
+      }),
+  )
+
+  if (phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
+  else await expect(burning).rejects.toBe(thrown)
+  expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
 })

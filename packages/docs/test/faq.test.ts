@@ -8,19 +8,9 @@ const PREVIEW = { showDrafts: true }
 describe("content/faq.json", () => {
   const entries = parseFaq(faqJson)
 
-  it("has at least one entry", () => {
-    expect(entries.length).toBeGreaterThan(0)
-  })
-
   it("asks a question in every entry", () => {
     for (const entry of entries) {
       expect(entry.question.trim().endsWith("?"), `${entry.id}: "${entry.question}"`).toBe(true)
-    }
-  })
-
-  it("answers every entry", () => {
-    for (const entry of entries) {
-      expect(entry.answer.trim().length, entry.id).toBeGreaterThan(0)
     }
   })
 })

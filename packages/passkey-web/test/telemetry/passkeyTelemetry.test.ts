@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { type PasskeyRefusalCode, WalletError } from "@obsidion/core/errors"
-import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
   BrowserPasskeyCeremony,
@@ -30,7 +27,7 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_REFUSAL_REASONS,
-} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/passkeyTelemetry"
 import { type UserAgentSnapshot, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const UA = {
@@ -597,20 +594,5 @@ describe("every mapped value is in the vocabulary", () => {
         expect(reasons[result.outcome]).toContain(result.reason)
       }
     }
-  })
-})
-
-describe("the vocabulary file", () => {
-  it("imports nothing, so the API can read it by path", () => {
-    const source = readFileSync(
-      join(
-        dirname(fileURLToPath(import.meta.url)),
-        "../../src/telemetry/passkeyTelemetryVocabulary.ts",
-      ),
-      "utf8",
-    )
-    expect(source).not.toMatch(/^\s*import\b/m)
-    expect(source).not.toMatch(/\bfrom\s+["']/)
-    expect(source).not.toMatch(/\brequire\s*\(|\bimport\s*\(/)
   })
 })

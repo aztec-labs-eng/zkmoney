@@ -1,0 +1,97 @@
+/* The ticket's parts; the ticket itself and its tones live in shell.css with the screens that
+   animate it. */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 22px 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+}
+.admit {
+  padding: 3px 8px;
+  border: 1px solid rgba(43, 29, 0, 0.45);
+  border-radius: 999px;
+  font-size: 9px;
+}
+.body {
+  display: flex;
+  flex: 0 0 calc(var(--cut) - 40px);
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 22px;
+}
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.amount {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -1.5px;
+}
+.amount small {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: 0.65;
+}
+.stub {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 22px;
+  border-top: 2px dashed rgba(43, 29, 0, 0.35);
+}
+.tag {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag small {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+.tagEmpty {
+  opacity: 0.4;
+}
+.stamp {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  padding: 2px 10px;
+  border: 2px solid #1d7a4a;
+  border-radius: 6px;
+  color: #1d7a4a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
+}
+:global(.ww-ticket--brand) .admit {
+  border-color: rgba(var(--on-brand-ink-rgb), 0.45);
+}
+:global(.ww-ticket--brand) .stub {
+  border-top-color: rgba(var(--on-brand-ink-rgb), 0.35);
+}
+:global(.ww-ticket--brand) .stamp {
+  border-color: var(--on-brand-text-primary);
+  color: var(--on-brand-text-primary);
+}

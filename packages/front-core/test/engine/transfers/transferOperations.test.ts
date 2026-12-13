@@ -1,12 +1,12 @@
 /**
  * An own transfer is its operation: the transition's transfer events, what the store keeps and
- * carries, the rows the feed derives, and how the scan and the reorg monitor treat its hash.
+ * carries, the rows the feed derives, and how the scan and the reorg pass treat its hash.
  */
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import { ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
-import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
+import { REORG_BACKLOG, reorgPass } from "../../../src/engine/runtime/reorgPass"
+import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
@@ -273,7 +273,7 @@ describe("the transfer scan: a hash an operation holds", () => {
       op({ operationId: "c", kind: "paylink-claim", payload: claim } as Partial<OperationRecord>),
     )
     await operations.apply("c", { type: "sent", txHash: HASH })
-    const scanner = new TransferEventScanner({
+    const scanner = transferEvents({
       now: () => Date.now(),
       source: {
         headBlock: async () => 20,
@@ -287,10 +287,11 @@ describe("the transfer scan: a hash an operation holds", () => {
       contacts: { findByL2Address: async () => null, registerL2: async () => {} },
       token,
     })
-    const complete = await scanner.pass(
-      { accountAddress: "0xme", accountTag: "me", networkId: "net" },
-      { full: true },
-    )
+    const { complete } = await scanner.pass({
+      accountAddress: "0xme",
+      accountTag: "me",
+      networkId: "net",
+    })
     return { complete, rows: await transfers.all(), claim: await operations.get("c") }
   }
 
@@ -310,7 +311,7 @@ describe("the transfer scan: a hash an operation holds", () => {
   })
 })
 
-describe("the reorg monitor: operations", () => {
+describe("the reorg pass: operations", () => {
   const receipts = (
     by: Record<string, { status: TxStatus; executionResult?: TxExecutionResult }>,
   ) => ({
@@ -335,14 +336,14 @@ describe("the reorg monitor: operations", () => {
     await settle("revived", "0x2", true)
     await settle("final", "0x3")
     await settle("kept", "0x4")
-    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
+    const pass = reorgPass({ operationStorage: operations, now: () => Date.now() })
     const node = receipts({
       "0x1": { status: TxStatus.PENDING },
       "0x2": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
       "0x3": { status: TxStatus.FINALIZED, executionResult: TxExecutionResult.SUCCESS },
       "0x4": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
     })
-    await monitor.runPass({ node, networkId: "net" })
+    await pass({ node, networkId: "net" })
     const state = async (id: string) => {
       const r = await operations.get(id)
       return [r?.state, r?.finalized ?? false]
@@ -351,6 +352,81 @@ describe("the reorg monitor: operations", () => {
     expect(await state("revived")).toEqual(["sent", false])
     expect(await state("final")).toEqual(["settled", true])
     expect(await state("kept")).toEqual(["settled", false])
+  })
+
+  it("reads ended ones of any age, REORG_BACKLOG a pass, oldest first", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    const ids = Array.from({ length: REORG_BACKLOG + 1 }, (_, i) => `op-${i}`)
+    for (const [i, operationId] of ids.entries()) {
+      await operations.begin(sendOp({ operationId }))
+      await operations.apply(operationId, { type: "sent", txHash: `0x${i}` })
+      await operations.apply(operationId, { type: "settled", at: old + i })
+    }
+    const pass = reorgPass({ operationStorage: operations, now: () => Date.now() })
+    const node = { getTxReceipt: async () => ({ status: TxStatus.FINALIZED }) }
+    const finalized = async () =>
+      Promise.all(ids.map(async (id) => (await operations.get(id))?.finalized ?? false))
+
+    await pass({ node, networkId: "net" })
+    expect(await finalized()).toEqual(ids.map((_, i) => i < REORG_BACKLOG))
+    await pass({ node, networkId: "net" })
+    expect(await finalized()).toEqual(ids.map(() => true))
+  })
+
+  it("resumes after the last one it read, though that one has left the walk since", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    const ids = Array.from({ length: 2 * REORG_BACKLOG }, (_, i) => `op-${i}`)
+    for (const [i, operationId] of ids.entries()) {
+      await operations.begin(sendOp({ operationId }))
+      await operations.apply(operationId, { type: "sent", txHash: `0x${i}` })
+      await operations.apply(operationId, { type: "settled", at: old + i })
+    }
+    const pass = reorgPass({ operationStorage: operations, now: () => Date.now() })
+    const read: string[] = []
+    const node = {
+      getTxReceipt: async (txHash: string) => {
+        read.push(txHash)
+        return { status: TxStatus.PROVEN, executionResult: TxExecutionResult.SUCCESS }
+      },
+    }
+
+    await pass({ node, networkId: "net" })
+    await operations.apply(`op-${REORG_BACKLOG - 1}`, { type: "finalized" })
+    read.length = 0
+    await pass({ node, networkId: "net" })
+    expect(read.sort()).toEqual(
+      ids
+        .slice(REORG_BACKLOG)
+        .map((_, i) => `0x${REORG_BACKLOG + i}`)
+        .sort(),
+    )
+  })
+
+  it("reopens an old failed one that landed, and ends one the chain can no longer include", async () => {
+    const { operations } = open()
+    const old = Date.now() - 2 * DAY
+    for (const [operationId, txHash] of [
+      ["landed", "0x1"],
+      ["expired", "0x2"],
+    ]) {
+      // A link's funding: an operation with no transfer of its own.
+      await operations.begin(op({ operationId, flow: "paylink-create" }), old)
+      await operations.apply(operationId, { type: "sent", txHash })
+      await operations.apply(operationId, {
+        type: "failed",
+        at: old,
+        failure: { code: "tx.failed" },
+      })
+    }
+    const pass = reorgPass({ operationStorage: operations, now: () => Date.now() })
+    const node = receipts({
+      "0x1": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },
+    })
+    await pass({ node, networkId: "net" })
+    expect((await operations.get("landed"))?.state).toBe("sent")
+    expect(await operations.get("expired")).toMatchObject({ state: "failed", finalized: true })
   })
 
   it("reopens a background send, and leaves a resumable one to the Task that ends it", async () => {
@@ -363,8 +439,8 @@ describe("the reorg monitor: operations", () => {
     }
     await settle("background", "0x1", false)
     await settle("owned", "0x2", true)
-    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
-    await monitor.runPass({ node: receipts({}), networkId: "net" })
+    const pass = reorgPass({ operationStorage: operations, now: () => Date.now() })
+    await pass({ node: receipts({}), networkId: "net" })
     expect((await operations.get("background"))?.state).toBe("sent")
     expect((await operations.get("owned"))?.state).toBe("settled")
   })

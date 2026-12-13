@@ -132,7 +132,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     accountTag: identity.persisted.tag,
     networkId: wallet.backend.networkId,
   }
-  const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
+  const scan = transferScanTask({}, Date.now, (pass) => pipeline.scanner.pass(scanContext, pass))
   const inbox = inboxTasks(fixed("xmtpInboxDriver", pipeline.driver))
   const runtime = startRuntime([scan, pipeline.payerApprovals, ...inbox], {
     db: storage.db,

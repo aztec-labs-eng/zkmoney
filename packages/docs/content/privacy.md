@@ -75,6 +75,8 @@ anonymized ID, never exact amounts, addresses, or tags. The deposit and screenin
 an address. Whatever your answer, it counts signup and login steps and one wallet visit a day, with
 no ID.
 
+These docs count page views, reading depth and searches, with no ID. A search's words stay on zk.money's servers.
+
 An error report is different. You choose to send one, and it goes whether or not analytics is on. A
 report can quote your tag or an address in its free text, and it travels under its own identifier,
 so it cannot be joined to your usage events.

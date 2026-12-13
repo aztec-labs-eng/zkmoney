@@ -194,6 +194,11 @@ export type MoveEvent =
 
 const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "recovered", "dropped"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
+/** Ended on what this device read of its burn, which a burn found on chain overrules. */
+const ENDED_UNLANDED: ReadonlySet<MovePhase> = new Set(["failed", "dropped"])
+
+/** Whether `record` ended without its burn landing, as this device read it: a replay reopens it. */
+export const endedUnlanded = (record: Pick<MoveRecord, "phase">) => ENDED_UNLANDED.has(record.phase)
 
 /** Nothing on this rollup moves it on: terminal, or a retired rollup's, that only a refund ends. */
 export const isMoveSettled = (record: Pick<MoveRecord, "phase">) =>
@@ -230,16 +235,17 @@ export const applyMoveEvents = (record: MoveRecord, events: readonly MoveEvent[]
 
 /**
  * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
- * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
- * takes `migrated` over any other, since nothing on this rollup can finish it; it then takes only
- * `recovered`. Terminal phases take nothing, but a move to rebind takes `rebound` once in any
- * phase, when the events reach its release: it becomes what they show when they show another
- * deposit than the one it holds, and otherwise keeps what it held. Events short of the release
- * leave it flagged. Only a move not yet released can fail or be recovered: after the release its
- * funds sit in the destination portal, and only their claim remains. Limits apply in the order
- * they were read. Only a move still burning can be dropped. The search cursor only moves forward,
- * and stops once the deposit is seen. A release is seen before the route runs, and again only
- * where a reorg moved it.
+ * `migrated` alone create one, and never over one, except that `replayed` reopens a move that ended
+ * failed or dropped: its burn is on chain after all. It keeps the move's id, start and quote. A
+ * migrated record keeps a terminal phase and takes `migrated` over any other, since nothing on this
+ * rollup can finish it; it then takes only `recovered`. Terminal phases take nothing, but a move to
+ * rebind takes `rebound` once in any phase, when the events reach its release: it becomes what they
+ * show when they show another deposit than the one it holds, and otherwise keeps what it held.
+ * Events short of the release leave it flagged. Only a move not yet released can fail or be
+ * recovered: after the release its funds sit in the destination portal, and only their claim
+ * remains. Limits apply in the order they were read. Only a move still burning can be dropped. The
+ * search cursor only moves forward, and stops once the deposit is seen. A release is seen before
+ * the route runs, and again only where a reorg moved it.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -249,7 +255,12 @@ export function moveTransition(
     if (record) return undefined
     return { ...event.record, quote: quoteFigures(event.record.quote), phase: "burning" }
   }
-  if (event.type === "replayed") return record ? undefined : event.record
+  if (event.type === "replayed") {
+    if (!record) return event.record
+    if (!endedUnlanded(record)) return undefined
+    const { id, startTime, quote } = record
+    return { ...event.record, id, startTime, ...(quote ? { quote } : {}) }
+  }
   if (event.type === "rebound") {
     if (!record?.rebind) return undefined
     const read = applyMoveEvents(unboundMove(record), event.events)

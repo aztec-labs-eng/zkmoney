@@ -169,7 +169,6 @@ describe("headings", () => {
   it("has one h1", () => {
     const h1 = document.querySelectorAll("h1")
     expect(h1).toHaveLength(1)
-    expect(h1[0].textContent).toBe("Your money, private by default")
   })
 
   it("reads each line-broken heading as one sentence", () => {

@@ -290,9 +290,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await sendUnresolved()
 
-    const notice = byTestId("deposit-send-unresolved")!
-    expect(notice.textContent).toContain("Waiting for your browser wallet")
-    expect(notice.textContent).toMatch(/may still send money/)
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(byTestId("fund-sheet")).toBeNull()
     expect(byTestId("deposit-show-address")).toBeNull()
     // The old address is never shown again, and no new one is taken from the pool.

@@ -14,6 +14,8 @@ export default {
       blocked: "This payment can't pay for @{tag}",
       renew: "Refresh your reservation",
       open: "Open your paylink",
+      // A past user whose paylink is not on this tab never saw it, so they verify again.
+      verify: "Verify your old zk.money wallet",
     },
     body: {
       claiming: "Claiming your payment and setting up your account.",
@@ -25,6 +27,8 @@ export default {
       blocked: "The renewed price is not one the payment covers. Check on the registration.",
       renew: "The reservation for @{tag} needs a fresh quote. Open it to renew.",
       open: "@{tag} is reserved{heldFor}. Open the paylink you were sent again to claim it and pay for the tag.",
+      verify:
+        "@{tag} is reserved{heldFor}. Verify your old zk.money wallet again to claim your $10 and pay for the tag.",
     },
   },
   recovery: {

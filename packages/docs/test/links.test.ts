@@ -30,7 +30,6 @@ function downloads(links: string[]): string[] {
 }
 
 describe("the release and source links", () => {
-  let texts: string[]
   let docs: Map<string, string[]>
   let pages: string[][]
 
@@ -39,19 +38,7 @@ describe("the release and source links", () => {
       .filter((name) => name.endsWith(".md"))
       .map((name) => [name, readFileSync(join(CONTENT_DIR, name), "utf8")] as const)
     docs = new Map(markdown.map(([name, text]) => [name, markdownLinks(text)]))
-    texts = markdown.map(([, text]) => text)
     pages = [...docs.values()]
-  })
-
-  it("never point at obsolete repository or mirror release links", () => {
-    for (const text of texts) expect(text).not.toContain("aztec-labs-eng/obsidion-wallet")
-    for (const links of pages) {
-      for (const href of links) {
-        expect(href).not.toMatch(
-          /^https:\/\/github\.com\/aztec-labs-eng\/zkmoney-public\/releases(?:[/?#]|$)/,
-        )
-      }
-    }
   })
 
   it("name only assets that the public release publishes", () => {

@@ -197,7 +197,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       }
     }
     case "withdrawal": {
-      const { record, intent, registrationTag, delayed, fee } = item
+      const { record, intent, registrationTag, delayed, fee, cost } = item
       const backup = intent === "backup"
       const plain = intent !== "migration" && !backup && !registrationTag
       return {
@@ -226,7 +226,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         note: delayed
           ? rowCopy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) || undefined,
-        amount: withdrawalHeroAmount(record, fee),
+        amount: withdrawalHeroAmount(record, fee?.amount ?? cost),
       }
     }
     case "withdrawalGroup":

@@ -169,6 +169,7 @@ describe("resolveTagViaRegistry with a portal pin", () => {
 
     await expect(
       resolveTagViaRegistry("alice", { ...baseOpts(), portal: "0x" + "99".repeat(20) }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/no deployment for pinned portal/)
   })
 })

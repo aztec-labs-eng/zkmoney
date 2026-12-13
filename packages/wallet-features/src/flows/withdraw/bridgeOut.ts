@@ -4,6 +4,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
+  type WithdrawalProvenance,
   type WithdrawalRecord,
   accountKitOf,
   type Chain,
@@ -151,6 +152,8 @@ export function submitBridgeOut(
   args: BridgeOutChoice & {
     recipient: Address
     recipientAlias?: string
+    /** Where the recipient came from; an address the user entered when unset. */
+    recipientProvenance?: WithdrawalProvenance
     /** The burn, in DAI base units. */
     amountAtomic: bigint
     proverTip?: bigint
@@ -182,6 +185,7 @@ export function submitBridgeOut(
         {
           recipient: args.recipient,
           recipientAlias: args.recipientAlias,
+          recipientProvenance: args.recipientProvenance,
           amount,
           record: leg.record,
           options: { escrow: leg.escrow },

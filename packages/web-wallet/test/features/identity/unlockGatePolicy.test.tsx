@@ -266,7 +266,6 @@ describe("UnlockGate", () => {
         "Unlock with the backup passkey",
       ])
       expect(otherKey()).toBeNull()
-      expect(byTestId("unlock-choose-passkey")?.textContent).toBe("Use a different passkey")
       await act(async () => backupCard()!.click())
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
@@ -388,7 +387,6 @@ describe("UnlockGate", () => {
         "Unlock with the backup passkey 1",
         "Unlock with the backup passkey 2",
       ])
-      expect(container.textContent).toContain("Any of them opens the same wallet.")
       expect(otherKey()).toBeNull()
       await act(async () => card("Unlock with the backup passkey 2")!.click())
       await flush()

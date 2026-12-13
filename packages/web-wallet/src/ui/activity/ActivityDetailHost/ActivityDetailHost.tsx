@@ -520,7 +520,7 @@ export function ActivityDetailHost({
             record={record}
             now={now}
             intent={intent}
-            amount={withdrawalHeroAmount(record, fee)}
+            amount={withdrawalHeroAmount(record, fee?.amount ?? item?.cost)}
             fee={fee}
             added={item?.added}
             running={item?.running}
@@ -786,6 +786,7 @@ export function ActivityDetailHost({
             move={{
               record: moves.find((m) => m.id === sheet.move.id) ?? sheet.move,
               run: sheet.run,
+              price: holdingPrices.get(sheet.move.holdingId),
             }}
             reason="stuck"
             pace={session.page.pace}

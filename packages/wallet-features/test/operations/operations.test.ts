@@ -319,21 +319,6 @@ describe("runOperation", () => {
     expect(operationRecord("op-d")?.cause).toBeUndefined()
   })
 
-  it("binds the tab to a live operation", async () => {
-    const store = session.operations
-    await store.begin({
-      operationId: "op-visitor",
-      flow: "paylink-claim",
-      summary: "$1",
-    })
-    try {
-      expect(!!store.tabBound.get()).toBe(true)
-    } finally {
-      await store.remove("op-visitor")
-    }
-    expect(!!store.tabBound.get()).toBe(false)
-  })
-
   it("holds the single-flight gate while it runs", async () => {
     let gated = false
     await runOperation(
@@ -495,6 +480,7 @@ describe("tabLineOf", () => {
     expect(tabLineOf(record("local"), true)).toBe("keep")
     expect(tabLineOf(record("sent"), true)).toBe("safe")
     expect(tabLineOf(record("sent"), false)).toBe("safe")
+    expect(tabLineOf({ ...record("sent"), flow: "migration" }, false)).toBeUndefined()
   })
 
   it("says nothing for a record no flow in this page runs, one that ended, or none", () => {
@@ -561,6 +547,9 @@ describe("selectKeepOpenNotice", () => {
   it("shows nothing once the operation went, nor for one it never followed", () => {
     const bound = record("local")
     const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
+    expect(
+      selectKeepOpenNotice(undefined, [{ ...record("sent"), flow: "migration" }], shown, 0),
+    ).toEqual(none)
     expect(selectKeepOpenNotice(undefined, [], shown, 0)).toEqual(none)
     expect(selectKeepOpenNotice(undefined, [record("sent")], undefined, 0)).toEqual(none)
   })

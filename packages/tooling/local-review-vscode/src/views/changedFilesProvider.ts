@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { reviewRoot } from "../reviewRoot";
 import { FileChange, CommitInfo } from "../types";
 import { GitService, DiffHunk } from "../git/gitService";
 import { StorageService } from "../storage/storageService";
@@ -47,10 +46,14 @@ export class ChangedFilesProvider
   private sections: SectionItem[] = [];
   private parents = new Map<ChangedFileTreeItem, ChangedFileTreeItem>();
 
+  // `base`, when set, is the ref this worktree diffs against, from a stack file.
+  // It takes the place of the review's own base override.
   constructor(
     private gitService: GitService,
     private storageService: StorageService,
     private localPrManager: LocalPrManager,
+    readonly root: vscode.Uri,
+    readonly base?: string,
   ) {
     this.reviewedFiles = new Set(localPrManager.getReviewedFiles());
     this.reviewedHashes = new Map(
@@ -74,6 +77,14 @@ export class ChangedFilesProvider
 
   getParent(element: ChangedFileTreeItem): ChangedFileTreeItem | undefined {
     return this.parents.get(element);
+  }
+
+  /** Whether `element` is one of the rows this provider last built. */
+  owns(element: ChangedFileTreeItem): boolean {
+    return (
+      this.parents.has(element) ||
+      this.sections.includes(element as SectionItem)
+    );
   }
 
   getBaseRef(): string {
@@ -173,6 +184,7 @@ export class ChangedFilesProvider
     const partial = this.incrementBases.has(file.filePath);
     const item = new FileChangeItem(
       file,
+      this.root,
       commentCounts.get(file.filePath) || 0,
       partial,
       this.partialHunkCounts.get(file.filePath),
@@ -615,7 +627,7 @@ export class ChangedFilesProvider
 
     try {
       this.baseRef = await this.gitService.resolveBranchBase(
-        this.localPrManager.getBaseOverride(),
+        this.base ?? this.localPrManager.getBaseOverride(),
       );
       const [tracked, untracked, commits] = await Promise.all([
         this.gitService.getBranchFiles(this.baseRef),
@@ -656,6 +668,10 @@ export class ChangedFilesProvider
   }
 
   getAllFileItems(): FileChangeItem[] {
+    // A collapsed worktree in a stack never rendered its sections.
+    if (this.sections.length === 0) {
+      this.buildRootSections();
+    }
     const items: FileChangeItem[] = [];
     for (const section of this.sections) {
       for (const child of section.getChildren()) {
@@ -696,7 +712,7 @@ export class ChangedFilesProvider
       (a, b) => (rank[a.stage ?? ""] ?? 3) - (rank[b.stage ?? ""] ?? 3),
     )[0];
     const count = this.getCommentCounts().get(filePath) || 0;
-    return new FileChangeItem(chosen, count);
+    return new FileChangeItem(chosen, this.root, count);
   }
 
   clear(): void {
@@ -717,6 +733,142 @@ export class ChangedFilesProvider
 
   dispose(): void {
     this._onDidChangeTreeData.dispose();
+  }
+}
+
+/** One worktree of the Changed Files view: its files, or none when its path is missing. */
+export interface ChangesEntry {
+  key: string;
+  title: string;
+  path: string;
+  files?: ChangedFilesProvider;
+}
+
+/**
+ * The Changed Files view over every worktree under review. A single worktree shows
+ * its sections at the top level; a stack shows one node per worktree, in stack
+ * order, each holding that worktree's sections.
+ */
+export class ChangesTree
+  implements vscode.TreeDataProvider<ChangedFileTreeItem | WorktreeItem>
+{
+  private _onDidChangeTreeData = new vscode.EventEmitter<undefined>();
+  readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
+  private nodes = new Map<ChangesEntry, WorktreeItem>();
+  private subs: vscode.Disposable[];
+
+  constructor(
+    private entries: ChangesEntry[],
+    private stacked: boolean,
+  ) {
+    this.subs = entries.flatMap((e) =>
+      e.files
+        ? [e.files.onDidChangeTreeData(() => this._onDidChangeTreeData.fire(undefined))]
+        : [],
+    );
+  }
+
+  getTreeItem(element: ChangedFileTreeItem | WorktreeItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(
+    element?: ChangedFileTreeItem | WorktreeItem,
+  ): (ChangedFileTreeItem | WorktreeItem)[] {
+    if (!element) {
+      if (!this.stacked) {
+        return this.entries[0]?.files?.getChildren() ?? [];
+      }
+      return this.entries.map((e) => {
+        const node = new WorktreeItem(e);
+        this.nodes.set(e, node);
+        return node;
+      });
+    }
+    if (element instanceof WorktreeItem) {
+      return element.entry.files?.getChildren() ?? [];
+    }
+    return this.ownerOf(element)?.getChildren(element) ?? [];
+  }
+
+  getParent(
+    element: ChangedFileTreeItem | WorktreeItem,
+  ): ChangedFileTreeItem | WorktreeItem | undefined {
+    if (element instanceof WorktreeItem) {
+      return undefined;
+    }
+    const entry = this.entries.find((e) => e.files?.owns(element));
+    const parent = entry?.files?.getParent(element);
+    if (parent || !this.stacked || !entry) {
+      return parent;
+    }
+    return this.nodes.get(entry);
+  }
+
+  /** The worktree provider that built `element`. */
+  ownerOf(element: ChangedFileTreeItem): ChangedFilesProvider | undefined {
+    return this.entries.find((e) => e.files?.owns(element))?.files;
+  }
+
+  /** Files not yet fully reviewed, over every worktree. */
+  toReviewCount(): number {
+    return this.entries.reduce((n, e) => n + (e.files?.toReviewCount() ?? 0), 0);
+  }
+
+  getAllExpandableItems(): (ChangedFileTreeItem | WorktreeItem)[] {
+    return [
+      ...this.nodes.values(),
+      ...this.entries.flatMap((e) => e.files?.getAllExpandableItems() ?? []),
+    ];
+  }
+
+  getAllFileItems(): FileChangeItem[] {
+    return this.entries.flatMap((e) => e.files?.getAllFileItems() ?? []);
+  }
+
+  fireChange(): void {
+    this._onDidChangeTreeData.fire(undefined);
+  }
+
+  dispose(): void {
+    vscode.Disposable.from(...this.subs).dispose();
+    this._onDidChangeTreeData.dispose();
+  }
+}
+
+/** A stack's worktree in the Changed Files view, labeled with its issue and branch. */
+export class WorktreeItem extends vscode.TreeItem {
+  constructor(public readonly entry: ChangesEntry) {
+    super(
+      entry.title,
+      entry.files
+        ? vscode.TreeItemCollapsibleState.Expanded
+        : vscode.TreeItemCollapsibleState.None,
+    );
+    this.id = `worktree.${entry.key}`;
+    if (!entry.files) {
+      this.description = "missing";
+      this.tooltip = `${entry.path} does not exist, so the stack skips it.`;
+      this.iconPath = new vscode.ThemeIcon(
+        "warning",
+        new vscode.ThemeColor("list.warningForeground"),
+      );
+      this.contextValue = "worktree.missing";
+      return;
+    }
+    const n = entry.files.toReviewCount();
+    const status =
+      entry.files.getAllFilePaths().length === 0
+        ? "no changes"
+        : n > 0
+          ? `${n} to review`
+          : "reviewed";
+    this.description = [status, entry.files.base && `base: ${entry.files.base}`]
+      .filter(Boolean)
+      .join(" · ");
+    this.tooltip = entry.path;
+    this.iconPath = new vscode.ThemeIcon("repo");
+    this.contextValue = "worktree";
   }
 }
 
@@ -759,6 +911,7 @@ export class SectionItem extends vscode.TreeItem {
 export class FileChangeItem extends vscode.TreeItem {
   constructor(
     public readonly fileChange: FileChange,
+    public readonly root: vscode.Uri,
     public readonly commentCount: number = 0,
     partial: boolean = false,
     hunksLeft?: number,
@@ -778,10 +931,7 @@ export class FileChangeItem extends vscode.TreeItem {
     // resourceUri + no iconPath → the active file icon theme renders the
     // file-type icon (the VS Code SCM look). Status is shown by the
     // FileDecorationProvider (letter + colour), comments by its badge.
-    const workspaceRoot = reviewRoot();
-    if (workspaceRoot) {
-      this.resourceUri = vscode.Uri.joinPath(workspaceRoot, fp);
-    }
+    this.resourceUri = vscode.Uri.joinPath(root, fp);
     // A file deleted on the branch has no working-tree path, so the built-in Git
     // decorator (which only marks working-tree changes) can't badge it and the
     // file-icon theme renders nothing. Mark the deletion explicitly.

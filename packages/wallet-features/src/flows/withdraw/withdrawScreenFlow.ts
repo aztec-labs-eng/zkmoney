@@ -164,7 +164,11 @@ export function sendPlan(session: WithdrawScreenSession) {
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session }
     const { route } = plan
-    const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
+    const recipient = {
+      recipient: plan.recipient,
+      recipientAlias: plan.name,
+      recipientProvenance: plan.provenance,
+    }
     if (route.kind === "bridge")
       return submitBridgeOut(
         deps,
@@ -193,6 +197,7 @@ export function sendPlan(session: WithdrawScreenSession) {
       plan.coin,
       route.kind === "swap" ? route.quote : undefined,
       plan.proverTip,
+      plan.provenance,
     )
   }
 }

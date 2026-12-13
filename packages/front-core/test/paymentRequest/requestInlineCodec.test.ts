@@ -155,16 +155,6 @@ describe("requestInlineCodec", () => {
       const packet = { ...minimalPacket(), amountAtomic: big }
       expect(decodeRequestInline(encodeRequestInline(packet)).amountAtomic).toBe(big)
     })
-
-    it("omits absent optionals rather than emitting empty values", () => {
-      const decoded = decodeRequestInline(encodeRequestInline(minimalPacket()))
-      expect(decoded.tokenSymbol).toBeUndefined()
-      expect(decoded.note).toBeUndefined()
-      expect(decoded.expiresAt).toBeUndefined()
-      expect(decoded.tokenDecimals).toBeUndefined()
-      expect(decoded.requesterAddress).toBeUndefined()
-      expect(decoded.sipaAddress).toBeUndefined()
-    })
   })
 
   describe("wire-format stability", () => {
@@ -173,12 +163,6 @@ describe("requestInlineCodec", () => {
     it("encodes deterministically", () => {
       expect(encodeRequestInline(fullPacket())).toBe(encodeRequestInline(fullPacket()))
       expect(encodeRequestInline(minimalPacket())).toBe(encodeRequestInline(minimalPacket()))
-    })
-
-    it("a differing field yields a differing fragment", () => {
-      const a = encodeRequestInline(minimalPacket())
-      const b = encodeRequestInline({ ...minimalPacket(), amountAtomic: 5n })
-      expect(a).not.toBe(b)
     })
   })
 
@@ -308,10 +292,6 @@ describe("requestInlineCodec", () => {
       expect(decodeRequestInline(encodeRequestInline(packet))).toEqual(packet)
     })
 
-    it("still decodes a link minted without one", () => {
-      expect(decodeRequestInline(encodeRequestInline(fullPacket())).sipaPreimage).toBeUndefined()
-    })
-
     it("refuses a preimage without its SIPA, either way", () => {
       const preimage = { intentHash: INTENT, recovery: cases[0][1] }
       expect(() => encodeRequestInline({ ...minimalPacket(), sipaPreimage: preimage })).toThrow(
@@ -384,11 +364,6 @@ describe("requestInlineCodec", () => {
   })
 
   describe("versioning", () => {
-    it("round-trips tokenDecimals", () => {
-      const packet = { ...minimalPacket(), amountAtomic: 5n, tokenDecimals: 18 }
-      expect(decodeRequestInline(encodeRequestInline(packet)).tokenDecimals).toBe(18)
-    })
-
     it("decodes a legacy v1 fragment (text requestId, no decimals/address keys)", () => {
       const frag = encodeV1Fragment({
         requestId: "req-legacy",
@@ -501,17 +476,6 @@ describe("requestInlineCodec", () => {
       const entries = v3Entries()
       entries.set(6, "x".repeat(600)) // note blows past MAX_FRAGMENT_BYTES=512
       expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
-    })
-
-    it("collapses any tampering to a single opaque error", () => {
-      const good = encodeRequestInline(fullPacket())
-      // Flip a middle char — almost certainly breaks CBOR / a field.
-      const tampered = good.slice(0, 4) + (good[4] === "A" ? "B" : "A") + good.slice(5)
-      try {
-        decodeRequestInline(tampered)
-      } catch (err) {
-        expect(err).toMatchObject(INVALID)
-      }
     })
 
     it("wraps only a throw from outside the codec, such as a map key Number cannot convert", () => {

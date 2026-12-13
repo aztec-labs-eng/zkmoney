@@ -15,7 +15,7 @@ import {
   VaultCard,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
-import type { SavingsDirection } from "@obsidion/front-core"
+import type { MoveDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
@@ -64,7 +64,7 @@ const PREVIEW_ROWS = 3
 /** Digits that tick past the cents: four small decimals in all, as the frame draws them. */
 const TICKING_DIGITS = 2
 
-type Sheet = SavingsDirection | { vault: string } | { move: SavingsDirection; holdingId: string }
+type Sheet = MoveDirection | { vault: string } | { move: MoveDirection; holdingId: string }
 
 /** A dollar figure split at its cents, as the hero sets them. */
 const splitCents = (text: string) => {
@@ -197,8 +197,8 @@ function Savings() {
   // A move in needs a vault the profile still lists; with none, only a move out can go.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
   const [sheet, setSheet] = useState<Sheet | null>(null)
-  const openMove = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
-  const openVaultMove = (move: SavingsDirection, holdingId: string) =>
+  const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
+  const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   // A vault's details and the move it opens are steps of one sheet.
   const vaultSheet = sheet !== null && typeof sheet === "object" ? sheet : null

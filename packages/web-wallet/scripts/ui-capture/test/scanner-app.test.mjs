@@ -268,12 +268,6 @@ test(
               "resolution rerenders preserve edits",
             )
             assert.equal(await scan.count(), 1)
-            assert.equal(await page.locator(".ww-contacts__head-actions").count(), 0)
-            assert.equal(
-              await button(page, "Share @tag").count(),
-              0,
-              "Contacts has no duplicate Share entry",
-            )
             assert.equal(
               await page.getByRole("searchbox", { name: "Search @tag", exact: true }).count(),
               1,
@@ -651,11 +645,6 @@ test(
             state,
           )
           await button(page, "Scan QR code").waitFor({ state: "detached" })
-          assert.equal(
-            await button(page, "Share @tag").count(),
-            0,
-            "guarded Contacts does not retain the removed Share button",
-          )
           await shot(page, "guard-" + state + "-contacts")
           assert.equal((await cameraStep(page, { operation: "assertStopped" })).requests, 0)
           report.cases.push({ name: "guard-" + state + "-contacts", passed: true })

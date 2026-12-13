@@ -32,6 +32,7 @@ const BADGE_STYLE = {
   claimed: "paid",
   expired: "cancelled",
   retired: "cancelled",
+  unrecognized: "cancelled",
 } as const satisfies Record<LinkStatus, string>
 
 /**

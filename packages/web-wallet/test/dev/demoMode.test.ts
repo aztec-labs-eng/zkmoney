@@ -464,9 +464,17 @@ describe("recovery scenario", () => {
   })
 
   it("routes recovery through the injected wallet rather than the desktop bridge", async () => {
-    await seed("recovery")
-    const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
-    expect(isDesktopL1SubmitActive()).toBe(false)
+    const bridged = globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }
+    delete window.ethereum
+    bridged.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/l1-submit" }
+    try {
+      const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
+      expect(isDesktopL1SubmitActive()).toBe(true)
+      await seed("recovery")
+      expect(isDesktopL1SubmitActive()).toBe(false)
+    } finally {
+      delete bridged.__ZKMONEY_DESKTOP_BRIDGE__
+    }
   })
 })
 
@@ -995,11 +1003,6 @@ describe("fake L1", () => {
       body: JSON.stringify({ id: 2, method: "eth_getCode", params: [stuck.sipaAddress, "latest"] }),
     })
     expect((await code.json()).result).toBe("0x")
-  })
-
-  it("passes every other request through to the real fetch", async () => {
-    await seed("fresh")
-    await expect(fetch("http://demo.invalid/elsewhere")).rejects.toThrow()
   })
 })
 

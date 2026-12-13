@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { reviewRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { stageOf } from '../stage';
 
@@ -7,7 +6,10 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
     private _onDidChangeFileDecorations = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
     readonly onDidChangeFileDecorations = this._onDidChangeFileDecorations.event;
 
-    constructor(private storageService: StorageService) {}
+    constructor(
+        private storageService: StorageService,
+        private root: vscode.Uri
+    ) {}
 
     provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
         // Only decorate workspace files (file:// scheme)
@@ -15,10 +17,7 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
             return undefined;
         }
 
-        const workspaceRoot = reviewRoot()?.fsPath;
-        if (!workspaceRoot) {
-            return undefined;
-        }
+        const workspaceRoot = this.root.fsPath;
 
         // Get relative path from workspace root
         const absolutePath = uri.fsPath;

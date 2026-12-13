@@ -171,22 +171,6 @@ describe("ContractService oxide overlay", () => {
     expect(read?.equals(local)).toBe(true)
   })
 
-  it("deploy mode (local-ledger + oxideEnvProfile null) on testnet: overlay off", async () => {
-    const { service, storage } = makeService({ source: "local-ledger", oxideEnvProfile: null })
-    expect(await service.oxideTuple()).toBeNull()
-
-    const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
-    await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, local)
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
-    expect(read?.equals(local)).toBe(true)
-  })
-
-  it("local-ledger with an explicit profile still overlays: source and overlay are independent", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
-    expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
-  })
-
   it("explicit oxideEnvProfile: null disables the overlay on testnet", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: null })
     expect(await service.oxideTuple()).toBeNull()

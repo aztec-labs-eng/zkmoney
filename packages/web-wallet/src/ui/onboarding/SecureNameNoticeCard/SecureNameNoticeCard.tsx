@@ -15,6 +15,7 @@ import {
   shownSipaPhase,
   type SipaProcessingState,
 } from "@obsidion/front-core"
+import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
@@ -193,6 +194,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claimOpen = useActionVerdict(session, "claim", session.page.demo.active()) === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(session, record?.account, record?.tag)
+  const { owner: pastUserOwner } = usePastUserCheck(session)
   const unsignedFallback = signedWithoutSchedule(terms)
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
     session,
@@ -240,6 +242,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     // Home's own claim has not started: what it waits for, since the bell has nothing yet.
     const held = auto?.kind === "hold" ? auto.hold : undefined
     const submitted = claimingLink || ticket.state === "submitted"
+    // The past-user check's link was never seen: checking the old wallet again hands it back.
+    const verify = ticket.state === "missing_link" && terms?.paylinkPastUser === true
     const tag = record.tag
     const title = held
       ? fmt(copy.ticket.title.held, { tag })
@@ -251,6 +255,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       ? fmt(copy.ticket.title.blocked, { tag })
       : ticket.state === "renew"
       ? copy.ticket.title.renew
+      : verify
+      ? copy.ticket.title.verify
       : copy.ticket.title.open
     const body = held
       ? holdBody(typeof held === "object" ? countdown : undefined)
@@ -266,6 +272,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       ? copy.ticket.body.blocked
       : ticket.state === "renew"
       ? fmt(copy.ticket.body.renew, { tag })
+      : verify
+      ? fmt(copy.ticket.body.verify, { tag, heldFor })
       : fmt(copy.ticket.body.open, { tag, heldFor })
     return (
       <button
@@ -274,7 +282,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={fmt(copy.activateLabel, { tag })}
-        onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
+        onClick={() =>
+          verify
+            ? session.pastUser.recheck(pastUserOwner)
+            : openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)
+        }
       >
         <span className={styles.lead}>
           {submitted && <BannerLoader />}

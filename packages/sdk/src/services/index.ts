@@ -56,6 +56,7 @@ export * from "./migration/metadataMigrationContext.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"
 export * from "./migration/FrozenMetadataMigrationSource.js"
+export * from "./migration/FrozenWithdrawalSource.js"
 export * from "./migration/FrozenRefundMigrationRuntime.js"
 export * from "./migration/sourceGenerationRuntime.js"
 

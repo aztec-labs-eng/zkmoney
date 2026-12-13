@@ -406,15 +406,15 @@ describe("createSipaProcessingObserver", () => {
   })
 
   it("reads a stored record's own origin over a description", async () => {
-    const { observer, readTerms, upsert } = setup()
+    const { observer, upsert } = setup()
     await upsert()
     const { origin, ...rest } = described()
-    await observer.refreshForSweep(SIPA, {
+    const state = await observer.refreshForSweep(SIPA, {
       ...rest,
       origin: { ...origin!, forwardingTable: ACTIVE_TABLE },
     })
-    expect(readTerms).toHaveBeenCalledWith(route(OLD_TABLE))
-    expect(readTerms).not.toHaveBeenCalledWith(route(ACTIVE_TABLE))
+    // The active portal has room for it; the stored origin's old portal has 50.
+    expect(state?.reason).toMatchObject({ kind: "capacity", availableAtomic: 50n * E18 })
   })
 
   it("funds a stored placeholder from the live read, keeping its origin", async () => {

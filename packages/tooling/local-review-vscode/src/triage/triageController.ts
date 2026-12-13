@@ -1,10 +1,18 @@
 import * as vscode from 'vscode';
-import { reviewRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { ReviewCommentController } from '../comments/commentController';
 import { ApplyRequest, ReviewThread, ThreadStage } from '../types';
 import { isOwnAuthor } from '../identity';
 import { stageOf, stageTag } from '../stage';
+import { stackQueue } from '../stack';
+
+/** One worktree's threads to walk. `title` names the worktree in a stack. */
+export interface StepSource {
+    root: vscode.Uri;
+    title?: string;
+    storageService: StorageService;
+    commentController: ReviewCommentController;
+}
 
 interface ActionItem extends vscode.QuickPickItem {
     stage?: ThreadStage;
@@ -12,8 +20,7 @@ interface ActionItem extends vscode.QuickPickItem {
     reply?: boolean;
 }
 
-async function revealThread(thread: ReviewThread, workspaceUri?: vscode.Uri): Promise<void> {
-    if (!workspaceUri) { return; }
+async function revealThread(thread: ReviewThread, workspaceUri: vscode.Uri): Promise<void> {
     const fileUri = vscode.Uri.joinPath(workspaceUri, thread.filePath);
     const pos = new vscode.Position(thread.startLine, 0);
     try {
@@ -32,32 +39,30 @@ async function revealThread(thread: ReviewThread, workspaceUri?: vscode.Uri): Pr
 /**
  * Walk the To do threads one at a time, revealing the code behind a QuickPick of
  * the actions a To do thread offers. Every choice moves the thread out of To do,
- * so the walk advances after each one; Esc exits.
+ * so the walk advances after each one; Esc exits. Several sources walk in their
+ * given order, which is stack order.
  */
 export async function runStepThrough(
-    storageService: StorageService,
-    commentController: ReviewCommentController,
+    sources: StepSource[],
     refreshViews: () => void,
     ownUser: string,
 ): Promise<void> {
-    const comments = storageService.loadComments();
     // Snapshot the queue up front (same order as the Comments navigator). Each
     // thread is re-read before it's shown, in case something moved it meanwhile.
-    const queue = (comments?.threads ?? [])
-        .filter(t => stageOf(t) === 'todo')
-        .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.startLine - b.startLine)
-        .map(t => t.id);
+    const queue = stackQueue(sources.map(s =>
+        (s.storageService.loadComments()?.threads ?? []).filter(t => stageOf(t) === 'todo')))
+        .map(q => ({ source: sources[q.section], threadId: q.thread.id }));
 
     if (queue.length === 0) {
         vscode.window.showInformationMessage('Nothing to do 🎉');
         return;
     }
 
-    const workspaceUri = reviewRoot();
     const total = queue.length;
 
     for (let i = 0; i < total; i++) {
-        const threadId = queue[i];
+        const { source, threadId } = queue[i];
+        const { storageService, commentController } = source;
         const thread = storageService.loadComments()?.threads.find(t => t.id === threadId);
         if (!thread || stageOf(thread) !== 'todo') { continue; }
 
@@ -65,7 +70,7 @@ export async function runStepThrough(
         // comes back here.
         let done = false;
         while (!done) {
-            await revealThread(thread, workspaceUri);
+            await revealThread(thread, source.root);
 
             const author = thread.comments[0]?.author ?? 'reviewer';
             const who = isOwnAuthor(author, ownUser) ? 'you' : author;
@@ -105,7 +110,9 @@ export async function runStepThrough(
             ];
 
             const picked = await vscode.window.showQuickPick(items, {
-                placeHolder: `${base}:${thread.startLine + 1} · ${who} · ${stageTag(thread)} · ${i + 1}/${total}`,
+                placeHolder: [source.title, `${base}:${thread.startLine + 1}`, who, stageTag(thread), `${i + 1}/${total}`]
+                    .filter(Boolean)
+                    .join(' · '),
                 // Let you click into the editor to scroll the code, then return to
                 // the still-open picker instead of it dismissing on focus loss.
                 ignoreFocusOut: true,

@@ -109,6 +109,7 @@ export default {
   refreshAmount: "Refresh amount",
   claimPayment: "Claim your payment",
   backToWallet: "Back to wallet",
+  viewPaylink: "View Paylink",
   enterLater: "Skip for now",
   continue: "Continue",
 } as const

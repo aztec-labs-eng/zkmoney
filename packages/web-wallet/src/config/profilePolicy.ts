@@ -39,7 +39,8 @@ export function assertHostProfileUrl(url: string, network: Network): void {
   } catch (error) {
     throw new WalletError(
       "config.invalid",
-      `The configuration URL set in zk.money Desktop is refused: ${(error as Error).message}`,
+      "The configuration URL set in zk.money Desktop is refused",
+      { cause: error },
     )
   }
 }

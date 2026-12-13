@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ const { prepare } = await import(modulePath) as { prepare: (options: Record<stri
 const probePath = fileURLToPath(new URL('../../../../../iac/modules/oxide-periphery/relayer/templates/relayer-probe.mjs', import.meta.url));
 const { probe } = await import(probePath) as { probe: (options: Record<string, unknown>) => Promise<void> };
 
-test('host prepare writes manifest, pin and optional policy without receipt files', async t => {
+test('host prepare writes manifest, pin and optional policy', async t => {
   const work = mkdtempSync(path.join(os.tmpdir(), 'relayer-host-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const bootstrapPath = path.join(work, 'bootstrap.json');
@@ -43,9 +43,6 @@ test('host prepare writes manifest, pin and optional policy without receipt file
   assert.match(env, /^LOG_JSON=1$/m);
   assert.match(env, /L1_PRIVATE_KEY=secret/);
   assert.match(env, /OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http:\/\/collector.oxide-otel-dev.internal:4318\/v1\/metrics/);
-  assert.doesNotMatch(env, /DISABLE_EXECUTION/);
-  assert.equal(existsSync(path.join(runtimeDir, 'receipts')), false);
-  assert.equal(existsSync(path.join(runtimeDir, 'portal-address')), false);
   let metrics: Array<{ MetricName: string; Value: number }> = [];
   await probe({
     bootstrapPath, stateDir: work,

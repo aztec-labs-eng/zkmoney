@@ -68,6 +68,7 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "connect.unreadable": "Couldn't read this code",
+  "connect.unchecked": "We couldn't check this code right now.",
   "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.unread": "We couldn't open this request, so no money was sent.",
@@ -100,6 +101,8 @@ export default {
     "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
+  "deposit.holdNotDurable":
+    "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
   "deposit.belowFee": "Enter more than the {fee} {symbol} fee.",
   "deposit.overCap": "This amount is over the network's maximum per deposit",
   "deposit.fundingReverted": "Your deposit didn't go through, so the money stayed in your wallet.",
@@ -215,6 +218,8 @@ export default {
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
   "registration.ticketBelowThreshold": "This payment is below the amount that makes your tag free.",
   "registration.ticketCannotCover": "This payment doesn't cover the account deposit.",
+  "registration.ticketLinkSpent":
+    "This Paylink was already claimed or refunded, so it can't pay for your tag. Nothing was charged.",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
   "registration.earnedSameAddress":
     "The earned quote did not produce a new address for this wallet.",
@@ -237,6 +242,7 @@ export default {
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
   "pastUser.nameTaken": "That tag was just taken. Choose another.",
+  "pastUser.unscreened": "We couldn't verify this address. Check your connection and try again.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",
@@ -304,7 +310,7 @@ export default {
   "withdraw.notFinalizable": "This withdrawal can't be finalized yet. Try again in a little while.",
   "withdraw.enclaveUnreachable": "The signing service is unreachable. Try again in a little while.",
   "withdraw.finalizeReverted":
-    "It didn't go through, so nothing moved and the withdrawal can still be finalized. Try again in a little while.",
+    "The money in this withdrawal hasn't moved. Try again in a little while.",
   "withdraw.finalizeUnavailable": "Finalizing by hand isn't available on this network.",
   "withdraw.linkRelayerOnly":
     "A relayer releases a link's withdrawal. Try again in a little while.",
@@ -380,6 +386,7 @@ export const titles = {
   "backupPasskey.linkWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
   "passkey.tabWedged": "Passkey request still open",
+  "connect.unchecked": "Contact not added",
 } as const
 
 /** A docs link's label, for a code whose docs page explains it. */
@@ -408,6 +415,8 @@ const advice = {
     // Bitwarden's excluded domains match the exact host, so the line names the page's own.
     bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
+    microsoftPasswordManager:
+      "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
     // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
     signInOnIos:
       "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",

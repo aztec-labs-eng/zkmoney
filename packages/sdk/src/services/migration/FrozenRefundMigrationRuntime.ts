@@ -44,6 +44,7 @@ import {
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
+import { FrozenWithdrawalSource } from "./FrozenWithdrawalSource.js"
 import { sameAddress } from "../../oxide/address.js"
 import { migrationFeatureFor } from "../../oxide/portal/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
@@ -52,8 +53,10 @@ import { TokenService } from "../token/TokenService.js"
 /** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
 const SOURCE_AZTEC_MAJOR = "6"
 
-/** The source PXE a fresh scan syncs before it may establish completion. */
-type SourcePxe = Pick<ObsidionWallet["pxe"], "sync" | "getSyncedBlockHeader">
+/** The source wallet a fresh scan advances before it may establish completion. */
+type SourceWallet = Pick<ObsidionWallet, "advance"> & {
+  pxe: Pick<ObsidionWallet["pxe"], "getSyncedBlockHeader">
+}
 
 /** A payment link's escrow the account created, as the owner its notes refund under. */
 export interface FrozenEscrow {
@@ -63,7 +66,7 @@ export interface FrozenEscrow {
 
 interface Options {
   node: AztecNode
-  pxe: SourcePxe
+  wallet: SourceWallet
   token: Contract
   portal: OxidePortalContract
   rollup: Address
@@ -284,12 +287,12 @@ export async function readRefundableFrozenDeposits(o: {
  */
 export async function syncSourcePxe(o: {
   node: Pick<AztecNode, "getBlockNumber">
-  pxe: SourcePxe
+  wallet: SourceWallet
   rollupVersion: bigint
 }) {
   const tip = await o.node.getBlockNumber()
-  await o.pxe.sync()
-  const header = await o.pxe.getSyncedBlockHeader()
+  await o.wallet.advance()
+  const header = await o.wallet.pxe.getSyncedBlockHeader()
   if (
     header.globalVariables.blockNumber < tip ||
     header.globalVariables.version.toBigInt() !== o.rollupVersion
@@ -319,7 +322,7 @@ export async function frozenSourceSummary(o: {
   if (!(await portal.isFrozen())) return undefined
   await syncSourcePxe({
     node: o.wallet.node,
-    pxe: o.wallet.pxe,
+    wallet: o.wallet,
     rollupVersion: await portal.getRollupVersion(),
   })
   const tokenService = await TokenService.create(
@@ -711,7 +714,10 @@ export function migrationRouteFor(
   }
 }
 
-/** A frozen source of this generation; a portal that is not frozen moves nothing. */
+/**
+ * A frozen source of this generation: a withdrawal opens its refunds to an address, an upgrade its
+ * migration. A portal that is not frozen moves nothing.
+ */
 export async function createLocalMetadataMigrationSource(
   options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
@@ -724,12 +730,15 @@ export async function createLocalMetadataMigrationSource(
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
     /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
     tipRecipient?: Address
-    /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+    /**
+     * A withdrawal to L1 in place of the upgrade, which needs no migration route: the source opens
+     * as a {@link FrozenWithdrawalSource}.
+     */
     withdrawal?: boolean
     /**
      * The destination's deployment. A frozen source migrates only through the migration feature it
-     * publishes for the source portal; see {@link migrationRouteFor}. Without one, a frozen source
-     * is refused.
+     * publishes for the source portal; see {@link migrationRouteFor}. Without one, an upgrade is
+     * refused.
      */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
     startProver?: () => Promise<unknown>
@@ -757,12 +766,12 @@ export async function createLocalMetadataMigrationSource(
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
-  return new FrozenMetadataMigrationSource({
+  const opened = {
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
     runtime: new FrozenRefundMigrationRuntime({
       node: chain.wallet.node,
-      pxe: chain.wallet.pxe,
+      wallet: chain.wallet,
       token: await options.source.tokenService.getTokenContract(),
       portal,
       rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
@@ -784,7 +793,10 @@ export async function createLocalMetadataMigrationSource(
       startProver: options.startProver,
       ...(migration ? { migration } : {}),
     }),
-  })
+  }
+  return options.withdrawal
+    ? new FrozenWithdrawalSource(opened)
+    : new FrozenMetadataMigrationSource(opened)
 }
 
 /**

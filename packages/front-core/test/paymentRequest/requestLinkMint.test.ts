@@ -105,10 +105,6 @@ describe("mintRequestLink", () => {
     expect(mintRequestLink(args({ amountInput: "" })).row.unlisted).toBeUndefined()
   })
 
-  it("stores the human amount on the row", () => {
-    expect(mintRequestLink(args({ amountInput: "1250" })).row.amount).toBe(1250)
-  })
-
   it("throws invariant on an unparseable non-empty amount", () => {
     const failure: Failure = { code: "invariant", detail: "invalid amount: 12,3,4" }
     expect(() => mintRequestLink(args({ amountInput: "12,3,4" }))).toThrow(

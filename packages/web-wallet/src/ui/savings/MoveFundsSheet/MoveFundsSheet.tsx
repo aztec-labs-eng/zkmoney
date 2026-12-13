@@ -5,7 +5,7 @@ import {
   bestEffort,
   savingsVaultSwapGain,
   UNREAD,
-  type SavingsDirection,
+  type MoveDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
@@ -133,7 +133,7 @@ export function MoveFundsSheet({
   onBack,
   onClose,
 }: {
-  direction: SavingsDirection
+  direction: MoveDirection
   initialAmount?: string
   /** The vault the move goes through, picked from its details. */
   holdingId?: string

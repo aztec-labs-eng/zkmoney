@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Address, getAddress } from 'viem';
+import type { Address } from 'viem';
 
 import {
   defaultToken,
@@ -76,16 +76,6 @@ describe('readManifest', () => {
       earlierSIPAFactories: [SIPA_FACTORY_B],
     });
     expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY, EXECUTOR, SIPA_FACTORY_B]);
-  });
-
-  it('keeps an app entry without the SIPA factories of each type for its portal, and reads no `sipaFactory`', () => {
-    const manifest = parseManifest(
-      MANIFEST_URL,
-      manifestDocument([entry({ portal: PORTAL_A, depositSIPAFactory: undefined, sipaFactory: OTHER })]),
-    );
-    expect(manifest.deployments).toHaveLength(1);
-    expect(manifest.deployments[0]).toMatchObject({ portal: getAddress(PORTAL_A), depositSIPAFactory: undefined });
-    expect(distinctSIPAFactories(manifest)).toEqual([]);
   });
 
   it('rejects an HTTP error', async () => {

@@ -6,6 +6,7 @@ import type { ChainFactsConfig } from "../../src/oxide/chainFacts"
 import { chainDeps } from "./chainFactsDeps"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readDeploymentTable: h.readDeploymentTable,

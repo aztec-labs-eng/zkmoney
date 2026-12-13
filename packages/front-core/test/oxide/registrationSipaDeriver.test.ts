@@ -5,15 +5,14 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const h = vi.hoisted(() => ({
-  readSipaResolverOperatorEvents: vi.fn(),
   readRegistrationSIPAImplementation: vi.fn(
     async () => "0x00000000000000000000000000000000000000b2",
   ),
   predictSIPA: vi.fn(async (): Promise<Address> => "0x00000000000000000000000000000000000000a2"),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1712
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readSipaResolverOperatorEvents: h.readSipaResolverOperatorEvents,
   readRegistrationSIPAImplementation: h.readRegistrationSIPAImplementation,
 }))
 
@@ -68,7 +67,7 @@ const input = (fee: bigint) => ({
 })
 
 describe("createRegistrationSipaDeriver", () => {
-  it("records the env's resolver operator in the user record without scanning operator logs", async () => {
+  it("records the env's resolver operator in the user record", async () => {
     const derive = createRegistrationSipaDeriver({
       publicClient: {} as never,
       env: env(),
@@ -78,7 +77,6 @@ describe("createRegistrationSipaDeriver", () => {
     const derived = await derive(input(5n))
     expect(derived.sipaAddress).toBe("0x00000000000000000000000000000000000000a2")
     expect(derived.recordData.toLowerCase()).toContain(RESOLVER.slice(2).toLowerCase())
-    expect(h.readSipaResolverOperatorEvents).not.toHaveBeenCalled()
   })
 
   it("predicts a registration SIPA through the deployment's registration factory", async () => {
@@ -104,8 +102,9 @@ describe("createRegistrationSipaDeriver", () => {
     const { registrationSIPAFactory: _, ...rest } = TUPLE
     const tuple = { ...rest, sipaFactory: TUPLE.registrationSIPAFactory } as OxideEnvTuple
     const env = oxideEnvFromTuple(tuple, ENV_OPTS)
-    expect(() =>
-      createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+    expect(
+      () => createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).toThrow(/the deployment has the intent factory/)
   })
 
@@ -137,6 +136,7 @@ describe("createRegistrationSipaDeriver", () => {
       tuple: TUPLE,
       predict,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(derive(input(5n))).rejects.toThrow("rpc down")
     await expect(derive(input(5n))).resolves.toMatchObject({ sipaAddress: expect.any(String) })
     expect(h.readRegistrationSIPAImplementation).toHaveBeenCalledTimes(2)

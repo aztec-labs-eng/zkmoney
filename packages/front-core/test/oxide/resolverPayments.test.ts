@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
 
 // The derivation runs for real. Only the chain reads are stubbed: the resolver's records and each
 // factory's deposit implementation.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
