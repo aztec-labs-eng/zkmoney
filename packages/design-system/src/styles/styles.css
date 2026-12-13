@@ -1346,12 +1346,14 @@ button.zkm-glass-circle:disabled {
   min-width: 0;
   text-align: left;
 }
+/* A 22px title over a 16px subtitle: 40px, the avatar's height, so rows land on the 8px grid. */
 .zkm-contact-row__text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
+  line-height: 22px;
 }
 /* A tag has no break points, so it ends in an ellipsis before the trailing view. */
 .zkm-contact-row__tag {
@@ -1363,6 +1365,7 @@ button.zkm-glass-circle:disabled {
 .zkm-contact-row__subtitle {
   font-family: var(--font-body);
   font-size: 12px;
+  line-height: 16px;
   color: var(--text-secondary);
 }
 .zkm-contact-row__leading {

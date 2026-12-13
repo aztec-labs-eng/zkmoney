@@ -115,9 +115,10 @@
   text-align: left;
   transition: background-color 0.15s ease;
 }
-/* A tag the lookup found sits in line with the add row, as Looking up and a miss do. */
+/* A tag the lookup found sits in line with the add row, as Looking up and a miss do, and its fill
+   reaches past it to the card's edge. */
 :global(.zkm-btn-reset).suggestion[data-found] {
-  padding: var(--space-8) 0;
+  margin: 0 calc(-1 * var(--space-8));
 }
 @media (hover: hover) {
   :global(.zkm-btn-reset).suggestion:hover:not(:disabled) {

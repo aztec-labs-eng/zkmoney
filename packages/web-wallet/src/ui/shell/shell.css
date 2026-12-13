@@ -6549,9 +6549,6 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-contacts__label {
     line-height: 18px;
   }
-  .ww-contacts__group .zkm-contact-row__subtitle {
-    line-height: 1.35;
-  }
   .ww-contacts > .ww-panel__scroll {
     flex: none;
     overflow: visible;
@@ -7244,7 +7241,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-request-pick .zkm-contact-row {
   box-sizing: border-box;
-  padding: 6px 8px;
+  padding: 8px;
   border-radius: 14px;
 }
 .ww-receive__paid {
