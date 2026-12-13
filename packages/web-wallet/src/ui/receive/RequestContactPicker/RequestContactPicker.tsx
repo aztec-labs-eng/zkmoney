@@ -125,7 +125,11 @@ export function RequestContactPicker({
         <div className="ww-contacts__group">
           {listed.map((c) => row(c.tag, c.name, c.id))}
           {lookingUp ? (
-            <ContactStatusRow title={tagCopy.lookingUp} leading={<GradientSpinner size={24} />} />
+            <ContactStatusRow
+              title={tagCopy.lookingUp}
+              muted
+              leading={<GradientSpinner size={24} />}
+            />
           ) : offered ? (
             row(offered)
           ) : (

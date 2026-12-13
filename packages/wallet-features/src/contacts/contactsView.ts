@@ -134,9 +134,9 @@ export function inlinePanelState(
 
 /**
  * What a contact search shows for what was typed, in the side navigation, Send, New request and
- * Split a bill alike: "Looking up" alone while the registry reads it, then the contacts that match
- * with any tag the registry found, or "No one found" when there are none. `matches` counts the
- * contacts the field lists for the query.
+ * Split a bill alike: the contacts that match at once, joined by any tag the registry finds. With
+ * no contact to match, "Looking up" alone while the registry reads, then its tag or "No one found".
+ * `matches` counts the contacts the field lists for the query.
  */
 export type SearchShows = "idle" | "looking-up" | "results" | "own" | "no-one"
 
@@ -148,11 +148,10 @@ export function searchShows(
   ownTag?: string,
 ): SearchShows {
   if (!query.trim()) return "idle"
-  if (
+  const reading =
     panel.kind === "looking-up" ||
     (panel.kind === "none" && shouldResolveInline(contacts, query, ownTag))
-  )
-    return "looking-up"
+  if (reading) return matches > 0 ? "results" : "looking-up"
   if (matches > 0 || (panel.kind !== "none" && panel.kind !== "no-user-found")) return "results"
   const tag = normalizeTag(query)
   if (tag && ownTag && normalizeTag(ownTag) === tag) return "own"

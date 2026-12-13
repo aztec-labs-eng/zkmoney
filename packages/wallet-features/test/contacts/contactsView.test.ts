@@ -155,8 +155,12 @@ describe("selectRecipientUpgraded", () => {
 describe("searchShows", () => {
   const ada = { tag: "ada", id: "ada" } as Parameters<typeof searchShows>[0][number]
 
-  it("shows only Looking up while the registry reads, even with contacts that match", () => {
-    expect(searchShows([ada], "ad", 1, { kind: "looking-up", tag: "ad" })).toBe("looking-up")
+  it("lists matching contacts at once while the registry reads, with no Looking up", () => {
+    expect(searchShows([ada], "ad", 1, { kind: "looking-up", tag: "ad" })).toBe("results")
+  })
+
+  it("shows only Looking up while the registry reads with no contact to match", () => {
+    expect(searchShows([ada], "zed", 0, { kind: "looking-up", tag: "zed" })).toBe("looking-up")
   })
 
   it("lists matching contacts in place of No one found", () => {

@@ -10,7 +10,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const LookingUp: Story = {
-  args: { leading: <GradientSpinner size={24} />, title: "Looking up…" },
+  args: { leading: <GradientSpinner size={24} />, title: "Looking up…", muted: true },
 }
 
 export const NoOneFound: Story = {

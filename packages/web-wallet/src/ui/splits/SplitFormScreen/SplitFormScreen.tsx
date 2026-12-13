@@ -275,13 +275,14 @@ export function SplitFormScreen() {
   const match = lookup.kind === "add-offer" || lookup.kind === "not-upgraded" ? foundTag : undefined
   const reserved = typedAsTag && lookup.kind === "reserved" ? foundTag : undefined
   const shownSuggestions = !typedAsTag || shows === "results" ? suggestions : []
-  const suggestionRow = (tag: string) => {
+  const suggestionRow = (tag: string, found?: boolean) => {
     const title = taggedPayerName(tag, contacts)
     return (
       <button
         key={tag}
         type="button"
         className={`zkm-btn-reset ${styles.suggestion}`}
+        data-found={found || undefined}
         disabled={s.checking !== undefined}
         onClick={() => void add(`@${tag}`)}
       >
@@ -332,11 +333,11 @@ export function SplitFormScreen() {
           {shownSuggestions.length > 0 && (
             <span className="ww-contacts__label">{copy.yourContacts}</span>
           )}
-          {shownSuggestions.map(suggestionRow)}
+          {shownSuggestions.map((tag) => suggestionRow(tag))}
           {lookingUp
             ? statusRow(<GradientSpinner size={20} />, tagCopy.lookingUp)
             : match
-            ? suggestionRow(match)
+            ? suggestionRow(match, true)
             : reserved
             ? missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
             : noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)}

@@ -189,24 +189,46 @@ export interface ContactStatusRowProps {
   leading: ReactNode
   title: string
   subtitle?: string
+  /** A secondary title, for a status that waits, such as a lookup. */
+  muted?: boolean
   className?: string
 }
 
 /** A status in a contact row's place, such as a lookup or a miss: the same avatar column, text and
  *  height as `ContactRow`, with nothing to tap, so swapping one for the other moves nothing. With
- *  no subtitle its line stays empty, so the title keeps its place too. */
-export function ContactStatusRow({ leading, title, subtitle, className }: ContactStatusRowProps) {
+ *  no subtitle the title sits centred on the leading mark. */
+export function ContactStatusRow({
+  leading,
+  title,
+  subtitle,
+  muted,
+  className,
+}: ContactStatusRowProps) {
+  const heading = (
+    <span className="zkm-contact-row__status" data-muted={muted || undefined}>
+      {title}
+    </span>
+  )
   return (
     <div
       className={["zkm-contact-row zkm-contact-row--status", className].filter(Boolean).join(" ")}
     >
       <span className="zkm-contact-row__leading">{leading}</span>
-      <span className="zkm-contact-row__text">
-        <span className="zkm-contact-row__status">{title}</span>
-        <span className="zkm-contact-row__subtitle" aria-hidden={!subtitle || undefined}>
-          {subtitle || "\u00a0"}
+      {subtitle ? (
+        <span className="zkm-contact-row__text">
+          {heading}
+          <span className="zkm-contact-row__subtitle">{subtitle}</span>
         </span>
-      </span>
+      ) : (
+        <span className="zkm-contact-row__text zkm-contact-row__text--single">
+          {/* Two empty lines hold a contact's height; the title sits centred over them. */}
+          <span className="zkm-contact-row__sizer" aria-hidden>
+            <span className="zkm-contact-row__status">{"\u00a0"}</span>
+            <span className="zkm-contact-row__subtitle">{"\u00a0"}</span>
+          </span>
+          {heading}
+        </span>
+      )}
     </div>
   )
 }

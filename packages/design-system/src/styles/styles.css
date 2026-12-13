@@ -1378,6 +1378,23 @@ button.zkm-glass-circle:disabled {
   font-weight: 500;
   color: var(--text-primary);
 }
+.zkm-contact-row__status[data-muted] {
+  color: var(--text-secondary);
+}
+/* A title alone, centred over two empty lines that hold a named contact's height. */
+.zkm-contact-row__text--single {
+  display: grid;
+  align-items: center;
+}
+.zkm-contact-row__text--single > * {
+  grid-area: 1 / 1;
+}
+.zkm-contact-row__sizer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  visibility: hidden;
+}
 
 .zkm-search-row {
   display: flex;
