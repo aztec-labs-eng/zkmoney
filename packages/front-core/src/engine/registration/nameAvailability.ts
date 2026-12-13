@@ -88,12 +88,13 @@ export async function probeNameAvailability(
     const [{ status, blocked, grantValid, grantBound }, registry] = await within(
       Promise.all([
         readAvailability(page, handle, grantToken),
-        page.chain.resolveTag(handle, { fresh: false, signIn: false }),
+        // A failed Registry read leaves the claim server's answer.
+        page.chain.resolveTag(handle, { fresh: false, signIn: false }).catch(() => undefined),
       ]),
       "name availability",
       { ms: TIMEOUT_MS, signal },
     )
-    if (registry.status !== "notFound") return { ...unknown, status: "registered" }
+    if (registry && registry.status !== "notFound") return { ...unknown, status: "registered" }
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status

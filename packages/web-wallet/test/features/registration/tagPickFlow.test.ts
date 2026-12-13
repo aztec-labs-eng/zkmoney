@@ -23,7 +23,8 @@ const reads: string[] = []
 let page: ProbePage
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
+  const resolveTag = async () => ({ status: "notFound" as const })
+  const chain = { oxideTuple: answered(tuple), resolveTag } as unknown as PageChain
   page = { config: await sandboxConfig(), chain, query: testQuery() }
 })
 
