@@ -927,13 +927,13 @@
 }
 
 .ww-activation__hero {
-  /* The fill stays dark in every theme, so its focus rings keep the dark theme's blue. */
+  /* The fill stays dark in every theme, so its focus rings keep the dark theme's ring color. */
   --blue-400: var(--on-brand-blue-400);
   position: relative;
   display: flex;
   border-radius: 20px;
   color: #fff;
-  box-shadow: 0 8px 20px -14px rgba(160, 0, 255, 0.4);
+  box-shadow: 0 8px 20px -14px color-mix(in srgb, var(--palette-indigo-600) 40%, transparent);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
 .ww-activation__hero .zkm-hero-card {
@@ -1074,14 +1074,15 @@
 @media (hover: hover) {
   .ww-activation__hero:hover {
     transform: translateY(-2px);
-    box-shadow: 0 12px 24px -16px rgba(160, 0, 255, 0.5);
+    box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--palette-indigo-600) 50%, transparent);
   }
   .ww-past-user {
     cursor: pointer;
   }
   .ww-past-user:hover {
     transform: translateY(-2px);
-    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12), 0 16px 32px -20px rgba(160, 0, 255, 0.4);
+    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12),
+      0 16px 32px -20px color-mix(in srgb, var(--palette-indigo-600) 40%, transparent);
   }
   .ww-activation__hero:hover .ww-activation__cta svg {
     transform: translateX(3px);
