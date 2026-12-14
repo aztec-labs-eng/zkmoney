@@ -67,8 +67,8 @@ describe("investDepositCoin", () => {
 })
 
 describe("selectInvestDepositFunds", () => {
-  const funds = (record: Parameters<typeof selectInvestDepositFunds>[0], held = 0n) =>
-    selectInvestDepositFunds(record, asset(WETH), held)
+  const funds = (record: Parameters<typeof selectInvestDepositFunds>[0]) =>
+    selectInvestDepositFunds(record, asset(WETH), [NATIVE, WETH])
   const sweep = (portal: string, net: bigint, fee?: bigint) => ({
     portal: portal as `0x${string}`,
     ...(fee === undefined ? {} : { fee: `${fee}` }),
@@ -78,6 +78,23 @@ describe("selectInvestDepositFunds", () => {
     ({ ...rest, netAmount: net } as NonNullable<SipaDeposit["sweeps"]>[number])
   const pending = ({ net, ...rest }: ReturnType<typeof sweep>) =>
     ({ ...rest, amount: net } as NonNullable<SipaDeposit["pendingSweeps"]>[number])
+
+  it.each([
+    ["the asset's token", { [WETH.toLowerCase()]: "5" }, 5n],
+    [
+      "the ether the address wraps, and the token",
+      { [NATIVE.toLowerCase()]: "5", [WETH.toLowerCase()]: "2" },
+      7n,
+    ],
+    [
+      "another row's coin, more than the asset's",
+      { [DAI.toLowerCase()]: "900", [WETH.toLowerCase()]: "5" },
+      5n,
+    ],
+    ["nothing", undefined, 0n],
+  ])("an address holding %s", (_name, heldBalances, held) => {
+    expect(funds({ heldBalances })).toEqual({ held, swept: 0n, credited: 0n })
+  })
 
   it("counts a sweep the wallet never saw waiting, and what it credits", () => {
     const record = {
@@ -89,11 +106,12 @@ describe("selectInvestDepositFunds", () => {
 
   it("adds a top-up to the sweeps before it, and leaves out another portal's sweep", () => {
     const record = {
+      heldBalances: { [WETH.toLowerCase()]: "20" },
       sweeps: [claimed(sweep(PORTAL, 49n, 1n)), claimed(sweep(DAI_PORTAL, 700n, 3n))],
       pendingSweeps: [pending(sweep(PORTAL, 9n))],
     }
 
-    expect(funds(record, 20n)).toEqual({ held: 20n, swept: 59n, credited: 58n })
+    expect(funds(record)).toEqual({ held: 20n, swept: 59n, credited: 58n })
   })
 
   it("has taken in nothing before the rail has a record of the address", () => {
