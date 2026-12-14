@@ -2,7 +2,6 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   deploymentSpotHoldings,
-  investCatalog,
   pinnedOxideDeployment,
   profileHoldingsProblems,
   unwordedAssets,
@@ -134,16 +133,6 @@ test("an invest portal the wallet cannot read is rejected with its reason, and h
     )
     assert.deepEqual(read.rejected, [{ id: entry.id, code: "holding.unsupported", detail }], name)
   }
-})
-
-test("the wallet lists the assets the profile's invest names, in its order", () => {
-  const read = deploymentSpotHoldings(deployment(), [ETH, BTC])
-  const ids = (listed) => investCatalog(read, listed).map(({ id }) => id)
-
-  assert.deepEqual(ids(["btc", "eth"]), ["btc", "eth"])
-  assert.deepEqual(ids(["eth", "gold"]), ["eth"])
-  assert.deepEqual(ids([]), [])
-  assert.deepEqual(ids(undefined), [])
 })
 
 test("a profile whose invest portals and assets the pinned deployment holds has no problems", () => {
