@@ -58,6 +58,7 @@ import {
   settledAmount,
   shareAsk,
   shareHeading,
+  ownSplitIndex,
   splitPicker,
 } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import {
@@ -71,6 +72,7 @@ import {
   type CryptoPay,
 } from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
+import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
@@ -281,11 +283,14 @@ function SplitLanding({
   const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
-  const { page, reads } = useSession()
+  const session = useSession()
+  const { page, reads } = session
+  const ownSplits = useSplits(session)
   const here = `${pathname}${hash}`
   const countryName = useCountryName()
   const entry = entered?.handle ? normalizeTag(entered.handle) : null
-  // The requester on their own link sees it as a payer with no account does.
+  // The requester on their own link goes to the split's own page; one this device does not hold
+  // shows as it does to a payer with no account.
   const own = entry !== null && entry === split.requester.tag
   // An account it cannot read pays as a visitor does: the page cannot tell which share is theirs.
   const signedIn = !!entered && !own && !visitor
@@ -368,6 +373,12 @@ function SplitLanding({
     </>
   )
 
+  // The requester's own link opens the split's own page, where they see who has paid.
+  if (own && !visitor) {
+    const index = ownSplitIndex(ownSplits.records, split)
+    if (index !== undefined) return <Navigate to={`/splits/${index}`} replace />
+    if (!ownSplits.loaded) return <BootSplash />
+  }
   if (signup)
     return (
       <InvitationChrome page={page}>

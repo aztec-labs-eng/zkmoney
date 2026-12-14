@@ -6,6 +6,7 @@ import {
   type QueryState,
   type Split,
   type SplitPayer,
+  type SplitRecord,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
@@ -286,4 +287,18 @@ export function splitSentShare(
   const share = sent.indexOf(true)
   if (share !== -1) return share
   return sent.includes(undefined) ? undefined : null
+}
+
+/**
+ * Which of the requester's own splits a link shows: the record created at the same moment with the
+ * same bill. Undefined while this device holds no such record.
+ */
+export function ownSplitIndex(records: readonly SplitRecord[], split: Split): number | undefined {
+  const same = (record: SplitRecord) =>
+    record.createdAt === split.createdAt &&
+    record.mineAtomic === split.mineAtomic &&
+    record.token.address === split.token.address &&
+    record.shares.length === split.shares.length &&
+    record.shares.every((share, i) => share.amountAtomic === split.shares[i]!.amountAtomic)
+  return records.find(same)?.index
 }

@@ -2,7 +2,7 @@
  * A split's link as a payer opens it. A visitor picks their name from the bill, or takes the open
  * place by its link, or lands on its ways to pay where the list names nobody. With an account it
  * waits while their sends are unknown, and a signup it hosts leaves before the page sends the new
- * account Home.
+ * account Home. The requester's own link opens the split's own page.
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -15,6 +15,7 @@ import {
   type RecordSet,
   type Session,
   type Split,
+  type SplitRecord,
   type Transaction,
 } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
@@ -96,7 +97,11 @@ function Signup() {
 /** Opens the split's link in a session whose two sources of sends read as given. */
 async function open(
   sources: { paying?: RecordSet<Transaction>; transfers?: RecordSet<Transaction> } = {},
-  { split = SPLIT, account = true }: { split?: Split; account?: boolean } = {},
+  {
+    split = SPLIT,
+    account = true,
+    held,
+  }: { split?: Split; account?: boolean; held?: SplitRecord[] } = {},
 ) {
   const session: Session = openTestSession()
   const rows = (over?: RecordSet<Transaction>) =>
@@ -113,12 +118,21 @@ async function open(
     configurable: true,
     value: { ...session.reads, paying: rows(sources.paying), transfers: rows(sources.transfers) },
   })
+  if (held)
+    Object.defineProperty(session, "splits", {
+      configurable: true,
+      value: {
+        view: memoryStore<RecordSet<SplitRecord>>({ records: held, loaded: true, failed: false })
+          .readonly,
+      },
+    })
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/split"]}>
         <Trail />
         <Routes>
           <Route path="/" element={<p data-testid="home" />} />
+          <Route path="/splits/:index" element={<p data-testid="own-split" />} />
           <Route
             path="/split"
             element={<SplitLandingScreen seed={SEED} account={account} node={{} as AztecNode} />}
@@ -152,6 +166,13 @@ it.each([
     expect(button(copy.continue)?.disabled).toBe(held)
   },
 )
+
+it("opens the requester's own link on the split's own page", async () => {
+  await seedOnboarded({ handle: "honk" }, "localhost")
+  await open({}, { held: [{ ...SPLIT, index: 3, version: 1 }] })
+  expect(find("own-split")).not.toBeNull()
+  expect(entries.at(-1)?.pathname).toBe("/splits/3")
+})
 
 it("sends a new account Home once, after the signup it hosts leaves", async () => {
   await open()
