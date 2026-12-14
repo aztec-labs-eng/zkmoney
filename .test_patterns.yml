@@ -48,13 +48,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
-  # ZKM-2156: on the new-ui stack the session-cache spec's /enter?handle=...&strict=1 arrival stopped on the "open in
-  # another tab" gate, so Home never showed. Retry only that failure. Remove this entry once the deflake finds the cause.
-  - regex: 'web-wallet e2e/onboarding/session-cache\.spec\.ts'
-    error_regex: 'heading "zk\.money is open in another tab"'
-    retry: true
-    channel: *ci_channel
-    owners: [*Cheetah0x]
   # ZKM-2156: on #4579 at 735ccf01a1 (CI3 63c06a22e853ab33) the analytics question showed again after the /enter
   # arrivals, though onboarding had declined it, and its dialog blocked the logout's Account menu click. Retry only
   # that failure. Remove this entry once the deflake finds why the answer was lost.
