@@ -33,6 +33,7 @@ import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
 import styles from "./NotificationsBell.module.css"
 
@@ -99,6 +100,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   }
   const bridge = acrossBridge(session.page.config)
   const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, unreadCount } = useNotificationList(scope)
@@ -192,7 +194,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={toastLine(notificationText(toast, bridge, claims))}
+          message={toastLine(notificationText(toast, bridge, claims, units))}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
           onDismiss={flow.dropToast}

@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest"
 import type { AssetPrice, QueryState, SpotAsset } from "@obsidion/front-core/headless"
 import {
+  assetUnitOf,
   assetUnits,
   dayMove,
+  selectAssetUnits,
   selectAssetLimits,
   selectChartView,
   selectPriceView,
@@ -74,6 +76,26 @@ describe("selectChartView", () => {
   it("is absent until read, and failed when its read failed", () => {
     expect(selectChartView(pending)).toBeUndefined()
     expect(selectChartView(failed)).toBe("failed")
+  })
+})
+
+describe("selectAssetUnits", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const held = (id: string, underlying: string) => ({ id, held: { underlying } } as SpotAsset)
+
+  it("names the symbol funds on an asset's token count in, whatever the token's case", () => {
+    const units = selectAssetUnits(
+      ready([held("eth", WETH), held("unworded", `0x${"22".repeat(20)}`)]),
+      { eth: { symbol: "ETH" } },
+    )
+
+    expect(assetUnitOf(units, WETH.toLowerCase())).toBe("ETH")
+    expect(assetUnitOf(units, `0x${"22".repeat(20)}`)).toBeUndefined()
+    expect(assetUnitOf(units, undefined)).toBeUndefined()
+  })
+
+  it.each([pending, failed])("names none until the assets are read", (assets) => {
+    expect(selectAssetUnits(assets, { eth: { symbol: "ETH" } })).toBeUndefined()
   })
 })
 

@@ -7,6 +7,7 @@ import {
   notificationText,
   type ClaimSources,
 } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/invest/investView"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */
@@ -29,6 +30,7 @@ export function notificationRoute(
   entry: NotificationEntry,
   session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
   claims?: ClaimSources,
+  units?: AssetUnits,
 ): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -63,7 +65,7 @@ export function notificationRoute(
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
   const bridge = session.page && acrossBridge(session.page.config)
-  const notice = fmt(copy.panel.toast, notificationText(entry, bridge, claims))
+  const notice = fmt(copy.panel.toast, notificationText(entry, bridge, claims, units))
   // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
   // withdrawal's failed entry is one; "Money not sent", an error on the same target, is not.
   const failure =

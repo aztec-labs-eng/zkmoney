@@ -36,7 +36,7 @@ import { HIDDEN_BALANCE } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { PriceChart } from "../PriceChart/PriceChart"
-import copy from "./InvestScreen.copy"
+import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 
 /** Where a deposit goes while the account is not ready for one: the page that says what it waits on. */

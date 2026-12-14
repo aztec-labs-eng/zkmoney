@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import type { Page } from "@playwright/test"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
@@ -24,6 +25,10 @@ const USD = /^\$[\d,]+\.\d\d$/
 function cast(args: string[]): string {
   return execFileSync("cast", [...args, "--rpc-url", L1_RPC], { encoding: "utf8" }).trim()
 }
+
+/** A screenshot of the settled screen: a sheet's fade or a ring's turn is run to its end first. */
+const shot = (page: Page, name: string, fullPage = false) =>
+  page.screenshot({ path: test.info().outputPath(name), fullPage, animations: "disabled" })
 
 /** The sandbox's WETH: the token of the pinned deployment's `weth` bridge. */
 async function wethToken(): Promise<string> {
@@ -57,7 +62,7 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
     await invest.getByRole("tab", { name: timeframe, exact: true }).click()
     await expect(invest.getByTestId("invest-chart")).toBeVisible({ timeout: 30_000 })
   }
-  await page.screenshot({ path: test.info().outputPath("invest-empty.png"), fullPage: true })
+  await shot(page, "invest-empty.png", true)
 
   await invest.getByRole("button", { name: "Deposit", exact: true }).click()
   const sheet = depositAddressDialog(page)
@@ -67,7 +72,7 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await sheet.getByRole("button", { name: /^Limits and fees/ }).click()
   await expect(sheet.getByTestId("invest-deposit-max")).toHaveText("3.0001 ETH")
   await expect(sheet.getByTestId("invest-deposit-fee")).toHaveText("0.0001 ETH")
-  await page.screenshot({ path: test.info().outputPath("invest-deposit.png") })
+  await shot(page, "invest-deposit.png")
   const sipa = (await address.getAttribute("title"))!
 
   const weth = await wethToken()
@@ -81,18 +86,53 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
     "--private-key",
     FUNDER_KEY,
   ])
-  await expect(sheet.getByTestId("deposit-spotted")).toBeVisible({ timeout: 120_000 })
-  await page.screenshot({ path: test.info().outputPath("invest-spotted.png") })
-  await sheet.getByRole("button", { name: "Close" }).first().click()
+  // The spotted sheet no longer shows the address, and stays up once the sweep empties it.
+  const spotted = page.getByTestId("deposit-spotted")
+  await expect(spotted).toBeVisible({ timeout: 120_000 })
+  await expect(spotted).toContainText("0.5 WETH")
+  await shot(page, "invest-spotted.png")
+  await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
+  await expect(spotted).toContainText(`${CREDITED} arrived`, { timeout: 300_000 })
+  await shot(page, "invest-arrived.png")
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click()
+  await expect(page.getByRole("dialog")).toBeHidden()
 
   await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
   await expect(invest.getByTestId("invest-value")).toHaveText(USD)
   await expect(invest.getByTestId("invest-value")).not.toHaveText("$0.00")
-  await page.screenshot({ path: test.info().outputPath("invest-held.png"), fullPage: true })
+  await shot(page, "invest-held.png", true)
 
-  await navigateTo(page, "Portfolio")
+  await navigateTo(page, "Activity")
+  // The deposit counts in ETH on its row and in its detail, never as dollars.
+  const row = page.getByRole("button", { name: "Open deposit details" }).first()
+  await expect(row).toContainText(`+${CREDITED}`, { timeout: 60_000 })
+  await shot(page, "activity.png", true)
+  await row.click()
+  const detail = page.getByRole("dialog")
+  await expect(detail.getByTestId("deposit-detail-fee")).toHaveText("-0.0001 ETH")
+  await expect(detail.getByTestId("deposit-detail-received")).toHaveText(CREDITED)
+  await shot(page, "activity-detail.png")
+  await detail.getByRole("button", { name: "Close" }).first().click()
+  await expect(detail).toBeHidden()
+
+  await navigateTo(page, "Accounts")
   const portfolio = page.getByTestId("portfolio")
   await expect(portfolio.getByTestId("invest-balance")).toHaveText(USD, { timeout: 60_000 })
   await expect(portfolio.getByTestId("invest-balance")).not.toHaveText("$0.00")
-  await page.screenshot({ path: test.info().outputPath("portfolio.png"), fullPage: true })
+  await shot(page, "portfolio.png", true)
+
+  // Savings keeps to the holdings that earn a yield.
+  await navigateTo(page, "Savings")
+  const savings = page.getByTestId("savings")
+  await expect(savings.getByTestId("savings-holdings")).toBeVisible({ timeout: 60_000 })
+  await expect(savings).not.toContainText("ETH")
+  await shot(page, "savings.png", true)
+
+  await navigateTo(page, "Settings")
+  await page.getByTestId("settings").getByText("Limits", { exact: true }).click()
+  const limits = page.getByTestId("about-limits-sheet")
+  await expect(limits).toContainText("Per ETH deposit")
+  await expect(limits).toContainText("3 ETH")
+  await limits.getByText("Per ETH deposit").scrollIntoViewIfNeeded()
+  await shot(page, "about-limits.png")
 })

@@ -7,6 +7,8 @@ import type {
 } from "@obsidion/front-core/headless"
 import {
   investDepositCoin,
+  investDepositHeld,
+  investDepositTransition,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
 } from "../../../src/flows/invest/investDeposit"
@@ -58,6 +60,32 @@ describe("investDepositCoin", () => {
 
   it("names no coin for an asset no row of the table takes", () => {
     expect(investDepositCoin({ options: [coin(DAI, "DAI")] }, asset(WETH))).toBeUndefined()
+  })
+})
+
+describe("investDepositHeld", () => {
+  it.each([
+    ["the asset's token", WETH.toLowerCase(), "5", 5n],
+    ["the ether the address wraps", NATIVE, "5", 5n],
+    ["another row's coin", DAI, "5", undefined],
+    ["nothing", WETH, "0", undefined],
+  ])("an address holding %s", (_name, tokenAddress, heldBalance, held) => {
+    const record = { tokenAddress: tokenAddress as `0x${string}`, heldBalance }
+
+    expect(investDepositHeld(record, [NATIVE, WETH])).toBe(held)
+  })
+
+  it("holds nothing before the rail has a record of the address", () => {
+    expect(investDepositHeld(undefined, [WETH])).toBeUndefined()
+  })
+})
+
+describe("investDepositTransition", () => {
+  it("keeps the first funds seen, so a sweep that empties the address does not hide them", () => {
+    const seen = investDepositTransition({}, { type: "funded", amount: 5n })
+
+    expect(seen).toEqual({ funded: 5n })
+    expect(investDepositTransition(seen, { type: "funded", amount: 9n })).toBe(seen)
   })
 })
 

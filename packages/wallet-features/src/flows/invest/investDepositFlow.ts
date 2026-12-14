@@ -1,9 +1,18 @@
 import {
   isTagPresentationPending,
+  memoryStore,
+  selectSipaDeposit,
+  type ReadonlyStore,
   type Session,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { openDepositHandOutFlow } from "../deposit/depositHandOutFlow"
+import {
+  investDepositHeld,
+  investDepositTransition,
+  type InvestDepositEvent,
+  type InvestDepositState,
+} from "./investDeposit"
 
 type DepositSession = Pick<
   Session,
@@ -13,22 +22,24 @@ type DepositSession = Pick<
 }
 
 export interface InvestDepositFlow {
+  state: ReadonlyStore<InvestDepositState>
   /** The sheet's address, once handed out. */
   handOut: Pick<ReturnType<typeof openDepositHandOutFlow>, "state">
   start(signal: AbortSignal): void
 }
 
 /**
- * An Invest deposit sheet's address: the account's deposit address, handed out when the sheet
- * shows. None is derived while the account's name is still being claimed.
+ * An Invest deposit sheet's address and the funds it sees there: the account's deposit address,
+ * handed out when the sheet shows, and the first of `tokens` its rail record holds. None is derived
+ * while the account's name is still being claimed.
  */
-export function openInvestDepositFlow({
-  identity,
-  registrations,
-  sipaAddresses,
-  sipaDeposits,
-  page,
-}: DepositSession): InvestDepositFlow {
+export function openInvestDepositFlow(
+  { identity, registrations, sipaAddresses, sipaDeposits, page }: DepositSession,
+  tokens: readonly string[],
+): InvestDepositFlow {
+  const state = memoryStore<InvestDepositState>({})
+  const dispatch = (event: InvestDepositEvent) =>
+    state.set(investDepositTransition(state.get(), event))
   const handOut = openDepositHandOutFlow(
     () => ({ sheetOpen: true }),
     () => {
@@ -43,11 +54,23 @@ export function openInvestDepositFlow({
     sipaDeposits.view,
     page.platform,
   )
+  const watch = () => {
+    const address = handOut.state.get().address?.address
+    if (!address) return
+    const amount = investDepositHeld(selectSipaDeposit(sipaDeposits.view.get(), address), tokens)
+    if (amount !== undefined) dispatch({ type: "funded", amount })
+  }
   return {
+    state: state.readonly,
     handOut,
     start(signal: AbortSignal) {
       handOut.start(signal)
       void handOut.handOut()
+      watch()
+      const offs = [sipaDeposits.view.subscribe(watch), handOut.state.subscribe(watch)]
+      signal.addEventListener("abort", () => {
+        for (const off of offs) off()
+      })
     },
   }
 }

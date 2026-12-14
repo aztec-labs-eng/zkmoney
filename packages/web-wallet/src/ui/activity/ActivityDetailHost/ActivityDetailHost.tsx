@@ -112,6 +112,8 @@ import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { assetUnitOf } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   routedDetail,
   rowHash,
@@ -207,6 +209,8 @@ export interface ActivityHost {
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
+  /** The symbol a deposit of `token` counts in, when it is an investing asset's. */
+  depositUnit(token: string | undefined): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
@@ -274,6 +278,7 @@ export function ActivityDetailHost({
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
   const depositTokens = useDepositTokens(session)
+  const assetUnits = useAssetUnits(session)
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
@@ -437,6 +442,7 @@ export function ActivityDetailHost({
     movePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
+    depositUnit: (token) => assetUnitOf(assetUnits, token),
     savingsEta,
   }
 
