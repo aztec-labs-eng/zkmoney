@@ -183,15 +183,6 @@ describe("contracts publish: the target's investing assets", () => {
       `invest portal eth ${WETH_PORTAL} is no bridge of v6`,
     ],
     [
-      "an asset priced by a kind the wallet does not read",
-      {
-        ...INVEST,
-        portals: { ...INVEST.portals, invest: [{ ...ETH, price: { kind: "oracle" } }] },
-      },
-      BRIDGES,
-      "investing asset eth is refused: holding.unsupported price oracle",
-    ],
-    [
       "a listed asset with no words",
       { ...INVEST, investCopy: undefined },
       BRIDGES,

@@ -22,7 +22,8 @@
 //
 // A GET reads public JSON from a third party, such as a token's price. Its upstream sees no viewer
 // header and no credential, so it cannot tell one person from another, and this instance answers a
-// repeated GET from memory for `cacheSeconds`. Each pattern must match the whole path or value.
+// repeated GET from memory for `cacheSeconds`, or for a few seconds when the answer is a failure.
+// Each pattern must match the whole path or value.
 //
 // Upstream headers are rebuilt from scratch, so no viewer header reaches an upstream unless it is
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
@@ -44,6 +45,9 @@ const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.android
 const COUNTRY = /^[A-Z]{2}$/;
 const REGION = /^[A-Z0-9]{1,3}$/;
 const KEPT_ANSWERS = 500;
+// How long a route that keeps answers keeps a failed one, so a throttled upstream is not asked
+// again by every wallet's poll.
+const FAILED_ANSWER_MS = 5_000;
 const answers = new Map();
 let bundle = null;
 let bundleAt = 0;
@@ -96,26 +100,27 @@ async function get(route, name, subpath, query) {
     kept.push(`${key}=${encodeURIComponent(value)}`);
   }
   const url = `${route.upstream}${subpath}${kept.length ? `?${kept.join("&")}` : ""}`;
-  const maxAge = route.cacheSeconds ?? 0;
+  const maxAge = (route.cacheSeconds ?? 0) * 1000;
   const held = answers.get(url);
-  if (held && Date.now() - held.at < maxAge * 1000) return held.answer;
+  if (held && Date.now() < held.until) return held.answer;
 
   const upstream = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
-  if (!(upstream.headers.get("content-type") ?? "").includes("json")) {
-    return json(upstream.status === 200 ? 502 : upstream.status, { error: `${name} upstream` });
-  }
+  const isJson = (upstream.headers.get("content-type") ?? "").includes("json");
   // The wallet polls and this instance holds the answer, so no browser or edge keeps a copy.
-  const answer = {
-    statusCode: upstream.status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-    body: await upstream.text(),
-  };
-  if (upstream.status === 200 && maxAge > 0) {
+  const answer = isJson
+    ? {
+        statusCode: upstream.status,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+        body: await upstream.text(),
+      }
+    : json(upstream.status === 200 ? 502 : upstream.status, { error: `${name} upstream` });
+  const keptFor = answer.statusCode === 200 ? maxAge : Math.min(maxAge, FAILED_ANSWER_MS);
+  if (keptFor > 0) {
     if (answers.size >= KEPT_ANSWERS) answers.delete(answers.keys().next().value);
-    answers.set(url, { at: Date.now(), answer });
+    answers.set(url, { until: Date.now() + keptFor, answer });
   }
   return answer;
 }

@@ -81,6 +81,9 @@ describe("defillamaPrices", () => {
     ["a price no token has", coins({ price: 1e21, timestamp: 1 })],
     ["a price that is no number", coins({ price: "1451", timestamp: 1 })],
     ["a price with no timestamp", coins({ price: 1451 })],
+    ["nothing for the coin", coins(null)],
+    ["a number for the coin", coins(7)],
+    ["text for the coin", coins("n/a")],
   ])("fails as price.unavailable on %s", async (_name, answer) => {
     const answers = { [`/prices/current/${COIN}`]: answer }
 
@@ -103,25 +106,13 @@ describe("defillamaPrices", () => {
     ).rejects.toMatchObject(unavailable)
   })
 
-  it.each([null, 7, "n/a"])(
-    "fails as price.unavailable when the source answers %j for the coin",
-    async (answer) => {
-      const chart = `/chart/${COIN}?period=1h&span=24&start=1797170400`
-      const answers = { [`/prices/current/${COIN}`]: coins(answer), [chart]: coins(answer) }
-      const unavailable = { code: "price.unavailable" }
-
-      await expect(reads(answers).price(COIN, signal)).rejects.toMatchObject(unavailable)
-      await expect(reads(answers).chart(COIN, "1D", signal)).rejects.toMatchObject(unavailable)
-    },
-  )
-
-  it("fails as price.unavailable on a chart with no points, or one bad point", async () => {
+  it("fails as price.unavailable on a chart with no points, one bad point, or no chart for the coin", async () => {
     const path = `/chart/${COIN}?period=1h&span=24&start=1797170400`
     const bad = [{ timestamp: 1, price: 1 }, { timestamp: 2 }]
 
-    for (const prices of [[], bad, undefined]) {
+    for (const answer of [{ prices: [] }, { prices: bad }, {}, null, 7, "n/a"]) {
       await expect(
-        reads({ [path]: coins({ prices }) }).chart(COIN, "1D", signal),
+        reads({ [path]: coins(answer) }).chart(COIN, "1D", signal),
       ).rejects.toMatchObject({ code: "price.unavailable" })
     }
   })

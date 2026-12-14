@@ -355,15 +355,20 @@ test("the oldest kept answer makes room for a new one", async () => {
   assert.equal(sent.length, 502)
 })
 
-test("a GET's failed answer is passed on and never kept", async () => {
+test("a GET's failed answer is passed on and kept for five seconds, so a throttled upstream rests", async () => {
+  let now = 1_000_000
   const failed = () => Response.json({ error: "slow down" }, { status: 429 })
-  const { handler, sent } = load(failed)
+  const { handler, sent } = load(failed, { now: () => now })
   const path = `/svc/prices/prices/current/${COIN}`
 
   const response = await get(handler, path)
   assert.equal(response.statusCode, 429)
   assert.equal(response.body, '{"error":"slow down"}')
   assert.equal(response.headers["cache-control"], "no-store")
+  now += 4_999
+  assert.deepEqual(await get(handler, path), response)
+  assert.equal(sent.length, 1)
+  now += 1
   await get(handler, path)
   assert.equal(sent.length, 2)
 })
@@ -375,15 +380,14 @@ test("an upstream answer that is not JSON never reaches the browser", async () =
     [200, 502],
     [403, 403],
   ]) {
-    const { handler, sent } = load(html(upstream))
+    const { handler } = load(html(upstream))
     const path = `/svc/prices/prices/current/${COIN}`
     const response = await get(handler, path)
 
     assert.equal(response.statusCode, status)
     assert.equal(response.headers["content-type"], "application/json")
     assert.equal(response.body, '{"error":"prices upstream"}')
-    await get(handler, path)
-    assert.equal(sent.length, 2)
+    assert.deepEqual(await get(handler, path), response)
   }
 })
 
@@ -409,7 +413,19 @@ test("refuses a GET no pattern allows, and any GET on a route without patterns",
 
 // The wallet's reads are written in packages/front-core/src/engine/prices/assetPrices.ts and the
 // route that admits them is seeded from the manifest: a drift between the two answers 400 or 404.
+// The chart periods and spans are read from the wallet's own table.
 test("each tier's seeded prices route admits the wallet's three reads", async () => {
+  const wallet = readFileSync(
+    new URL(
+      "../../../../../../packages/front-core/src/engine/prices/assetPrices.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  )
+  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(
+    ([, span, period]) => ({ span, period }),
+  )
+  assert.ok(charts.length > 0, "no chart period read from assetPrices.ts")
   const manifest = JSON.parse(
     readFileSync(new URL("../../../../../secrets/manifest.json", import.meta.url), "utf8"),
   )
@@ -420,14 +436,11 @@ test("each tier's seeded prices route admits the wallet's three reads", async ()
     for (const [path, query] of [
       [`/prices/current/${weth}`],
       [`/percentage/${weth}`, { period: "24h", timestamp: "1797253920" }],
-      ...["5m", "1h", "4h", "1d", "1w"].map((period) => [
-        `/chart/${weth}`,
-        { period, span: "52", start: "1766016000" },
-      ]),
+      ...charts.map((chart) => [`/chart/${weth}`, { ...chart, start: "1766016000" }]),
     ]) {
       assert.equal((await get(handler, `/svc/prices${path}`, query)).statusCode, 200, tier + path)
     }
-    assert.equal(sent.length, 7)
+    assert.equal(sent.length, 2 + charts.length)
     assert.ok(sent.every(({ url }) => url.startsWith("https://coins.llama.fi/")))
   }
 })

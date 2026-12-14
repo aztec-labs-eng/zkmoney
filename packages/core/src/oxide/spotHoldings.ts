@@ -110,14 +110,3 @@ export function deploymentSpotHoldings(
   }
   return { holdings, rejected }
 }
-
-/**
- * The spot holdings the wallet lists: those the profile's `listed` ids name, in its order. A
- * profile without a list shows none.
- */
-export function investCatalog(
-  deployment: DeploymentSpotHoldings,
-  listed: readonly string[] | undefined,
-): readonly SpotHolding[] {
-  return (listed ?? []).flatMap((id) => deployment.holdings.find((h) => h.id === id) ?? [])
-}
