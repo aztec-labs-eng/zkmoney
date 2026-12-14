@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { AssetPrice, QueryState } from "@obsidion/front-core/headless"
 import {
   dayMove,
+  chartPointView,
   selectChartView,
   selectPriceView,
   unitsUsd,
@@ -69,8 +70,23 @@ describe("selectChartView", () => {
       [[4n, 9n, 4n], "flat"],
     ] as const
     for (const [prices, direction] of cases) {
-      expect(selectChartView(points(...prices))).toEqual({ prices, direction })
+      expect(selectChartView(points(...prices))).toEqual({ prices, at: [0, 1, 2], direction })
     }
+  })
+
+  it("names a pointed-at price and when it was priced, with the time on a timeframe of hours", () => {
+    const chart = {
+      prices: [172925000000n],
+      at: [new Date(2026, 11, 12, 9, 4, 50).getTime() / 1000],
+      direction: "flat",
+    } as const
+    const today = new Date(2026, 11, 14, 12).getTime()
+    expect(chartPointView(chart, 0, "1D", today)).toEqual({
+      price: "$1,729.25",
+      when: "12 December, 09:05",
+    })
+    expect(chartPointView(chart, 0, "1Y", today)?.when).toBe("12 December 2026")
+    expect(chartPointView(chart, 1, "1D", today)).toBeUndefined()
   })
 
   it("is absent until read, and failed when its read failed", () => {
