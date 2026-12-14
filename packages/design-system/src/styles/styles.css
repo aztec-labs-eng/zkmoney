@@ -2143,10 +2143,10 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-step-row__text {
   font-family: var(--font-body);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--row-32-title-size);
+  line-height: var(--row-32-title-line-height);
   color: var(--text-primary);
-  padding-top: 6px;
+  padding-top: calc((32px - var(--row-32-title-line-height)) / 2);
 }
 
 /* ============================================================

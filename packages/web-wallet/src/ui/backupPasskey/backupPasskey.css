@@ -21,8 +21,7 @@
 .ww-backup__step .zkm-step-row__text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-top: 7px;
+  gap: var(--row-32-text-gap);
 }
 .ww-backup__step--todo .zkm-step-row__bullet,
 .ww-backup__step--todo .zkm-step-row__text,
@@ -37,6 +36,8 @@
 }
 .ww-backup__detail {
   color: var(--text-secondary);
+  font-size: var(--row-32-subtitle-size);
+  line-height: var(--row-32-subtitle-line-height);
 }
 .ww-backup__fund {
   display: flex;

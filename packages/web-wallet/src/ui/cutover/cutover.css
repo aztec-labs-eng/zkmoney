@@ -133,22 +133,29 @@
 .ww-cutover__tag {
   display: flex;
   flex-direction: column;
-  line-height: 1.2;
+  gap: var(--row-40-text-gap);
   white-space: nowrap;
 }
 .ww-cutover__tag b {
-  font-size: 20px;
+  font-size: var(--row-40-title-size);
+  line-height: var(--row-40-title-line-height);
   font-weight: 600;
 }
 .ww-cutover__tag span {
-  font-size: 12px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--cutover-muted);
+}
+.ww-cutover[data-phone] .ww-cutover__tag {
+  gap: 0;
 }
 .ww-cutover[data-phone] .ww-cutover__tag b {
   font-size: 13px;
+  line-height: 1.2;
 }
 .ww-cutover[data-phone] .ww-cutover__tag span {
   font-size: 11px;
+  line-height: 1.2;
 }
 .ww-cutover__account-anchor {
   position: relative;

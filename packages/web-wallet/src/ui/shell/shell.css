@@ -2560,7 +2560,7 @@ dialog.ww-modal-overlay[data-closing] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: var(--row-40-text-gap);
   min-width: 0;
   max-width: 100%;
 }
@@ -2570,15 +2570,16 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-key-card__title {
   max-width: 100%;
   overflow: hidden;
-  font-size: 14.5px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: var(--row-40-title-line-height);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ww-key-card__sub {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
 }
 /* The key this browser last used: a neutral tag, since either key opens the same wallet. */
 .ww-key-card__last {

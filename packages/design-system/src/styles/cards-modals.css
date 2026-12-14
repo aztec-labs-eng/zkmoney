@@ -1575,9 +1575,9 @@
 }
 .zkm-side-nav-footer__label {
   flex: 1;
-  font-size: var(--font-size-14);
+  font-size: var(--row-32-title-size);
   font-weight: 600;
-  line-height: 1.43;
+  line-height: var(--row-32-title-line-height);
   text-align: left;
 }
 .zkm-side-nav-footer__arrow {
