@@ -2,6 +2,8 @@
 export interface ChartPath {
   line: string
   area: string
+  /** Each price's place in the box, in the order of the prices. */
+  points: readonly { x: number; y: number }[]
 }
 
 /** How finely a price's place between the lowest and the highest is drawn. */
@@ -23,8 +25,8 @@ export function chartPath(
   const step = width / (prices.length - 1)
   const points = prices.map((price, i) => {
     const up = span === 0n ? 0.5 : Number(((price - low) * STEPS) / span) / Number(STEPS)
-    return `${(i * step).toFixed(2)},${(height - up * height).toFixed(2)}`
+    return { x: i * step, y: height - up * height }
   })
-  const line = `M${points.join("L")}`
-  return { line, area: `${line}L${width},${height}L0,${height}Z` }
+  const line = `M${points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join("L")}`
+  return { line, area: `${line}L${width},${height}L0,${height}Z`, points }
 }
