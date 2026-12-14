@@ -33,19 +33,15 @@ export interface InvestDepositFunds {
 }
 
 /**
- * `asset`'s funds at a deposit address, off its rail record: the `coins` it holds, and its sweeps
- * onto the asset's portal. Another coin held there, or swept from there, is Main's deposit.
+ * `asset`'s funds at a deposit address: `held`, what the address holds now of the coins that
+ * settle in the asset, read on Ethereum, and the sweeps its rail record names onto the asset's
+ * portal. Another coin held there, or swept from there, is Main's deposit.
  */
 export function selectInvestDepositFunds(
-  record:
-    | Pick<SipaDeposit, "heldBalance" | "tokenAddress" | "pendingSweeps" | "sweeps">
-    | undefined,
+  record: Pick<SipaDeposit, "pendingSweeps" | "sweeps"> | undefined,
   asset: Pick<SpotAsset, "held">,
-  coins: readonly string[],
+  held: bigint,
 ): InvestDepositFunds {
-  const balance = BigInt(record?.heldBalance ?? 0)
-  const token = record?.tokenAddress
-  const held = token && coins.some((coin) => same(coin, token)) ? balance : 0n
   const sweeps = [
     ...(record?.sweeps ?? []).map(({ portal, netAmount, fee }) => ({
       portal,
