@@ -78,7 +78,7 @@ export function InvestDepositSheet({
   const minutes = useDepositArrivalMinutes(session)
 
   const watch = useDepositWatch(session, address ?? null)
-  const funds = selectInvestDepositFunds(watch.record, asset, useStore(flow.held))
+  const funds = selectInvestDepositFunds(watch.record, asset, accepted)
   const outcome =
     funded === undefined ? undefined : selectInvestDepositOutcome(funded, funds, facts, limits)
   const landed = funded !== undefined && funds.credited > 0n && sipaSweepsReceived(watch.record)

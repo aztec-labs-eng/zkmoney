@@ -287,7 +287,11 @@ describe("across two rows", () => {
 
     await w.scan()
 
-    expect(await w.get(sipa.address)).toMatchObject({ tokenAddress: USDC, rowToken: DAI })
+    expect(await w.get(sipa.address)).toMatchObject({
+      tokenAddress: USDC,
+      rowToken: DAI,
+      heldBalances: { [USDC.toLowerCase()]: "5000000" },
+    })
   })
 
   it("holds a registration's balance to the rows it settles on, so sUSDS alone does not fund it", async () => {
@@ -298,7 +302,7 @@ describe("across two rows", () => {
 
     await w.scan()
 
-    expect((await w.get(sipa.address))?.heldBalance).toBe("0")
+    expect(await w.get(sipa.address)).toMatchObject({ heldBalance: "0", heldBalances: {} })
   })
 
   it.each([
