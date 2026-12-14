@@ -158,7 +158,6 @@ export default {
   "recovery.tokenUnread":
     "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
-  // Proposed copy, pending review.
   "recovery.searchIncomplete":
     "This wallet hasn't found that address in the first {searched} v5 deposit addresses of each day. Choose Continue to check more.",
   "recovery.previousVersionUnreadable":
