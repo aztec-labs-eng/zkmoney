@@ -29,5 +29,8 @@ expo-env.d.ts
 /modules/wallet-engine/android/src/main/assets/zkm-prover-v*-crs
 /modules/wallet-engine/android/src/main/jniLibs
 
+# TEST ONLY: transfer-check's library and bindings, from experiments/transfer-check/build-android.sh
+/modules/wallet-engine/android/transfer-check
+
 # The native module's Android resources, which the root's `res` rule would ignore
 !/modules/wallet-engine/android/src/main/res/

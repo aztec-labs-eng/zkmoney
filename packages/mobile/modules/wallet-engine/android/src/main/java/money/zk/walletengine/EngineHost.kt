@@ -315,7 +315,16 @@ internal class EngineHost(activity: Activity) {
       kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
-      kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
+      // TEST ONLY: the bundle the background job's transfer-check mode reads (TransferCheck.kt).
+      kind == "transferCheckBundle" && text != null ->
+        runCatching { TransferCheck.saveBundle(activity.applicationContext, text) }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
+      // TEST ONLY: a wipe also drops the transfer-check bundle, which holds the account's address secret.
+      kind == "forgetStoreKey" -> runCatching {
+        TransferCheck.deleteBundle(activity.applicationContext)
+        storeKey.forget()
+      }
         .onSuccess { answer(null, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
@@ -331,6 +340,7 @@ internal class EngineHost(activity: Activity) {
         runCatching { withContext(Dispatchers.IO) { kept.forget() } }
           .onSuccess {
             BackgroundRecord.delete(activity.applicationContext)
+            TransferCheck.deleteBundle(activity.applicationContext)
             answer(null, null)
           }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }

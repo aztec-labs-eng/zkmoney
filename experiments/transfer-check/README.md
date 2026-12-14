@@ -15,6 +15,7 @@ This directory is not a pnpm workspace member, and no package test runs it.
 - `src/field.rs` and `src/poseidon2.rs`: field, curve and hash helpers.
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
 - `vitest.config.mts`: runs the driver from `packages/sdk` and resolves its imports through the sdk package.
+- `build-android.sh`: builds the library for the Android app and generates its Kotlin bindings.
 - `uniffi-bindgen.rs`: the UniFFI binding generator that each app's build script runs.
 
 ## Run the demo
@@ -67,6 +68,84 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 - A withdrawal reports only if the page saw its id before its last export. The page skips grouped withdrawals, bridge-outs and swaps, which the bell ends after the release.
 - A release that lands before the page's last export, while the page still shows the withdrawal as pending, does not report.
 - A deposit or a release that lands between the page's last export and the app's close shows in the bell and as a notification.
+
+## Run it in the Android app
+
+The app's background job has two modes. The full-PXE mode opens the wallet page with no window and syncs the PXE (`BackgroundSync.kt`). The transfer-check mode opens no page: it calls this library on the bundle the app's page saved after its last sync (`TransferCheck.kt`). Each mode posts a notification for each new incoming payment. The transfer-check mode also posts the account's deposits and withdrawals.
+
+The app seals the bundle the page exports in `no_backup/transfer-check-bundle` with a Keystore key, as it seals the full-PXE mode's record, and logs `bundle saved` under `WalletTransferCheck`.
+
+### Build
+
+1. Install the Rust targets and `cargo-ndk` once:
+
+   ```shell
+   rustup target add aarch64-linux-android x86_64-linux-android
+   cargo install cargo-ndk --locked
+   ```
+
+2. Build the library and its bindings. The script uses the NDK the app builds with (`$ANDROID_HOME/ndk/27.1.12297006`). Set `ANDROID_NDK_HOME` to use another.
+
+   ```shell
+   cd experiments/transfer-check && ./build-android.sh
+   ```
+
+   It writes `libtransfer_check.so` for `arm64-v8a` and `x86_64`, and `uniffi/transfer_check/transfer_check.kt`, to `packages/mobile/modules/wallet-engine/android/transfer-check/`. Git ignores that folder, and the module's `build.gradle` reads it. The module does not compile without it.
+
+3. Build the page for the dev environment. Copy `packages/mobile-engine/.env.dev.example` to `.env.dev.local` and fill it. Then run these commands from the repository root:
+
+   ```shell
+   pnpm bootstrap build:mobile-engine-deps
+   pnpm --filter @obsidion/mobile-engine build --mode dev
+   cd packages/mobile
+   pnpm install --frozen-lockfile
+   pnpm engine:sync
+   EXPO_NO_GIT_STATUS=1 pnpm exec expo prebuild --platform android --clean --no-install
+   ```
+
+4. Build the APK and install it. Name the staging key first, as [Release it on Google Play](../../packages/mobile/README.md#release-it-on-google-play) says: the dev page asks for staging passkeys, which Android gives only to a build signed with that key.
+
+   ```shell
+   cd android && ./gradlew assembleRelease
+   adb install -r app/build/outputs/apk/release/app-release.apk
+   ```
+
+### Switch modes
+
+Each run reads the mode as it books the next run, so a switch takes effect one run later. The full-PXE mode is the default.
+
+```shell
+adb shell setprop log.tag.WalletTransferCheck DEBUG   # transfer-check mode
+adb shell setprop log.tag.WalletTransferCheck INFO    # full-PXE mode
+```
+
+The setting lasts until the phone restarts.
+
+### Compare the two modes
+
+1. Open the app and sign in. Wait for `[foreground] bundle saved: <n> senders` under `WalletTransferCheck`. A bundle with 0 senders means the PXE knows no sender yet: the job still finds a new sender through its handshake.
+2. Leave the app. The job starts a minute later, and again every 5 minutes while the app stays away. The full-PXE mode skips a run while the app's page is still open in its process. The transfer-check mode skips a run only while the app is on the screen.
+3. Send the account a payment from a sender it already knows, and watch both tags:
+
+   ```shell
+   adb logcat -s WalletEngineSync:I WalletTransferCheck:I
+   ```
+
+4. Switch the mode and repeat. To read both runs' steps afterwards:
+
+   ```shell
+   adb logcat -d -s WalletEngineSync:I WalletTransferCheck:I | grep -E "job started|balance complete|notification|check done|check finished|sync done|failed|skipped"
+   ```
+
+Each line ends with `at <ms>`, the time since its run started. Compare the full-PXE mode's `balance complete` and `notification posted` lines with the transfer-check mode's `check done` and `notification posted` lines. The full-PXE mode's `sync done` comes 2 minutes after `balance complete`, because that run waits for a payment sent while it runs.
+
+### Known limits
+
+The limits of [the phones' check](#the-phones-check) hold, and these:
+
+- A bundle the app exports between a run's last read of the file and its save is lost. The app's next export replaces it.
+- The library is built for `arm64-v8a` and `x86_64` only.
+- The phone keeps the address secret and the node's API key on disk, sealed with a Keystore key that opens while the phone is locked. The address secret decrypts every message sent to the account.
 
 ## Derivations
 

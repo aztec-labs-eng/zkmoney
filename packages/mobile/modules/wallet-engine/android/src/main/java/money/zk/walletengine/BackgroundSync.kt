@@ -2,6 +2,11 @@ package money.zk.walletengine
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Process
@@ -22,32 +27,27 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
 /*
  * TEST ONLY (branch test/android-background-sync, never merged). Answers one question: can a
- * WorkManager job, in a process Android started with no activity, run the wallet page in a web view
+ * JobScheduler job, in a process Android started with no activity, run the wallet page in a web view
  * with no window, open the account and sync it, and how long does that take next to a sync with the
  * app open?
  *
@@ -64,13 +64,20 @@ import org.json.JSONObject
  *
  * The account opens from a copy of the kept record that needs no fingerprint (`BackgroundRecord`),
  * which stands in for keys readable after the first unlock. Never ship it.
+ *
+ * The job has a second mode, with no page: TransferCheck.kt.
  */
 
 internal const val SYNC_TAG = "WalletEngineSync"
 
 /** Schedules the job and holds the page it runs, so the app's own page can end it. */
 internal object BackgroundSync {
-  private const val WORK = "zkm-background-sync-test"
+  /**
+   * The job's two ids. A run books the next under the other id, as JobScheduler stops a running job
+   * whose id is booked again.
+   */
+  private const val JOB_A = 0x5a4b5301
+  private const val JOB_B = 0x5a4b5302
   private const val DELAY_SECONDS = 60L
   /** The longest a run waits: JobScheduler stops a job after 10 minutes. */
   const val LIMIT_MS = 9 * 60_000L
@@ -78,7 +85,7 @@ internal object BackgroundSync {
   const val LINGER_MS = 2 * 60_000L
   /**
    * How often a run starts while the app stays away. Each run schedules the next itself, as
-   * WorkManager repeats a periodic job at most every 15 minutes.
+   * JobScheduler repeats a periodic job at most every 15 minutes.
    */
   private const val REPEAT_MS = 5 * 60_000L
   /** When the app last left the screen, in ms since 1970: the bell's entries before it were seen. */
@@ -105,21 +112,27 @@ internal object BackgroundSync {
       .putLong(LEFT_AT, System.currentTimeMillis())
       .remove(POSTED)
       .apply()
-    enqueue(context, DELAY_SECONDS * 1000, ExistingWorkPolicy.REPLACE)
+    context.getSystemService(JobScheduler::class.java).cancel(JOB_B)
+    enqueue(context, DELAY_SECONDS * 1000, JOB_A)
   }
 
-  /** A run that took `ranMs` ended with the app still away: the next starts 5 minutes after it began. */
-  fun scheduleNext(context: Context, ranMs: Long) {
-    // APPEND waits for the running job to end. REPLACE would cancel it.
-    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), ExistingWorkPolicy.APPEND_OR_REPLACE)
+  /** Job `ranId` took `ranMs` and ended with the app still away: the next starts 5 minutes after it began. */
+  fun scheduleNext(context: Context, ranMs: Long, ranId: Int) {
+    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), if (ranId == JOB_A) JOB_B else JOB_A)
   }
 
-  private fun enqueue(context: Context, delayMs: Long, policy: ExistingWorkPolicy) {
-    val request = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
-      .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+  /**
+   * Books a JobScheduler job with a network need, which lifts Android's block on the app's network
+   * (APP_BACKGROUND) while it runs. WorkManager may run delayed work outside a job while the app's
+   * process lives, as in the tray, and that work stays blocked.
+   */
+  private fun enqueue(context: Context, delayMs: Long, id: Int) {
+    val service = if (TransferCheck.selected()) TransferCheckJob::class.java else BackgroundSyncJob::class.java
+    val job = JobInfo.Builder(id, ComponentName(context, service))
+      .setMinimumLatency(delayMs)
+      .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .build()
-    WorkManager.getInstance(context).enqueueUniqueWork(WORK, policy, request)
+    context.getSystemService(JobScheduler::class.java).schedule(job)
     Log.i(SYNC_TAG, "[background] job scheduled in ${delayMs / 1000}s")
   }
 
@@ -130,20 +143,46 @@ internal object BackgroundSync {
   }
 }
 
-internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
-  CoroutineWorker(context, params) {
-  override suspend fun doWork(): Result = withContext(Dispatchers.Main) {
+/** The full-PXE mode's job. Transfer-check mode's, `TransferCheckJob`, overrides `run`. */
+internal open class BackgroundSyncJob : JobService() {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+  override fun onStartJob(params: JobParameters): Boolean {
+    scope.launch {
+      try {
+        run(params.jobId)
+      } finally {
+        jobFinished(params, false)
+      }
+    }
+    return true
+  }
+
+  override fun onStopJob(params: JobParameters): Boolean {
+    scope.coroutineContext.cancelChildren()
+    return false
+  }
+
+  /**
+   * Syncs the account in the page with no window. A run that finds the app away books the next. One
+   * with no record books nothing: the app's next leave starts a new chain (`BackgroundSync.schedule`).
+   */
+  protected open suspend fun run(jobId: Int) {
     val app = applicationContext
     val processAge = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
-    if (WalletEngineModule.hostRunning()) {
-      Log.i(SYNC_TAG, "[background] skipped: the app's page is still open (process up ${processAge} ms)")
-      return@withContext Result.success()
-    }
-    val record = BackgroundRecord.read(app) ?: run {
-      Log.i(SYNC_TAG, "[background] skipped: no record; open the account with a fingerprint first")
-      return@withContext Result.success()
-    }
+    if (!appAway()) return skip("the app is on the screen")
+    val record = BackgroundRecord.read(app) ?: return skip("no record; open the account with a fingerprint first")
     val started = SystemClock.elapsedRealtime()
+    if (WalletEngineModule.hostRunning()) skip("the app's page is still open (process up $processAge ms)")
+    else sync(app, record, processAge)
+    if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started, jobId)
+  }
+
+  private fun skip(why: String) {
+    Log.i(SYNC_TAG, "[background] skipped: $why")
+  }
+
+  private suspend fun sync(app: Context, record: String, processAge: Long) {
     val timer = SyncTimer("background")
     timer.log("job started, process up $processAge ms")
     val page = HeadlessPage(app, timer)
@@ -166,8 +205,6 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
       BackgroundSync.stop()
     }
     timer.log(outcome)
-    if (appAway()) BackgroundSync.scheduleNext(app, SystemClock.elapsedRealtime() - started)
-    Result.success()
   }
 
   /**
@@ -204,7 +241,7 @@ internal class BackgroundSyncWorker(context: Context, params: WorkerParameters) 
 }
 
 /** Logs when a page reaches each step of opening and syncing, in ms since it started loading. */
-internal class SyncTimer(private val run: String) {
+internal class SyncTimer(private val run: String, private val tag: String = SYNC_TAG) {
   private val start = SystemClock.elapsedRealtime()
   private var opened = 0L
   private val seen = mutableSetOf<String>()
@@ -239,7 +276,7 @@ internal class SyncTimer(private val run: String) {
   fun log(step: String) {
     val now = SystemClock.elapsedRealtime()
     val since = if (opened > 0) " (+${now - opened} ms after account asked)" else ""
-    Log.i(SYNC_TAG, "[$run] $step at ${now - start} ms$since")
+    Log.i(tag, "[$run] $step at ${now - start} ms$since")
   }
 
   private fun once(step: String) {
@@ -355,8 +392,8 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
           if (items != null) onNotifications(items)
           Result.success(null)
         }
-        // Held work and the kept record are the foreground's; a sync needs neither.
-        "work", "keepAccount" -> Result.success(null)
+        // Held work, the kept record and the transfer-check bundle are the foreground's.
+        "work", "keepAccount", "transferCheckBundle" -> Result.success(null)
         else -> Result.failure(Exception("not in a background sync"))
       }
     }
@@ -418,33 +455,37 @@ internal object ActivityNotice {
 /**
  * A copy of the kept account's record under a Keystore key with no fingerprint check, so the job
  * opens the account while the phone is locked. The foreground saves it each time the account
- * opens, and deletes it at sign-out. Test only: the real record needs a fingerprint.
+ * opens, and deletes it at sign-out. Test only: the real record needs a fingerprint. Transfer-check
+ * mode keeps its bundle the same way, in another file.
  */
 internal object BackgroundRecord {
   private const val KEY = "zkm-background-record-test"
   private const val FILE = "background-record-test"
   private const val IV_BYTES = 12
 
-  fun save(context: Context, record: String) {
-    runCatching {
-      val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-      file(context).writeBytes(cipher.iv + cipher.doFinal(record.toByteArray()))
-    }.onFailure { Log.w(SYNC_TAG, "[foreground] could not save the background record: ${it.message}") }
-  }
+  /** Whether it saved `record` in `name`. */
+  fun save(context: Context, record: String, name: String = FILE): Boolean = runCatching {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+    // A rename replaces the file whole: the app's two processes both write the transfer-check
+    // bundle, and neither may read the other's half-written file.
+    val temp = File.createTempFile(name, ".new", context.noBackupFilesDir)
+    temp.writeBytes(cipher.iv + cipher.doFinal(record.toByteArray()))
+    check(temp.renameTo(file(context, name)))
+  }.onFailure { Log.w(SYNC_TAG, "[foreground] could not save $name: ${it.message}") }.isSuccess
 
-  fun read(context: Context): String? = runCatching {
-    val sealed = file(context).takeIf { it.exists() }?.readBytes() ?: return null
+  fun read(context: Context, name: String = FILE): String? = runCatching {
+    val sealed = file(context, name).takeIf { it.exists() }?.readBytes() ?: return null
     val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
       init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV_BYTES))
     }
     String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
   }.getOrNull()
 
-  fun delete(context: Context) {
-    file(context).delete()
+  fun delete(context: Context, name: String = FILE) {
+    file(context, name).delete()
   }
 
-  private fun file(context: Context) = File(context.noBackupFilesDir, FILE)
+  private fun file(context: Context, name: String) = File(context.noBackupFilesDir, name)
 
   private fun key(): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
