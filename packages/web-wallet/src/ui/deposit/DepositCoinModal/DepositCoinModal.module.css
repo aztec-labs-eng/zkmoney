@@ -32,7 +32,7 @@
   padding: 12px;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   text-align: left;
 }
 .select :global(.ww-deposit__coin-name) {

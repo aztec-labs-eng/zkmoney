@@ -77,7 +77,7 @@ button.zkm-privacy-rating:focus-visible {
 }
 .zkm-contact-avatar--wallet {
   background: var(--avatar-other);
-  color: var(--avatar-other-ink);
+  color: var(--text-primary);
 }
 .zkm-contact-avatar--logo {
   object-fit: cover;

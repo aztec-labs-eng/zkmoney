@@ -8,7 +8,7 @@
   padding: 20px;
   border-radius: 22px;
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .paid {
   font-weight: 700;

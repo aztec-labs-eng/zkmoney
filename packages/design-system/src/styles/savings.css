@@ -245,7 +245,7 @@ button.zkm-stepper__step {
   justify-content: center;
   min-height: 40px;
   padding: 0 var(--space-12);
-  background: var(--surface-faint);
+  background: var(--block-well, var(--surface-faint));
   font-size: var(--font-size-14);
   font-weight: 500;
 }

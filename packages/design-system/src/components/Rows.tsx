@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
+import { ContactAvatar } from "./ContactAvatar"
 import { IconCircle, RowChevron } from "./GlassCircle"
 import { GradientText } from "./GradientText"
 
@@ -83,8 +84,8 @@ export interface ContactRowProps {
   /** L1 wallet label, or the name a user gave an L2 contact (shown over its full tag). */
   name?: string
   isL1?: boolean
-  /** Whether the person is in the contact book: a saved zk.money contact is indigo; anyone not
-   *  saved, and any L1 wallet, is grey. Default true. */
+  /** Whether the person is in the contact book: a saved zk.money contact is indigo, anyone not
+   *  saved is grey. An L1 wallet shows the wallet tile either way. Default true. */
   saved?: boolean
   onClick?: () => void
   /** Optional avatar presentation; the default size and style remain unchanged. */
@@ -124,8 +125,8 @@ export function contactRowLabels({
   }
 }
 
-/** Contact list row: initial avatar (grey for someone not saved or an L1 wallet), gradient
- *  handle, muted subtitle, trailing chevron. */
+/** Contact list row: initial avatar (grey for someone not saved) or an L1 wallet's wallet tile,
+ *  gradient handle, muted subtitle, trailing chevron. */
 export function ContactRow({
   tag,
   name,
@@ -146,12 +147,16 @@ export function ContactRow({
   } = contactRowLabels({ tag, name, isL1 })
   const who = (
     <>
-      <GradientInitialAvatar
-        name={initialSource}
-        tone={saved && !isL1 ? "friend" : "other"}
-        size={40}
-        style={avatarStyle}
-      />
+      {isL1 ? (
+        <ContactAvatar kind="wallet" name={initialSource} size={40} />
+      ) : (
+        <GradientInitialAvatar
+          name={initialSource}
+          tone={saved ? "friend" : "other"}
+          size={40}
+          style={avatarStyle}
+        />
+      )}
       <span className="zkm-contact-row__text">
         <GradientText
           size="var(--row-40-title-size)"

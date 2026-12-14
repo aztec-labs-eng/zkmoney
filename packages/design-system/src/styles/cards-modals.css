@@ -197,7 +197,7 @@
   padding: 12px;
   border-radius: var(--radius-12);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .zkm-confirm-party-card__id {
   display: flex;
@@ -668,7 +668,7 @@
   gap: 16px;
   margin: 0;
   padding: 16px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-12);
   background: var(--surface-card);
 }
@@ -1068,7 +1068,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 16px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-12);
   background: var(--surface-card);
   line-height: normal;
@@ -4116,7 +4116,7 @@
   height: 40px;
   border-radius: var(--radius-full);
   background: rgba(var(--ink-rgb), 0.08);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--text-primary);
   font-family: var(--font-display);
   font-size: var(--font-size-14);
@@ -4328,24 +4328,9 @@
   color: var(--accent-green);
 }
 .zkm-pick-row__radio {
-  position: relative;
   flex: none;
   width: 20px;
   height: 20px;
-  box-sizing: border-box;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 1.5px var(--border-strong);
-}
-.zkm-pick-row--checked .zkm-pick-row__radio {
-  background: var(--gradient-check);
-  box-shadow: none;
-}
-.zkm-pick-row--checked .zkm-pick-row__radio::after {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border-radius: var(--radius-full);
-  background: var(--surface-sheet);
 }
 .zkm-pick-row__action {
   display: flex;

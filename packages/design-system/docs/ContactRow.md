@@ -9,9 +9,9 @@ the address the subtitle, and without one the title is "Ethereum wallet" over th
 pass the name wallet-features' `shownContactName` gives, which leaves out the placeholder an
 unlabeled wallet's record stores.
 
-The avatar is indigo for a saved zk.money contact and grey for someone not in the contact book and
-for every L1 wallet (`isL1`): pass `saved={false}` for a recent person you haven't saved. It
-defaults to `true`.
+The avatar is indigo for a saved zk.money contact and grey for someone not in the contact book: pass
+`saved={false}` for a recent person you haven't saved. It defaults to `true`. An L1 wallet (`isL1`)
+shows `ContactAvatar`'s wallet tile, never a letter of its address.
 
 `contactRowLabels` returns the same title, subtitle and avatar-initial source without the row, for a
 list that lays contacts out in another row, such as a `MenuListRow`.

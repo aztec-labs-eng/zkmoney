@@ -98,7 +98,7 @@
   bottom: 0;
   width: 100%;
   padding: 16px 20px calc(16px + var(--ww-safe-area-bottom, 0px));
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
   background: rgba(var(--canvas-rgb), 0.7);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -111,7 +111,7 @@
   gap: 8px;
   padding: 6px 14px 6px 6px;
   border-radius: var(--radius-full);
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   background: var(--surface-card);
 }
 .ww-cutover__avatar {
@@ -182,7 +182,7 @@ button.ww-cutover__account {
   box-sizing: border-box;
   padding: 12px 14px;
   border-radius: var(--radius-12);
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   background: var(--surface-raised);
   animation: ww-fade-in 0.18s ease;
 }
@@ -294,7 +294,7 @@ button.ww-cutover__account {
   width: 100%;
   box-sizing: border-box;
   border-radius: var(--radius-16);
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   background: rgba(var(--ink-rgb), 0.04);
   text-align: left;
 }
@@ -303,7 +303,7 @@ button.ww-cutover__account {
   flex-direction: column;
   gap: 4px;
   padding: 20px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .ww-cutover__amount {
   font-size: 46px;
@@ -334,14 +334,14 @@ button.ww-cutover__account {
   height: 1lh;
 }
 .ww-cutover__balance-split > div + div {
-  border-left: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-left: 1px solid var(--border-hairline);
 }
 .ww-cutover__note {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 10px 16px;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
   background: rgba(6, 147, 255, 0.05);
   font-size: 12px;
   line-height: 1.4;
@@ -407,7 +407,7 @@ button.ww-cutover__account {
 }
 .ww-cutover__row--head {
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-bottom: 1px solid var(--border-hairline);
   color: var(--cutover-muted);
   font-size: 13px;
   font-weight: 500;
@@ -570,7 +570,7 @@ button.ww-cutover__account {
   translate: -50% 0;
   padding: 10px 14px;
   border-radius: var(--radius-12);
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   /* Dark in every theme, like the other tips, since its text is on-brand. */
   background: #2c2c2c;
   box-shadow: none;
@@ -736,7 +736,7 @@ button.ww-cutover__account {
   box-sizing: border-box;
   padding: 18px;
   border-radius: var(--radius-16);
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   background: rgba(var(--ink-rgb), 0.04);
   text-align: left;
   color: var(--text-secondary);

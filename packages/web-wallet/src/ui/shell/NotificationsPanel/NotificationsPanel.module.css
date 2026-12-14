@@ -27,7 +27,7 @@
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
+  border-bottom: 1px solid var(--border-hairline);
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsTitle {
   flex: 1 0 auto;

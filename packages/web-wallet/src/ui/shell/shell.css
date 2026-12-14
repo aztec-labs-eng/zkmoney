@@ -247,7 +247,6 @@
     top: 0;
     z-index: 10;
     margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
-    --ww-header-glass-color: var(--glass-header-desktop);
     /* The bar's controls keep 40px from its edges until the page's gutter is narrower, then line up
        with the page's edges, down to the same 24px as the side navigation's. */
     --top-bar-inline: min(var(--space-40), var(--ww-column-inset));
@@ -260,16 +259,8 @@
 @media (min-width: 641px) and (hover: hover) and (pointer: fine) {
   .ww-main {
     background: linear-gradient(
-        color-mix(
-          in srgb,
-          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
-          transparent
-        ),
-        color-mix(
-          in srgb,
-          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
-          transparent
-        )
+        color-mix(in srgb, var(--glass-header) calc(var(--ww-header-glass, 0) * 100%), transparent),
+        color-mix(in srgb, var(--glass-header) calc(var(--ww-header-glass, 0) * 100%), transparent)
       )
       right top / var(--scrollbar-size) var(--ww-header-height, 0) no-repeat border-box;
   }
@@ -352,7 +343,7 @@
   box-sizing: border-box;
   border-radius: 9999px;
   background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
+  box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
   color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
@@ -545,7 +536,7 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: var(--radius-16);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   background: linear-gradient(106deg, var(--surface-card) 15%, rgba(var(--ink-rgb), 0) 100%);
   color: var(--ink);
   text-align: left;
@@ -724,7 +715,7 @@
   padding: 24px;
   border-radius: 20px;
   background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   animation: ww-activation-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ww-activation-in {
@@ -776,7 +767,7 @@
   padding: 4px 12px;
   border-radius: var(--radius-full);
   background: rgba(var(--ink-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
@@ -868,7 +859,7 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
@@ -917,7 +908,7 @@
   height: 28px;
   margin-top: 8px;
   padding: 0 28px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   border-radius: 999px;
   background: rgba(var(--ink-rgb), 0.1);
   color: var(--ink);
@@ -1081,7 +1072,7 @@
   }
   .ww-past-user:hover {
     transform: translateY(-2px);
-    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12),
+    box-shadow: inset 0 0 0 1px var(--border-hairline),
       0 16px 32px -20px color-mix(in srgb, var(--palette-indigo-600) 40%, transparent);
   }
   .ww-activation__hero:hover .ww-activation__cta svg {
@@ -1300,7 +1291,7 @@
   flex: 1;
   margin: 0;
   border: none;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
 }
 .ww-verify__or span {
   font-size: 14px;
@@ -1967,7 +1958,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 6px 14px;
   border-radius: 999px;
   background: rgba(var(--ink-rgb), 0.06);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--text-secondary);
   font-family: var(--font-display);
   font-size: 11px;
@@ -2105,7 +2096,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 40px;
   padding: 24px 50px;
   box-sizing: border-box;
-  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border: 1px solid var(--border-hairline);
   border-radius: 32px;
   background: rgba(var(--ink-rgb), 0.1);
   box-shadow: 0 4px 12px -2px rgba(255, 255, 255, 0.1);
@@ -2350,7 +2341,7 @@ dialog.ww-modal-overlay[data-closing] {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border: 1px solid var(--border-hairline);
   border-radius: 16px;
   padding: 20px 2px 20px 20px;
   background: rgba(var(--ink-rgb), 0.04);
@@ -2534,7 +2525,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 16px 10px 14px;
   border-radius: 16px;
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--text-primary);
   text-align: center;
 }
@@ -2635,7 +2626,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 8px 10px;
   border: none;
   border-radius: 8px;
-  --field-edge: var(--border-subtle, rgba(var(--ink-rgb), 0.15));
+  --field-edge: var(--border-hairline);
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
@@ -2745,7 +2736,7 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
   border-radius: var(--radius-16);
   background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
+  box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
 }
 /* A page that is one panel ends at the viewport, so only the panel's list scrolls. The panel's
    max-height guesses the header's height; this sizes it from the content box instead. Phones
@@ -2789,8 +2780,8 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 12px;
   border-radius: 12px;
   background: var(--surface-card);
-  --field-well: var(--surface-field-in-block);
-  --field-well-edge: var(--border-field-in-block);
+  --block-well: var(--surface-block-well);
+  --block-well-edge: var(--border-hairline);
 }
 /* A group whose rows a hairline divides, as the ways to pay on Split a bill and Other ways to pay. */
 .ww-contacts__group.ww-lined-list {
@@ -3007,7 +2998,7 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   gap: 16px;
   padding: 24px 40px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .ww-noncontacts__head > :first-child {
   flex: none;
@@ -3154,7 +3145,7 @@ dialog.ww-modal-overlay[data-closing] {
   justify-content: space-between;
   gap: 12px;
   padding: 24px 40px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .ww-chat__body {
   flex: 1;
@@ -3199,7 +3190,7 @@ dialog.ww-modal-overlay[data-closing] {
   display: flex;
   gap: 12px;
   padding: 24px 40px;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-top: 1px solid var(--border-hairline);
 }
 .ww-chat__foot:empty {
   display: none;
@@ -3241,7 +3232,7 @@ dialog.ww-modal-overlay[data-closing] {
   color: var(--text-secondary);
 }
 .ww-deposit__facts {
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
 }
 .ww-deposit__input {
   --field-edge: transparent;
@@ -3376,7 +3367,7 @@ dialog.ww-modal-overlay[data-closing] {
   overflow: hidden;
   border-radius: 9999px;
   background: rgba(var(--ink-rgb), 0.1);
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 18px;
@@ -3581,7 +3572,7 @@ dialog.ww-modal-overlay[data-closing] {
   flex-shrink: 0;
   border-radius: 2px;
   background: rgba(var(--ink-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   cursor: pointer;
 }
 .ww-deposit-warning__again input:checked {
@@ -3694,7 +3685,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 16px;
   padding: 16px;
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .ww-deposit__info .ww-deposit-warning__point-icon {
   width: 32px;
@@ -3763,7 +3754,7 @@ dialog.ww-modal-overlay[data-closing] {
   width: 100%;
   margin-top: 8px;
   padding-top: 12px;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
   text-align: center;
 }
 .ww-deposit-sheet__live .ww-deposit-sheet__status-text {
@@ -3963,7 +3954,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 12px;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   text-align: left;
 }
 .ww-deposit-coin__select .ww-deposit__coin-name {
@@ -4039,7 +4030,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 5px 10px 5px 12px;
   border-radius: 999px;
   background: rgba(var(--ink-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
@@ -4204,7 +4195,7 @@ dialog.ww-modal-overlay[data-closing] {
   width: max-content;
   max-width: min(320px, calc(100vw - 48px));
   padding: 12px 14px;
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   border-radius: 12px;
   background: var(--surface-sheet-float);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -4276,7 +4267,7 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   gap: 6px;
   padding: 5px 12px 5px 10px;
-  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border: 1px solid var(--border-hairline);
   border-radius: 999px;
   background: rgba(var(--ink-rgb), 0.05);
   font-size: 11px;
@@ -4533,7 +4524,7 @@ dialog.ww-modal-overlay[data-closing] {
   padding: 16px;
   border-radius: 16px;
   background: rgba(var(--ink-rgb), 0.05);
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   font-size: 14px;
   color: var(--text-secondary);
   text-align: left;
@@ -4721,7 +4712,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 4px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid var(--border-hairline, rgba(var(--ink-rgb), 0.08));
+  border: 1px solid var(--border-hairline);
   background: rgba(var(--ink-rgb), 0.03);
 }
 .ww-capacity--warn,
@@ -5973,7 +5964,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-config-profile__json-panel textarea {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  border: 1px solid var(--border-hairline);
   border-radius: 10px;
   padding: 12px;
   background: var(--surface-sheet);
@@ -5984,7 +5975,7 @@ details[open] .ww-withdraw__warning-chevron {
   display: grid;
   grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
   gap: 12px;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
   padding-top: 10px;
 }
 .ww-config-profile__row span:first-child {
@@ -6023,7 +6014,7 @@ details[open] .ww-withdraw__warning-chevron {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  border: 1px solid var(--border-hairline);
   border-radius: 10px;
   padding: 10px 12px;
   background: var(--surface-sheet);
@@ -6040,7 +6031,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-config-profile__url-row button {
   flex: none;
-  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  border: 1px solid var(--border-hairline);
   border-radius: 10px;
   padding: 10px 14px;
   background: var(--surface-card);
@@ -6117,7 +6108,7 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border: 1px solid var(--border-hairline);
   border-radius: 16px;
   padding: 16px 2px 16px 16px;
   background: rgba(var(--ink-rgb), 0.04);
@@ -6140,7 +6131,7 @@ details[open] .ww-withdraw__warning-chevron {
   white-space: pre-wrap;
 }
 .ww-config-profile__issue + .ww-config-profile__issue {
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
 }
 .ww-config-profile__actions {
   display: flex;
@@ -6544,7 +6535,7 @@ details[open] .ww-withdraw__warning-chevron {
     height: 44px;
     box-sizing: border-box;
     padding: 0;
-    border: 1px solid rgba(var(--ink-rgb), 0.07);
+    border: 1px solid var(--border-hairline);
     border-radius: 50%;
     background: var(--surface-faint);
     color: var(--text-primary);
@@ -6764,7 +6755,7 @@ details[open] .ww-withdraw__warning-chevron {
     display: grid;
     place-items: center;
     min-height: 480px;
-    border: 1px solid rgba(var(--ink-rgb), 0.08);
+    border: 1px solid var(--border-hairline);
     border-radius: 24px;
     background: radial-gradient(circle at 50% 45%, rgba(var(--ticket-rgb), 0.18), transparent 60%),
       rgba(var(--ink-rgb), 0.03);

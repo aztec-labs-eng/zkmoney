@@ -18,7 +18,6 @@
   --palette-neutral-500: #6a6b71;
   --palette-neutral-600: #5a5a5a;
   --palette-neutral-700: #3c3c3c;
-  --palette-neutral-750: #333333;
   --palette-neutral-800: #292929;
   --palette-neutral-850: #1e1e1e;
   --palette-neutral-900: #1d1e21;
@@ -76,9 +75,8 @@
   --surface-popover: var(--palette-neutral-800); /* dropdown lists */
   --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
-  /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
+  /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike. */
   --glass-header: rgba(var(--canvas-rgb), 0.6);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.5);
   --brand-disabled-base: var(
     --palette-neutral-800
   ); /* under a disabled brand-gradient button's dimmed gradient */
@@ -87,7 +85,7 @@
   --surface-icon: var(--palette-neutral-700); /* the disc behind a list row's glyph */
   /* An initial avatar: indigo for a person on zk.money, grey for anyone else. */
   --avatar-friend: var(--palette-indigo-900);
-  --avatar-friend-ink: var(--palette-indigo-200);
+  --avatar-friend-ink: var(--text-primary);
   --avatar-other: var(--palette-neutral-700);
   --avatar-other-ink: var(--palette-neutral-400);
   /* A selected option card's edge, and the radio beside an option: on, the brand gradient with a dot;
@@ -128,9 +126,7 @@
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
   --activity-tile: var(--surface-icon); /* an avatar's default disc */
-  --surface-field-in-block: var(--palette-neutral-850); /* a text box inside a grey block */
-  --border-field-in-block: var(--palette-neutral-700);
-  --border-row-divider: var(--palette-neutral-750); /* between the rows of a RowGroup */
+  --surface-block-well: var(--palette-neutral-850); /* a text box inside a grey block */
   /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
      ring in the row's own fill that cuts it from the tile. */
   --badge-progress: var(--palette-indigo-900);
@@ -402,7 +398,7 @@
   --surface-chip: var(--palette-neutral-100);
   --surface-icon: var(--palette-neutral-100);
   --avatar-friend: var(--palette-indigo-100);
-  --avatar-friend-ink: var(--palette-indigo-600);
+  --avatar-friend-ink: var(--text-primary);
   --avatar-other: var(--palette-neutral-100);
   --avatar-other-ink: var(--palette-neutral-500);
   --radio-on-dot: var(--palette-white);
@@ -410,9 +406,7 @@
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
   --activity-tile: var(--surface-icon);
-  --surface-field-in-block: var(--palette-white);
-  --border-field-in-block: var(--palette-neutral-100);
-  --border-row-divider: var(--palette-neutral-100);
+  --surface-block-well: var(--palette-white);
   --badge-progress: var(--palette-indigo-100);
   --badge-progress-ink: var(--palette-indigo-600);
   --badge-failed: var(--palette-red-100);
@@ -422,7 +416,6 @@
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: var(--surface-strong);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.5);
   --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
@@ -496,6 +489,7 @@
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
   --surface-hover: rgba(var(--ink-rgb), 0.04);
+  --border-hairline: rgba(var(--ink-rgb), 0.1);
   --surface-sheet-float: var(--palette-neutral-700);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
@@ -723,6 +717,7 @@
 }
 .zkm-glass-circle--square {
   border-radius: var(--radius-8);
+  background: var(--activity-tile);
 }
 button.zkm-glass-circle:disabled {
   cursor: default;
@@ -857,13 +852,13 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-primary-btn--danger {
   background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--accent-pink);
 }
 /* After the base disabled rule, so the label keeps its color and only the opacity dims it. */
 .zkm-primary-btn--plain {
   background: rgba(var(--ink-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
 }
 .zkm-primary-btn--danger.zkm-primary-btn--disabled,
@@ -1031,7 +1026,7 @@ button.zkm-glass-circle:disabled {
   height: 70.5px;
   border-radius: 15.69px;
   background: var(--surface-strong);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06), 0 0 22px rgba(0, 0, 0, 0.05),
+  box-shadow: inset 0 0 0 1px var(--border-hairline), 0 0 22px rgba(0, 0, 0, 0.05),
     var(--shadow-raised);
 }
 .zkm-quick-action__caption {
@@ -1297,12 +1292,12 @@ button.zkm-glass-circle:disabled {
   min-width: 8px;
 }
 
-/* A grey block gives the text boxes inside it a darker well with an edge, as Paper p-Q-5 1707-1
-   draws Split a bill's amounts, so a box reads against the block's own fill. */
+/* A grey block gives the text boxes and pills inside it a darker well, the boxes with an edge, as
+   Paper p-Q-5 1707-1 draws Split a bill's amounts, so they read against the block's own fill. */
 .zkm-card,
 .zkm-row-group {
-  --field-well: var(--surface-field-in-block);
-  --field-well-edge: var(--border-field-in-block);
+  --block-well: var(--surface-block-well);
+  --block-well-edge: var(--border-hairline);
 }
 
 /* ---- RowGroup: status rows in one card, Paper p-D-0 224A-4 ---- */
@@ -1323,7 +1318,7 @@ button.zkm-glass-circle:disabled {
   box-shadow: none;
 }
 .zkm-row-group.zkm-row-group > * + * {
-  border-top: 1px solid var(--border-row-divider);
+  border-top: 1px solid var(--border-hairline);
 }
 @media (hover: hover) {
   .zkm-row-group > .zkm-hover.zkm-hover:hover {
@@ -1570,7 +1565,7 @@ button.zkm-glass-circle:disabled {
   padding: 14px;
   border-radius: var(--radius-16);
   background: rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .zkm-search-row__avatar {
   display: flex;
@@ -1842,7 +1837,7 @@ button.zkm-glass-circle:disabled {
   height: auto;
   padding: var(--space-10) var(--space-8);
   border-radius: 0;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.06);
+  border-top: 1px solid var(--border-hairline);
   background: var(--surface-tabbar);
 }
 .zkm-tab-bar--docked .zkm-tab-bar__tab {
@@ -2005,7 +2000,7 @@ button.zkm-glass-circle:disabled {
   height: 68px;
   border-radius: var(--radius-12);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
 }
 .zkm-method-tile--disabled {
@@ -2056,8 +2051,8 @@ button.zkm-glass-circle:disabled {
   height: 48px;
   padding: 0 16px;
   border-radius: var(--radius-12);
-  background: var(--field-well, var(--surface-faint));
-  --field-edge: var(--field-well-edge, transparent);
+  background: var(--block-well, var(--surface-faint));
+  --field-edge: var(--block-well-edge, transparent);
 }
 .zkm-field--error .zkm-field__box {
   --field-edge: var(--accent-pink);
@@ -2075,9 +2070,9 @@ button.zkm-glass-circle:disabled {
   box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
   transition: box-shadow 0.15s ease;
 }
-.zkm-field__box:focus-within,
-.zkm-search-field:focus-within,
-.zkm-field-focus:focus-within {
+.zkm-field__box:focus-within:not(:has(button:focus)),
+.zkm-search-field:focus-within:not(:has(button:focus)),
+.zkm-field-focus:focus-within:not(:has(button:focus)) {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--field-edge, transparent), var(--shadow-field-focus);
 }

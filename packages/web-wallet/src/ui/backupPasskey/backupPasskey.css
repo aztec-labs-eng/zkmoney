@@ -68,7 +68,7 @@
   flex-direction: column;
   gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-top: 1px solid var(--border-hairline);
   font-size: 14px;
   color: var(--text-secondary);
 }
