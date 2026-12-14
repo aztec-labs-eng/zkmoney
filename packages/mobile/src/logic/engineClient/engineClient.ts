@@ -250,15 +250,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
     if (!reply.ok && stores.has(name)) failed.add(name)
   }
   /**
-   * A sign-in whose passkey iOS refused, as it has not verified the passkey domain for the app,
-   * which the page counts once it has posted a state: the sign-in may come before the page loads.
+   * The sign-ins whose passkey iOS refused, as it has not verified the passkey domain for the app,
+   * which the page counts once it has posted a state: a sign-in may come before the page loads. One
+   * the page could not take, as it had not loaded, waits for its next state.
    */
-  let unverifiedSignIn: LoginMethod | undefined
+  const unverifiedSignIns: LoginMethod[] = []
   const countUnverified = () => {
-    if (!state || !unverifiedSignIn) return
-    const method = unverifiedSignIn
-    unverifiedSignIn = undefined
-    void ask("request", "reportPasskeyUnverified", { method })
+    if (!state) return
+    for (const method of unverifiedSignIns.splice(0))
+      void ask("request", "reportPasskeyUnverified", { method }).then((reply) => {
+        if (!reply.ok && reply.failure.code === "wallet.notReady") unverifiedSignIns.push(method)
+      })
   }
   /** The page serves the Store `name` now: its own with any page, an account's once one opens. */
   const serves = (name: string) => (PAGE_STORES.includes(name) ? !!state : !!state?.account)
@@ -413,7 +415,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
       } catch (e) {
         const thrown = String((e as { code?: unknown } | null)?.code)
         if (thrown === "WalletEnginePasskeyUnverified") {
-          unverifiedSignIn = credentialId ? "pinned" : "chooser"
+          unverifiedSignIns.push(credentialId ? "pinned" : "chooser")
           countUnverified()
         }
         const named = SIGN_IN_FAILURES[thrown]

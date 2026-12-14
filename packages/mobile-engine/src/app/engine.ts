@@ -333,12 +333,15 @@ export function createEngine(deps: EngineDeps): Engine {
   const prefs = memoryStore(deps.prefs.read())
   // Off until the person says yes, as the web wallet's consent is.
   deps.usage.bindConsent(() => prefs.get().analyticsConsent === true)
+  /** The page reported a passkey refused for an unverified domain: one report a page is enough. */
+  let reportedUnverified = false
   /**
-   * Reports a passkey iOS refused because it has not verified the passkey domain, once the person
-   * agreed to analytics, since nobody tapped Report. It carries no account detail.
+   * Reports a passkey iOS refused because it has not verified the passkey domain, once a page and
+   * once the person agreed to analytics, since nobody tapped Report. It carries no account detail.
    */
   const reportUnverified = async (context: "signIn" | "signUp") => {
-    if (prefs.get().analyticsConsent !== true) return false
+    if (reportedUnverified || prefs.get().analyticsConsent !== true) return false
+    reportedUnverified = true
     return deps.usage.report({
       title: PASSKEY_UNVERIFIED_TITLE,
       message: "passkey.unverified",
@@ -358,6 +361,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
+      e instanceof PasskeyUnverified ||
       failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
@@ -879,7 +883,8 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.usage.signupEvent("wallet_entered", { entry: "direct" })
       return signedUp
     } catch (e) {
-      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
+      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
+      // refusal for an unverified domain is the app's, so it counts here under its own code.
       const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
       if (e instanceof PasskeyUnverified) {

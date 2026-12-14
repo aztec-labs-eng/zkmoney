@@ -1361,7 +1361,7 @@ describe("engine sign-up", () => {
       undefined,
       undefined,
       undefined,
-      sheet([], [unverified, unverified]),
+      sheet([], [unverified, unverified, unverified]),
     ))
     await page.settled()
     expect(await page.request("signUp")).toMatchObject({ ok: false })
@@ -1370,7 +1370,14 @@ describe("engine sign-up", () => {
     await vi.waitFor(() =>
       expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1),
     )
+    // The failure is no fault the app could report, and one report a page is enough.
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: expect.not.objectContaining({ report: expect.anything() }),
+    })
+    expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1)
     expect(funnel(page.sent).filter(([event]) => event === "onboarding_failed")).toEqual([
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
       ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
       ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
     ])
@@ -2257,6 +2264,13 @@ describe("engine usage and reports", () => {
         }),
       },
     ])
+    page.sent.length = 0
+    const again = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "chooser" }),
+    )
+    expect(again).toEqual({ ok: true, value: false })
+    expect(page.sent.map(({ path }) => path)).toEqual(["/svc/usage/events"])
   })
 
   it("reports a page the phone ended while the account opened, only with the person's agreement", async () => {
