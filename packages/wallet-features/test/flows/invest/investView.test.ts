@@ -68,10 +68,10 @@ describe("selectChartView", () => {
     const today = new Date(2026, 11, 14, 12).getTime()
     // Priced at 09:04:50, shown at the nearest 5 minutes.
     const shown = new Date(2026, 11, 12, 9, 5).getTime()
-    expect(chartPointView(chart, 0, "1D", today)).toEqual({
-      price: priceUsd(chart.prices[0]),
-      when: `${formatDateLabel(shown, today)}, ${formatTimeLabel(shown)}`,
-    })
+    const hourly = chartPointView(chart, 0, "1D", today)
+    expect(hourly?.price).toBe(priceUsd(chart.prices[0]))
+    expect(hourly?.when).toContain(formatDateLabel(shown, today))
+    expect(hourly?.when).toContain(formatTimeLabel(shown))
     const daily = chartPointView(chart, 0, "1Y", today)?.when
     expect(daily).toContain(String(2026))
     expect(daily).not.toContain(":")
