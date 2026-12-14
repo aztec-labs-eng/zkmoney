@@ -26,14 +26,16 @@ fn main() {
     let started = Instant::now();
 
     let bundle = Bundle::read(path);
-    let node = Node {
-        url: &bundle.node_url,
-        api_key: bundle.node_api_key.as_deref(),
-    };
+    let node = Node::new(&bundle.node_url, bundle.node_api_key.as_deref());
     let from = args
         .iter()
         .position(|a| a == "--from-block")
-        .map(|i| args[i + 1].parse().expect("--from-block"))
+        .map(|i| {
+            args.get(i + 1)
+                .expect("--from-block value")
+                .parse()
+                .expect("--from-block")
+        })
         .unwrap_or(bundle.from_block);
     // Both lookups read blocks [from, head]. The next run starts at head + 1.
     let head = node.block_number();
@@ -48,15 +50,19 @@ fn main() {
         handshake::registry(),
         bundle.recipient,
     ));
-    let announcements = node.logs_by_tags(&[announcement], from, head).remove(0);
+    let announcements = if from <= head {
+        node.logs_by_tags(&[announcement], from, head).remove(0)
+    } else {
+        vec![]
+    };
     let mut handshakes = 0;
     for log in &announcements {
-        let Some(secret) = handshake::tag_secret(
-            &log.fields[1..],
-            bundle.address_secret,
-            bundle.recipient,
-            bundle.token,
-        ) else {
+        let Some(fields) = log.fields.get(1..) else {
+            continue;
+        };
+        let Some(secret) =
+            handshake::tag_secret(fields, bundle.address_secret, bundle.recipient, bundle.token)
+        else {
             eprintln!("announcement in {}: could not decrypt", log.tx_hash);
             continue;
         };
@@ -73,20 +79,25 @@ fn main() {
     let mut events = Vec::new();
     let mut sipas = Vec::new();
     let (mut logs_seen, mut others) = (0, 0);
-    for ((tag, index, source), logs) in tags.iter().zip(node.logs_by_tags(&tag_list, from, head)) {
+    let tag_logs = node.logs_by_tags(&tag_list, from, head);
+    for ((tag, index, source), logs) in tags.iter().zip(tag_logs) {
         for log in logs {
             logs_seen += 1;
-            assert_eq!(
-                fr_to_hex(&log.fields[0]),
-                *tag,
-                "first log field is the siloed tag"
-            );
-            let Some(msg) = decrypt::message(&log.fields[1..], bundle.address_secret, bundle.token)
-            else {
+            let Some((first, rest)) = log.fields.split_first() else {
+                continue;
+            };
+            assert_eq!(fr_to_hex(first), *tag, "first log field is the siloed tag");
+            let Some(msg) = decrypt::message(rest, bundle.address_secret, bundle.token) else {
                 eprintln!("tag {tag}: could not decrypt");
                 continue;
             };
             if let Some(sipa) = Sipa::decode(&msg, bundle.sipa_selector) {
+                if !node.has_nullifier(
+                    &log.tx_hash,
+                    sipa.commitment_nullifier(bundle.token, bundle.sipa_selector),
+                ) {
+                    continue;
+                }
                 sipas.push(json!({
                     "salt": fr_to_hex(&sipa.salt),
                     "resweepable": sipa.resweepable,
@@ -99,6 +110,12 @@ fn main() {
                 others += 1; // a note, or another event
                 continue;
             };
+            if !node.has_nullifier(
+                &log.tx_hash,
+                transfer.commitment(bundle.token, bundle.transfer_selector),
+            ) {
+                continue;
+            }
             let mut out = transfer.to_json();
             out["txHash"] = json!(log.tx_hash);
             out["blockNumber"] = log.block.clone();
@@ -113,9 +130,7 @@ fn main() {
 
     // L1: deposits swept for the SIPAs the app knows and the ones just announced, then pending
     // withdrawals. Both read L1 blocks [l1_from, l1_head].
-    let l1 = L1 {
-        url: &bundle.l1_url,
-    };
+    let l1 = L1::new(&bundle.l1_url);
     let l1_from = bundle.l1_from_block;
     let l1_head = l1.block_number();
     let mut commitments = bundle.sipa_commitments.clone();

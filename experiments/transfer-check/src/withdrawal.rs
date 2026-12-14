@@ -3,11 +3,9 @@
 //! Each needs one shared read per step, however many are pending: the node's proven block, then
 //! the portal's releases of any of their ids.
 
-use ark_ff::PrimeField;
 use serde_json::{json, Value};
 
-use crate::field::fr_hex;
-use crate::l1::{address_topic, L1Log, L1};
+use crate::l1::{address_topic, hex_u128, L1Log, L1};
 
 /// `keccak256("WithdrawalOrRefund(uint8,bytes32,address,uint256)")`: `OxidePortal.WithdrawalOrRefund`.
 const RELEASE_TOPIC: &str = "0x0ef2e2e9f18042ca214d1bee833209f28326ffa8f4a6b0dc92172caf71bc5433";
@@ -27,7 +25,7 @@ pub struct Pending {
 
 /// The portals' releases of any of `ids` in L1 blocks `[from, to]`.
 pub fn releases(l1: &L1, portals: &[String], ids: &[String], from: u64, to: u64) -> Vec<L1Log> {
-    if ids.is_empty() {
+    if ids.is_empty() || portals.is_empty() || portals.iter().any(|p| p.is_empty()) {
         return vec![];
     }
     l1.logs(
@@ -54,7 +52,10 @@ pub fn check(
         .iter()
         .map(|w| {
             let mut out = json!({ "withdrawalId": w.id, "proven": w.l2_block <= proven });
-            if let Some(release) = releases.iter().find(|r| r.topics[2] == w.id) {
+            if let Some(release) = releases
+                .iter()
+                .find(|r| r.topics.get(2).map(String::as_str) == Some(w.id.as_str()))
+            {
                 let to_recipient = address_topic(&w.recipient);
                 let received = l1
                     .receipt_logs(&release.tx_hash)
@@ -64,14 +65,8 @@ pub fn check(
                             && l.topics[0] == ERC20_TRANSFER_TOPIC
                             && l.topics[2] == to_recipient
                     })
-                    .map(|l| {
-                        fr_hex(&l.words[0])
-                            .into_bigint()
-                            .to_string()
-                            .parse::<u128>()
-                            .unwrap()
-                    })
-                    .sum::<u128>();
+                    .filter_map(|l| l.words.first().and_then(|w| hex_u128(w)))
+                    .fold(0u128, u128::saturating_add);
                 out["releaseTxHash"] = json!(release.tx_hash);
                 out["releaseBlock"] = json!(release.block);
                 out["received"] = json!(received.to_string());

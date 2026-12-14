@@ -18,18 +18,18 @@ const HEADER_CIPHERTEXT_BYTES: usize = 16;
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
 /// `s_app = h(APP_SILOED_ECDH_SHARED_SECRET, S.x, S.y, app)`, with `S = address_secret * eph_pk`.
-pub fn app_siloed_secret(address_secret: GScalar, eph_pk: Point, app: Fr) -> Fr {
-    let (x, y) = xy(&(eph_pk * address_secret).into_affine());
-    hash_with_sep(&[x, y, app], DOM_SEP_APP_SILOED_ECDH_SHARED_SECRET)
+pub fn app_siloed_secret(address_secret: GScalar, eph_pk: Point, app: Fr) -> Option<Fr> {
+    let (x, y) = xy(&(eph_pk * address_secret).into_affine())?;
+    Some(hash_with_sep(&[x, y, app], DOM_SEP_APP_SILOED_ECDH_SHARED_SECRET))
 }
 
 /// Decrypts a log for `app`. `ciphertext` is the log without its tag. Returns the plaintext fields.
 pub fn message(ciphertext: &[Fr], address_secret: GScalar, app: Fr) -> Option<Vec<Fr>> {
     let eph_pk = point_from_x_positive(*ciphertext.first()?)?;
-    let s_app = app_siloed_secret(address_secret, eph_pk, app);
+    let s_app = app_siloed_secret(address_secret, eph_pk, app)?;
     let bytes = unmask(&ciphertext[1..], s_app);
     let [(body_key, body_iv), (header_key, header_iv)] = aes_pairs(s_app);
-    let header = aes_decrypt(&bytes[..HEADER_CIPHERTEXT_BYTES], &header_key, &header_iv)?;
+    let header = aes_decrypt(bytes.get(..HEADER_CIPHERTEXT_BYTES)?, &header_key, &header_iv)?;
     let len = ((*header.first()? as usize) << 8) | *header.get(1)? as usize;
     let body = bytes.get(HEADER_CIPHERTEXT_BYTES..HEADER_CIPHERTEXT_BYTES + len)?;
     let plaintext = aes_decrypt(body, &body_key, &body_iv)?;

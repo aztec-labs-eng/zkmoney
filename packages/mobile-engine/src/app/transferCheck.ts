@@ -74,18 +74,27 @@ async function l1Inputs(deps: TransferCheckDeps) {
   )
   // A registration's or a new passkey's address pays something other than the balance.
   const own = deposits.filter((d) => d.recipientHash && !d.intent && !d.direct)
+  const depositPortal = pinned.portal.toLowerCase()
+  const portals = [
+    ...new Set([
+      ...deployment.bridges.map((b) => b.portal.toLowerCase()),
+      ...pending.flatMap((r) => (r.deployment?.portal ? [r.deployment.portal.toLowerCase()] : [])),
+    ]),
+  ]
   return {
     l1Url: deps.l1Url,
     l1FromBlock: Number(head) + 1,
     // Deposits read only the account's own token, so each amount is in its decimals.
     depositPortal: pinned.portal,
-    portals: deployment.bridges.map((b) => b.portal),
+    portals,
     sipaCommitments: own.map((d) => d.recipientHash),
-    // Swept deposits the L2 cannot claim yet. A spent one settles with no claim.
+    // Swept deposits on the main portal that the L2 cannot claim yet. A spent one settles with no claim.
     pendingDeposits: own
       .flatMap((d) => d.pendingSweeps ?? [])
-      .filter((sweep) => !sweep.spent)
-      .map(({ messageKey, amount }) => ({ messageKey, amount })),
+      .filter(
+        (sweep) => !sweep.spent && (!sweep.portal || sweep.portal.toLowerCase() === depositPortal),
+      )
+      .map(({ messageKey, amount }) => ({ messageKey: messageKey.toLowerCase(), amount })),
     withdrawals: pending.map((record) => {
       const move = record.vaultMove && moves.find((m) => m.withdrawalLocalId === record.localId)
       const words = notificationText({
@@ -116,27 +125,52 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   /** Each secret's lowest index the PXE asked for, and its highest index with a log. */
   const secrets = new Map<string, { lowest: number; highest: number }>()
   let pending = new Map<string, { preTag: PreTag; tag: SiloedTag }>()
-  /** The PXE's synced header, read at the batch's first probe, before a later call moves it. */
-  let anchor: ReturnType<ObsidionWallet["pxe"]["getSyncedBlockHeader"]> | undefined
   let quiet: ReturnType<typeof setTimeout> | undefined
+  let exporting = false
+  let rerun = false
   let stopped = false
+
+  const runExport = async () => {
+    if (exporting) {
+      rerun = true
+      return
+    }
+    exporting = true
+    try {
+      do {
+        rerun = false
+        await exportBundle()
+      } while (rerun && !stopped && pending.size > 0)
+    } finally {
+      exporting = false
+    }
+  }
 
   const exportBundle = async () => {
     // Transfers still export when an L1 read fails.
     const l1 = bestEffort("unknown", l1Inputs(deps))
-    const probes = [...pending.values()]
-    const synced = anchor!
+    const probes = [...pending.entries()]
     pending = new Map()
-    anchor = undefined
-    // The block after the PXE's synced one, not the node's tip: the sync stops a few blocks short
-    // of the tip, and a handshake or payment in that gap is the job's to find. The lookups stop
-    // before it, so a payment past it never moves its sender's index here.
-    const fromBlock = BlockNumber((await synced).globalVariables.blockNumber + 1)
-    const batches = chunk(probes, MAX_RPC_LEN).map((batch) =>
-      deps.node.getPrivateLogsByTags({ tags: batch.map((p) => p.tag), toBlock: fromBlock }),
-    )
-    const logs = (await Promise.all(batches)).flat()
-    probes.forEach(({ preTag }, i) => {
+    let fromBlock: ReturnType<typeof BlockNumber>
+    let logs: Awaited<ReturnType<ObsidionWallet["node"]["getPrivateLogsByTags"]>>
+    try {
+      // The block after the PXE's synced one, not the node's tip: the sync stops a few blocks
+      // short of the tip, and a handshake or payment in that gap is the job's to find. The lookups
+      // stop before it, so a payment past it never moves its sender's index here.
+      const synced = await deps.pxe.getSyncedBlockHeader()
+      fromBlock = BlockNumber(synced.globalVariables.blockNumber + 1)
+      const batches = chunk(probes, MAX_RPC_LEN).map((batch) =>
+        deps.node.getPrivateLogsByTags({ tags: batch.map(([, p]) => p.tag), toBlock: fromBlock }),
+      )
+      logs = (await Promise.all(batches)).flat()
+    } catch (error) {
+      // Re-queue probes that were not processed so a transient RPC blip does not drop senders.
+      for (const [k, v] of probes) {
+        if (!pending.has(k)) pending.set(k, v)
+      }
+      throw error
+    }
+    probes.forEach(([, { preTag }], i) => {
       const key = preTag.extendedSecret.secret.toString()
       const entry = secrets.get(key) ?? { lowest: preTag.index, highest: -1 }
       entry.lowest = Math.min(entry.lowest, preTag.index)
@@ -177,14 +211,13 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   // account opened last replaces the wrapper.
   const wrapped = async (preTag: PreTag) => {
     const tag = await compute(preTag)
+    if (stopped) return tag
     // zk.money sends with unconstrained delivery only, the one kind the check computes tags for.
     const { app, kind } = preTag.extendedSecret
     if (app.equals(deps.token) && kind === AppTaggingSecretKind.UNCONSTRAINED) {
       pending.set(tag.toString(), { preTag, tag })
-      // Waits in the PXE's queue behind the sync that asked for this tag.
-      anchor ??= deps.pxe.getSyncedBlockHeader()
       clearTimeout(quiet)
-      quiet = setTimeout(() => void bestEffort("unknown", exportBundle()), QUIET_MS)
+      quiet = setTimeout(() => void bestEffort("unknown", runExport()), QUIET_MS)
     }
     return tag
   }

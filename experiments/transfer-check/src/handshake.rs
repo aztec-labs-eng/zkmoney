@@ -28,9 +28,9 @@ pub fn tag_secret(
     let eph_x = *decrypt::message(announcement, address_secret, registry())?.first()?;
     let eph_pk = point_from_x_positive(eph_x)?;
     // aztec-nr `forgery_protected_eph_pk`: k * eph_pk, with k bound to the key and the recipient.
-    let (ex, ey) = xy(&eph_pk);
-    let (rx, ry) = xy(&point_from_x_positive(recipient)?);
+    let (ex, ey) = xy(&eph_pk)?;
+    let (rx, ry) = xy(&point_from_x_positive(recipient)?)?;
     let k = hash_with_sep(&[ex, ey, rx, ry], DOM_SEP_HANDSHAKE_FORGERY_PROTECTION);
     let protected = (eph_pk * fr_to_scalar(&k)).into_affine();
-    Some(decrypt::app_siloed_secret(address_secret, protected, app))
+    decrypt::app_siloed_secret(address_secret, protected, app)
 }

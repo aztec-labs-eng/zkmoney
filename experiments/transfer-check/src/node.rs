@@ -1,6 +1,8 @@
 //! The Aztec node's JSON-RPC calls the check makes.
 
-use std::time::Duration;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -8,11 +10,21 @@ use crate::field::{fr_hex, Fr};
 
 /// The node takes at most this many tags a call (`MAX_RPC_LEN`).
 const MAX_TAGS_PER_CALL: usize = 100;
+/// Cap on one HTTP RPC call so a half-open socket after a network switch never blocks for good.
+const PER_CALL_TIMEOUT: Duration = Duration::from_secs(12);
+
+pub fn make_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(PER_CALL_TIMEOUT).build()
+}
 
 pub struct Node<'a> {
     pub url: &'a str,
     /// Sent as `x-api-key` (`AZTEC_API_KEY_HEADER`) when the node needs one.
     pub api_key: Option<&'a str>,
+    agent: ureq::Agent,
+    deadline: Option<Instant>,
+    message_tree_next: RefCell<Option<u64>>,
+    tx_nullifiers: RefCell<HashMap<String, Vec<Fr>>>,
 }
 
 /// A private log: its tx, block and fields, the first of which is its siloed tag.
@@ -22,13 +34,36 @@ pub struct Log {
     pub fields: Vec<Fr>,
 }
 
-impl Node<'_> {
+impl<'a> Node<'a> {
+    pub fn new(url: &'a str, api_key: Option<&'a str>) -> Self {
+        Self::with_agent(url, api_key, make_agent(), None)
+    }
+
+    pub fn with_agent(
+        url: &'a str,
+        api_key: Option<&'a str>,
+        agent: ureq::Agent,
+        deadline: Option<Instant>,
+    ) -> Self {
+        Self {
+            url,
+            api_key,
+            agent,
+            deadline,
+            message_tree_next: RefCell::new(None),
+            tx_nullifiers: RefCell::new(HashMap::new()),
+        }
+    }
+
     pub fn block_number(&self) -> u64 {
         self.rpc("node_getBlockNumber", json!([])).as_u64().unwrap()
     }
 
     /// The logs under each tag in blocks `[from, to]`, one list per tag, in order.
     pub fn logs_by_tags(&self, tags: &[String], from: u64, to: u64) -> Vec<Vec<Log>> {
+        if tags.is_empty() || from > to {
+            return (0..tags.len()).map(|_| Vec::new()).collect();
+        }
         tags.chunks(MAX_TAGS_PER_CALL)
             .flat_map(|c| {
                 let q = json!({ "tags": c, "fromBlock": from, "toBlock": to + 1 });
@@ -41,6 +76,28 @@ impl Node<'_> {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// Whether `tx_hash`'s on-chain tx effect contains the siloed nullifier `commitment`.
+    /// Cached per tx so multiple events in one tx make one RPC call.
+    pub fn has_nullifier(&self, tx_hash: &str, commitment: Fr) -> bool {
+        if let Some(nullifiers) = self.tx_nullifiers.borrow().get(tx_hash) {
+            return nullifiers.contains(&commitment);
+        }
+        let effect = self.rpc("node_getTxEffect", json!([tx_hash]));
+        let nullifiers: Vec<Fr> = effect["data"]["nullifiers"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(fr_hex))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let found = nullifiers.contains(&commitment);
+        self.tx_nullifiers
+            .borrow_mut()
+            .insert(tx_hash.to_string(), nullifiers);
+        found
     }
 
     /// The last proven L2 block.
@@ -56,9 +113,19 @@ impl Node<'_> {
         if index.is_null() {
             return false;
         }
+        let next_leaf = self.latest_message_tree_next();
+        as_u64(&index) < next_leaf
+    }
+
+    fn latest_message_tree_next(&self) -> u64 {
+        if let Some(n) = *self.message_tree_next.borrow() {
+            return n;
+        }
         let block = self.rpc("node_getBlockData", json!(["latest"]));
         let tree = &block["header"]["state"]["l1ToL2MessageTree"];
-        as_u64(&index) < as_u64(&tree["nextAvailableLeafIndex"])
+        let n = as_u64(&tree["nextAvailableLeafIndex"]);
+        *self.message_tree_next.borrow_mut() = Some(n);
+        n
     }
 
     /// The block that holds `tx_hash`.
@@ -67,30 +134,59 @@ impl Node<'_> {
     }
 
     fn rpc(&self, method: &str, params: Value) -> Value {
-        send(self.url, self.api_key, method, params)
+        send_with(
+            &self.agent,
+            self.deadline,
+            self.url,
+            self.api_key,
+            method,
+            params,
+        )
     }
 }
 
-/// One JSON-RPC call. Panics on a transport error or an error reply: the check is all or nothing.
-pub fn rpc(url: &str, method: &str, params: Value) -> Value {
-    send(url, None, method, params)
-}
-
-fn send(url: &str, api_key: Option<&str>, method: &str, params: Value) -> Value {
+/// One JSON-RPC call using a shared agent and optional deadline. Panics with sanitized messages
+/// (never echoing the request URL or API keys) on transport or RPC errors.
+pub fn send_with(
+    agent: &ureq::Agent,
+    deadline: Option<Instant>,
+    url: &str,
+    api_key: Option<&str>,
+    method: &str,
+    params: Value,
+) -> Value {
+    let timeout = match deadline {
+        Some(limit) => {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                panic!("{method}: deadline exceeded");
+            }
+            remaining.min(PER_CALL_TIMEOUT)
+        }
+        None => PER_CALL_TIMEOUT,
+    };
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-    // A half-open socket, as after a switch from Wi-Fi to cellular, otherwise blocks the call for good.
-    let mut req = ureq::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
+    let mut req = agent
         .post(url)
+        .timeout(timeout)
         .set("content-type", "application/json");
     if let Some(key) = api_key {
         req = req.set("x-api-key", key);
     }
-    let resp = req.send_string(&body.to_string()).expect("rpc");
-    let resp: Value = serde_json::from_str(&resp.into_string().unwrap()).expect("json");
+    let resp = match req.send_string(&body.to_string()) {
+        Ok(resp) => resp,
+        Err(ureq::Error::Status(code, _)) => panic!("{method}: http {code}"),
+        Err(ureq::Error::Transport(t)) => panic!("{method}: transport {:?}", t.kind()),
+    };
+    let text = resp
+        .into_string()
+        .unwrap_or_else(|_| panic!("{method}: response read failed"));
+    let resp: Value =
+        serde_json::from_str(&text).unwrap_or_else(|_| panic!("{method}: invalid json"));
     if let Some(e) = resp.get("error") {
-        panic!("{method}: {e}");
+        let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
+        let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
+        panic!("{method}: rpc error {code} ({msg})");
     }
     resp["result"].clone()
 }
@@ -101,7 +197,7 @@ fn as_u64(v: &Value) -> u64 {
         Value::Number(n) => n.as_u64().unwrap(),
         Value::String(s) if s.starts_with("0x") => u64::from_str_radix(&s[2..], 16).unwrap(),
         Value::String(s) => s.parse().unwrap(),
-        _ => panic!("not a number: {v}"),
+        _ => panic!("not a number"),
     }
 }
 

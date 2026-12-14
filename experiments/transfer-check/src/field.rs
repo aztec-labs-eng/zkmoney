@@ -44,6 +44,6 @@ pub fn point_from_x_positive(x: Fr) -> Option<Point> {
     p.is_on_curve().then_some(p)
 }
 
-pub fn xy(p: &Point) -> (Fr, Fr) {
-    p.xy().expect("point at infinity")
+pub fn xy(p: &Point) -> Option<(Fr, Fr)> {
+    p.xy()
 }
