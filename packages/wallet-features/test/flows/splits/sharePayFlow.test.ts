@@ -18,7 +18,6 @@ import {
 const SHARE: PaymentRequest = {
   id: "0xab",
   contactTag: "honk",
-  amount: 31.5,
   amountAtomic: parseUnits("31.5", 18).toString(),
   tokenDecimals: 18,
   asset: "DAI",
@@ -110,7 +109,7 @@ describe("a split share's pay sheet", () => {
     send.resolve()
     await paying
     expect(flow.state.get()).toEqual({ phase: "done" })
-    const bucket = requestAmountBucket(SHARE.amount)
+    const bucket = requestAmountBucket(BigInt(SHARE.amountAtomic), SHARE.tokenDecimals)
     expect(told()).toEqual([
       ["request_opened", "contact", bucket],
       ["request_paid", "contact", bucket],

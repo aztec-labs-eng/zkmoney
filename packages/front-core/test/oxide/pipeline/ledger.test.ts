@@ -81,7 +81,7 @@ describe("the claim ledger", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7"],
       netAmount: (ONE - FEE).toString(),
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
       endTime: 1,
     })
 

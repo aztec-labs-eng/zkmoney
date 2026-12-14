@@ -1,5 +1,4 @@
 /** A request's words, a split share or not, as the bell and its pay sheet show them. */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { PaymentRequest } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
 import { toCents, usdFromCents } from "../format"
@@ -13,9 +12,7 @@ type Share = Pick<
 
 /** The share's amount in dollars, its cents rounded up so the payer never sends short. */
 export const shareRequestAmount = (share: Pick<Share, "amountAtomic" | "tokenDecimals">): string =>
-  usdFromCents(
-    toCents(BigInt(share.amountAtomic ?? 0), share.tokenDecimals ?? DEFAULT_DECIMALS, true),
-  )
+  usdFromCents(toCents(BigInt(share.amountAtomic), share.tokenDecimals, true))
 
 /**
  * The pay sheet's words, from the request it pays. `name` is the requester as the payer knows

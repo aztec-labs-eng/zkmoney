@@ -32,7 +32,8 @@ const record: SplitRecord = {
 const request = (share: number, fields: Partial<PaymentRequest> = {}): PaymentRequest => ({
   id: "r" + share,
   contactTag: "",
-  amount: 0,
+  amountAtomic: "0",
+  tokenDecimals: 6,
   asset: "USDC",
   direction: "outgoing",
   status: "pending",

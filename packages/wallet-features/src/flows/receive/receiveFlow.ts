@@ -10,7 +10,7 @@ import {
   memoryStore,
   normalizeAmountInput,
   parseRequestAmount,
-  requestAmountBucket,
+  typedAmountBucket,
   type ContactRow,
   type IdentityView,
   type ReadonlyStore,
@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   clearCode,
+  codeAmountInput,
   listCode,
   openCode,
   setCodeAmount,
@@ -133,7 +134,7 @@ export function openReceiveFlow(
   /** The typed form's key, while the visit shows a code and the amount reads. */
   const typed = derived([screen.readonly, visits.visit], (s, v) => {
     const amount = formAmount(s.amount)
-    return v.code && amount !== null ? codeFormKey(amount, s.note) : undefined
+    return v.code && amount !== null ? codeFormKey(amount ? String(amount) : "", s.note) : undefined
   })
   const submit = (key: string | undefined, signal: AbortSignal) => {
     if (key === undefined || key === screen.get().applied) return
@@ -189,7 +190,8 @@ export function openReceiveFlow(
         !!v.code &&
         amount !== null &&
         !s.failed &&
-        codeFormKey(amount, s.note) !== codeFormKey(v.code.amount, v.code.note ?? "")
+        codeFormKey(amount ? String(amount) : "", s.note) !==
+          codeFormKey(codeAmountInput(v.code), v.code.note ?? "")
       return { ...s, code: v.code, updating }
     }),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
@@ -231,7 +233,7 @@ export function openReceiveFlow(
       }
       session.page.platform.telemetry.event("request_created", {
         source: "contact",
-        amount_bucket: requestAmountBucket(parsed),
+        amount_bucket: typedAmountBucket(amount),
       })
       await bestEffort("unknown", clearAmount())
       if (!signal.aborted) latest().openRequests()

@@ -23,11 +23,12 @@ import type { ReceiveCode } from "@obsidion/front-core/headless"
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
 const REQ = "0x" + "0c".repeat(32)
+/** One token of the 6-decimal request token. */
+const ONE = { atomic: 1_000_000n, decimals: 6 }
 
 const request: StoredRequest = {
   id: REQ,
   contactTag: "alice",
-  amount: 1,
   asset: "DAI",
   direction: "outgoing",
   status: "pending",
@@ -83,7 +84,7 @@ describe("watchRequestPayment", () => {
     backend.failing = {}
     payments.set({ rows: [receive], deposits: [], loaded: true, failed: false })
     await vi.waitFor(() =>
-      expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ via: "private", amount: 1 })),
+      expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ via: "private", amount: ONE })),
     )
     expect(onPaid).toHaveBeenCalledOnce()
     stop()
@@ -95,7 +96,7 @@ describe("shownPayment", () => {
   it("reads whether the payer is a full contact from the contacts as they are now", () => {
     const paid: PaidCode = {
       via: "private",
-      amount: 1,
+      amount: ONE,
       payer: "@alice",
       payerId: "alice",
       hadAddress: true,
@@ -103,7 +104,7 @@ describe("shownPayment", () => {
     const alice = { id: "alice", addressKind: "aztec-l2" } as ContactRow
     expect(shownPayment(paid, [])).toEqual({
       via: "private",
-      amount: 1,
+      amount: ONE,
       payer: "@alice",
       hadAddress: true,
       added: false,
@@ -117,11 +118,19 @@ describe("shownPayment", () => {
 describe("ethereumPayment", () => {
   it("pays a code that holds an address once the address's rail record is funded", () => {
     const code = { requestId: REQ, address: `0x${"5a".repeat(20)}` } as ReceiveCode
-    const record = (amount: string) =>
-      ({ sipaAddress: code.address, phase: "broadcast", amount } as SipaDeposit)
+    const record = (amountAtomic: string) =>
+      ({
+        sipaAddress: code.address,
+        phase: "broadcast",
+        amountAtomic,
+        tokenDecimals: 6,
+      } as SipaDeposit)
     expect(ethereumPayment(code, record("0"))).toBeUndefined()
-    expect(ethereumPayment({ ...code, address: undefined }, record("12.5"))).toBeUndefined()
+    expect(ethereumPayment({ ...code, address: undefined }, record("12500000"))).toBeUndefined()
     expect(ethereumPayment(code, undefined)).toBeUndefined()
-    expect(ethereumPayment(code, record("12.5"))).toEqual({ via: "ethereum", amount: 12.5 })
+    expect(ethereumPayment(code, record("12500000"))).toEqual({
+      via: "ethereum",
+      amount: { atomic: 12_500_000n, decimals: 6 },
+    })
   })
 })

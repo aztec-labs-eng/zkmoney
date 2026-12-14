@@ -52,7 +52,8 @@ beforeEach(async () => {
   await session.requests.add({
     id: "r1",
     contactTag: "alice",
-    amount: 42,
+    amountAtomic: "42000000000000000000",
+    tokenDecimals: 18,
     asset: "DAI",
     direction: "incoming",
     status: "pending",

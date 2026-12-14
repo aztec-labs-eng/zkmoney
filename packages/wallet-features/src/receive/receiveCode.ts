@@ -4,6 +4,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
+import { plainDecimal } from "../money"
 
 type Address = `0x${string}`
 
@@ -86,7 +87,8 @@ export async function replaceCode(
   const code: ReceiveCode = {
     requestId: minted.row.id,
     url: minted.url,
-    amount: minted.row.amount,
+    amountAtomic: minted.row.amountAtomic,
+    tokenDecimals: minted.row.tokenDecimals,
     note: minted.note,
     address: next.ready?.address,
     day: next.ready?.day,
@@ -117,8 +119,14 @@ export async function listCode(deps: CodeDeps, requestId: string): Promise<Recei
 
 const BLANK_FORM: CodeForm = { amountInput: "", noteInput: "" }
 
+/** The code's amount as its form shows it; "" for any amount. */
+export function codeAmountInput(code: Pick<ReceiveCode, "amountAtomic" | "tokenDecimals">): string {
+  const atomic = BigInt(code.amountAtomic)
+  return atomic > 0n ? plainDecimal({ atomic, decimals: code.tokenDecimals }) : ""
+}
+
 const formOf = (code: ReceiveCode | null): CodeForm => ({
-  amountInput: code && code.amount > 0 ? String(code.amount) : "",
+  amountInput: code ? codeAmountInput(code) : "",
   noteInput: code?.note ?? "",
 })
 
@@ -140,7 +148,11 @@ export async function currentCode(deps: CodeDeps, now: number): Promise<ReceiveC
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
 export async function openCode(deps: CodeDeps, now: number): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
-  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
+  if (
+    !code ||
+    (BigInt(code.amountAtomic) === 0n && !code.note) ||
+    codeIsStale(code, now, deps.requester)
+  )
     return currentCode(deps, now)
   if (await deps.paid(code)) return nextCode(deps, code, now)
   return clearCode(deps, now)
