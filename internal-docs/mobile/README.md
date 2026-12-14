@@ -361,13 +361,13 @@ A paylink, request link, pay link or connect link that a person taps on a phone 
 
     | Data type | Linked | Purposes | What it covers |
     |---|---|---|---|
-    | `OtherFinancialInfo` | no | Analytics | A paylink event's amount range, which carries no device id |
+    | `OtherFinancialInfo` | yes | Analytics | The amount range on some shared events, such as `request_paid`, which carry the analytics id, and on paylink events, which carry none |
     | `CoarseLocation` | yes | Analytics | The country and first-level region zkmoney-api keeps with each event the person agreed to share, from the wallet proxy's CloudFront |
     | `DeviceID` | yes | Analytics, App Functionality | The analytics id on shared events, which becomes PostHog's `distinct_id`, and the separate report id, which becomes Sentry's user |
     | `ProductInteraction` | yes | Analytics | The shared events, the signup events and the paylink events |
     | `OtherDiagnosticData` | yes | Analytics, App Functionality | A shared event's failure code, and a report's title, scrubbed message, error type, stack frames and failed step |
 
-    A data type is linked when any of its records carries one of the two per-install ids, because Apple counts data tied to a device, and any personal data under privacy law, as linked to the person. The team chose on 2026-11-18 that the page's requests to the node, the L1 RPC and the account service count as no collected data, and that still holds. The App Store's App Privacy answers and Google Play's Data safety answers must agree with these manifests, so any change to what the page sends changes all three.
+    A data type is linked when any of its records carries one of the two per-install ids, because Apple counts data tied to a device, and any personal data under privacy law, as linked to the person. Théo chose on 2026-12-14 to declare amount ranges linked rather than drop them from shared events. The team chose on 2026-11-18 that the page's requests to the node, the L1 RPC and the account service count as no collected data, and that still holds. The App Store's App Privacy answers and Google Play's Data safety answers must agree with these manifests, so any change to what the page sends changes all three.
   - Xcode's privacy report on an archive, and the email Apple sends after an upload, are the checks that these declarations are complete. Neither has run.
 
 ## Releasing the app
