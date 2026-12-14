@@ -373,15 +373,24 @@ test("a GET's failed answer is passed on and kept for five seconds, so a throttl
   assert.equal(sent.length, 2)
 })
 
-test("an upstream that never answers is a failed answer, kept like one", async () => {
-  const { handler, sent } = load(() => Promise.reject(new Error("timeout")))
-  const path = `/svc/prices/prices/current/${COIN}`
+test("an upstream that never answers, or drops its body, is a failed answer, kept like one", async () => {
+  const dropped = () =>
+    new Response(
+      new ReadableStream({ start: (controller) => controller.error(new Error("reset")) }),
+      {
+        headers: { "content-type": "application/json" },
+      },
+    )
+  for (const reply of [() => Promise.reject(new Error("timeout")), dropped]) {
+    const { handler, sent } = load(reply)
+    const path = `/svc/prices/prices/current/${COIN}`
 
-  const response = await get(handler, path)
-  assert.equal(response.statusCode, 502)
-  assert.equal(response.body, '{"error":"prices upstream"}')
-  assert.deepEqual(await get(handler, path), response)
-  assert.equal(sent.length, 1)
+    const response = await get(handler, path)
+    assert.equal(response.statusCode, 502)
+    assert.equal(response.body, '{"error":"prices upstream"}')
+    assert.deepEqual(await get(handler, path), response)
+    assert.equal(sent.length, 1)
+  }
 })
 
 test("an upstream answer that is not JSON never reaches the browser", async () => {

@@ -107,8 +107,8 @@ async function get(route, name, subpath, query) {
   const answer = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  }).then(
-    async (upstream) =>
+  })
+    .then(async (upstream) =>
       // The wallet polls and this instance holds the answer, so no browser or edge keeps a copy.
       (upstream.headers.get("content-type") ?? "").includes("json")
         ? {
@@ -117,9 +117,9 @@ async function get(route, name, subpath, query) {
             body: await upstream.text(),
           }
         : json(upstream.status === 200 ? 502 : upstream.status, { error: `${name} upstream` }),
-    // A timeout or a dropped connection is a failed answer too, kept like any other.
-    () => json(502, { error: `${name} upstream` }),
-  );
+    )
+    // A timeout or a dropped connection, before or during the body, is a failed answer too.
+    .catch(() => json(502, { error: `${name} upstream` }));
   const keptFor = answer.statusCode === 200 ? maxAge : Math.min(maxAge, FAILED_ANSWER_MS);
   if (keptFor > 0) {
     if (answers.size >= KEPT_ANSWERS) answers.delete(answers.keys().next().value);
