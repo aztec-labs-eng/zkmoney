@@ -436,7 +436,7 @@ export function WithdrawFlow({
       symbol,
       label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
-      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
+      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={40} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance

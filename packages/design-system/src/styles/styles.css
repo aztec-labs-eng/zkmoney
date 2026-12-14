@@ -116,6 +116,7 @@
   --surface-search: var(--surface-card); /* a page's large search field */
   --surface-sheet-card: var(--surface-card); /* a card or field on a sheet, Paper p-L-0 */
   --surface-sheet-pill: var(--surface-strong); /* a pill or chip on such a card */
+  --surface-sheet-button: var(--palette-neutral-800); /* a modal's back and close discs */
   --surface-sheet-float: var(--palette-neutral-700); /* tips, popovers and toasts over a sheet */
   --surface-step: var(--surface-strong); /* a stepper's round minus and plus */
   --surface-step-hover: rgba(
@@ -373,6 +374,7 @@
   --surface-track: #e4e2ee;
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);
+  --surface-sheet-button: var(--palette-neutral-50);
   --surface-popover: var(--palette-neutral-25);
   --surface-menu: var(--surface-sheet);
   --surface-chip: var(--palette-neutral-100);
@@ -1546,18 +1548,20 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--row-text-gap);
   min-width: 0;
 }
 .zkm-search-row__title {
   font-family: var(--font-body);
   font-size: 15px;
   font-weight: 600;
+  line-height: var(--row-title-line-height);
   color: var(--ink);
 }
 .zkm-search-row__subtitle {
   font-family: var(--font-body);
   font-size: 13px;
+  line-height: var(--row-subtitle-line-height);
   color: rgba(var(--ink-rgb), 0.6);
 }
 

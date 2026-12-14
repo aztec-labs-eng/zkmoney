@@ -174,7 +174,7 @@ export function TagSearchBar({
       }}
     >
       {field ? (
-        <SearchField ref={input} {...inputProps} trailing={clearButton} />
+        <SearchField ref={input} size="sm" {...inputProps} trailing={clearButton} />
       ) : (
         <>
           {phone ? (

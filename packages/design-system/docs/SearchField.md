@@ -2,14 +2,17 @@
 category: Navigation
 ---
 
-A 44px search input with a leading magnifying glass, on `--surface-faint` with a `--border-field`
-edge, drawn as an inset shadow like every other input (see `TextField`), so focus never resizes it.
-Every input attribute reaches the `<input>` and a ref forwards to it, so give it a `placeholder` and
-an `aria-label`; `className` styles the frame. Autocomplete, autocorrect, autocapitalize and
+A search input with a leading 18px magnifying glass on `--surface-faint`. The default `size="md"` is
+the input Paper p-L-0 160V-1 draws over the network and token lists: at least 48px tall, 12px by
+16px padding, a 12px gap and 14px medium text on a 21px line, with no resting edge. Its edge and
+focus ring are the shared inset shadow every input draws (see `TextField`), so focus never resizes
+it. Every input attribute reaches the `<input>` and a ref forwards to it, so give it a `placeholder`
+and an `aria-label`; `className` styles the frame. Autocomplete, autocorrect, autocapitalize and
 spellcheck are off unless a prop turns one on.
 
-`suffix` shows muted text after the input, such as ".zk.money" on a tag search. It sits in
-`SideNav`'s `search` slot on wide screens and in `TopBar`'s `leading` slot on a phone.
+`suffix` shows muted text after the input, such as ".zk.money" on a tag search. `size="sm"` is the
+navigation's 44px field with a `--border-field` edge, in `SideNav`'s `search` slot on wide screens
+and in `TopBar`'s `leading` slot on a phone.
 
 While it is typed in, it draws the shared text-field focus, a 1px `--shadow-field-focus` ring in the
 indigo accent (#5762EA), the same as `TextField` and every other input. The ring is also the

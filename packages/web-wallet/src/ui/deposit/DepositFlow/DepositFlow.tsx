@@ -223,7 +223,7 @@ export function DepositFlow({
         pricing={coinPricing(coins, coinSymbol)}
       />
     )
-  const coinsOn = (id: number, size = 32): Coin[] =>
+  const coinsOn = (id: number, size = 40): Coin[] =>
     id === l1ChainId
       ? orderAddMoneyTokens([...coins, ...investCoins]).map((coin) => ({
           symbol: coin.symbol,

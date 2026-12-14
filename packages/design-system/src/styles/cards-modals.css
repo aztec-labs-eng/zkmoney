@@ -1585,17 +1585,18 @@
 }
 
 /* ---- SearchField ---- */
+/* The default is the input Paper p-L-0 160V-1 draws in the network and token picker. */
 .zkm-search-field {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-12);
   width: 100%;
-  height: 44px;
+  min-height: 48px;
   flex: none;
-  padding: 0 var(--space-16);
+  padding: var(--space-12) var(--space-16);
   /* Its edge and focus ring are the shared input edge (styles.css, "The one input edge"). */
-  --field-edge: var(--border-field);
+  --field-edge: transparent;
   border-radius: var(--radius-12);
   background: var(--surface-faint);
   color: var(--text-secondary);
@@ -1617,11 +1618,22 @@
   font: inherit;
   font-size: var(--font-size-14);
   font-weight: 500;
-  line-height: 1.43;
+  line-height: 21px;
 }
 .zkm-search-field__input::placeholder {
   color: var(--text-secondary);
   opacity: 0.9;
+}
+/* The navigation's: 44px, with a hairline edge. */
+.zkm-search-field--sm {
+  gap: var(--space-8);
+  min-height: 0;
+  height: 44px;
+  padding: 0 var(--space-16);
+  --field-edge: var(--border-field);
+}
+.zkm-search-field--sm .zkm-search-field__input {
+  line-height: 1.43;
 }
 .zkm-search-field--lg {
   gap: var(--space-12);
@@ -1767,12 +1779,12 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* A modal's back or close (Paper 1H3W-7): a 36px disc in the sheet's pill fill. */
+/* A modal's back or close (Paper p-L-0 160V-1): a 36px disc. */
 .zkm-top-nav-icon.zkm-top-nav-icon--sheet {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-full);
-  background-color: var(--surface-sheet-pill);
+  background-color: var(--surface-sheet-button);
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -4381,7 +4393,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--row-text-gap);
   min-width: 0;
 }
 .zkm-pay-option__title-row {
@@ -4394,7 +4406,7 @@
   overflow: hidden;
   font-size: 16px;
   font-weight: 600;
-  line-height: 19px;
+  line-height: var(--row-title-line-height);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4410,7 +4422,7 @@
 }
 .zkm-pay-option__subtitle {
   font-size: 13px;
-  line-height: 16px;
+  line-height: var(--row-subtitle-line-height);
   color: var(--text-secondary);
 }
 

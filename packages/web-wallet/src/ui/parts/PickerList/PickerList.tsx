@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
-import { ClearButton, ComingSoonPill, Icon } from "@obsidion/web-ds"
+import { ClearButton, ComingSoonPill, Icon, SearchField } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useMenuKeys } from "../useMenuKeys"
 import copy from "./PickerList.copy"
@@ -72,32 +72,27 @@ export function PickerList({
   return (
     <div className={inPane ? `${styles.list} ${styles.pane}` : styles.list}>
       {searchLabel && (
-        <label className={`${styles.search} zkm-field-focus`}>
-          <Icon name="search" size={18} />
-          <input
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder={searchLabel}
-            aria-label={searchLabel}
-            ref={input}
-            autoFocus={autoFocus}
-            value={query}
-            onKeyDown={keys}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query && (
-            <ClearButton
-              label={copy.clear}
-              size={14}
-              onClick={() => {
-                setQuery("")
-                input.current?.focus()
-              }}
-            />
-          )}
-        </label>
+        <SearchField
+          placeholder={searchLabel}
+          aria-label={searchLabel}
+          ref={input}
+          autoFocus={autoFocus}
+          value={query}
+          onKeyDown={keys}
+          onChange={(event) => setQuery(event.target.value)}
+          trailing={
+            query && (
+              <ClearButton
+                label={copy.clear}
+                size={14}
+                onClick={() => {
+                  setQuery("")
+                  input.current?.focus()
+                }}
+              />
+            )
+          }
+        />
       )}
       {needle && shown.length === 0 ? (
         <p className={styles.empty} role="status">
