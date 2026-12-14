@@ -23,7 +23,12 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
-import { selectChartView, selectPriceView } from "@obsidion/wallet-features/flows/invest/investView"
+import {
+  chartPointView,
+  selectChartView,
+  selectPriceView,
+} from "@obsidion/wallet-features/flows/invest/investView"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
@@ -45,19 +50,30 @@ const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
 
 /** An asset's price, how it moved today, and its chart over a timeframe the user picks. */
 function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
-  const { assetPrices } = useSession().page
+  const { assetPrices, wallClock } = useSession().page
   const { coin } = asset.price
   const [timeframe, setTimeframe] = useState(OPENS_ON)
+  const [point, setPoint] = useState<number>()
+  const today = useStore(wallClock, localDay)
   const price = selectPriceView(
     useStore(assetPrices.price(coin)),
     useStore(assetPrices.dayChange(coin)),
   )
   const chart = selectChartView(useStore(assetPrices.chart(coin, timeframe)))
+  // The chart's point under the pointer, shown in place of the live price while it is there.
+  const pointed =
+    typeof chart === "object" && point !== undefined
+      ? chartPointView(chart, point, timeframe, today)
+      : undefined
   const { move } = price
   return (
     <div className={styles.price}>
       <p className={styles.label}>{fmt(copy.price, { symbol })}</p>
-      {price.failed ? (
+      {pointed ? (
+        <p className={styles.figure} data-testid="invest-chart-price">
+          {pointed.price}
+        </p>
+      ) : price.failed ? (
         <p className={styles.note} role="status" data-testid="invest-price-failed">
           {copy.priceFailed}
         </p>
@@ -70,10 +86,16 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
           {price.price}
         </p>
       )}
-      {move && (
-        <p className={`${styles.note} ${styles[move.direction] ?? ""}`} data-testid="invest-move">
-          {move.direction === "flat" ? copy.move.flat : fmt(copy.move[move.direction], move)}
+      {pointed ? (
+        <p className={styles.note} data-testid="invest-chart-when">
+          {pointed.when}
         </p>
+      ) : (
+        move && (
+          <p className={`${styles.note} ${styles[move.direction] ?? ""}`} data-testid="invest-move">
+            {move.direction === "flat" ? copy.move.flat : fmt(copy.move[move.direction], move)}
+          </p>
+        )
       )}
       <div className={styles.chart}>
         {chart === "failed" ? (
@@ -89,6 +111,8 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
             prices={chart.prices}
             tone={chart.direction}
             label={fmt(copy.chart, { symbol, timeframe })}
+            point={point}
+            onPoint={setPoint}
           />
         )}
       </div>
@@ -97,7 +121,10 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
           variant="pills"
           options={TIMEFRAMES}
           value={timeframe}
-          onChange={setTimeframe}
+          onChange={(next) => {
+            setPoint(undefined)
+            setTimeframe(next)
+          }}
           ariaLabel={copy.timeframes}
         />
       </div>
