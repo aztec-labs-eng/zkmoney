@@ -84,10 +84,10 @@ export function WithdrawChoice(props: {
   overlay?: ReactNode
 }) {
   const session = useSession()
-  const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
+  const usd = (amount?: bigint) => (amount === undefined ? "--" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
-  const walletFee = props.walletFee === undefined ? "gas" : `~${usd(props.walletFee)}`
+  const walletFee = props.walletFee === undefined ? "network" : `~${usd(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
   const { waiting } = props
@@ -207,17 +207,17 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
       percent={sending ? 38 : 1}
       caption={slow ? upgradingCopy.longerRing : sending ? upgradingCopy.left(2) : copy.withdrawing}
       title={copy.title}
-      body={slow ? upgradingCopy.longerBody : sending ? copy.onItsWay(to) : copy.body}
+      body={slow ? copy.longerBody : sending ? copy.onItsWay(to) : copy.body}
       banner={
         slow
-          ? { tone: "warn", ...upgradingCopy.longer }
+          ? { tone: "warn", ...copy.longer }
           : sending
-          ? { tone: "ok", ...upgradingCopy.safe }
+          ? { tone: "ok", ...copy.safe }
           : { tone: "warn", ...copy.keepOpen }
       }
       header={{ label: copy.withdrawing, value: usdAtomicFloor(props.total) }}
       steps={steps}
-      footer={sending ? upgradingCopy.sentFooter : upgradingCopy.footer}
+      footer={sending ? copy.sentFooter : copy.footer}
       notify={sending}
     />
   )

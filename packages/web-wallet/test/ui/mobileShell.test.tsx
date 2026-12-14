@@ -1,17 +1,10 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight, its theme control writes the
- * page theme, and its tab bar switches tabs through the press guard, even while the upgrade check
- * runs. The view decides all three, so they are pinned here.
+ * The shell's Log out, in the desktop account menu, refuses while a registration claim is in flight;
+ * the phone account button opens Settings; and the tab bar switches tabs through the press guard,
+ * even while the upgrade check runs. The view decides these, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import {
-  seedDeviceKeys,
-  testPage,
-  testCore,
-  closeTestSession,
-  pageRoot,
-  openedTestSession,
-} from "../support/page"
+import { seedDeviceKeys, testPage, testCore, closeTestSession, pageRoot } from "../support/page"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -38,6 +31,7 @@ const state = vi.hoisted(() => ({
   /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
+  go: null as ((to: string) => void) | null,
 }))
 /** Presses run unless the action waits for the upgrade, or go through the real guard. */
 async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
@@ -73,7 +67,8 @@ vi.mock(
     useRegistrationDepositOwed: () => state.owed,
   }),
 )
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientInitialAvatar: () => null,
   Icon: () => null,
   Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
@@ -173,19 +168,27 @@ const click = (label: string) =>
     button(label).focus()
     button(label).click()
   })
-const menu = () => host.querySelector<HTMLDialogElement>("dialog")
+const menu = () => host.querySelector('[role="menu"]')
+/** The desktop account pill, which opens the account menu. */
+const openAccountMenu = () =>
+  act(() => {
+    const prefix = shellCopy.accountMenuButton.split("{")[0]
+    ;[...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((b) => b.getAttribute("aria-label")?.startsWith(prefix))!
+      .click()
+  })
 function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
+  state.go = (to) => navigate(to)
   state.sheets = useMigrationDialogRequest()
   return null
 }
-let session: ReturnType<typeof openTestSession>
 const render = () =>
   act(() => {
     // The session's account: unlocked, or its own, which stays locked.
-    session = openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
+    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
       <MemoryRouter>
         <Routes>
@@ -249,11 +252,28 @@ afterEach(() => {
   closeTestSession()
 })
 
+describe("phone account button", () => {
+  it("opens Settings, with no menu", () => {
+    render()
+    const prefix = shellCopy.settingsButton.split("{")[0]
+    act(() =>
+      [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((b) => b.getAttribute("aria-label")?.startsWith(prefix))!
+        .click(),
+    )
+    expect(state.path).toBe("/settings")
+    expect(menu()).toBeNull()
+  })
+})
+
 describe("logout gate", () => {
+  beforeEach(() => {
+    state.phone = false
+  })
   const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
   const openLogout = () => {
-    click("Open menu")
-    click("Log out")
+    openAccountMenu()
+    click(shellCopy.logOut)
   }
   /** The menu unmounts once its animations have ended: jsdom runs none, so on the next microtask. */
   const menuClosed = () => act(async () => {})
@@ -293,12 +313,12 @@ describe("logout gate", () => {
   it("reads the claim at the click, not at the last render", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     render()
-    click("Open menu")
+    openAccountMenu()
     await claimInFlight()
     click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
-    click("Open menu")
+    openAccountMenu()
     claimEscalates()
     click("Log out")
     expect(dialog("Log out")).not.toBeNull()
@@ -328,18 +348,6 @@ describe("logout gate", () => {
   })
 })
 
-describe("theme control", () => {
-  it("switches the page theme from the phone menu, naming the theme it switches to", () => {
-    render()
-    const theme = openedTestSession()!.page.theme.current
-    click(shellCopy.openMenu)
-    click(shellCopy.theme.light)
-    expect(theme.get()).toBe("light")
-    click(shellCopy.theme.dark)
-    expect(theme.get()).toBe("dark")
-  })
-})
-
 describe("tab bar", () => {
   /** Asks the tab bar's handler for a tab, as a tap does; true when the bar should buzz. */
   const change = (path: string, replace = false) => {
@@ -352,26 +360,26 @@ describe("tab bar", () => {
   const back = () => act(() => state.back!())
 
   it("counts a tab change only when the guard lets it through", () => {
-    state.upgrade.add("withdraw")
+    state.upgrade.add("requests")
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
-    expect(state.asked).toEqual(["send", "withdraw"])
+    expect(change("/wallet")).toBe(true)
+    expect(change("/requests")).toBe(false)
+    expect(state.asked).toEqual(["requests"])
   })
 
-  it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
+  it("opens Requests while the account waits for its activation deposit", () => {
     state.owed = true
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
+    expect(change(REQUESTS_PATH)).toBe(true)
+    expect(state.path).toBe(REQUESTS_PATH)
   })
 
   it("leaves one history entry per drag, through the guard and a plain navigation", () => {
     render()
-    change("/send")
+    change("/wallet")
     change("/requests", true)
     change("/", true)
-    expect(state.asked).toEqual(["send", "requests"])
+    expect(state.asked).toEqual(["requests"])
     back()
     expect(state.path).toBe("/")
   })
@@ -380,7 +388,6 @@ describe("tab bar", () => {
     state.realGuard = true
     render()
     const before = state.sheets
-    click(shellCopy.openMenu)
     click(shellCopy.receiveCode)
     expect(state.path).toBe("/")
     expect(state.sheets).toBe(before + 1)
@@ -388,32 +395,21 @@ describe("tab bar", () => {
     expect(state.path).toBe(REQUESTS_PATH)
     expect(state.sheets).toBe(before + 1)
   })
+})
 
-  it("opens Home's deposit sheet for an owed registration that needs no check", async () => {
-    state.owed = true
-    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
-    await setIdentity({
-      handle: record.tag,
-      address: record.l2Address,
-      claimedAt: 1,
-      pending: true,
-    })
-    await seedRegistration(record)
-    render()
-    await act(() => session.withdrawals.all())
-    await vi.waitFor(() => expect(session.owedRegistration.get()?.needsCheck).toBe(false))
-    change("/send")
-    expect(state.path).toBe("/")
-    expect(session.page.depositSheet.get()).toBe(true)
-  })
+describe("page scroll", () => {
+  const go = (to: string) => act(() => state.go!(to))
+  const scroller = () => host.querySelector<HTMLElement>(".ww-main")!
 
-  it("leaves one history entry per drag that the activation gate redirects", () => {
-    state.owed = true
+  it("opens a new page at its top, and keeps the place on a change within the page", () => {
+    state.phone = false
     render()
-    change("/send")
-    change("/withdraw", true)
-    expect(state.path).toBe("/deposit")
-    back()
-    expect(state.path).toBe("/")
+    go("/settings")
+    scroller().scrollTop = 400
+    go("/activity")
+    expect(scroller().scrollTop).toBe(0)
+    scroller().scrollTop = 400
+    go("/activity?filter=sent")
+    expect(scroller().scrollTop).toBe(400)
   })
 })

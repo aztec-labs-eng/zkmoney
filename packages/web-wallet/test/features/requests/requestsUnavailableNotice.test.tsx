@@ -40,7 +40,7 @@ describe("RequestsUnavailableNotice", () => {
     await act(async () =>
       root.render(
         <MemoryRouter>
-          <NonContactRequestsScreen />
+          <NonContactRequestsScreen Payer={() => null} />
         </MemoryRouter>,
       ),
     )
@@ -82,7 +82,7 @@ describe("declining a request from someone outside the contact book", () => {
     await act(async () =>
       root.render(
         <MemoryRouter>
-          <NonContactRequestsScreen />
+          <NonContactRequestsScreen Payer={() => null} />
         </MemoryRouter>,
       ),
     )

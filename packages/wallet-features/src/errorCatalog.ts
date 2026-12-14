@@ -474,6 +474,7 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketUnproven": failure,
   "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
@@ -634,6 +635,7 @@ export const errorCatalog = {
   },
   "timeout": failure,
   "aborted": { ...failure, report: null },
+  "contract.missing": { ...failure, report: "contract_missing" },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>

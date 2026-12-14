@@ -72,7 +72,7 @@ afterEach(async () => {
   closeTestSession()
 })
 
-async function requestButton(label: string) {
+async function requestButton(label: RegExp) {
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/contacts/alice"]}>
@@ -83,8 +83,8 @@ async function requestButton(label: string) {
     ),
   )
   return vi.waitFor(() => {
-    const button = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent === label,
+    const button = Array.from(container.querySelectorAll("button")).find((b) =>
+      label.test(b.textContent ?? ""),
     )
     expect(button).toBeDefined()
     return button!
@@ -92,9 +92,9 @@ async function requestButton(label: string) {
 }
 
 it("opens the error sheet with request.unread's words when Send can't read the request", async () => {
-  const send = await requestButton(copy.actions.send)
+  const pay = await requestButton(new RegExp(`^${copy.actions.pay.replace("{amount}", ".+")}$`))
   vi.spyOn(session.requests, "all").mockRejectedValue(new Error("disk full"))
-  await act(async () => send.click())
+  await act(async () => pay.click())
   await vi.waitFor(() =>
     expect(sheets.map((s) => s.message)).toEqual([errorMessage(new WalletError("request.unread"))]),
   )
@@ -102,7 +102,7 @@ it("opens the error sheet with request.unread's words when Send can't read the r
 
 it("opens the error sheet with request.undeclined's words when a decline fails", async () => {
   vi.spyOn(session.requests, "decline").mockRejectedValue(new Error("disk full"))
-  const decline = await requestButton(copy.actions.decline)
+  const decline = await requestButton(new RegExp(`^${copy.actions.decline}$`))
   await act(async () => decline.click())
   await vi.waitFor(() =>
     expect(sheets.map((s) => s.message)).toEqual([

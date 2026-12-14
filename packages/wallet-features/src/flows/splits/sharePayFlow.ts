@@ -61,10 +61,10 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
   }
 }
 
-/** A share as the flow pays it: a request the account holds, or a share on a split's link. */
+/** A request as the flow pays it: one the account holds, or one on a request's or split's link. */
 export type PayableShare = Pick<
   PaymentRequest,
-  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals"
+  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals" | "splitShare"
 >
 
 /**
@@ -80,7 +80,7 @@ export interface SharePayInputs {
   share: PayableShare
   /** Set for a share opened from its split's link. */
   link?: ShareLink
-  /** Paying the link share adds its requester to the contacts, as the sheet says. */
+  /** Paying adds the requester to the contacts, as the sheet or the request before it says. */
   savesRequester?: boolean
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
@@ -153,7 +153,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
                   ...(link.requesterPin && { requesterPin: link.requesterPin }),
                 }
               : { id: share.id },
-            ...(link && savesRequester && { saveUnsavedRequester: true }),
+            ...(savesRequester && { saveUnsavedRequester: true }),
             walletAsset: deps.walletAsset,
           },
           (stage) => {

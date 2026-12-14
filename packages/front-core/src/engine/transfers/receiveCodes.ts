@@ -17,6 +17,8 @@ export interface ReceiveCode {
   expiresAt: number
   /** The L2 address the code pins. */
   requester?: string
+  /** The request of the code last handed out, which Requests lists until a later one is handed out. */
+  listed?: string
 }
 
 /** A code as saved, by `<networkId>.<tag>`. */

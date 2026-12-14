@@ -60,7 +60,7 @@ export function GoldenTicket({
           <>
             <span className={styles.label}>{senderLine(senderTag)}</span>
             <span className={styles.amount}>
-              {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
+              {amount === undefined ? "--" : ticketAmountFigure(amount, tokenDecimals)}
               <small>{tokenSymbol}</small>
             </span>
           </>

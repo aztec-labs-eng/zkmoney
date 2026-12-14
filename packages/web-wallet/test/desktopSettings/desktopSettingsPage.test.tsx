@@ -73,7 +73,7 @@ const shippedSwitch = () =>
   container.querySelector<HTMLInputElement>('.ww-dsettings__switch input[type="checkbox"]')!
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((el) => el.textContent === label)
-const saveButton = () => button("Save & relaunch wallet")!
+const saveButton = () => button("Save and relaunch")!
 const text = () => container.textContent ?? ""
 const stored = () => JSON.parse(localStorage.getItem(RECORD) ?? "null")
 

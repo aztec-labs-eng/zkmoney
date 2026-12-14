@@ -18,7 +18,8 @@ import {
   type RefusalRow,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { diagnosticText } from "@obsidion/core/errors"
 import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/identity/PasskeyRefusal/PasskeyRefusal.copy"
@@ -71,14 +72,9 @@ function LeftoverPasskeyLine() {
     >
       {LEFTOVER_PASSKEY_COPY.line}
       <br />{" "}
-      <a
-        className="ww-invite__link"
-        href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`}
-        target="_blank"
-        rel="noreferrer"
-      >
+      <TextLink href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`} inline>
         {LEFTOVER_PASSKEY_COPY.link}
-      </a>
+      </TextLink>
       .
     </p>
   )
@@ -91,14 +87,9 @@ function AppleFloorLine() {
       className="ww-paylink-summary__caption ww-passkey-refusal__message"
       data-testid="passkey-apple-floor"
     >
-      <a
-        className="ww-invite__link"
-        href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`}
-        target="_blank"
-        rel="noreferrer"
-      >
+      <TextLink href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`} inline>
         {APPLE_FLOOR_COPY.link}
-      </a>
+      </TextLink>
     </p>
   )
 }
@@ -171,12 +162,12 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
 
 /**
  * The refusal's own error for a report, as an `Error` so the report keeps its message and stack.
- * A card without one is named by its key.
+ * A card whose cause has no text is named by its key.
  */
 function reportableCause(error: RouteRefusal): Error {
   if (error.cause instanceof Error) return error.cause
-  const { name, message, stack } = (error.cause ?? {}) as Record<string, unknown>
-  const reported = new Error(typeof message === "string" ? message : cardKey(error))
+  const { name, stack } = (error.cause ?? {}) as Record<string, unknown>
+  const reported = new Error(diagnosticText(error.cause, "message", cardKey(error)))
   reported.name = typeof name === "string" ? name : cardKey(error)
   if (typeof stack === "string") reported.stack = stack
   return reported
@@ -229,10 +220,10 @@ export function PasskeyRefusal({
   const row = refusalFor(error)
   const body = row.message ?? ("code" in error ? codeCopy(error, row.part) : error.words)
   const reportLink = (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-invite__link ww-escape__report"
-      data-testid="passkey-report"
+    <TextLink
+      inline
+      className="ww-escape__report"
+      testId="passkey-report"
       onClick={() =>
         report(reportableCause(error), reportContext, {
           title: fmt(copy.report.title, { name: cardKey(error) }),
@@ -242,7 +233,7 @@ export function PasskeyRefusal({
       }
     >
       {copy.report.link}
-    </button>
+    </TextLink>
   )
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)

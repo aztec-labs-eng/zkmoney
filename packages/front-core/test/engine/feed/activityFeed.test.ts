@@ -586,6 +586,13 @@ describe("selectFeed", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
   })
+
+  it("waits for the saved records only before the account is activated", () => {
+    expect(feedOf({ catchingUp: true }, { activating: true }).hydrated).toBe(true)
+    expect(
+      feedOf({ catchingUp: true, bridgeInsHydrated: false }, { activating: true }).hydrated,
+    ).toBe(false)
+  })
 })
 
 describe("selectors over the feed", () => {
@@ -606,13 +613,9 @@ describe("selectors over the feed", () => {
     expect(selectActivity(feed.items, "Pending").map((i) => i.id)).toEqual(["req", "mine"])
   })
 
-  it("splits Requests into what the user asked and what they owe, counting the inbox", () => {
-    const boxes = selectRequests(feed, 2)
-    expect([kinds(boxes.sent), kinds(boxes.received), boxes.receivedCount]).toEqual([
-      ["request:mine"],
-      ["request:req"],
-      3,
-    ])
+  it("splits Requests into what the user asked and what they owe", () => {
+    const boxes = selectRequests(feed)
+    expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
   })
 })
 
