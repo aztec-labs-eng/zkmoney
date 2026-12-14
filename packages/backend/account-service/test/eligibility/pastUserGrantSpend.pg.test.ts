@@ -1,8 +1,5 @@
-/**
- * POST /domain/eligibility/grant when the grant cannot be minted, wired as app.ts wires it: the real
- * router, claim store, name policy store and DomainService, the real bb.js verifier over the
- * fixture proof. Only the L1 registry read is a stub, plus a pool-acquire fault.
- */
+/** POST /domain/eligibility/grant wired as app.ts wires it, over the real bb.js verifier and
+ * Postgres. Only the L1 registry read is a stub, plus a pool-acquire fault. */
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -122,7 +119,6 @@ async function claim(base: string) {
 }
 
 const spentOn = () => store.subjectOf(1, BigInt(nullifier))
-const binds = (token: unknown) => policy.claimNameGrant(sha(String(token)), NAME, "bootstrap-key:x")
 
 /** A refused or failed grant leaves the proof unspent, so it still earns a grant on another tag. */
 async function expectProofKept(base: string) {
@@ -225,7 +221,8 @@ describe("POST /domain/eligibility/grant: a mint that fails spends nothing", () 
         throw new Error("L1 RPC timeout")
       }
       expect((await grant(base, NAME)).status).toBe(503)
-      expect(await binds(first.json.grantToken)).toBe("earned")
+      const token = sha(String(first.json.grantToken))
+      expect(await policy.claimNameGrant(token, NAME, "bootstrap-key:x")).toBe("earned")
     })
   }, 60_000)
 

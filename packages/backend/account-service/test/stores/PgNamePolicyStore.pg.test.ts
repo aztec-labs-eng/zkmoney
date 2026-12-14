@@ -1017,9 +1017,12 @@ describe("PgNamePolicyStore.getOrCreateTerms — one earned name per subject", (
         "SELECT count(*)::int AS n FROM terms_grants WHERE reduced AND NOT drawn AND retired_at IS NULL",
       )
     ).rows[0].n
-  const retiredAt = async (name: Hex) =>
-    (await pool.query("SELECT retired_at FROM terms_grants WHERE name_hash = $1", [buf(name)]))
-      .rows[0].retired_at
+  const termsRow = async (name: Hex) =>
+    (
+      await pool.query("SELECT retired_at, earned_by FROM terms_grants WHERE name_hash = $1", [
+        buf(name),
+      ])
+    ).rows[0]
 
   /** Entitled A reserves NAME for 7 days and signs it at the reduced schedule. */
   async function earnName(): Promise<void> {
@@ -1039,7 +1042,7 @@ describe("PgNamePolicyStore.getOrCreateTerms — one earned name per subject", (
   it("frees the earned name for another once its claim and hold lapsed with its terms unspent", async () => {
     await earnName()
     expect(await terms(OTHER_NAME, 2n, true, sign(A, "device-a", LATER))).toEqual(reducedQuote(2n))
-    expect(await retiredAt(NAME)).not.toBeNull()
+    expect(await termsRow(NAME)).toEqual({ retired_at: expect.any(Date), earned_by: null })
     expect(await liveReduced()).toBe(1)
   })
 
@@ -1047,7 +1050,33 @@ describe("PgNamePolicyStore.getOrCreateTerms — one earned name per subject", (
     await earnName()
     const spent = { ...sign(A, "device-a", LATER), termsConsumed: async () => true }
     expect(await terms(OTHER_NAME, 2n, true, spent)).toEqual(standardQuote(2n))
-    expect(await retiredAt(NAME)).toBeNull()
+    expect((await termsRow(NAME)).retired_at).toBeNull()
+  })
+
+  it("still binds the subject's golden ticket to a new name while its earned name stands", async () => {
+    await earnName()
+    const nullifier = ("0x" + "aa".repeat(32)) as Hex
+    await pool.query("INSERT INTO golden_tickets (nullifier, subject, owner) VALUES ($1, $2, $2)", [
+      buf(nullifier),
+      A,
+    ])
+    const ticket = { nullifier, userAddress: ("0x" + "44".repeat(20)) as Address }
+    expect(await terms(OTHER_NAME, 2n, true, { ...sign(A, "device-a"), ticket })).toMatchObject({
+      reduced: true,
+      ticket: true,
+    })
+  })
+
+  it("refuses a takeover while the earner's claim is live, or once its terms registered", async () => {
+    await earnName()
+    const drawn = sign(B, "device-b", NOW + 10)
+    await expect(
+      store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, false, drawn, true),
+    ).rejects.toBeInstanceOf(NameHeldError)
+    const registered = { ...sign(B, "device-b", LATER), termsConsumed: async () => true }
+    await expect(terms(NAME, 2n, false, registered)).rejects.toMatchObject({
+      name: "NameRegisteredError",
+    })
   })
 
   it.each([

@@ -376,6 +376,7 @@ export class DomainService {
     nameHash: Hex,
     earnedBy: bigint,
   ): Promise<{ grantToken: string; expiresAt: number } | undefined> {
+    if (!(await this.holdsEarnedGrant(nameHash, earnedBy))) return undefined
     await this.assertUnregistered(nameHash)
     const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
     const grant = newEarnedGrant()

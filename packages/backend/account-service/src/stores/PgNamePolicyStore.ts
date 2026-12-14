@@ -662,7 +662,8 @@ export class PgNamePolicyStore {
     }
 
     // Fresh pricing: no row, a retired row, or a live standard row the caller may now upgrade.
-    const earner = earned && !drawn && ticketBuf === null && sign ? subject : null
+    const earner =
+      earned && !drawn && ticketBuf === null && sign && req.earnedTagMax > 0 ? subject : null
     const heldElsewhere =
       earner !== null && !(await this.freeEarnedRow(client, earner, buf, sign!, req.consumed))
     const open =
@@ -690,16 +691,7 @@ export class PgNamePolicyStore {
             SET fee = $2, min_deposit = $3, reduced = $4, ticket_nullifier = $5,
                 retired_at = NULL, last_deadline = $6, drawn = $7, earned_by = $8
           WHERE name_hash = $1`,
-        [
-          buf,
-          schedule.fee.toString(),
-          schedule.minDeposit.toString(),
-          open,
-          bind,
-          deadline,
-          drawn,
-          earnedBy,
-        ],
+        [buf, `${schedule.fee}`, `${schedule.minDeposit}`, open, bind, deadline, drawn, earnedBy],
       )
       if (bind) await this.recordFirstBind(client, ticket!)
       return {
@@ -752,14 +744,15 @@ export class PgNamePolicyStore {
   ): Promise<boolean> {
     const now = BigInt(sign.nowSeconds)
     if (BigInt(row.last_deadline) >= now) return false
-    if (await this.consumed(client, row, sign, consumed)) return false
     const held = await client.query<{ key_id: string; deadline: string }>(
       `SELECT key_id, deadline FROM name_reservations WHERE name_hash = $1`,
       [row.name_hash],
     )
     const reservation = held.rows[0]
-    if (!reservation) return true
-    return BigInt(reservation.deadline) < now || reservation.key_id !== sign.keyId
+    if (reservation && BigInt(reservation.deadline) >= now && reservation.key_id === sign.keyId) {
+      return false
+    }
+    return !(await this.consumed(client, row, sign, consumed))
   }
 
   /**
@@ -823,7 +816,8 @@ export class PgNamePolicyStore {
 
   private async retire(client: PoolClient, nameHashBuf: Buffer): Promise<void> {
     await client.query(
-      `UPDATE terms_grants SET retired_at = now() WHERE name_hash = $1 AND consumed_at IS NULL`,
+      `UPDATE terms_grants SET retired_at = now(), earned_by = NULL
+        WHERE name_hash = $1 AND consumed_at IS NULL`,
       [nameHashBuf],
     )
   }

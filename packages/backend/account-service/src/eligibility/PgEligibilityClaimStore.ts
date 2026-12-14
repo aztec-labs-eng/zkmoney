@@ -16,10 +16,10 @@ export class PgEligibilityClaimStore {
 
   /** "created" on the first claim; "repeat" when the same subject claims the same nullifier again. */
   async claim(
-    input: EligibilityClaim & { subject: string | null; merkleRoot: string },
+    input: EligibilityClaim & { subject: string; merkleRoot: string },
   ): Promise<"created" | "repeat"> {
     const nullifier = bytes32(input.nullifier)
-    const subject = input.subject?.toLowerCase() ?? null
+    const subject = input.subject.toLowerCase()
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
@@ -33,8 +33,7 @@ export class PgEligibilityClaimStore {
           `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
           [input.category, nullifier],
         )
-        // A claim with no subject is never this caller's to repeat.
-        if (subject === null || existing.rows[0]?.subject !== subject) {
+        if (existing.rows[0]?.subject !== subject) {
           throw new HttpError(409, "past_user_claimed")
         }
         await client.query("COMMIT")
@@ -54,10 +53,7 @@ export class PgEligibilityClaimStore {
     }
   }
 
-  /**
-   * Burns a nullifier for the name grant it earns, in the transaction that mints the grant, so a
-   * grant that is never minted spends nothing. 409 when the nullifier is already spent.
-   */
+  /** Burns a nullifier in the transaction that mints its grant; 409 when it is already spent. */
   async spendOn(
     client: PoolClient,
     input: EligibilityClaim & { subject: string; merkleRoot: string },

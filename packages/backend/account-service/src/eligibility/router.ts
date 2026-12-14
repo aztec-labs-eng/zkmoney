@@ -1,11 +1,10 @@
 /**
  *   POST /domain/eligibility/claim - gated; burns a past zk.money user's eligibility nullifier for the
  *                                    subject's entitlement. The proof's public `owner` must be the subject.
- *   POST /domain/eligibility/grant - ungated; burns the nullifier once, with the grant it mints on the
- *                                    tag chosen before any passkey, which the later claim spends at
- *                                    the drawn price. Sent again for the same tag, it re-issues the
- *                                    grant while unspent. The proof is the credential; its `owner` is
- *                                    unused.
+ *   POST /domain/eligibility/grant - ungated; burns the nullifier once, with the grant it mints on
+ *                                    the tag chosen before any passkey, spent later at the drawn
+ *                                    price. Sent again for the same tag, it re-issues the unspent
+ *                                    grant. The proof is the credential; its `owner` is unused.
  *   POST /domain/eligibility/link  - ungated; takes a plain signature of the campaign message, not a
  *                                    proof, since the link is kept per old address. Spends nothing and
  *                                    answers with the paylink the signer's address holds, the same one
