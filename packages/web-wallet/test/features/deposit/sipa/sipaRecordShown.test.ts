@@ -177,7 +177,8 @@ describe("recordShown", { timeout: 30_000 }, () => {
     })
   })
 
-  it("finds a name payment past 15 unpaid lookups of a quiet day", async () => {
+  // Nonce 59 is the last a first band leaves to this search, so the count it reports starts at 0.
+  it.each([15, 59])("finds a quiet day's lone name payment at nonce %i", async (nonce) => {
     const paid = (
       await createResolverWindow(RESOLVER_SLOTS)(
         windowKeys(KEYS),
@@ -185,7 +186,7 @@ describe("recordShown", { timeout: 30_000 }, () => {
         [],
         CHAIN_DAY * DAY_MS,
       )
-    ).find((c) => c.day === CHAIN_DAY && c.nonce === 15)!
+    ).find((c) => c.day === CHAIN_DAY && c.nonce === nonce)!
     fakeL1(paid.sipaAddress)
     const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
 
@@ -283,6 +284,22 @@ describe("searchResolverShown", () => {
     expect(await addresses.searchResolverShown(paid.sipaAddress, 999_985)).toBeUndefined()
     expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
   })
+
+  // One whole band: about a minute of derivation.
+  it(
+    "reports how many addresses of each day it has covered from nonce 0",
+    { timeout: 180_000 },
+    async () => {
+      const foreign = "0x00000000000000000000000000000000000000bb" as Address
+      fakeL1(foreign)
+      const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+      // Nonces 0 to 59 are recordShown's, then the 9,216 of each of the deployment's 2 days that fit
+      // one band.
+      expect(await addresses.searchResolverShown(foreign, 0)).toBe(9_276)
+      expect(await loadRecords(store.view)).toEqual([])
+    },
+  )
 
   it("records nothing, and has no band left, past the last nonce", async () => {
     const foreign = "0x00000000000000000000000000000000000000bb" as Address
