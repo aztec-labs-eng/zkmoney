@@ -92,6 +92,7 @@ import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePri
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
@@ -767,6 +768,14 @@ const mobileFront =
           now: page.now,
           telemetry: page.platform.telemetry,
           markWalletOpened,
+        }),
+        // The web's withdraw funnel from each withdrawal's L1 leg, and the link claims it owes.
+        withdrawReports({
+          page,
+          withdrawals: core.withdrawals,
+          funnel: core.withdrawFunnel,
+          claims: core.owedClaims,
+          telemetry: page.platform.telemetry,
         }),
         ...(messaging?.tasks ?? []),
       ],

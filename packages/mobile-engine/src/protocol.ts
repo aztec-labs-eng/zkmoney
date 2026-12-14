@@ -118,8 +118,9 @@ export type * from "./protocol/withdraw"
  * Version 42 gives each Savings line what the web's Vault details shows: its asset's `symbol`,
  * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
  * `moveEta`, how long a move confirmed now takes.
+ * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
  */
-export type ProtocolVersion = 42
+export type ProtocolVersion = 43
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

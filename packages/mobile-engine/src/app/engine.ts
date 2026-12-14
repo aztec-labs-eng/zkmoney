@@ -210,7 +210,7 @@ export interface EngineDeps {
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
   /** Where the page's usage data, its sign-up funnel and the reports the person sends go. */
-  usage: Pick<Usage, "bindConsent" | "report" | "signupEvent">
+  usage: Pick<Usage, "bindConsent" | "event" | "report" | "signupEvent">
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
 }
@@ -228,7 +228,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 42
+const PROTOCOL: ProtocolVersion = 43
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -296,10 +296,28 @@ const PREPARED_MS = 45_000
 const PREPARE_AFTER_MS = 500
 
 export function createEngine(deps: EngineDeps): Engine {
+  /** When the page first tried to boot its wallet, its tries, and whether one was reported. */
+  let bootStartedAt: number | undefined
+  let bootAttempts = 0
+  let bootReported = false
   const wallet = service<[], BootedWallet>(
     "wallet",
     { from: [], dispose: (booted) => booted.stop(), retry: BOOT_RETRY },
-    () => deps.boot(),
+    async () => {
+      bootStartedAt ??= deps.now()
+      bootAttempts++
+      const booted = await deps.boot()
+      // The web wallet's count of active wallets: one per page whose wallet boots, so a boot again
+      // over another account's data counts no second time.
+      if (!bootReported) {
+        bootReported = true
+        deps.usage.event("pxe_boot_completed", {
+          duration_ms: Math.round(deps.now() - bootStartedAt),
+          attempts: bootAttempts,
+        })
+      }
+      return booted
+    },
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
   /** When the account in `opened` opened. */
@@ -968,6 +986,10 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async abandonContactRequest() {
       asking?.abort()
+      return null
+    },
+    async withdrawOpened() {
+      deps.usage.event("withdraw_opened", { method: "picker" })
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),

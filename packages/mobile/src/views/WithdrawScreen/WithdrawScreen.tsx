@@ -1,6 +1,6 @@
 import type { EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Button,
@@ -39,6 +39,9 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
+  useEffect(() => {
+    void engine.request("withdrawOpened", null)
+  }, [engine])
   const address = text.trim()
   const {
     value: quote,

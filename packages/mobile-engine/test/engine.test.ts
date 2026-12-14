@@ -237,7 +237,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 42, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 43, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -2104,6 +2104,62 @@ describe("engine usage and reports", () => {
     const page = (open = running(() => Promise.resolve(booted()), undefined, saved))
     await page.settled()
     expect(page.usage.enabled()).toBe(true)
+  })
+
+  /** The events the page sent to the usage proxy, with consent or without. */
+  const events = (page: ReturnType<typeof running>) =>
+    page.sent.filter((s) => s.path === "/svc/usage/events").map((s) => s.body)
+  /** Sent on the consented stream, which names the install. */
+  const consented = (event: string, props: object) =>
+    expect.objectContaining({ event, platform: "ios", session_id: expect.any(String), props })
+  const AGREED = { ...NONE_SET, analyticsConsent: true }
+
+  it("counts the wallet the page boots as the web's pxe_boot_completed, once, with its tries", async () => {
+    vi.useFakeTimers()
+    let tries = 0
+    const boot = () =>
+      ++tries === 1 ? Promise.reject(new Error("disk full")) : Promise.resolve(booted())
+    const page = (open = running(boot, undefined, AGREED))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(events(page)).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(page.states.at(-1)?.wallet).toBe("ready")
+    expect(events(page)).toEqual([
+      consented("pxe_boot_completed", { duration_ms: 2_000, attempts: 2 }),
+    ])
+  })
+
+  it("counts a page's wallet once, though a sign-in boots it again over another account's data", async () => {
+    const boots = [
+      () => Promise.resolve(booted({ find: () => Promise.resolve(found(account(), true)) })),
+      holding(account({ tag: "fresh" })),
+    ]
+    const page = (open = running(() => boots.shift()!(), undefined, AGREED))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(boots).toEqual([])
+    const boot = events(page).filter((e) => e.event === "pxe_boot_completed")
+    expect(boot).toEqual([
+      consented("pxe_boot_completed", { duration_ms: expect.any(Number), attempts: 1 }),
+    ])
+  })
+
+  it("counts no boot the person has not agreed to share", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(events(page)).toEqual([])
+  })
+
+  it("reports each opening of the Withdraw page as the web's picker, only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request("withdrawOpened")).toEqual({ ok: true, value: null })
+    expect(events(page)).toEqual([])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    await page.request("withdrawOpened")
+    await page.request("withdrawOpened")
+    const opened = consented("withdraw_opened", { method: "picker" })
+    expect(events(page)).toEqual([opened, opened])
   })
 
   it("names a failed boot for the app's Report, and sends it with the app's release", async () => {
