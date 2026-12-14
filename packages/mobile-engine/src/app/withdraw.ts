@@ -3,10 +3,13 @@ import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
   amountBucket,
+  derived,
+  fasterIsWorthIt,
   isEtherfiCash,
   isEtherfiContact,
   lapTimer,
   routeFee,
+  shownOffer,
   withdrawalExecutor,
   within,
   type Contacts,
@@ -16,6 +19,8 @@ import {
   type PageChainCore,
   type PlatformTelemetry,
   type QueryEntry,
+  type QueryState,
+  type QuotedOffer,
   type ReadonlyStore,
   type SwapKey,
   type SwapQuote,
@@ -26,7 +31,13 @@ import { ETHERFI_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/ether
 import { withdrawalReceiveAssets } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type { SwapCommit } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { getAddress, isAddress, type Address } from "viem"
-import type { WithdrawArrival, WithdrawCoin, WithdrawQuote, WithdrawTo } from "../protocol"
+import type {
+  WithdrawArrival,
+  WithdrawCoin,
+  WithdrawQuote,
+  WithdrawSpeedOffer,
+  WithdrawTo,
+} from "../protocol"
 
 type WithdrawChain = ExecutorReads & Pick<PageChainCore, "oxideTuple">
 
@@ -102,21 +113,65 @@ export async function quoteWithdrawal(
 /** The page's swap simulations, front-core's `swapQuotes`, as the web's page keeps them. */
 export type SwapQuoteRead = (key: SwapKey) => QueryEntry<SwapQuote>
 
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * Parses a decimal base-unit prover tip from the bridge. Absent or blank means 0n; anything other
+ * than non-negative whole base units is refused as an invariant.
+ */
+export function parseProverTip(raw?: string): bigint {
+  if (raw === undefined || raw === "") return 0n
+  if (!/^\d+$/.test(raw))
+    throw new WalletError("invariant", "proverTip must be non-negative whole base units")
+  return BigInt(raw)
+}
+
+/**
+ * The session's faster withdrawal offer as the app reads it, matching front-core's `shownOffer`
+ * and `fasterIsWorthIt`. Subscribing starts `offer`'s 30-second poll and unsubscribing stops it.
+ */
+export function fasterOfferView(
+  offer: ReadonlyStore<QueryState<QuotedOffer>>,
+  seconds: ReadonlyStore<number>,
+): ReadonlyStore<WithdrawSpeedOffer> {
+  return derived(
+    [offer, seconds] as const,
+    (state, now): WithdrawSpeedOffer => {
+      const shown = shownOffer(state, now)
+      const standardEtaSeconds = shown.offer?.standardEtaSeconds ?? shown.eta?.standardSeconds
+      return {
+        loading: shown.loading,
+        ...(standardEtaSeconds !== undefined && { standardEtaSeconds }),
+        ...(shown.offer && {
+          faster: {
+            proverTip: shown.offer.proverTip.toString(),
+            etaSeconds: shown.offer.tippedEtaSeconds,
+            settled: !fasterIsWorthIt(shown.offer),
+            measured: shown.offer.measured,
+          },
+        }),
+      }
+    },
+    sameJson,
+  )
+}
+
 /**
  * The swap route a withdrawal of `amountAtomic` to `recipient` arriving as `coin` prices, on the
- * active deployment with no prover tip and no gas share. The sheet and the confirm read the same
+ * active deployment at `proverTip` with no gas share. The sheet and the confirm read the same
  * key, so the confirm commits to the quote the sheet showed while it is fresh.
  */
 export const arrivalKey = (
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): SwapKey => ({
   source: ACTIVE_SOURCE,
   output: coin,
   amountAtomic,
   recipient,
-  proverTip: 0n,
+  proverTip,
   daiForGas: 0n,
 })
 
@@ -129,8 +184,11 @@ export async function arrivalCommit(
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): Promise<SwapCommit | undefined> {
-  const { fee, estimate } = await swapQuote(arrivalKey(recipient, amountAtomic, coin)).read()
+  const { fee, estimate } = await swapQuote(
+    arrivalKey(recipient, amountAtomic, coin, proverTip),
+  ).read()
   return estimate && { ...estimate, relayerTip: fee.swapRelayerTip }
 }
 
@@ -139,6 +197,7 @@ export type ArrivalRead = (
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip?: bigint,
 ) => Promise<SwapCommit | undefined>
 
 /** What a withdrawal reads while the person prices it and once they confirm it. */
@@ -151,11 +210,11 @@ export interface PayoutReads {
 /** An {@link ArrivalRead} as the pay sheet shows it. */
 export async function quoteWithdrawalArrival(
   arrival: ArrivalRead,
-  { address, coin }: WithdrawTo & { coin: WithdrawCoin },
+  { address, coin, proverTip }: WithdrawTo & { coin: WithdrawCoin; proverTip?: string },
   amountAtomic: bigint,
 ): Promise<WithdrawArrival> {
   if (!isAddress(address)) throw new WalletError("invariant", "the address fails its checksum")
-  const commit = await arrival(getAddress(address), amountAtomic, coin)
+  const commit = await arrival(getAddress(address), amountAtomic, coin, parseProverTip(proverTip))
   return commit ? { atomic: commit.amountOut.toString(), decimals: commit.decimals } : null
 }
 
@@ -169,11 +228,12 @@ export async function withdrawalSwap(
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): Promise<SwapCommit | undefined> {
   if (!(await reads.coins(recipient)).includes(coin))
     throw new WalletError("invariant", `the address is not offered ${coin}`)
   if (coin === "DAI") return undefined
-  const swap = await reads.arrival(recipient, amountAtomic, coin)
+  const swap = await reads.arrival(recipient, amountAtomic, coin, proverTip)
   if (!swap) throw new WalletError("withdraw.swapFeeUnavailable", coin)
   return swap
 }

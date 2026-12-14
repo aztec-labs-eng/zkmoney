@@ -24,12 +24,14 @@ import {
   derived,
   etherfiDeps,
   etherfiVerdicts,
+  fasterOffers,
   fixed,
   highFees,
   incomingRequestTrim,
   keyedService,
   linkStatuses,
   linkVouchers,
+  loadFasterWithdrawal,
   memoryStore,
   mergedRows,
   notificationStamps,
@@ -67,6 +69,7 @@ import {
   type BalanceEntry,
   type Claims,
   type DepositTokensConfig,
+  type FasterOffer,
   type FeePayerEntry,
   type Page,
   type ReadonlyStore,
@@ -199,6 +202,7 @@ declare module "@obsidion/front-core/headless" {
     savingsLine: ReadonlyStore<SavingsLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
+    fasterOffer: FasterOffer
   }
 }
 
@@ -345,6 +349,7 @@ export function mobilePage(
       page.contractService,
     ),
     savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
+    speedupEstimator,
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
@@ -718,6 +723,13 @@ const mobileFront =
             },
           )
         : null
+    const fasterOffer = fasterOffers(
+      page.query,
+      { speedupEstimator: page.speedupEstimator },
+      (signal, { speedupEstimator }) =>
+        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator, signal),
+      page.now,
+    )
     return {
       tasks: [
         scan.task,
@@ -786,6 +798,7 @@ const mobileFront =
         moveQuote: savings.moveQuote,
         movePrice: savings.movePrice,
         savingsLine: savings.line,
+        fasterOffer,
         signup,
         auth,
         subscriptionChecks,

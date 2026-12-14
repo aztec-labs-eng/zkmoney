@@ -33,11 +33,35 @@ export type WithdrawQuote =
       etherfi?: true
     }
 
+/**
+ * The faster withdrawal option as the page last quoted it, matching front-core's `shownOffer` and
+ * `fasterIsWorthIt`. The page polls while the app subscribes to `fasterOffer`.
+ */
+export interface WithdrawSpeedOffer {
+  /** The first quote is still being worked out, or the last one went stale. */
+  loading: boolean
+  /** Standard exit's ETA in seconds from now, when known even with no fast offer. */
+  standardEtaSeconds?: number
+  /** The fast exit offer, when a non-zero tip is offered and the burn won't miss the tip cutoff. */
+  faster?: {
+    /** Prover tip in DAI base units as decimal text, taken out of the withdrawal amount. */
+    proverTip: string
+    /** Fast exit's ETA in seconds from now. */
+    etaSeconds: number
+    /** True when no tip would save enough time: already as fast as it can be, so no tip is paid. */
+    settled: boolean
+    /** The ETAs come from recent L1 proofs, so a prover is known to act on tips. */
+    measured: boolean
+  }
+}
+
 /** A withdrawal of `amount` to `address` that arrives as `coin`. */
 export interface WithdrawArrivalAsk extends WithdrawTo {
   /** Decimal text in whole tokens, as the pay sheet holds it. */
   amount: string
   coin: WithdrawCoin
+  /** Optional prover tip for a fast exit, in DAI base units as decimal text. */
+  proverTip?: string
 }
 
 /**

@@ -16,6 +16,8 @@ export const copy = {
     title: "Send to {address}",
     subtitle: "Ethereum wallet",
     note: "Includes a {fee} network fee.",
+    /** Under the button for a fast DAI withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    noteWithTip: "Includes {fee} in fees (with {tip} tip).",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
@@ -25,6 +27,8 @@ export const copy = {
       "Only USDC or USDT reach an ether.fi Cash balance, and neither can be sent here yet.",
     /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
+    /** Under the button for a fast USDC or USDT withdrawal, where `{fee}` includes the fast tip. */
+    arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees.",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
     /** Under the button when the fee, read again for the price, leaves nothing to swap. */

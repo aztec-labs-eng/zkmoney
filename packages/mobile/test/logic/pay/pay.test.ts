@@ -195,6 +195,18 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address, coin: "USDC" },
   })
+  // A fast exit passes its proverTip; a zero tip is omitted.
+  assert.deepEqual(payRequest("send", { ...withdraw, proverTip: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+  assert.deepEqual(
+    payRequest("send", { ...withdraw, coin: "USDC", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+    },
+  )
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
     method: "createRequestLink",
@@ -209,7 +221,17 @@ test("the form asks the page for a send, a paylink or a request link", () => {
 test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed attempt's included", () => {
   const address = `0x${"ab".repeat(20)}`
   const usdc = { method: "withdraw", params: { amount: "3.00", address, coin: "USDC" } } as const
+  const fastUsdc = {
+    method: "withdraw",
+    params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+  } as const
   assert.deepEqual(arrivalAsk(usdc, true), { amount: "3.00", address, coin: "USDC" })
+  assert.deepEqual(arrivalAsk(fastUsdc, true), {
+    amount: "3.00",
+    address,
+    coin: "USDC",
+    proverTip: "500000",
+  })
   const cases: [string, Parameters<typeof arrivalAsk>][] = [
     ["while the payment runs", [usdc, false]],
     ["for DAI", [{ method: "withdraw", params: { amount: "3.00", address } }, true]],

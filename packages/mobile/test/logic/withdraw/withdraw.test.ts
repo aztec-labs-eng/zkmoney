@@ -4,6 +4,7 @@ import {
   isEthAddress,
   shortAddress,
   withdrawCoin,
+  withdrawSpeed,
   l1WalletChat,
   l1WalletNamed,
   l1WalletNameAsWord,
@@ -12,7 +13,11 @@ import {
   l1WalletsOffered,
   l1WalletToSave,
 } from "../../../src/logic/withdraw/withdraw.ts"
-import type { ActivityItem, EngineContacts } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContacts,
+  WithdrawSpeedOffer,
+} from "@obsidion/mobile-engine/protocol"
 
 const ADDRESS = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
 
@@ -37,6 +42,97 @@ test("arrives as the coin picked while the address takes it, else the page's fir
     ["at an ether.fi Cash address where the page pays DAI alone", [[], "DAI"], undefined],
   ]
   for (const [name, args, coin] of cases) assert.equal(withdrawCoin(...args), coin, name)
+})
+
+test("resolves withdrawal speed across loading, unavailable, settled, blocked, and user choice", () => {
+  const baseFee = "50000"
+  const tip = "500000"
+  const rich = { atomic: "10000000" }
+  const poor = { atomic: "550000" }
+  const live: WithdrawSpeedOffer = {
+    loading: false,
+    standardEtaSeconds: 2_400,
+    faster: { proverTip: tip, etaSeconds: 180, settled: false, measured: true },
+  }
+
+  // Loading before the first offer arrives.
+  assert.deepEqual(withdrawSpeed(undefined, undefined, rich, baseFee), {
+    loading: true,
+    selected: undefined,
+    settled: false,
+    blocked: false,
+    proverTip: 0n,
+    totalFee: baseFee,
+    standardEtaSeconds: undefined,
+  })
+  assert.equal(withdrawSpeed({ loading: true, standardEtaSeconds: 2_400 }, undefined).loading, true)
+
+  // Unavailable fast exit falls back to Standard with no tip.
+  assert.deepEqual(
+    withdrawSpeed({ loading: false, standardEtaSeconds: 2_400 }, "faster", rich, baseFee),
+    {
+      loading: false,
+      selected: "standard",
+      settled: false,
+      blocked: false,
+      proverTip: 0n,
+      totalFee: baseFee,
+      standardEtaSeconds: 2_400,
+    },
+  )
+
+  // Settled fast exit selects Fast with zero tip.
+  const settled: WithdrawSpeedOffer = {
+    loading: false,
+    standardEtaSeconds: 200,
+    faster: { proverTip: tip, etaSeconds: 180, settled: true, measured: true },
+  }
+  assert.deepEqual(withdrawSpeed(settled, "standard", rich, baseFee), {
+    loading: false,
+    selected: "faster",
+    settled: true,
+    blocked: false,
+    proverTip: 0n,
+    totalFee: baseFee,
+    standardEtaSeconds: 200,
+    faster: settled.faster,
+  })
+
+  // Default opens on Fast and adds proverTip to totalFee.
+  assert.deepEqual(withdrawSpeed(live, undefined, rich, baseFee), {
+    loading: false,
+    selected: "faster",
+    settled: false,
+    blocked: false,
+    proverTip: 500_000n,
+    totalFee: "550000",
+    standardEtaSeconds: 2_400,
+    faster: live.faster,
+  })
+
+  // Picking Standard drops the proverTip.
+  assert.deepEqual(withdrawSpeed(live, "standard", rich, baseFee), {
+    loading: false,
+    selected: "standard",
+    settled: false,
+    blocked: false,
+    proverTip: 0n,
+    totalFee: baseFee,
+    standardEtaSeconds: 2_400,
+    faster: live.faster,
+  })
+
+  // When the whole balance cannot exceed baseFee + tip, Fast is blocked and Standard is selected.
+  assert.deepEqual(withdrawSpeed(live, "faster", poor, baseFee), {
+    loading: false,
+    selected: "standard",
+    settled: false,
+    blocked: true,
+    proverTip: 0n,
+    totalFee: baseFee,
+    standardEtaSeconds: 2_400,
+    faster: live.faster,
+  })
 })
 
 test("keeps the first six characters and the last four", () => {

@@ -8,6 +8,8 @@ import type {
   EngineReply,
   EngineRequests,
   PaymentRunningStep,
+  StoreName,
+  WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type {
   EngineClient,
@@ -85,6 +87,18 @@ const BLOCK = 1_024
 
 /** A withdrawal's fee in the demo: $0.05. */
 const DEMO_WITHDRAW_FEE = BigInt("50000000000000000")
+/** A fast withdrawal's prover tip in the demo: $0.50. */
+const DEMO_FASTER_TIP = BigInt("500000000000000000")
+const DEMO_FASTER_OFFER: WithdrawSpeedOffer = {
+  loading: false,
+  standardEtaSeconds: 2_400,
+  faster: {
+    proverTip: DEMO_FASTER_TIP.toString(),
+    etaSeconds: 180,
+    settled: false,
+    measured: true,
+  },
+}
 /** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
 const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
 
@@ -346,9 +360,10 @@ export function createDemoEngineClient(
       firstTime: true,
       coins: ["DAI", "USDC", "USDT"],
     }),
-    // A dollar for a dollar, less the fee, in USDC's and USDT's six decimals.
-    quoteWithdrawalArrival: async ({ amount }) => {
-      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
+    // A dollar for a dollar, less the fee and any fast tip, in USDC's and USDT's six decimals.
+    quoteWithdrawalArrival: async ({ amount, proverTip }) => {
+      const tip = proverTip && /^\d+$/.test(proverTip) ? BigInt(proverTip) : 0n
+      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE - tip
       return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
     },
     async withdraw({ amount, address }) {
@@ -594,8 +609,11 @@ export function createDemoEngineClient(
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
-    // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
-    store: () => ({ get: () => undefined, subscribe: () => () => {} }),
+    // ponytail: the demo serves only `fasterOffer` as a Store; its other screens read WalletState and `payment`.
+    store: ((name: StoreName) => ({
+      get: () => (name === "fasterOffer" ? DEMO_FASTER_OFFER : undefined),
+      subscribe: () => () => {},
+    })) as EngineClient["store"],
     payment: paymentStore,
     reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),

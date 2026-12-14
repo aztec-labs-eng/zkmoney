@@ -35,7 +35,7 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
-import { reportedWithdrawal, withdrawalSwap, type PayoutReads } from "./withdraw"
+import { parseProverTip, reportedWithdrawal, withdrawalSwap, type PayoutReads } from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
@@ -306,15 +306,16 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, coin = "DAI" }) {
+        async run({ amount, address, coin = "DAI", proverTip: rawTip }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
+          const proverTip = parseProverTip(rawTip)
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
           const { page } = session
           const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
-            const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
+            const swap = await withdrawalSwap(deps.payout, recipient, burn, coin, proverTip)
             return submitSponsoredWithdrawal(
               { screener: deps.screener, session },
               recipient,
@@ -323,6 +324,7 @@ export function bridgedSession(
               undefined,
               coin,
               swap,
+              proverTip,
             )
           })
           // The burn's hash is stamped when it is submitted.

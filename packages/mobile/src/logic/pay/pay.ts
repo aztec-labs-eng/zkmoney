@@ -36,6 +36,8 @@ export interface PayForm {
   fee?: string
   /** What a withdrawal arrives as. DAI when absent. */
   coin?: WithdrawCoin
+  /** A fast withdrawal's prover tip in base units, already included in `fee`. */
+  proverTip?: string
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -135,8 +137,10 @@ export function arrivalAsk(
   formShown: boolean,
 ): WithdrawArrivalAsk | undefined {
   if (!formShown || request?.method !== "withdraw") return undefined
-  const { address, amount, coin } = request.params
-  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+  const { address, amount, coin, proverTip } = request.params
+  return coin && coin !== "DAI"
+    ? { address, amount, coin, ...(proverTip && { proverTip }) }
+    : undefined
 }
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
@@ -167,6 +171,7 @@ export function payRequest(
             amount: payment.amount,
             address: form.address,
             ...(form.coin && form.coin !== "DAI" && { coin: form.coin }),
+            ...(form.proverTip && form.proverTip !== "0" && { proverTip: form.proverTip }),
           },
         }
       : undefined

@@ -1,4 +1,5 @@
 import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -45,13 +46,19 @@ import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
-import { shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
+import {
+  shortAddress,
+  l1WalletAt,
+  withdrawCoin,
+  withdrawSpeed,
+} from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { CoinPicker } from "../CoinPicker/CoinPicker"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
 import { copy } from "./PaySheet.copy"
 
 /**
@@ -99,6 +106,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+/** No-op store used when the sheet is not showing a withdrawal form, so `fasterOffer` does not poll. */
+const NO_OFFER = { get: () => undefined, subscribe: () => () => {} }
 /** How often a shown price is read again: the page's swap quotes go stale as often. */
 const ARRIVAL_REFRESH_MS = 30_000
 
@@ -191,9 +200,24 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
+  const formShown = waitingSince === undefined && !working
   const quoted = useEngineReply(engine, "quoteWithdrawal", address ? { address } : undefined)
-  const fee = quoted.value?.valid ? quoted.value.fee : undefined
+  const baseFee = quoted.value?.valid ? quoted.value.fee : undefined
+  const fasterStore = address && formShown ? engine.store("fasterOffer") : NO_OFFER
+  const speedOffer = useSyncExternalStore(fasterStore.subscribe, fasterStore.get)
+  /** The speed the person picked; Fast by default while an offer stands. */
+  const [pickedSpeed, setPickedSpeed] = useState<WithdrawalSpeed | undefined>(() =>
+    sent?.request.method === "withdraw"
+      ? sent.request.params.proverTip
+        ? "faster"
+        : "standard"
+      : undefined,
+  )
+  const speed = withdrawSpeed(speedOffer, pickedSpeed, balance, baseFee)
+  const fee = speed.totalFee
+  const proverTip = speed.proverTip > 0n ? speed.proverTip.toString() : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const tipText = proverTip && balance ? feeDollars(proverTip, balance.decimals) : undefined
   const offer = quoted.value?.valid ? quoted.value : undefined
   /** The coin the person picked; the page's default until they pick one. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
@@ -215,6 +239,7 @@ export function PaySheet({
         ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
         ...(address && { address, coin }),
         ...(fee && { fee }),
+        ...(proverTip && { proverTip }),
       },
       tag,
       balance,
@@ -223,7 +248,7 @@ export function PaySheet({
   const arriving = useEngineReply(
     engine,
     "quoteWithdrawalArrival",
-    arrivalAsk(request, waitingSince === undefined && !working),
+    arrivalAsk(request, formShown),
     ARRIVAL_REFRESH_MS,
   )
   const arrival = arriving.value
@@ -386,14 +411,14 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!swapped || !!arrival)}
+        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
             : coin && swapped && request
             ? arrival
-              ? fill(copy.address.arrives, {
+              ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
                   coin,
                   fee: feeText ?? "…",
@@ -401,10 +426,14 @@ export function PaySheet({
               : arrival === null
               ? copy.address.swapBelowFee
               : arriving.failure
-              ? fill(copy.address.note, { fee: feeText ?? "…" })
+              ? tipText
+                ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
+                : fill(copy.address.note, { fee: feeText ?? "…" })
               : fill(copy.address.pricing, { coin })
             : address
-            ? fill(copy.address.note, { fee: feeText ?? "…" })
+            ? tipText
+              ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
+              : fill(copy.address.note, { fee: feeText ?? "…" })
             : toTag
             ? undefined
             : copy.link.note
@@ -430,6 +459,9 @@ export function PaySheet({
               </Text>
             )}
           </View>
+        )}
+        {address && (
+          <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
         {quoted.failure && (
           <FailureMessage

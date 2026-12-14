@@ -1,7 +1,10 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   memoryStore,
+  SWAP_QUOTE_MAX_AGE_MS,
   type QueryEntry,
+  type QueryState,
+  type QuotedOffer,
   type SwapKey,
   type SwapQuote,
   type WithdrawalRecord,
@@ -12,6 +15,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   arrivalCommit,
   ETHERFI_READ_WAIT_MS,
+  fasterOfferView,
+  parseProverTip,
   quoteWithdrawal,
   quoteWithdrawalArrival,
   reportedWithdrawal,
@@ -242,23 +247,114 @@ describe("quoteWithdrawalArrival", () => {
       code: "invariant",
     })
   })
+
+  it("passes proverTip to the arrival read and refuses a malformed tip", async () => {
+    const seen: (bigint | undefined)[] = []
+    const reader = async (_: Address, __: bigint, ___: WithdrawCoin, tip?: bigint) => {
+      seen.push(tip)
+      return PRICE
+    }
+    await quoteWithdrawalArrival(reader, { address: TO, coin: "USDC", proverTip: "500" }, BURN)
+    expect(seen).toEqual([500n])
+    await expect(
+      quoteWithdrawalArrival(noPrice, { address: TO, coin: "USDC", proverTip: "-1" }, BURN),
+    ).rejects.toMatchObject({ code: "invariant" })
+  })
 })
 
 describe("arrivalCommit", () => {
   const fee = { swapRelayerTip: 0n, floorAtomic: 25_000n } as SwapQuote["fee"]
+  const keys: SwapKey[] = []
   /** The page's quotes: an estimate for `BURN` alone, as the fee leaves nothing of a smaller burn. */
-  const swapQuote = (key: SwapKey) =>
-    answering<SwapQuote>(async () =>
+  const swapQuote = (key: SwapKey) => {
+    keys.push(key)
+    return answering<SwapQuote>(async () =>
       key.amountAtomic === BURN
         ? { fee, estimate: { amountOut: PRICE.amountOut, decimals: PRICE.decimals } }
         : { fee },
     )
+  }
 
   it.each([
     ["the estimate with its swap's relayer tip", BURN, PRICE],
     ["nothing when the fee leaves nothing to swap", 1n, undefined],
   ])("commits to %s", async (_, amount, commit) => {
     expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
+  })
+
+  it("includes proverTip in the swap quote key so sheet and confirm share the same quote", async () => {
+    keys.length = 0
+    await arrivalCommit(swapQuote, TO, BURN, "USDC", 123_456n)
+    expect(keys[0]?.proverTip).toBe(123_456n)
+  })
+})
+
+describe("parseProverTip", () => {
+  it("parses absent, blank, and non-negative decimal base units", () => {
+    expect(parseProverTip(undefined)).toBe(0n)
+    expect(parseProverTip("")).toBe(0n)
+    expect(parseProverTip("0")).toBe(0n)
+    expect(parseProverTip("500000000000000000")).toBe(500_000_000_000_000_000n)
+  })
+
+  it.each(["-1", "1.5", "0x10", "abc", " 5 "])("refuses %s as an invariant", (bad) => {
+    expect(() => parseProverTip(bad)).toThrowError()
+  })
+})
+
+describe("fasterOfferView", () => {
+  const OFFER = {
+    proverTip: 500_000_000_000_000_000n,
+    standardEtaSeconds: 2_400,
+    tippedEtaSeconds: 180,
+    worstSpeedupSeconds: 1_800,
+    measured: true,
+  }
+
+  it("maps pending, live, settled, unavailable, and expired quotes into WithdrawSpeedOffer", () => {
+    const query = memoryStore<QueryState<QuotedOffer>>({ status: "pending", refreshing: false })
+    const seconds = memoryStore(10_000)
+    const view = fasterOfferView(query.readonly, seconds.readonly)
+
+    expect(view.get()).toEqual({ loading: true })
+
+    query.set({
+      status: "ready",
+      refreshing: false,
+      value: { offer: OFFER, eta: { standardSeconds: 2_400 }, quotedAt: 10_000 },
+    })
+    expect(view.get()).toEqual({
+      loading: false,
+      standardEtaSeconds: 2_400,
+      faster: {
+        proverTip: "500000000000000000",
+        etaSeconds: 180,
+        settled: false,
+        measured: true,
+      },
+    })
+
+    query.set({
+      status: "ready",
+      refreshing: false,
+      value: {
+        offer: { ...OFFER, worstSpeedupSeconds: 30 },
+        eta: { standardSeconds: 200 },
+        quotedAt: 10_000,
+      },
+    })
+    expect(view.get()).toMatchObject({ loading: false, faster: { settled: true } })
+
+    query.set({
+      status: "ready",
+      refreshing: false,
+      value: { eta: { standardSeconds: 2_400 }, quotedAt: 10_000 },
+    })
+    expect(view.get()).toEqual({ loading: false, standardEtaSeconds: 2_400 })
+
+    // Once the quote ages past SWAP_QUOTE_MAX_AGE_MS it drops back to loading.
+    seconds.set(10_000 + SWAP_QUOTE_MAX_AGE_MS)
+    expect(view.get()).toEqual({ loading: true })
   })
 })
 
