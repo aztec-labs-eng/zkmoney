@@ -26,6 +26,9 @@ import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
 
+/** The wallet never names wrapped ether: it counts as ETH. */
+const unwrapped = (symbol: string): string => (symbol === "WETH" ? "ETH" : symbol)
+
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
   "Sent Amount",
@@ -518,9 +521,9 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     : undefined
   return settledSweeps(record).map((sweep, i) => {
     // As in `creditOf`: a sweep that names no token credited the wallet token.
-    const currency = sweep.tokenSymbol || ctx.walletToken.symbol
+    const currency = unwrapped(sweep.tokenSymbol || ctx.walletToken.symbol)
     const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
-    const sentCurrency = sweep.fundingTokenSymbol ?? currency
+    const sentCurrency = sweep.fundingTokenSymbol ? unwrapped(sweep.fundingTokenSymbol) : currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
     const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined
