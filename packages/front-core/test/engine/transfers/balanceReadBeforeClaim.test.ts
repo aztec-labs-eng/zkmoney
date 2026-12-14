@@ -3,7 +3,7 @@
  * claim's `storedAt`. A read that resolved before the claim must not look like one that holds it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
+import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -30,7 +30,7 @@ describe("a balance read in flight across a claim", () => {
     const release = deferred()
     const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const transfers = seededActivity()
-    const coordinator = new WalletSyncCoordinator({
+    const scanner = transferEvents({
       now: () => Date.now(),
       source: {
         headBlock: async () => 100,
@@ -44,10 +44,6 @@ describe("a balance read in flight across a claim", () => {
           await release.promise
           return { events: [], balances, readAt, anchorBlock: 100 }
         },
-        readBalanceSnapshot: async () => ({
-          balances: { "0xtok": 0n, [SHARES]: shares },
-          anchorBlock: 100,
-        }),
       },
       db: transfers.db,
       transactionStore: transfers,
@@ -57,10 +53,7 @@ describe("a balance read in flight across a claim", () => {
       balance: { store: storage, scope: "net:me", tokenAddress: "0xtok" },
     })
 
-    const pass = coordinator.pass(
-      { accountAddress: "0xme", accountTag: "me", networkId: "net" },
-      { full: true },
-    )
+    const pass = scanner.pass({ accountAddress: "0xme", accountTag: "me", networkId: "net" })
     await read.promise
     // The settle pass stores the move in's 5-share claim, then stamps it.
     vi.setSystemTime(2_000)
@@ -68,7 +61,7 @@ describe("a balance read in flight across a claim", () => {
     const storedAt = Date.now()
     vi.setSystemTime(2_050)
     release.resolve()
-    expect(await pass).toBe(true)
+    expect((await pass).complete).toBe(true)
 
     const entry = selectEntry(storage.view.get(), "net:me", SHARES)!
     expect(entry.atomic).toBe(6n * E18)

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { REORG_BACKLOG, ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
-import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
+import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
@@ -273,7 +273,7 @@ describe("the transfer scan: a hash an operation holds", () => {
       op({ operationId: "c", kind: "paylink-claim", payload: claim } as Partial<OperationRecord>),
     )
     await operations.apply("c", { type: "sent", txHash: HASH })
-    const scanner = new TransferEventScanner({
+    const scanner = transferEvents({
       now: () => Date.now(),
       source: {
         headBlock: async () => 20,
@@ -287,10 +287,11 @@ describe("the transfer scan: a hash an operation holds", () => {
       contacts: { findByL2Address: async () => null, registerL2: async () => {} },
       token,
     })
-    const complete = await scanner.pass(
-      { accountAddress: "0xme", accountTag: "me", networkId: "net" },
-      { full: true },
-    )
+    const { complete } = await scanner.pass({
+      accountAddress: "0xme",
+      accountTag: "me",
+      networkId: "net",
+    })
     return { complete, rows: await transfers.all(), claim: await operations.get("c") }
   }
 

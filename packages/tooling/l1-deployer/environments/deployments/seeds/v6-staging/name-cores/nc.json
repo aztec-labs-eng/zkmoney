@@ -1,7 +1,7 @@
 {
   "deployment": {
-    "feeTokenAddress": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-    "feeTokenCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "feeTokenAddress": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "feeTokenCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
     "registrationMin": "9500000000000000000",
     "registrationFee": "5000000000000000000",
     "sweepGasCeilings": {
@@ -11,35 +11,44 @@
     },
     "sweepFees": {
       "deposit": {
-        "tst": {
+        "dai": {
           "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
+          "beneficiaryFee": "150000000000000000"
         },
         "susds": {
           "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
+          "beneficiaryFee": "134000000000000000"
+        },
+        "steakusdc": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "144000000000000000"
         }
       },
       "registration": {
-        "tst": {
+        "dai": {
           "sweepTip": "500000000000000000",
           "beneficiaryFee": "0"
         }
       },
       "add_passkey": {
-        "tst": {
+        "dai": {
           "sweepTip": "350000000000000000",
           "beneficiaryFee": "0"
         }
       }
     },
     "depositConfigs": {
-      "susds": {
+      "dai": {
         "targetRelayerProfit": "100000000000000000",
         "maxSubsidyPerOperation": "12000000000000000000",
         "minCreditedAmount": "1000000000000000000"
       },
-      "tst": {
+      "steakusdc": {
+        "targetRelayerProfit": "160000000000000000",
+        "maxSubsidyPerOperation": "12000000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "susds": {
         "targetRelayerProfit": "100000000000000000",
         "maxSubsidyPerOperation": "12000000000000000000",
         "minCreditedAmount": "1000000000000000000"

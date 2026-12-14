@@ -91,6 +91,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
   const requests = createRequests({
     db: openDatabase(memoryBackend()),
     payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+    milestones: { reached: () => true },
   })
   const deps: PaymentsDeps = {
     account: { getAddress: () => SENDER },

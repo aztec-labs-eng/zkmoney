@@ -2,10 +2,11 @@ import { createPace } from "@obsidion/core/cadence"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { memoryStore } from "../../../src/engine/store/store"
-import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
-import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
+import {
+  accountScanner,
+  TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS,
+} from "../../../src/engine/transfers/transferEvents"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
 import {
   ANCHOR_STEP_MS,
@@ -16,8 +17,6 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/transferFixture"
-import type { RecordSet } from "../../../src/engine/store/persistentStore"
-import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime/runtime"
 import { fixed } from "../../../src/engine/runtime/service"
 import { transferScan } from "../../../src/engine/transfers/transferScan"
@@ -37,7 +36,6 @@ function harness(
     head?: () => number
     balance?: () => bigint
     others?: () => Record<string, bigint>
-    withdrawalsLoaded?: boolean
     /** The anchor a snapshot reads at; 100 when unset. */
     anchor?: () => number
     /** Polls wait for `changed()`, as in a test world, never for a timer. */
@@ -45,11 +43,6 @@ function harness(
   } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
-  const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
-  const withdrawals = memoryStore<{ records: readonly WithdrawalRecord[]; hydrated: boolean }>({
-    records: [],
-    hydrated: opts.withdrawalsLoaded ?? true,
-  })
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const readBalances = async () => ({ "0xtok": await readBalance(), ...opts.others?.() })
@@ -66,13 +59,6 @@ function harness(
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
     warm: vi.fn(),
   }
-  const transactions = memoryStore<RecordSet<Transaction>>({
-    records: [],
-    loaded: true,
-    failed: false,
-  })
-  const publish = () =>
-    transactions.set({ records: [...txs] as Transaction[], loaded: true, failed: false })
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
   const balanceStore = {
     write: vi.fn<
@@ -92,7 +78,7 @@ function harness(
   }
   const milestones = { mark: vi.fn() }
   const transfers = seededActivity()
-  const coordinator = new WalletSyncCoordinator({
+  const scanner = accountScanner({
     now: () => Date.now(),
     source,
     db: transfers.db,
@@ -105,8 +91,6 @@ function harness(
       scope: "net:me",
       tokenAddress: "0xtok",
     },
-    transactions: transactions.readonly,
-    withdrawals: withdrawals.readonly,
     milestones,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
@@ -119,7 +103,7 @@ function harness(
     token: fixed("token", {} as TokenService),
     tag: () => "me",
     visible,
-    coordinator: () => coordinator,
+    scanner: () => scanner,
     now: () => Date.now(),
   })
   const runtime = startRuntime([scan.task], {
@@ -146,15 +130,12 @@ function harness(
     changed: () => pace.wake(),
     stop,
     milestones,
-    coordinator,
+    scanner,
     ctx,
     writes,
-    txs,
     listIncoming,
     readBalance,
-    withdrawals,
     source,
-    publish,
     tags,
     balanceStore,
   }
@@ -171,12 +152,7 @@ function storedBalances(h: ReturnType<typeof harness>) {
   return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
-/** Lets the pass a wake starts settle, with no time passing. */
-const flushRefresh = async () => {
-  await vi.advanceTimersByTimeAsync(0)
-}
-
-describe("WalletSyncCoordinator", () => {
+describe("the account's scan: balances and boot milestones", () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
     for (const stop of stops.splice(0)) stop()
@@ -197,76 +173,6 @@ describe("WalletSyncCoordinator", () => {
     await h.refresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
     h.stop()
-  })
-
-  it("a new terminal send triggers one refresh; pending progress and receives do not", async () => {
-    const h = harness()
-    await h.start()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
-
-    h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
-    h.publish()
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
-
-    // The tick's own receive insert must not re-trigger the tick.
-    h.txs.push({ status: "success", action: "receive", txHash: "0x2", timestamp: 2 })
-    h.publish()
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
-
-    h.txs[0].status = "success"
-    h.publish()
-    h.publish() // race legs collapse into one refresh
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(2)
-    h.stop()
-  })
-
-  it("a pending send that settles outside the rows read triggers a refresh", async () => {
-    const h = harness()
-    h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
-    h.publish()
-    await h.start()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
-    // Settled past the newest rows: it leaves the pending rows and is in no other read.
-    h.txs.splice(0, 1)
-    h.publish()
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(2)
-    h.stop()
-  })
-
-  it("a withdrawal leaving `submitting` triggers a refresh", async () => {
-    const h = harness()
-    await h.start()
-    const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
-    h.withdrawals.set({ records: [record], hydrated: true })
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(2)
-    h.stop()
-  })
-
-  it("a withdrawal list that lands from storage triggers nothing", async () => {
-    const h = harness({ withdrawalsLoaded: false })
-    await h.start()
-    const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
-    h.withdrawals.set({ records: [record], hydrated: true })
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
-    h.stop()
-  })
-
-  it("stop() drops the store watches and the pending refresh", async () => {
-    const h = harness()
-    await h.start()
-    h.txs.push({ status: "success", txHash: "0x1", timestamp: 1 })
-    h.publish()
-    h.stop()
-    await flushRefresh()
-    h.publish()
-    await flushRefresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(1)
   })
 
   it("discards a timed-out snapshot even after a newer balance is persisted", async () => {
@@ -373,7 +279,7 @@ describe("WalletSyncCoordinator", () => {
     h.milestones.mark.mockImplementation(() => {
       throw new Error("mark failed")
     })
-    expect(await h.coordinator.pass(h.ctx, { full: true })).toBe(false)
+    expect((await h.scanner.pass(h.ctx)).complete).toBe(false)
     h.stop()
   })
 
@@ -464,7 +370,7 @@ describe("WalletSyncCoordinator", () => {
       return { balances: { "0xtok": 5n }, anchorBlock: 100 }
     })
     h.source.warm.mockImplementation(() => void log.push("warm"))
-    const passing = h.coordinator.pass(h.ctx, { full: true })
+    const passing = h.scanner.pass(h.ctx, { full: true })
     while (!release) await vi.advanceTimersByTimeAsync(0)
     await h.refreshBalance()
     release()
@@ -489,6 +395,28 @@ describe("WalletSyncCoordinator", () => {
     expect(h.writes.map((w) => w.anchor)).toEqual([100, 102])
   })
 
+  it("keeps the 5 s cadence while a registry outage holds a row past a held-back read's due time", async () => {
+    let head = 100
+    const h = harness({ head: () => head, anchor: () => head })
+    await h.start()
+    await vi.advanceTimersByTimeAsync(40_000)
+    head = 101
+    h.listIncoming.mockResolvedValue([
+      {
+        txHash: "0x" + "01".repeat(32),
+        from: "0x" + "bb".repeat(32),
+        to: ME,
+        amount: "5",
+        blockNumber: 101,
+        senderTag: "alice",
+      },
+    ])
+    h.tags.resolveL2.mockRejectedValue(new Error("registry down"))
+    const before = h.source.readSnapshot.mock.calls.length
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.source.readSnapshot.mock.calls.length - before).toBeLessThanOrEqual(3)
+  })
+
   it("refreshBalance coalesces a burst into one read in flight plus one trailing", async () => {
     const h = harness({ balance: () => 4n })
     await h.start()
@@ -503,7 +431,7 @@ describe("WalletSyncCoordinator", () => {
     h.source.readBalanceSnapshot.mockRejectedValueOnce(new Error("PXE anchor changed"))
     await h.refreshBalance()
     expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(1)
-    expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(h.source.readSnapshot).toHaveBeenCalledTimes(2))
     h.stop()
   })
 

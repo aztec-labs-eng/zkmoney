@@ -10,7 +10,7 @@ import type {
   TokenService,
   WalletBalances,
 } from "@obsidion/sdk"
-import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
+import { accountScanner } from "../../../src/engine/transfers/transferEvents"
 import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { seededActivity } from "../../utils/transferFixture"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
@@ -34,7 +34,6 @@ function harness() {
   const visible = memoryStore(true)
   const reads = { hang: false, count: 0 }
   const balances = async (): Promise<WalletBalances> => ({ [TOKEN.address]: 1n })
-  let coordinator!: WalletSyncCoordinator
   const scan = transferScan({
     wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
     contractService: fixed("contractService", {} as ContractService),
@@ -45,8 +44,9 @@ function harness() {
     } as unknown as TokenService),
     tag: () => "me",
     visible: visible.readonly,
-    coordinator: ({ token }, readBalances) =>
-      (coordinator = new WalletSyncCoordinator({
+    scanner: ({ token }, readBalances) =>
+      accountScanner({
+        now: () => Date.now(),
         source: {
           headBlock: async () => 100,
           anchorBlock: async () => 100,
@@ -69,9 +69,8 @@ function harness() {
           scope: "net:me",
           tokenAddress: TOKEN.address,
         },
-        boot: { notesSynced: () => {}, historyReplayed: () => {} },
         catchUp,
-      })),
+      }),
     now: () => Date.now(),
   })
   return {
@@ -79,7 +78,6 @@ function harness() {
     reads,
     scan,
     catchingUp: catchUp.status.get,
-    coordinator: () => coordinator,
   }
 }
 

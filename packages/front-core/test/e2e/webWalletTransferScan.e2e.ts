@@ -8,7 +8,7 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideToken
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
-import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
+import { transferEvents, type TransferEvents } from "../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   type Requests,
@@ -22,7 +22,7 @@ import type { TokenTransaction } from "../../src/types/transactions"
 
 /**
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
- * everything B learns rides the on-chain `Transfer.meta` and B's own `TransferEventScanner` — no
+ * everything B learns rides the on-chain `Transfer.meta` and B's own `transferEvents` scan — no
  * XMTP, no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
  * scanner tick; a link-request row flips through the same tick via the meta reference entry; a forged sender tag
  * (registry resolves it to someone else) falls back to the raw address and adds no contact.
@@ -60,7 +60,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
-  let scanner: TransferEventScanner
+  let scanner: TransferEvents
   const contactsByAddr = new Map<string, string>()
   const registry = new Map<string, string>()
 
@@ -78,6 +78,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     transactions = createTransfers({ db, now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
@@ -89,7 +90,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     registry.set("alice", alice.getAddress().toString())
     registry.set("mallory", bob.getAddress().toString())
 
-    scanner = new TransferEventScanner({
+    scanner = transferEvents({
       now: () => Date.now(),
       source: createTransferEventSource({
         wallet: sandbox.wallet,

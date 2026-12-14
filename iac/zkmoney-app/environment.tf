@@ -90,9 +90,10 @@ module "app_tier" {
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
   # The secrets modules compute IAM path/ARN patterns only.
 
-  l2_network = var.environment == "prod" ? "mainnet" : "testnet"
-  # Sepolia on testnet tiers. Unset, config.ts defaults to 31337 (which would also bypass auth).
-  account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
+  # Staging runs on mainnet beside prod. Dev runs on testnet, with Sepolia as its L1.
+  l2_network = var.environment == "dev" ? "testnet" : "mainnet"
+  # Unset, config.ts defaults to 31337 (which would also bypass auth).
+  account_service_chain_id     = var.environment == "dev" ? "11155111" : "1"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
   enable_zkmoney_api = var.enable_zkmoney_api

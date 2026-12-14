@@ -26,6 +26,7 @@ import {
   etherfiVerdicts,
   fixed,
   highFees,
+  incomingRequestTrim,
   keyedService,
   linkStatuses,
   linkVouchers,
@@ -480,6 +481,7 @@ const mobileFront =
           failed: rows.failed || sipa.failed,
         }),
       ),
+      milestones,
     })
     const base = feedBase(
       requests,
@@ -519,7 +521,6 @@ const mobileFront =
       balanceStore,
       resolveTag: sync.resolveTag,
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () => transactions,
       endpointScope: () => undefined,
       secretKey: () => auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
@@ -755,6 +756,7 @@ const mobileFront =
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        incomingRequestTrim(requests),
         // Names each saved wallet the user left unnamed after its ENS name.
         ensContactNames(contacts, page.chain.ensName),
         ...registration.tasks,
