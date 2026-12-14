@@ -119,6 +119,8 @@ async function fromSourceGeneration(
       }).catch(keep)
       const record = db && retiredSipaDeposit(db, sipa)
       if (record) return { record }
+      // A short read may have missed the address, so the next call reads the history again.
+      if (db?.partial) keep(new Error(`The v5 history of ${tuple.portal} read short`))
     }
     const span = await resolverSpan(search).catch(keep)
     if (span) spans.push(span)
