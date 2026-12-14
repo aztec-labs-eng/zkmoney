@@ -45,8 +45,10 @@ describe("usdBalance", () => {
 
 describe("requestAmountLabel", () => {
   it("shows a fixed amount as grouped dollars, and no figure for an any-amount link", () => {
-    expect(requestAmountLabel(1234.5)).toBe(usdBalance("1234.5"))
-    expect(requestAmountLabel(0)).not.toMatch(/\$/)
+    expect(requestAmountLabel({ atomic: 1_234_500_000_000_000_000_000n, decimals: 18 })).toBe(
+      usdBalance("1234.5"),
+    )
+    expect(requestAmountLabel({ atomic: 0n, decimals: 18 })).not.toMatch(/\$/)
   })
 })
 

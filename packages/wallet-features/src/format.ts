@@ -1,6 +1,8 @@
 /** Money formatting every front shares: whole cents, dollar figures and coin figures. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { Money } from "@obsidion/front-core/headless"
 import { groupedCents } from "./groupedCents"
+import { fixedCents } from "./money"
 
 /** Whole cents, rounded up or down in the token's integer arithmetic. */
 export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
@@ -48,8 +50,8 @@ export function tokenFigure(display: string, symbol: string): string {
 }
 
 /** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */
-export function requestAmountLabel(amount: number): string {
-  return amount > 0 ? usdBalance(String(amount)) : "Any amount"
+export function requestAmountLabel(amount: Money): string {
+  return amount.atomic > 0n ? usdBalance(fixedCents(amount)) : "Any amount"
 }
 
 /** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */

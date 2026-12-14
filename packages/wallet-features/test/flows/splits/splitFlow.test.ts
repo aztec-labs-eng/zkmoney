@@ -14,7 +14,12 @@ function flowWith(
   const opened: CreatedSplit[] = []
   const inputs: SplitInputs = { ownTag: "joe", saved, opened: (c) => opened.push(c) }
   const flow = openSplitFlow(
-    { create, decimals: async () => 6, registered, from: { total: "186", note: "Dinner" } },
+    {
+      create,
+      decimals: async () => 6,
+      registered,
+      from: { total: "186", note: "Dinner" },
+    },
     () => inputs,
   )
   flow.start(new AbortController().signal)
@@ -79,6 +84,18 @@ it("starts custom amounts at each one's even share", async () => {
   expect([s.mine, ...s.places.map((p) => p.amount)]).toEqual(["62.00", "62.00", "62.00"])
 })
 
+it("splits custom amounts evenly again and keeps them custom", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.more()
+  flow.custom()
+  flow.setAmount(0, "100")
+  flow.even()
+  const s = flow.state.get()
+  expect(s.custom).toBe(true)
+  expect([s.mine, ...s.places.map((p) => p.amount)]).toEqual(["62.00", "62.00", "62.00"])
+})
+
 it("keeps a refused entry off the list with the reason", async () => {
   const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
   await settled()
@@ -86,16 +103,14 @@ it("keeps a refused entry off the list with the reason", async () => {
   expect(flow.state.get()).toMatchObject({ refusal: "self", places: [{ payer: { open: true } }] })
 })
 
-it("refuses a tag the registry doesn't hold at Add, before the next page", async () => {
+it("adds a tag the registry doesn't hold as a name without its @", async () => {
   const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
   await settled()
-  expect(await flow.add("@noor")).toBe(false)
-  expect(flow.state.get()).toMatchObject({
-    step: "form",
-    refusal: "unregistered",
-    places: [{ payer: { open: true } }],
-  })
+  expect(await flow.add("@noor")).toBe(true)
+  expect(flow.state.get().places[0]!.payer).toEqual({ name: "noor" })
   expect(flow.state.get().checking).toBeUndefined()
+  expect(await flow.add("@noor")).toBe(false)
+  expect(flow.state.get().refusal).toBe("already")
 })
 
 it("adds nothing else while a tag is checked", async () => {

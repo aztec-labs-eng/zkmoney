@@ -113,6 +113,8 @@ import {
   type SignInPage,
   type SignInSession,
 } from "./oxideOnboarding"
+import { stashAfterActivation } from "./afterActivation"
+import { nameClaimPending } from "../registration/openRegistration"
 import { getClaimStatus, isNameTaken, isRegistrationStage, type ClaimTagOutcome } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
@@ -580,7 +582,17 @@ export function openSignupFlow<P extends CreateTypes>(
   let fundNext = false
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /** Where an entry lands: Home, unless the visit came for another page. */
-  const destination = () => (peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
+  // A signup from another page, such as a request to pay, activates on Home first and goes back
+  // there once the account is live: the page needs the account to act for it.
+  let homeFirst = false
+  const destination = (claimPending = nameClaimPending(session)) => {
+    if (homeFirst || peekClaimStash(platform.storage.tabStash)) return "/"
+    const { next } = latest()
+    if (next === undefined || !claimPending) return next ?? "/"
+    stashAfterActivation(platform.storage.tabStash, next)
+    homeFirst = true
+    return "/"
+  }
   const intoWallet = () => go(destination())
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
@@ -1481,8 +1493,13 @@ export function openSignupFlow<P extends CreateTypes>(
     // Asked for before the identity swaps Home in, so the overlay never drops between the two. Only
     // Home shows the sheet, so an entry that lands on another page asks for none.
     // A link that pays the deposit is claimed on Home, as a ticket signup's is: no sheet asks for it.
+    // The identity is not saved yet, so the open record here says whether the claim is pending.
     const funding =
-      deposit && !fromPaylink && !isTicketSignup(rec?.terms) && !confirmed && destination() === "/"
+      deposit &&
+      !fromPaylink &&
+      !isTicketSignup(rec?.terms) &&
+      !confirmed &&
+      destination(rec !== null || nameClaimPending(session)) === "/"
     if (funding && live) session.page.depositSheet.set(true)
     try {
       await platform.session.saveIdentity(
@@ -2075,7 +2092,10 @@ export function openSignupFlow<P extends CreateTypes>(
   return {
     state: state.readonly,
     tagField: tagInput.field,
-    typeTag: (raw: string) => typed.set(raw.replace(/^@/, "").toLowerCase()),
+    typeTag: (raw: string) => {
+      typed.set(raw.replace(/^@/, "").toLowerCase())
+      dispatch({ type: "typed" })
+    },
     fromPaylink,
     freshStart,
     returning:
@@ -2198,6 +2218,11 @@ export function openSignupFlow<P extends CreateTypes>(
       showPasskey(backup)
     }),
     pickOwnTag,
+    /** The own-tag sheet's Continue: the pick, then the passkey sheet under it. */
+    chooseOwnTag: async (name: string) => {
+      await pickOwnTag(name)
+      createChosenAccount()
+    },
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),
     cancelModalOp,
