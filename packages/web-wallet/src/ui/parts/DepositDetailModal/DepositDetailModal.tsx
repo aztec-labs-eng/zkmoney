@@ -29,6 +29,7 @@ import { Modal } from "../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
+import { fmt } from "../../../lib/fmt"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
@@ -246,7 +247,9 @@ export function DepositDetailModal({
         )}
         {bridged?.originTxHash ? (
           <DepositHashFact
-            label={copy.txHash}
+            label={
+              bridgeIn?.chainName ? fmt(copy.originTx, { chain: bridgeIn.chainName }) : copy.txHash
+            }
             hash={bridged.originTxHash}
             url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
           />
