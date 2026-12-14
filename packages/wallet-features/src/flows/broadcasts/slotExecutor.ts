@@ -147,13 +147,18 @@ async function broadcastLanded(
 
   await sipaDiscovery().ready()
   const tuple = await session.page.chain.oxideTuple.read()
-  const events = await fetchSipaEvents(
-    wallet,
-    AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-    record.recipientL2Address
-      ? AztecAddress.fromStringUnsafe(record.recipientL2Address)
-      : keys.value.recipient,
-    sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+  // At the chain head, so a broadcast in the last block counts and is not sent again.
+  const { value: events } = await wallet.atAnchor(
+    () =>
+      fetchSipaEvents(
+        wallet,
+        AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
+        record.recipientL2Address
+          ? AztecAddress.fromStringUnsafe(record.recipientL2Address)
+          : keys.value.recipient,
+        sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+      ),
+    { fresh: true },
   )
   const wanted = salt.toLowerCase()
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)

@@ -6,27 +6,28 @@ import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 import { lightWorld } from "../../../sdk/test/lightnode/snapshots.js"
 import type { World } from "../../../sdk/test/lightnode/world.js"
-import { createTransfers } from "../../src/engine/transfers/transfers"
+import { createTransfers, REORGED } from "../../src/engine/transfers/transfers"
 import type { Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import {
-  ReorgMonitor,
-  type ConfirmationOutcome,
-} from "../../src/core/services/coordination/ReorgMonitor"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
+import { REORG_GRACE_MS, reorgPass } from "../../src/engine/runtime/reorgPass"
+import { reorgEvents } from "../../src/engine/notifications/notificationFeed"
+import type { NotificationEvent } from "../../src/engine/notifications/notifications"
+import { loadRecords } from "../../src/engine/store/persistentStore"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { PausableSerialTask } from "./PausableSerialTask"
 
 /**
- * Reorg e2e: a real tx on the light node, rolled back as a node rolls back when L1 drops its checkpoint, and the
- * wallet's real front-core stores watching it. The light node's `unwindTo` prunes its stores and world state with
- * Aztec's own code and sets the rollup's tips on L1 back, so its receipts regress as a real node's do; its sequencer
- * pause holds the tx's re-inclusion. Four scenarios, one tx each:
+ * Reorg e2e: a real tx on the light node, rolled back as a node rolls back when L1 drops its
+ * checkpoint, and the wallet's real front-core stores and reorg pass watching it, with the bell's
+ * reorg Selector reading the rows. The light node's `unwindTo` prunes its stores and world state
+ * with Aztec's own code and sets the rollup's tips on L1 back, so its receipts regress as a real
+ * node's do; its sequencer pause holds the tx's re-inclusion. Four scenarios, one tx each:
  *   recover-before-grace (sender / recipient): rollback, demote, quiet re-confirm.
- *   recover-after-grace (sender / recipient): rollback, demote, hold re-inclusion until the alert deadline, then
- *   resume and require the corrective re-confirmation.
+ *   recover-after-grace (sender / recipient): rollback, demote, let a pass read the held row past
+ *   its grace window, then resume and require the corrective re-confirmation.
  *
  * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
  * the watch set here exactly as the transfer scanner would insert them.
@@ -49,22 +50,6 @@ const waitFor = async (
   if (!(await waitUntil(pred, timeoutMs))) throw new Error(`timeout waiting for: ${label}`)
 }
 
-/** A grace window no leg of a quiet recovery reaches. */
-const QUIET_GRACE_MS = 600_000
-
-/** The id `reorgEvent` keys an outcome under (its unit suite pins the real mapping). */
-const notificationIdFor = (o: ConfirmationOutcome): string | null => {
-  switch (o.type) {
-    case "failed":
-    case "grace-expired":
-      return `reorg:failed:${o.txHash}:${o.reorgEpoch ?? 0}`
-    case "re-confirmed":
-      return o.hadAlerted ? `reorg:reconfirmed:${o.txHash}:${o.reorgEpoch ?? 0}` : null
-    default:
-      return null
-  }
-}
-
 type Setup = Awaited<ReturnType<typeof setupTest>>
 
 describe("reorg e2e (light node)", () => {
@@ -76,8 +61,11 @@ describe("reorg e2e (light node)", () => {
   let rollupAddress: string
 
   const txHashObjs = new Map<string, TxHash>()
-  const outcomes: ConfirmationOutcome[] = []
-  const activeMonitors = new Set<PausableSerialTask>()
+  /** The reorg events the bell holds, as its reports Task files them. */
+  const filed = new Map<string, NotificationEvent>()
+  const activePasses = new Set<PausableSerialTask>()
+  /** How far ahead of the wall clock the passes read the chain. */
+  let skew = 0
   /** The light node behind the test's node client: its sequencer pause and its unwind. */
   const chain = () => (lightWorld() as World).node
 
@@ -95,24 +83,24 @@ describe("reorg e2e (light node)", () => {
     },
   }
   /** Passes every 400 ms, one at a time, against the chain the test drives. */
-  const startMonitor = (graceWindowMs: number): PausableSerialTask => {
-    const monitor = new ReorgMonitor({
-      now: () => Date.now(),
-      transactionStorage: storage,
-      graceWindowMs,
-      onOutcome: (o) => {
-        outcomes.push(o)
-        console.log("[reorg e2e] outcome", JSON.stringify(o))
-      },
-    })
+  const startPasses = (): PausableSerialTask => {
+    const pass = reorgPass({ now: () => Date.now() + skew, transactionStorage: storage })
     const passes = new PausableSerialTask(
-      () => monitor.runPass({ node: receiptNode, networkId: rollupAddress }).then(() => {}),
+      () => pass({ node: receiptNode, networkId: rollupAddress }).then(() => {}),
       400,
       (error) => console.warn("[reorg e2e] pass failed", error),
     )
     passes.start()
-    activeMonitors.add(passes)
+    activePasses.add(passes)
     return passes
+  }
+
+  /** Files what the bell's reorg Selector names at `at`, as its reports Task does; their ids. */
+  const fileAt = async (at: number) => {
+    const rows = await loadRecords(storage.where("reorged", REORGED))
+    for (const { event, answers } of reorgEvents(rows, [], filed, at))
+      if (answers === undefined || filed.has(answers)) filed.set(event.id, event)
+    return [...filed.keys()]
   }
 
   const tokenInTx = (amount: number): TokenInTxService => ({
@@ -173,8 +161,6 @@ describe("reorg e2e (light node)", () => {
     return row
   }
 
-  const outcomesFor = (hash: string) => outcomes.filter((o) => o.txHash.toLowerCase() === hash)
-
   beforeAll(async () => {
     const setup = await setupTest()
     node = setup.node
@@ -189,8 +175,8 @@ describe("reorg e2e (light node)", () => {
   })
 
   afterEach(async () => {
-    await Promise.all([...activeMonitors].map((monitor) => monitor.stop()))
-    activeMonitors.clear()
+    await Promise.all([...activePasses].map((passes) => passes.stop()))
+    activePasses.clear()
   })
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
@@ -225,19 +211,15 @@ describe("reorg e2e (light node)", () => {
   }
 
   /**
-   * Send one tx, seed its row, wait for the monitor to stamp the block anchor, then roll the chain back past the
-   * tx's block. Its re-inclusion stays held until the wallet observes the unwind; otherwise the next block could
-   * include it again before the monitor's next pass, and the wallet would see no reorg at all.
+   * Send one tx, seed its row, wait for the pass to stamp the block anchor, then roll the chain
+   * back past the tx's block. Its re-inclusion stays held until the wallet observes the unwind;
+   * otherwise the next block could include it again before the next pass, and the wallet would see
+   * no reorg at all.
    */
-  const includeAndReorg = async (
-    kind: "send" | "receive",
-    graceWindowMs: number,
-    opts: {
-      whileHeld?: (tx: Awaited<ReturnType<typeof sendRealTx>>) => Promise<void>
-    } = {},
-  ) => {
-    outcomes.length = 0
-    const monitor = startMonitor(graceWindowMs)
+  const includeAndReorg = async (kind: "send" | "receive") => {
+    filed.clear()
+    skew = 0
+    const passes = startPasses()
     const tx = await sendRealTx(`${kind} tx`)
     await seedRow(kind, tx.hash, tx.blockNumber)
     await waitFor(
@@ -251,62 +233,28 @@ describe("reorg e2e (light node)", () => {
     // The tx is back in the pool, in no block.
     expect((await receiptNode.getTxReceipt(tx.hash)).status).toBe("pending")
     await waitFor(
-      "wallet emitted demoted for the removed block while re-inclusion was held",
-      () => {
-        const txOutcomes = outcomesFor(tx.hash)
-        if (txOutcomes.some((outcome) => outcome.type === "demoted")) return true
-        const unexpected = txOutcomes.find(
-          (outcome) =>
-            outcome.type === "failed" ||
-            outcome.type === "grace-expired" ||
-            outcome.type === "re-confirmed" ||
-            outcome.type === "finalized",
-        )
-        if (unexpected) {
-          throw new Error(
-            `expected demoted before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
-              txOutcomes,
-            )}`,
-          )
-        }
-        return false
+      "wallet demoted the row of the removed block while re-inclusion was held",
+      async () => {
+        const row = await rowFor(tx.hash)
+        if (row.status === "failed")
+          throw new Error(`expected a demote before a failure for ${tx.hash}`)
+        return row.status === "pending" && row.reorgEpoch === 1
       },
     )
-    await opts.whileHeld?.(tx)
-    return { monitor, tx, anchorHash }
+    const demoted = await rowFor(tx.hash)
+    expect(demoted.demotedAt).toBeDefined()
+    return { passes, tx, anchorHash, demotedAt: demoted.demotedAt! }
   }
 
   /** The sequencer resumes and includes the restored tx in a block of its own. */
   const reinclude = () => chain().resumeSequencer()
 
-  const waitForReconfirmation = async (
-    tx: Awaited<ReturnType<typeof sendRealTx>>,
-    allowedPriorOutcome: "none" | "grace-expired",
-  ) => {
-    await waitFor("wallet emitted re-confirmed after the sequencer resumed", () => {
-      const txOutcomes = outcomesFor(tx.hash)
-      const reconfirmed = txOutcomes.find((outcome) => outcome.type === "re-confirmed")
-      if (reconfirmed) return true
-      const unexpected = txOutcomes.find(
-        (outcome) =>
-          outcome.type === "failed" ||
-          outcome.type === "finalized" ||
-          (outcome.type === "grace-expired" && allowedPriorOutcome === "none"),
-      )
-      if (unexpected) {
-        throw new Error(
-          `expected re-confirmed before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
-            txOutcomes,
-          )}`,
-        )
-      }
-      return false
-    })
-    return outcomesFor(tx.hash).find((outcome) => outcome.type === "re-confirmed")!
-  }
-
+  /**
+   * Waits for the row to re-confirm at the replacement chain's block, filing the bell as it goes.
+   */
   const waitForCanonicalReinclusion = async (tx: Awaited<ReturnType<typeof sendRealTx>>) => {
     await waitFor("re-included transaction checkpointed on the replacement chain", async () => {
+      await fileAt(Date.now())
       const receipt = await receiptNode.getTxReceipt(tx.hash)
       if (
         receipt.status !== "checkpointed" &&
@@ -321,74 +269,43 @@ describe("reorg e2e (light node)", () => {
     return rowFor(tx.hash)
   }
 
-  const expectEpochMatchesDemotions = (txHash: string, reorgEpoch: number | undefined) => {
-    const demotions = outcomesFor(txHash).filter((outcome) => outcome.type === "demoted").length
-    expect(demotions).toBeGreaterThan(0)
-    expect(reorgEpoch).toBe(demotions)
-  }
-
   const assertRecovers = async (kind: "send" | "receive") => {
-    // The grace window outlasts detection and re-confirmation so this leg must recover quietly.
-    const { monitor, tx, anchorHash } = await includeAndReorg(kind, QUIET_GRACE_MS)
+    const { passes, tx, anchorHash, demotedAt } = await includeAndReorg(kind)
 
     await reinclude()
-    const reconfirmed = await waitForReconfirmation(tx, "none")
-
     const row = await waitForCanonicalReinclusion(tx)
-    expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
+    // This leg must recover inside the grace window, or the bell rightly reports it.
+    expect(Date.now()).toBeLessThan(demotedAt + REORG_GRACE_MS)
+    expect(row.reorgEpoch).toBe(1)
     expect(row.status).toBe("success")
     expect(row.blockHash).toBeDefined()
     expect(row.blockHash).not.toBe(anchorHash)
-    expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: false, reorgEpoch: 1 })
-    expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([])
-    await monitor.stop()
+    expect(row.demotedAt).toBeUndefined()
+    expect(await fileAt(Date.now() + REORG_GRACE_MS)).toEqual([])
+    await passes.stop()
   }
 
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
-    const { monitor, tx, anchorHash } = await includeAndReorg(kind, 4_000, {
-      whileHeld: async (heldTx) => {
-        await waitFor("wallet emitted grace-expired while re-inclusion remained held", () => {
-          const txOutcomes = outcomesFor(heldTx.hash)
-          if (txOutcomes.some((outcome) => outcome.type === "grace-expired")) return true
-          const unexpected = txOutcomes.find(
-            (outcome) =>
-              outcome.type === "failed" ||
-              outcome.type === "re-confirmed" ||
-              outcome.type === "finalized",
-          )
-          if (unexpected) {
-            throw new Error(
-              `expected grace-expired before ${unexpected.type} for ${
-                heldTx.hash
-              }: ${JSON.stringify(txOutcomes)}`,
-            )
-          }
-          return false
-        })
-      },
-    })
+    const { passes, tx, anchorHash, demotedAt } = await includeAndReorg(kind)
 
-    const alert = outcomesFor(tx.hash).find((outcome) => outcome.type === "grace-expired")!
-    expect(alert).toMatchObject({ type: "grace-expired", reorgEpoch: 1 })
-    expect(notificationIdFor(alert)).toBe(`reorg:failed:${tx.hash}:1`)
-    expect(await rowFor(tx.hash)).toMatchObject({
-      status: "pending",
-      reorgEpoch: 1,
+    // The passes read the row as if its grace window had ended, while re-inclusion is still held.
+    skew = demotedAt + REORG_GRACE_MS - Date.now()
+    await waitFor("a pass found the held row overdue", async () => {
+      return (await rowFor(tx.hash)).overdueAt !== undefined
     })
+    expect(await fileAt(Date.now())).toEqual([`reorg:failed:${tx.hash}:1`])
+    expect(await rowFor(tx.hash)).toMatchObject({ status: "pending", reorgEpoch: 1 })
 
     await reinclude()
-    const reconfirmed = await waitForReconfirmation(tx, "grace-expired")
     const row = await waitForCanonicalReinclusion(tx)
-    expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: true, reorgEpoch: 1 })
-    expect(notificationIdFor(reconfirmed)).toBe(`reorg:reconfirmed:${tx.hash}:1`)
-    expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
+    expect(row.reorgEpoch).toBe(1)
     expect(row.status).toBe("success")
     expect(row.blockHash).not.toBe(anchorHash)
-    expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([
+    expect(await fileAt(Date.now())).toEqual([
       `reorg:failed:${tx.hash}:1`,
       `reorg:reconfirmed:${tx.hash}:1`,
     ])
-    await monitor.stop()
+    await passes.stop()
   }
 
   it("sender payment reorged: demotes with epoch fence, no premature alert, quiet re-confirm when re-included", async () => {

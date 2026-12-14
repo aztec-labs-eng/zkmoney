@@ -25,6 +25,12 @@ export default {
   sent: "Payment sent. @{tag} receives it once Ethereum confirms it.",
   unresolved:
     "A payment to this address may already be on its way. Check your wallet's activity before you pay again.",
+  unresolvedSent:
+    "You started a payment of {amount} from this browser on {date} at {time}. It may already be on its way. Check your wallet's activity before you pay again.",
+  unresolvedAt:
+    "You started a payment from this browser on {date} at {time}. It may already be on its way. Check your wallet's activity before you pay again.",
+  notKept:
+    "This browser can't keep a record of your payment, so it couldn't warn you before you pay twice. Open this page in a normal window, or use the payment address.",
   back: "Back",
   close: "Close",
   show: "Show",

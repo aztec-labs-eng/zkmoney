@@ -53,15 +53,18 @@ import {
   type SipaEvent,
   type TokenTransfer,
   type TypedIntent,
+  computeStealthRecipientHash,
+  deriveRecoveryAddress,
+  type SipaK1Point,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "../engine/errors"
 
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
 import {
   deploymentSipaRoute,
   sipaRecordIntent,
@@ -93,11 +96,6 @@ import {
   type ResolverCandidate,
   type SipaDeployment,
 } from "./resolverPayments"
-import {
-  computeStealthRecipientHash,
-  deriveRecoveryAddress,
-  type SipaK1Point,
-} from "../core/services/deposits/sipa/stealth"
 import {
   directDepositKey,
   directDepositSettled,
@@ -1238,11 +1236,12 @@ async function planEvent(
       resweepable: sipaEvent.resweepable,
     }
     const rollupVersion = BigInt(tuple.rollupVersion)
-    if (!accountProtocol) return computeSIPAAddress({ ...inputs, rollupVersion, recoveryAddress })
+    if (!accountProtocol)
+      return computeLegacySIPAAddress({ ...inputs, rollupVersion, recoveryAddress })
     // A set from before the table derives no account-protocol address.
     if (!generation.forwardingTable) return undefined
     if (!generation.sipaFactory) {
-      return computeAccountSIPAAddress({ ...inputs, recoveryCommitment: recoveryCommitment! })
+      return computeSIPAAddress({ ...inputs, recoveryCommitment: recoveryCommitment! })
     }
     return computeIntentSIPAAddress({
       ...inputs,
@@ -1358,11 +1357,11 @@ async function planEvent(
       addPasskeyCandidates.push(found)
     }
   }
-  // An event the scan found but no record shows funded may be an earlier SIPA set's: its address
-  // under each one is read too, until it has a record of its own.
+  // An event's address under each earlier SIPA set is read too, whatever the event's own address
+  // holds: a device may have handed the earlier one out before the set was replaced, and another
+  // device reused its slot under the current set. Once it has a record, that record's plan reads it.
   const generationCandidates: GenerationCandidate[] = []
-  const unexplained = !pinned || (!!pinned.replayed && isUnfundedSipaDeposit(pinned))
-  if (fromEvent && unexplained && guess !== "add-passkey") {
+  if (fromEvent && guess !== "add-passkey") {
     for (const generation of prior) {
       const implementation =
         guess === "registration"

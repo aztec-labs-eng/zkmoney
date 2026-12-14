@@ -93,7 +93,8 @@ export function browserHost(
       onWindows: () => currentUserAgentInfoSync().osFamily === "windows",
       extension: () => passkeyExtensionFor(),
       macCopyMayBeWrong: (answer) => currentMacCopyMayBeWrong(answer),
-      inAppRefusal: (error) => inAppBrowserRefusal(error),
+      inAppRefusal: (error) =>
+        inAppBrowserRefusal(error, analytics.passkeys.tracker.platformAuthenticator()),
       blockedPrompt: (error) => isBlockedPromptError(error),
       keyChoices: (keys) => signInKeyChoices(keys),
       noCredential: (error) => isNoCredentialError(error),

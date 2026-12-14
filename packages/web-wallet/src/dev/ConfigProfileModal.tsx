@@ -16,7 +16,7 @@ import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
 import { useDomEffect } from "../ui/parts/useDomEffect"
-import { WalletError } from "@obsidion/core/errors"
+import { errorMessage } from "../errors/catalog"
 import { fmt } from "../lib/fmt"
 import copy from "./ConfigProfileModal.copy"
 
@@ -122,13 +122,6 @@ const FEATURES: DocumentSpec = {
   words: copy.features,
 }
 
-function errorMessages(message: string): string[] {
-  const prefix = "schema violations:\n"
-  return message.startsWith(prefix)
-    ? message.slice(prefix.length).split("\n").filter(Boolean)
-    : [message]
-}
-
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="ww-config-profile__row">
@@ -200,19 +193,19 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     const controller = new AbortController()
     void fetch(spec.url, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok)
-          throw new WalletError(
-            "config.invalid",
-            fmt(words.fetchFailed, { status: response.status }),
-          )
-        const candidate = JSON.stringify(await response.json(), null, 2)
-        if (!controller.signal.aborted && !userSelectedText.current) {
-          setText(candidate)
-          setSummaryText(candidate)
+        const candidate = response.ok ? JSON.stringify(await response.json(), null, 2) : undefined
+        if (controller.signal.aborted || userSelectedText.current) return
+        if (candidate === undefined) {
+          setLoadError(fmt(words.fetchFailed, { status: response.status }))
+          return
         }
+        setText(candidate)
+        setSummaryText(candidate)
       })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted && !userSelectedText.current) setLoadError(error.message)
+      .catch((error: unknown) => {
+        console.warn("[config-editor]", error)
+        if (!controller.signal.aborted && !userSelectedText.current)
+          setLoadError(errorMessage(error))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -225,15 +218,12 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     try {
       return { value: spec.validate(text) }
     } catch (error) {
-      return { error: (error as Error).message }
+      console.warn("[config-editor]", error)
+      return { error: errorMessage(error) }
     }
   }, [spec, text])
   const summary = parsed?.value
-  const issues = urlError
-    ? errorMessages(urlError)
-    : parsed?.error
-    ? errorMessages(parsed.error)
-    : []
+  const issues = urlError ? [urlError] : parsed?.error ? [parsed.error] : []
   const overridden = summary?.overridden ?? []
 
   const save = () => {
@@ -242,7 +232,8 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       saveConfigDraft(spec.kind, PROFILE_URL, text)
       void reloadPage()
     } catch (error) {
-      setSaveError((error as Error).message)
+      console.warn("[config-editor]", error)
+      setSaveError(errorMessage(error))
     }
   }
   const reset = () => {
@@ -251,7 +242,8 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       clearConfigDraft(spec.kind)
       void reloadPage()
     } catch (error) {
-      setSaveError((error as Error).message)
+      console.warn("[config-editor]", error)
+      setSaveError(errorMessage(error))
     }
   }
 
@@ -282,8 +274,11 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     setUrlError(undefined)
     try {
       const response = await fetch(url.href, { cache: "no-store", signal: controller.signal })
-      if (!response.ok)
-        throw new WalletError("config.invalid", fmt(words.fetchFailed, { status: response.status }))
+      if (!response.ok) {
+        if (!controller.signal.aborted)
+          setUrlError(fmt(words.fetchFailed, { status: response.status }))
+        return
+      }
       const candidate = JSON.stringify(await response.json(), null, 2)
       spec.validate(candidate)
       if (controller.signal.aborted) return
@@ -291,7 +286,8 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       setText(candidate)
       setSaveError(undefined)
     } catch (error) {
-      if (!controller.signal.aborted) setUrlError((error as Error).message)
+      console.warn("[config-editor]", error)
+      if (!controller.signal.aborted) setUrlError(errorMessage(error))
     } finally {
       if (!controller.signal.aborted) setLoadingUrl(false)
       if (urlRequest.current === controller) urlRequest.current = null

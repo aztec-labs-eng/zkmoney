@@ -232,6 +232,7 @@ async function sendResolved(
     // Failed only if the send never reached the node or a receipt says so; past the submit boundary
     // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (inFlight) throw new TxInFlightError(inFlight, err)
     throw err
   } finally {

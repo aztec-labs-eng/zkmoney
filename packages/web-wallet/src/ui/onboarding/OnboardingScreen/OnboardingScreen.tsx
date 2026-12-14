@@ -608,6 +608,9 @@ export function OnboardingScreen({
   const { modalRefusal } = s
   const refusalRow = modalRefusal && refusalFor(modalRefusal)
   const inAppRefusal = !!refusalRow?.openInBrowser
+  // A draft's prompt opened from Home's button, so the terms button is no retry there: the in-app
+  // card brings its own, and a way back to Home.
+  const sheetRetries = inAppRefusal && !draftTag
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
   // The card's way out comes first: Open in browser or the app's own menu while this device has a
@@ -621,8 +624,9 @@ export function OnboardingScreen({
   const inAppWait = inAppHold && s.modalBusy
   const inAppCard = inAppHold && !s.modalBusy && !(step === "create" && modalRefusal)
   // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
-  // card borrows it as its retry, and a payment-link signup starts another passkey with it.
-  const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
+  // card borrows it as its retry outside a draft, and a payment-link signup starts another passkey
+  // with it.
+  const refusalKeepsActions = !!refusalRow?.retry && (sheetRetries || fromPaylink)
   // Elsewhere the card's one way on is the picker again, and nothing starts until a pick.
   const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
   // A payment link's sheet keeps its own picker or button under the card: that is the one way on.
@@ -687,23 +691,34 @@ export function OnboardingScreen({
       {step === "create" && modalRefusal && !refusalToPicker && !refusalOverSheet && (
         <PasskeyRefusal
           error={modalRefusal}
-          // The sheet's own button is the in-app card's retry: it also restarts an interrupted
-          // payment-link signup.
-          onRetry={inAppRefusal ? undefined : () => flow.backToSheet(retryChoiceFor(modalRefusal))}
+          // The sheet's own button is the in-app card's retry outside a draft: it also restarts an
+          // interrupted payment-link signup.
+          onRetry={sheetRetries ? undefined : () => flow.backToSheet(retryChoiceFor(modalRefusal))}
           onPhone={() => flow.backToSheet("phone")}
           busy={s.modalBusy}
           reportContext="onboarding"
           testId="create-refused"
           retryTestId="create-retry"
           exits={
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-invite-pill"
-              data-testid="create-start-over"
-              onClick={flow.logOut}
-            >
-              {copy.startOver}
-            </button>
+            draftTag ? (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="create-back"
+                onClick={flow.closeToInvite}
+              >
+                {copy.back}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="create-start-over"
+                onClick={flow.logOut}
+              >
+                {copy.startOver}
+              </button>
+            )
           }
         />
       )}

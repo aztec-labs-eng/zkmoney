@@ -949,7 +949,16 @@ importers:
 
   packages/front-core:
     dependencies:
+      '@aztec-foundation/bb.js':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-foundation/l1-artifacts':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-acvm_js':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-noirc_abi':
         specifier: v6.0.0
         version: 6.0.0
       '@aztec-labs/aztec.js':
@@ -988,6 +997,9 @@ importers:
       '@obsidion/app-client':
         specifier: workspace:*
         version: link:../app-client
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1971,12 +1983,6 @@ importers:
       '@aztec-foundation/l1-artifacts':
         specifier: v6.0.0
         version: 6.0.0
-      '@aztec-foundation/noir-acvm_js':
-        specifier: v6.0.0
-        version: 6.0.0
-      '@aztec-foundation/noir-noirc_abi':
-        specifier: v6.0.0
-        version: 6.0.0
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -2056,6 +2062,12 @@ importers:
         specifier: ^2
         version: 2.19.5(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.92)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(encoding@0.1.14)(ioredis@5.11.1)(react@19.2.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(zod@4.4.3)
     devDependencies:
+      '@aztec-foundation/noir-acvm_js':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-foundation/noir-noirc_abi':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)

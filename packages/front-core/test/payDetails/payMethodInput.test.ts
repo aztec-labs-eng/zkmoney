@@ -15,6 +15,7 @@ describe("parsePayMethod", () => {
         id: 4,
         kind: "bank",
         country: "CZ",
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
         name: "Joe Andrews",
         format: "czLocal",
         fields: { account: "2000145399", bankCode: "0800" },
@@ -69,6 +70,7 @@ describe("parsePayMethod", () => {
 
   it("takes free text for a country with neither a domestic format nor an IBAN", () => {
     expect(bank("KE", "local", { details: "  Equity Bank, 0123456789 " })).toMatchObject({
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       method: { format: "local", fields: { details: "Equity Bank, 0123456789" } },
     })
   })

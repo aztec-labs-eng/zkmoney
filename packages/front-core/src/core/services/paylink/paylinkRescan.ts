@@ -34,7 +34,7 @@ import {
   buildTokenInTxService,
   payoutRow,
   TRANSFER_SCAN_REORG_MARGIN,
-} from "../transactions/TransferEventScanner"
+} from "../../../engine/transfers/transferEvents"
 import { bestEffort, WalletError } from "../../../engine/errors"
 
 const CURSOR_PREFIX = "acct/paylinkRescanCursor/"

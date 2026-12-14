@@ -42,7 +42,11 @@ const loc = (over: object = {}) => ({
 
 const previewDeps = (over: object = {}) => ({
   decodeInline,
-  verifyTag: async () => ({ l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
+  verifyTag: async () => ({
+    status: "resolved" as const,
+    l2Address: PEER_L2,
+    xmtpAddress: PEER_XMTP,
+  }),
   ownTag: "bob",
   ownL2Address: OWN_L2,
   ...over,
@@ -115,23 +119,26 @@ describe("previewConnect", () => {
   it("rejects a registry mismatch as unsafe", async () => {
     const result = await previewConnect(payload(), {
       ...previewDeps(),
-      verifyTag: async () => ({ l2Address: "0x" + "9".repeat(64) }),
+      verifyTag: async () => ({ status: "resolved" as const, l2Address: "0x" + "9".repeat(64) }),
     })
     expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
   })
 
   it("an unregistered tag proceeds unverified", async () => {
-    const preview = await previewOf(payload(), { verifyTag: async () => null })
+    const preview = await previewOf(payload(), {
+      verifyTag: async () => ({ status: "notFound" as const }),
+    })
     expect(preview.verified).toBe(false)
   })
 
-  it("a transient registry failure fails open (unverified)", async () => {
-    const preview = await previewOf(payload(), {
+  it("refuses when the registry read fails, so the user can try again", async () => {
+    const result = await previewConnect(payload(), {
+      ...previewDeps(),
       verifyTag: async () => {
         throw new Error("network")
       },
     })
-    expect(preview.verified).toBe(false)
+    expect(result).toMatchObject({ kind: "error", code: "connect.unchecked" })
   })
 
   it("a tag-less packet stays unverified with no tag", async () => {
@@ -167,7 +174,7 @@ describe("previewConnect", () => {
   it("a packet with no L2 address anywhere previews as pending-handshake", async () => {
     const preview = await previewOf(
       stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
-      { verifyTag: async () => null },
+      { verifyTag: async () => ({ status: "notFound" as const }) },
     )
     expect(preview.pending).toBe(true)
     expect(preview.contact.addressKind).toBe("pending-handshake")
@@ -274,7 +281,7 @@ describe("confirmConnect", () => {
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(
       stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
-      { verifyTag: async () => null },
+      { verifyTag: async () => ({ status: "notFound" as const }) },
     )
     const result = await confirmConnect(preview, confirmDeps())
     expect(result).toMatchObject({ kind: "added", pending: true, navigateId: "alice" })

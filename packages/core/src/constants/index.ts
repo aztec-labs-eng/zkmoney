@@ -658,11 +658,10 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
-// Mainnet a1 values the app supplies itself — the prod.v4.json entry leaves them zero/empty by
-// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
-// every chain); ensDomain is the naming domain the wallet composes tags under.
-// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
-// only ships via an app release, not a manifest rotation.
+// Mainnet a1 values the app supplies itself. entryPoint is the canonical ERC-4337 v0.8 singleton
+// (same address on every chain), pinned over the manifest's; a change only ships via an app
+// release. ensDomain is prod's naming domain, the one the wallet composes tags under when a
+// mainnet manifest entry leaves its own ensDomain empty.
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
 

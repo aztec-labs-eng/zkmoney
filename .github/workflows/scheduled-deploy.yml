@@ -1,0 +1,160 @@
+# Deploys zk.money's Oxide periphery and the wallet to one target from main, with no operator
+# (internal-docs/oxide-periphery/nightly-dev.md): it plans the unit IDs against the deployment that Oxide's
+# bridges/current.json for the target names, deploys the periphery and publishes the app manifest, and deploys every
+# layer of the wallet. nightly-dev.yml calls it for dev every night and weekly-staging.yml for staging every Monday.
+name: Scheduled deploy
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Deploy target (targets/<target>.json) with oxidePeriphery.nightly
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    name: Plan the unit IDs
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 60
+    outputs:
+      unit_tag: ${{ steps.plan.outputs.unit_tag }}
+      oxide_deployment: ${{ steps.plan.outputs.oxide_deployment }}
+      bridge_ids: ${{ steps.plan.outputs.bridge_ids }}
+      forwarding_table_id: ${{ steps.plan.outputs.forwarding_table_id }}
+      deployment_id: ${{ steps.plan.outputs.deployment_id }}
+      channel_id: ${{ steps.plan.outputs.channel_id }}
+      accounts_id: ${{ steps.plan.outputs.accounts_id }}
+      name_core_id: ${{ steps.plan.outputs.name_core_id }}
+      operator_id: ${{ steps.plan.outputs.operator_id }}
+      fees_id: ${{ steps.plan.outputs.fees_id }}
+      features: ${{ steps.plan.outputs.features }}
+      portal: ${{ steps.plan.outputs.portal }}
+      manifest_url: ${{ steps.plan.outputs.manifest_url }}
+    env:
+      AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+      AWS_REGION: eu-west-2
+      DEPLOY_TARGET: ${{ inputs.target }}
+      DEPLOYER: packages/tooling/l1-deployer
+      MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '6' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      # The plan reads the initcode of the contracts whose address a unit ID fixes, and the pinned Broadcaster.
+      - name: Build the deployer and the contracts it reads
+        run: pnpm build:l1-deployer
+      - name: Resolve the deploy target
+        run: |
+          source "$DEPLOYER/bash/lib/targets.sh"
+          echo "TARGET_ENVIRONMENT=$(oxide_environment "$DEPLOY_TARGET")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      # The unit records, and the config-service bucket that holds the app manifest.
+      - name: Load deployment settings
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env RELEASE_BUCKET
+          source bash/lib/targets.sh
+          tier=$(target_field "$TARGET_ENVIRONMENT" tier)
+          bucket=$(aws ssm get-parameter --name "/obsidion/$tier/facts/config-service/bucket" --query Parameter.Value --output text)
+          echo "MANIFEST_BUCKET=$bucket" >> "$GITHUB_ENV"
+      - name: Plan the unit IDs
+        id: plan
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js plan_nightly_ids "$RUNNER_TEMP/nightly-plan.json"
+          {
+            echo '### Nightly plan'
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo '```json'
+            jq '{previous, outputs}' "$RUNNER_TEMP/nightly-plan.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: nightly-${{ inputs.target }}-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/nightly-plan.json
+          if-no-files-found: ignore
+
+  periphery:
+    name: Deploy the periphery
+    needs: plan
+    uses: ./.github/workflows/deploy-oxide-periphery.yml
+    with:
+      target: ${{ inputs.target }}
+      unit_tag: ${{ needs.plan.outputs.unit_tag }}
+      oxide_deployment: ${{ needs.plan.outputs.oxide_deployment }}
+      bridge_ids: ${{ needs.plan.outputs.bridge_ids }}
+      forwarding_table_id: ${{ needs.plan.outputs.forwarding_table_id }}
+      deployment_id: ${{ needs.plan.outputs.deployment_id }}
+      channel_id: ${{ needs.plan.outputs.channel_id }}
+      accounts_id: ${{ needs.plan.outputs.accounts_id }}
+      name_core_id: ${{ needs.plan.outputs.name_core_id }}
+      operator_id: ${{ needs.plan.outputs.operator_id }}
+      fees_id: ${{ needs.plan.outputs.fees_id }}
+      features: ${{ needs.plan.outputs.features }}
+      publication: manifest
+      version_bump: patch
+    secrets: inherit
+
+  wallet:
+    name: Deploy the wallet
+    needs: [plan, periphery]
+    uses: ./.github/workflows/deploy-new-version.yml
+    with:
+      target: ${{ inputs.target }}
+      oxide_manifest_url: ${{ needs.plan.outputs.manifest_url }}
+      oxide_portal: ${{ needs.plan.outputs.portal }}
+      infra: true
+      contracts: true
+      backend: true
+      web_wallet: true
+    secrets: inherit
+
+  # A scheduled run has no one watching it, so its failure goes to #obsidion-ci.
+  notify:
+    name: Post a failure to Slack
+    needs: [plan, periphery, wallet]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post to #obsidion-ci
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CI_CHANNEL: C0CFDNFTTEE
+          TARGET: ${{ inputs.target }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text="The scheduled deploy of $TARGET failed on ${GITHUB_SHA::10}. $RUN_URL"
+          reply="$(jq -n --arg channel "$CI_CHANNEL" --arg text "$text" \
+            '{channel: $channel, text: $text, unfurl_links: false}' |
+            curl -fsS https://slack.com/api/chat.postMessage \
+              -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+              -H "Content-Type: application/json; charset=utf-8" \
+              --data @-)"
+          jq -e .ok <<< "$reply" > /dev/null || { echo "::error::Slack: $(jq -r .error <<< "$reply")"; exit 1; }

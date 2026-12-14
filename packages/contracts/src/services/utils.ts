@@ -3,6 +3,7 @@ import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { ContractName } from "@obsidion/core/types"
 
 // Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
@@ -132,7 +133,8 @@ async function registerUnlessKnown(
     }
   }
   const instance = await node.getContract(address)
-  if (!instance) throw new Error(`Contract not found on-chain at ${address}`)
+  if (!instance)
+    throw new WalletError("contract.missing", `Contract not found on-chain at ${address}`)
   await registerContractInPXE(pxe, instance, await getArtifact())
 }
 

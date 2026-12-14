@@ -290,6 +290,22 @@ describe("the sending wallet", () => {
     )
   })
 
+  it("saves a payer's hold before the wallet prompt, with what the wallet is asked to send", async () => {
+    const { flow, callbacks } = world(
+      async (params) => {
+        expect(callbacks.onApproving).not.toHaveBeenCalled()
+        await params.beforeSend?.()
+        expect(callbacks.onApproving).toHaveBeenCalledWith(expect.any(String), 225n * 10n ** 16n)
+        return broadcast(params)
+      },
+      1,
+      "bob",
+    )
+    await flow.send()
+    expect(callbacks.onApproving).toHaveBeenCalledOnce()
+    expect(callbacks.onSent).toHaveBeenCalledOnce()
+  })
+
   it("stays out of the saved wallets when it pays someone else", async () => {
     const { flow, contacts, callbacks } = world(broadcast, 1, "bob")
     await flow.send()

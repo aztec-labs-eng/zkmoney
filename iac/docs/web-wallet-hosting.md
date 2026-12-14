@@ -34,7 +34,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
 | No Content-Security-Policy | A strict CSP blocks wasm proving | Proving fails |
 | Hashed `/assets/*` cached forever; HTML and the unhashed `sqlite3.wasm` and `sqlite3-opfs-async-proxy.js` no-cache | Releases take effect at once | Stale runtime across releases |
-| Basic auth, when enabled, exempts link previews and metrics | Chat apps can render links; metrics flow | Links render as bare URLs; metrics get 401 |
+| Basic auth, when enabled, exempts link previews, metrics and address screening | Chat apps can render links; metrics flow; the mobile and desktop apps can screen | Links render as bare URLs; metrics and the apps' screening get 401 |
 
 `/svc/account` and `/svc/enclave` are dev-server proxies only. Deployed builds call account-service and the Oxide enclave by absolute URL.
 
@@ -58,7 +58,7 @@ The script:
 
 Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
-The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
+The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select **App Bootstrap** in **Release Prod** for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 
 To publish only the production web wallet from `main`, dispatch `Deploy zkMoney` with `target: prod`, `infra: false`, `contracts: false`, `backend: false`, and `web_wallet: true`. Code-only dispatches also permit backend-only or combined backend and wallet deployments. Infra and contracts must remain off, and at least one code layer must be selected. `publish-profile` and `finalize` skip, leaving the profile store untouched; backend tasks use the current profile. The selected code must support the current production profile and infrastructure.
 
@@ -160,7 +160,7 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
-The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other paths, screening included, carries no CORS header.
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. The page sends no credential, so the basic-auth gate lets its `POST` to `/svc/usage/events`, `/svc/usage/error-reports` and `/svc/predicate/v2/attestation` through; the gate's 401 on every other path carries no CORS header.
 
 | Change | How | Takes effect |
 | --- | --- | --- |
@@ -172,11 +172,11 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 
 ## Android asset links
 
-An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
+An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex.
 
 List the app under both `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls`, as Google's credential sharing guide does. With `get_login_creds` alone, Google Play services 26.45 on a Pixel 7a refused the keyboard prototype's requests with `[50152] RP ID cannot be validated`, although Google's `assetlinks:check` reported the app linked. `android_apps` grants the first and `android_link_apps` the second. An app without link intent filters opens no links through `handle_all_urls`.
 
-The apex is served by [`iac/websites`](../websites/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
+The apex is served by [`iac/websites`](../websites/README.md). Its `android_apps` lists the apps per tier (on dev, the mobile app's staging build), and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
 Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
 
@@ -186,7 +186,7 @@ Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong i
 
 An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
 
-On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
+On dev and staging the RP is the zone apex: the apex's `ios_apps` lists the apps (on dev, the mobile app's staging build), and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
 
 ## iOS universal links
 
@@ -194,7 +194,7 @@ A link opens the iOS app instead of Safari only when its host's `/.well-known/ap
 
 | Host | Answered by | Paths | App |
 | --- | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/split`, `/s`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/split`, `/s`, `/connect` | prod: `money.zk.mobile`; staging and dev: `money.zk.mobile.staging` |
 | the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `ios_link_apps`) | `/p`, `/r`, `/s`, `/connect`, `/pay/<tag>` | the same |
 
 The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
@@ -205,25 +205,27 @@ A link opens the Android app instead of the browser only when the app's intent f
 
 | Host | Answered by | App |
 | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging and dev: `money.zk.mobile.staging` |
 | the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On dev and staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
 ## PR previews
 
-A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)).
+A labeled pull request publishes its bundle to a per-PR prefix in its backend tier's wallet bucket, or a staging-account bucket for a prod-backed preview. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)). A PR carries at most one of `preview-staging`, `preview-dev` and `preview-prod`.
 
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |
-| `preview-wallet`, `preview-full` | staging | `wallet-pr-<n>.staging.zk.money` | `obsidion-staging-web-wallet`, prefix `previews/` |
+| `preview-staging` | staging | `wallet-pr-<n>.staging.zk.money` | `obsidion-staging-web-wallet`, prefix `previews/` |
+| `preview-dev` | dev | `wallet-pr-<n>.dev.zk.money` | `obsidion-dev-web-wallet` (dev account), prefix `previews/` |
 | `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` | `obsidion-staging-web-wallet-prod-previews` |
 | `preview-keep` | | Keeps the preview past the nightly cleanup | |
 
 - Previews idle for three days are deleted nightly (`cleanup-previews.yml`) unless the PR is open and labeled `preview-keep`. Buckets expire previews after 14 days regardless; push to the PR to bring it back.
-- Staging previews share the canonical wallet's basic-auth key.
+- A tier's previews share its wallet's basic-auth key: staging's ask for the staging wallet password, and dev's are public.
+- Staging and prod-backed previews screen addresses with Predicate. Dev previews build without screening, like the dev wallet.
 - A PR whose base is older than the link pages must merge `main` before its preview publishes.
 
 ### Shared preview role cutover
@@ -235,6 +237,14 @@ Wallet and marketing preview publication and cleanup use `github-actions-preview
 3. Merge the workflow switch and verify publication and cleanup for both wallet preview kinds and marketing previews. Let jobs using the old role or environment finish.
 4. Remove the legacy `github-actions-web-wallet-prod-preview-staging` role and its `web_wallet_prod_preview_publish_role_arn` output from `iac/zkmoney-app`. Review a staging app plan that deletes only the obsolete role and policy before applying it.
 5. After checking workflow and live-job references and preserving any needed environment values, delete `web-wallet-preview-prod`. Keep `Preview` and `preview-prod`.
+
+### Set up dev previews
+
+Dev previews publish with `github-actions-preview-dev` in the dev account, through the same `preview-deployments` environment's `AWS_PREVIEW_ROLE_ARN_DEV` variable. The PR build reads `preview-dev`.
+
+1. Apply `iac/accounts/dev` from a workstation with `-target=module.preview` ([accounts/dev](../accounts/dev/README.md#apply)), then set `preview-deployments`'s `AWS_PREVIEW_ROLE_ARN_DEV` variable from the `preview_role_arn` output.
+2. Apply `iac/zkmoney-app` as dev. It adds the `*.dev.zk.money` preview distribution and wildcard record, and fills the `web-wallet/preview-distribution-id` fact.
+3. Create the `preview-dev` environment. Copy the `dev` environment's values to variables named `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,V5_ARCHIVE_NODE_URL,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,L1_RPC_URL}`, and set `WEB_WALLET_PREVIEW_HOST_ZONE` to `dev.zk.money`. Like `Preview`, it holds no secrets: each value is already in the public dev bundle.
 
 ## Prod-backed preview host
 

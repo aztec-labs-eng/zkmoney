@@ -195,11 +195,15 @@ describe("movePreviousBalance", () => {
     ]
     expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
     expect(world.log).toEqual([
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "sign 2",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "sent 2",
       "proposed",
       "checkpointed",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "sign 1",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "sent 1",
       "final",
     ])
@@ -249,6 +253,7 @@ describe("movePreviousBalance", () => {
       },
     ]
     expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(world.log).toEqual(["sign 1", "sent 1", "waited", "checkpointed"])
     expect(deps.shape).toHaveBeenCalledTimes(2)
   })
@@ -268,6 +273,7 @@ describe("movePreviousBalance", () => {
       },
     ]
     expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(world.log).toEqual(["sign 1", "sent 1", "sign 1", "sent 1"])
     expect(await stored(run)).toBeUndefined()
   })
@@ -360,6 +366,7 @@ describe("movePreviousBalance", () => {
     await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toBeInstanceOf(
       WalletError,
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(run.world.log).toEqual(["sign 1"])
     run.backend.failing.commits = false
     run.world.waits = [
@@ -369,12 +376,14 @@ describe("movePreviousBalance", () => {
       },
     ]
     expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(DONE)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(run.world.log).toEqual(["sign 1", "sign 1", "sent 1"])
   })
 
   it("keeps a chunk whose send threw after it was saved, and resolves it by hash next time", async () => {
     const run = harness({ shape: notes(1n * DAI), afterHash: new Error("node unreachable") })
     await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "node unreachable",
     )
     expect(await storedHash(run)).toBe(hash(1))
@@ -421,6 +430,7 @@ describe("movePreviousBalance", () => {
     expect(await movePreviousBalance({ ...deps, cap: amount / 2n }, controller.signal)).toEqual(
       STOPPED,
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     expect(world.log).toEqual(["sign 2", "sign 1", "sent 1"])
   })
 

@@ -62,6 +62,7 @@ describe("PredicateScreeningService", () => {
     const verdict = await new PredicateScreeningService(CONFIG).screen(ADDRESS)
     expect(verdict).toEqual({
       compliant: false,
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       reason: { code: "sanctioned", message: "Address is sanctioned" },
     })
   })
@@ -130,6 +131,7 @@ describe("PredicateScreeningService", () => {
   it("throws when the request fails", async () => {
     fetchSpy.mockRejectedValue(new Error("network down"))
     await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       /network down/,
     )
   })
