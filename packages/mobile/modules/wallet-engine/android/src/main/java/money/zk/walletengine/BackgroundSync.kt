@@ -8,6 +8,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Process
 import android.os.SystemClock
@@ -28,19 +29,26 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import java.io.File
+import java.io.RandomAccessFile
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -103,7 +111,15 @@ internal object BackgroundSync {
     walletPreferences(context).getStringSet(POSTED, null)?.toSet() ?: emptySet()
 
   fun savePosted(context: Context, ids: Set<String>) {
-    walletPreferences(context).edit().putStringSet(POSTED, ids).apply()
+    walletPreferences(context).edit().putStringSet(POSTED, ids.toSet()).apply()
+  }
+
+  /** Cancels any pending background jobs and clears full-PXE posted tracking. */
+  fun cancel(context: Context) {
+    val scheduler = context.getSystemService(JobScheduler::class.java)
+    scheduler.cancel(JOB_A)
+    scheduler.cancel(JOB_B)
+    walletPreferences(context).edit().remove(POSTED).remove(LEFT_AT).apply()
   }
 
   /** The app left the screen: the first run starts a minute later. */
@@ -145,23 +161,48 @@ internal object BackgroundSync {
 
 /** The full-PXE mode's job. Transfer-check mode's, `TransferCheckJob`, overrides `run`. */
 internal open class BackgroundSyncJob : JobService() {
+  private class ActiveRun(var job: Job? = null, var stopped: Boolean = false)
+
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  private val activeRuns = mutableMapOf<Int, ActiveRun>()
 
   override fun onStartJob(params: JobParameters): Boolean {
-    scope.launch {
+    val id = params.jobId
+    activeRuns.remove(id)?.let { prev ->
+      prev.stopped = true
+      prev.job?.cancel()
+    }
+    val entry = ActiveRun()
+    activeRuns[id] = entry
+    entry.job = scope.launch {
       try {
-        run(params.jobId)
+        run(id)
       } finally {
-        jobFinished(params, false)
+        if (activeRuns[id] === entry) activeRuns.remove(id)
+        if (!entry.stopped) {
+          jobFinished(params, false)
+        }
       }
     }
     return true
   }
 
   override fun onStopJob(params: JobParameters): Boolean {
-    scope.coroutineContext.cancelChildren()
-    return false
+    val id = params.jobId
+    activeRuns.remove(id)?.let { entry ->
+      entry.stopped = true
+      entry.job?.cancel()
+    }
+    return shouldReschedule()
   }
+
+  override fun onDestroy() {
+    scope.cancel()
+    super.onDestroy()
+  }
+
+  /** Whether JobScheduler should retry this job if the OS stops it mid-run. */
+  protected open fun shouldReschedule(): Boolean = appAway()
 
   /**
    * Syncs the account in the page with no window. A run that finds the app away books the next. One
@@ -171,7 +212,8 @@ internal open class BackgroundSyncJob : JobService() {
     val app = applicationContext
     val processAge = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
     if (!appAway()) return skip("the app is on the screen")
-    val record = BackgroundRecord.read(app) ?: return skip("no record; open the account with a fingerprint first")
+    val record = withContext(Dispatchers.IO) { BackgroundRecord.read(app) }
+      ?: return skip("no record; open the account with a fingerprint first")
     val started = SystemClock.elapsedRealtime()
     if (WalletEngineModule.hostRunning()) skip("the app's page is still open (process up $processAge ms)")
     else sync(app, record, processAge)
@@ -199,6 +241,9 @@ internal open class BackgroundSyncJob : JobService() {
         if (!until(page) { SystemClock.elapsedRealtime() >= lingerEnd }) return@withTimeoutOrNull "stopped while waiting for transfers"
         "sync done"
       } ?: "timed out"
+    } catch (e: CancellationException) {
+      timer.log("stopped")
+      throw e
     } catch (e: Exception) {
       "failed: ${e.message}"
     } finally {
@@ -219,9 +264,10 @@ internal open class BackgroundSyncJob : JobService() {
         val item = items.optJSONObject(i) ?: continue
         val id = item.optString("id")
         val fresh = !item.optBoolean("read") && !item.optBoolean("pending") && item.optLong("ts") > since
-        if (!fresh || !posted.add(id)) continue
-        BackgroundSync.savePosted(app, posted)
+        if (!fresh || id in posted) continue
         val shown = ActivityNotice.post(app, id, item.optString("title"), item.optString("description"), item.optLong("ts"))
+        posted.add(id)
+        BackgroundSync.savePosted(app, posted)
         timer.log(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
       }
     }
@@ -320,12 +366,14 @@ internal class HeadlessPage(private val app: Context, private val timer: SyncTim
         return true
       }
     }
-    webChromeClient = object : WebChromeClient() {
-      override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-        if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-          Log.w(SYNC_TAG, "[background page] ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
+    if ((app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+      webChromeClient = object : WebChromeClient() {
+        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+            Log.w(SYNC_TAG, "[background page] ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
+          }
+          return true
         }
-        return true
       }
     }
     val origin = setOf(EnginePage.ORIGIN)
@@ -465,24 +513,63 @@ internal object BackgroundRecord {
 
   /** Whether it saved `record` in `name`. */
   fun save(context: Context, record: String, name: String = FILE): Boolean = runCatching {
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-    // A rename replaces the file whole: the app's two processes both write the transfer-check
-    // bundle, and neither may read the other's half-written file.
-    val temp = File.createTempFile(name, ".new", context.noBackupFilesDir)
-    temp.writeBytes(cipher.iv + cipher.doFinal(record.toByteArray()))
-    check(temp.renameTo(file(context, name)))
-  }.onFailure { Log.w(SYNC_TAG, "[foreground] could not save $name: ${it.message}") }.isSuccess
+    withLock(context, name) { writeLocked(context, record, name) }
+  }.onFailure { Log.w(SYNC_TAG, "could not save $name: ${it.message}") }.isSuccess
 
   fun read(context: Context, name: String = FILE): String? = runCatching {
+    withLock(context, name) { readLocked(context, name) }
+  }.getOrNull()
+
+  /** Replaces `name` with `next` only if its current content still equals `expected`. */
+  fun replaceIfUnchanged(context: Context, expected: String, next: String, name: String = FILE): Boolean =
+    runCatching {
+      withLock(context, name) {
+        if (readLocked(context, name) != expected) return@withLock false
+        writeLocked(context, next, name)
+        true
+      }
+    }.onFailure { Log.w(SYNC_TAG, "could not update $name: ${it.message}") }.getOrDefault(false)
+
+  fun delete(context: Context, name: String = FILE) {
+    runCatching {
+      withLock(context, name) { file(context, name).delete() }
+    }
+  }
+
+  private val threadLocks = ConcurrentHashMap<String, ReentrantLock>()
+
+  /** Serializes file reads, writes and deletes across threads and across main/`:check` processes. */
+  fun <T> withLock(context: Context, name: String, block: () -> T): T {
+    val threadLock = threadLocks.computeIfAbsent(name) { ReentrantLock() }
+    val reentrant = threadLock.isHeldByCurrentThread
+    return threadLock.withLock {
+      if (reentrant) return@withLock block()
+      val lockFile = File(context.noBackupFilesDir, "$name.lock")
+      RandomAccessFile(lockFile, "rw").use { raf ->
+        raf.channel.lock().use { block() }
+      }
+    }
+  }
+
+  private fun writeLocked(context: Context, record: String, name: String) {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+    val temp = File.createTempFile(name, ".new", context.noBackupFilesDir)
+    var renamed = false
+    try {
+      temp.writeBytes(cipher.iv + cipher.doFinal(record.toByteArray()))
+      renamed = temp.renameTo(file(context, name))
+      check(renamed) { "rename failed" }
+    } finally {
+      if (!renamed) temp.delete()
+    }
+  }
+
+  private fun readLocked(context: Context, name: String): String? {
     val sealed = file(context, name).takeIf { it.exists() }?.readBytes() ?: return null
     val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
       init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV_BYTES))
     }
-    String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
-  }.getOrNull()
-
-  fun delete(context: Context, name: String = FILE) {
-    file(context, name).delete()
+    return String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
   }
 
   private fun file(context: Context, name: String) = File(context.noBackupFilesDir, name)

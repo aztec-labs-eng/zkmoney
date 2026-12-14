@@ -212,12 +212,16 @@ internal class EngineHost(activity: Activity) {
     val reply = CompletableDeferred<String>()
     replies[id] = Pending(reply, taken = entered)
     if (method == "reopen" || method == "signIn") timer.opening()
-    if (method == "reopen") BackgroundRecord.save(activity.applicationContext, params)
     try {
       web.evaluateJavascript(call(id, method, params)) { sent ->
         if (sent != "true") reply.completeExceptionally(notLoaded())
       }
-      return reply.await()
+      val result = reply.await()
+      if (method == "reopen" && WalletEngineModule.accepted(result)) {
+        val app = activity.applicationContext
+        withContext(Dispatchers.IO) { BackgroundRecord.save(app, params) }
+      }
+      return result
     } finally {
       replies.remove(id)
     }
@@ -316,33 +320,49 @@ internal class EngineHost(activity: Activity) {
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
       // TEST ONLY: the bundle the background job's transfer-check mode reads (TransferCheck.kt).
-      kind == "transferCheckBundle" && text != null ->
-        runCatching { TransferCheck.saveBundle(activity.applicationContext, text) }
+      kind == "transferCheckBundle" && text != null -> scope.launch {
+        val app = activity.applicationContext
+        runCatching { withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) } }
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
-      // TEST ONLY: a wipe also drops the transfer-check bundle, which holds the account's address secret.
-      kind == "forgetStoreKey" -> runCatching {
-        TransferCheck.deleteBundle(activity.applicationContext)
-        storeKey.forget()
       }
-        .onSuccess { answer(null, null) }
-        .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      // TEST ONLY: a wipe drops both background files and cancels scheduled jobs.
+      kind == "forgetStoreKey" -> scope.launch {
+        val app = activity.applicationContext
+        runCatching {
+          withContext(Dispatchers.IO) {
+            BackgroundSync.cancel(app)
+            BackgroundRecord.delete(app)
+            TransferCheck.deleteBundle(app)
+            storeKey.forget()
+          }
+        }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      }
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
       kind == "keepAccount" && text != null -> scope.launch {
-        runCatching { withContext(Dispatchers.IO) { kept.keep(text) } }
-          .onSuccess {
-            BackgroundRecord.save(activity.applicationContext, text)
-            answer(null, null)
+        val app = activity.applicationContext
+        runCatching {
+          withContext(Dispatchers.IO) {
+            kept.keep(text)
+            BackgroundRecord.save(app, text)
           }
+        }
+          .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
       kind == "forgetAccount" -> scope.launch {
-        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
-          .onSuccess {
-            BackgroundRecord.delete(activity.applicationContext)
-            TransferCheck.deleteBundle(activity.applicationContext)
-            answer(null, null)
+        val app = activity.applicationContext
+        runCatching {
+          withContext(Dispatchers.IO) {
+            BackgroundSync.cancel(app)
+            BackgroundRecord.delete(app)
+            TransferCheck.deleteBundle(app)
+            kept.forget()
           }
+        }
+          .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
       }
       else -> answer(null, "unknown message")

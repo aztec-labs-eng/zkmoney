@@ -156,6 +156,9 @@ class WalletEngineModule : Module() {
     Function("forgetRememberedAccount") { credentialId: String ->
       val remembered = RememberedAccount.read(context)
       if (remembered.firstOrNull()?.credentialId == credentialId) {
+        BackgroundSync.cancel(context)
+        BackgroundRecord.delete(context)
+        TransferCheck.deleteBundle(context)
         runCatching { KeptAccount.shared(context).forget() }
       }
       RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
