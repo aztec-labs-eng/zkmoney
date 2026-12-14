@@ -1,5 +1,17 @@
 /** Why something failed, as data. The words for each code live in wallet-features. */
 export type ErrorCode =
+  /** The card-api did not answer, or the network failed. */
+  | "card.unreachable"
+  /** The card-api refused a request; `data.status` is its HTTP status. */
+  | "card.refused"
+  /** The Card System's Vault contract artifact is not in this build. */
+  | "card.artifactMissing"
+  /** The Card System has no program settings for this build. */
+  | "card.notConfigured"
+  /** The card details could not be read or decrypted. */
+  | "card.revealFailed"
+  /** No Vault of this account is deployed yet. */
+  | "card.noVault"
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"

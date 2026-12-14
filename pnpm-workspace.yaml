@@ -9,6 +9,7 @@ packages:
   - packages/l1-contracts
   - packages/sdk
   - packages/front-core
+  - packages/card
   - packages/wallet-features
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5

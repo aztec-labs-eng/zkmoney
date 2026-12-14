@@ -143,6 +143,12 @@ export const errorCatalog = {
   },
   "registration.replaceWaiting": { ...failure, words: copy["registration.replaceWaiting"] },
   "registration.pending": failure,
+  "card.unreachable": { ...failure, words: copy["card.unreachable"] },
+  "card.refused": { ...failure, words: copy["card.refused"] },
+  "card.artifactMissing": { ...failure, words: copy["card.artifactMissing"], retry: "none" },
+  "card.notConfigured": { ...failure, words: copy["card.notConfigured"], retry: "none" },
+  "card.revealFailed": { ...failure, words: copy["card.revealFailed"] },
+  "card.noVault": { ...failure, words: copy["card.noVault"], retry: "none" },
   "contact.unavailable": { ...failure, words: copy["contact.unavailable"] },
   "contact.unregistered": {
     ...failure,

@@ -1,0 +1,35 @@
+{
+  "name": "@obsidion/card",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The zk.money Card System client: the card-api HTTP client and its request signing, the Vault's key derivation and its contract calls",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/wallet-sdk": "v6.0.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -58,6 +58,12 @@ export default {
     "The original address is still being published. Try again in a few minutes.",
   "registration.walletDisconnected":
     "Your wallet disconnected during the payment. Connect it again to continue.",
+  "card.unreachable": "The card service did not answer. Try again in a moment.",
+  "card.refused": "The card service refused this request. Try again.",
+  "card.artifactMissing": "Cards are not available in this build.",
+  "card.notConfigured": "Cards are not set up for this network yet.",
+  "card.revealFailed": "We couldn't read the card details. Try again.",
+  "card.noVault": "Set up your card vault first.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this request, so the payment was cancelled.",
