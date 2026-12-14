@@ -52,20 +52,25 @@ export async function registrationBroadcastSeen(
 
 /**
  * Whether `recipient`'s PXE holds the `SIPA` event a broadcast sent it for the address committed to
- * `intentHash` under `salt`, from `sinceBlock` on when given.
+ * `intentHash` under `salt`, from `sinceBlock` on when given. It reads at the chain head, so a
+ * broadcast in the last block counts.
  */
 export async function sipaEventSeen(
-  wallet: Pick<ObsidionWallet, "getPrivateEvents">,
+  wallet: Pick<ObsidionWallet, "getPrivateEvents" | "atAnchor">,
   tuple: OxideEnvTuple,
   recipient: string,
   { salt, intentHash }: { salt: string; intentHash: string },
   sinceBlock?: number,
 ): Promise<boolean> {
-  const events = await fetchSipaEvents(
-    wallet,
-    AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-    AztecAddress.fromStringUnsafe(recipient),
-    sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+  const { value: events } = await wallet.atAnchor(
+    () =>
+      fetchSipaEvents(
+        wallet,
+        AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
+        AztecAddress.fromStringUnsafe(recipient),
+        sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+      ),
+    { fresh: true },
   )
   return events.some(
     (event) =>

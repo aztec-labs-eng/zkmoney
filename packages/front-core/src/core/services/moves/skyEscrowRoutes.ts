@@ -106,8 +106,7 @@ const tipsExceedAmount = (amount: bigint, tips: bigint) =>
 /** An L1 failure while a route is read or quoted, under a code; a `WalletError` keeps its own. */
 function routeUnread(error: unknown): never {
   if (error instanceof WalletError) throw error
-  const detail = error instanceof Error ? error.message : String(error)
-  throw new WalletError("move.routeUnread", detail, { cause: error })
+  throw new WalletError("move.routeUnread", undefined, { cause: error })
 }
 
 /** The Sky escrow rail's port over `deps.l1`. */

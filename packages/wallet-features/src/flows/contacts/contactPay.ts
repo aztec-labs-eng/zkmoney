@@ -31,6 +31,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
+import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -39,8 +40,8 @@ export type ContactSession = Session & SponsorParts & { page: Page; requests: Re
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
-/** The wallet token's logo and price, which a send's row keeps. */
-export type WalletAsset = { logo: string; price: number }
+/** The wallet token's logo, which a send's row keeps. */
+export type WalletAsset = { logo: string }
 
 /** The front-core reads a contact send makes, which its tests replace. */
 export interface ContactSendReads {
@@ -114,7 +115,14 @@ export function sendToContact(
   return runOperation(
     session,
     flowCancelled(session.page.platform),
-    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    {
+      operationId,
+      flow: "send",
+      summary: `$${args.amountDisplay} to ${payeeName(
+        session.contacts?.view.get().records ?? [],
+        args.tag,
+      )}`,
+    },
     (op) => sendToContactFlow(op, session, args, onStage, reads),
     (r) => r.txHash,
   )
@@ -195,8 +203,6 @@ async function sendResolved(
         symbol: token.symbol,
         decimals: token.decimals,
         logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
       },
       amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
       to: l2Address,
@@ -300,7 +306,6 @@ export async function requestFromContact(
   await session.requests.add({
     id: requestId,
     contactTag: args.tag,
-    amount: Number(args.amountDisplay),
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",

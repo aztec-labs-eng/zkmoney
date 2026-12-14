@@ -21,6 +21,7 @@ export function PayConfirmForm({
   isSend,
   payee,
   onConfirm,
+  onAddMoney,
 }: {
   title: string
   amount: number
@@ -32,32 +33,28 @@ export function PayConfirmForm({
   balanceUnconfirmed: boolean
   limitError?: string
   isSend: boolean
-  /** Paying a request or a pay page: the amount leads, and the rows say who, what fee, how private. */
-  payee?: { tag: string; savesContact: boolean }
+  /** Paying a request or a pay page: the amount leads, with the balance under it. */
+  payee?: { tag: string; savesContact: boolean; amount: string; balance?: string }
   onConfirm: () => void
+  /** Opens Add money; the button offers it in place of the send while the balance is short. */
+  onAddMoney?: () => void
 }) {
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed
-  const cta = payee
-    ? fmt(copy.pay, { amount: usd(amount) })
-    : copy.confirm[isSend ? "send" : "request"]
+  const cta = payee ? copy.pay : copy.confirm[isSend ? "send" : "request"]
   return (
     <div className="ww-pay__form">
       {payee ? (
         <>
-          <div className="ww-pay__lead">
-            <span className="ww-paylink-summary__amount">{usd(amount)}</span>
-            {note.trim() && <span className="ww-paylink-summary__note">{note.trim()}</span>}
-          </div>
-          <div className="ww-pay__summary">
-            <ConfirmationSheetDetailRow label={copy.to} value={`@${payee.tag}`} />
-            <ConfirmationSheetDetailRow
-              label={copy.fee}
-              value={<span className="ww-pay__free">{copy.free}</span>}
-            />
-            <ConfirmationSheetDetailRow label={copy.privacy} value={copy.private} />
+          <div className="ww-paylink-summary">
+            <span className="ww-paylink-summary__amount">{payee.amount}</span>
+            {payee.balance && (
+              <span className="ww-paylink-summary__note" aria-busy={checking}>
+                {fmt(copy.balance, { amount: payee.balance })}
+              </span>
+            )}
           </div>
           {payee.savesContact && (
             <p className="ww-pay__notice">
@@ -74,7 +71,7 @@ export function PayConfirmForm({
         </div>
       )}
       {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
-      {overspent ? (
+      {overspent && !payee ? (
         <span className="ww-pay__error">{copy.overspent}</span>
       ) : (
         limitError && <span className="ww-pay__error">{limitError}</span>
@@ -82,11 +79,17 @@ export function PayConfirmForm({
       <SponsoredActionNotice reason={unsponsored} />
       {/* A request is not signed with the passkey. */}
       {isSend && <LocalPasskeyHint />}
-      <PrimaryGradientButton
-        title={busy ? busyLabel : !ready ? copy.connecting : checking ? balanceCopy.checking : cta}
-        isDisabled={!ready || checking || overspent || !!limitError || busy || !!unsponsored}
-        onClick={onConfirm}
-      />
+      {overspent && onAddMoney && !checking && !busy ? (
+        <PrimaryGradientButton title={copy.addMoney} onClick={onAddMoney} />
+      ) : (
+        <PrimaryGradientButton
+          title={
+            busy ? busyLabel : !ready ? copy.connecting : checking ? balanceCopy.checking : cta
+          }
+          isDisabled={!ready || checking || overspent || !!limitError || busy || !!unsponsored}
+          onClick={onConfirm}
+        />
+      )}
     </div>
   )
 }

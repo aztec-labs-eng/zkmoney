@@ -2,9 +2,33 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { tagError } from "@obsidion/wallet-features/registration/tagError"
+import copy from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
 import type { SignInStart } from "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   PrimaryGradientButton: ({
     title,
     testId,
@@ -29,6 +53,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Icon: () => <i />,
   IconCircle: () => <i />,
+  Spinner: () => <i />,
 }))
 vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ onClose, children }: { onClose?: () => void; children?: React.ReactNode }) => (
@@ -119,6 +144,21 @@ afterEach(() => {
 })
 
 describe("the start role", () => {
+  it("keeps a malformed tag's reason until Login is tapped, and shows the lookup in the field", async () => {
+    const alert = () => container.querySelector('[role="alert"]')?.textContent
+    await renderStart({ value: "-alice" })
+    expect(alert()).toBeUndefined()
+    await click("sign-in-login")
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(alert()).toBe(tagError("-alice", null))
+
+    await renderStart({ value: "alice", resolving: true })
+    expect(alert()).toBeUndefined()
+    expect(container.querySelector('label [role="status"]')?.getAttribute("aria-label")).toBe(
+      copy.findingPasskey,
+    )
+  })
+
   it("Enter submits nothing until the tag resolved; then Enter and Login each fire once", async () => {
     await renderStart({ value: "alice", submitReady: false })
     await submit()

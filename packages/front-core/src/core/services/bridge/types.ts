@@ -103,7 +103,15 @@ export interface WithdrawalRecord {
   reorgEpoch?: number
 
   /**
-   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it.
+   */
+  revivedFrom?: number
+
+  /** When the last revival returned the record to tracking. */
+  revivedAt?: number
+
+  /**
+   * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean

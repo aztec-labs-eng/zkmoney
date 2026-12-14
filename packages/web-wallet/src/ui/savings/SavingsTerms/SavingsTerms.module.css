@@ -6,7 +6,7 @@
 }
 .terms a {
   color: var(--text-primary);
-  text-decoration: underline;
+  text-decoration: none;
 }
 /* Over the shared checkbox row's alignment, color and margin. */
 .terms .accept {

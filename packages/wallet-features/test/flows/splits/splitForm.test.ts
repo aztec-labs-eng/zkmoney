@@ -40,7 +40,7 @@ it("adds a payer past the open places, up to what a split holds", () => {
   expect(run(s, { type: "more" })).toBe(s)
 })
 
-it("frees a removed payer's place when even, and drops it with custom amounts", () => {
+it("frees a removed payer's place when even, and drops it with custom amounts, the last one too", () => {
   const s = run(
     base,
     { type: "more" },
@@ -55,6 +55,7 @@ it("frees a removed payer's place when even, and drops it with custom amounts", 
     { type: "remove", place: 0 },
   )
   expect(custom.places.map((p) => p.payer)).toEqual([{ name: "Sam" }])
+  expect(run(custom, { type: "remove", place: 0 }).places).toEqual([])
 })
 
 it("gives everyone the same whole cents and the requester the rest", () => {
@@ -89,6 +90,18 @@ it("tracks what is left to assign and which place can take it", () => {
   expect(splitFormView(filled)).toMatchObject({ left: 0n, back: 150n * USD, ready: true })
   const over = run(filled, { type: "amount", place: 1, value: "60" })
   expect(splitFormView(over)).toMatchObject({ left: -10n * USD, ready: false })
+})
+
+it("offers what is left to no place while more than one is empty", () => {
+  const s = run(
+    base,
+    { type: "more" },
+    { type: "more" },
+    { type: "custom", each: "", mine: "" },
+    { type: "amount", place: 0, value: "100" },
+  )
+  expect(splitFormView(s).fill).toBeUndefined()
+  expect(splitFormView(run(s, { type: "amount", place: 1, value: "10" })).fill).toBe(2)
 })
 
 it("refuses a custom split with a place at zero", () => {
@@ -143,4 +156,19 @@ it("shows every saved way until one is switched off, and only ways still saved",
   expect(shownWays(base, [1, 2])).toEqual([1, 2])
   const back = run(s, { type: "way", id: 2, on: true, saved: [1, 2, 3] })
   expect(shownWays(back, [1, 2, 3])).toEqual([1, 2, 3])
+})
+
+it("renames a named or open place, keeps a typed @ as a name, and opens a place left empty", () => {
+  const s = run(base, { type: "add", payer: { tag: "ada" } }, { type: "more" })
+  const named = run(s, { type: "rename", place: 1, name: " @t " })
+  expect(named.places[1]!.payer).toEqual({ name: "@t" })
+  expect(run(named, { type: "rename", place: 1, name: "" }).places[1]!.payer).toEqual({
+    open: true,
+  })
+  expect(run(s, { type: "rename", place: 0, name: "Ada" })).toBe(s)
+})
+
+it("drops the last refusal once the entry changes", () => {
+  const refused = run(base, { type: "refused", refusal: "already" })
+  expect(run(refused, { type: "typing" }).refusal).toBeUndefined()
 })

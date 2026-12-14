@@ -167,6 +167,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const scanner: TransferEvents = {
     async pass(ctx, pass) {
+      // `listIncoming` reads at the current anchor and never syncs.
+      await wallet.backend.advance()
       const result = await events.pass(ctx, pass)
       for (const row of result.filed) {
         if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
@@ -177,11 +179,9 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const requestStoreWrites: RequestStoreWrites = {
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
-      const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const result = await requests.addIfAbsent({
         id: input.requestId,
         contactTag: input.requesterTag,
-        amount: Number.isFinite(amount) ? amount : 0,
         asset: input.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
         direction: "incoming",
         status: "pending",
