@@ -28,10 +28,11 @@ async function run(kind) {
   const go = async (s) => { await page.goto(base + '/?s=' + s); };
   const shot = (n) => page.screenshot({ path: shots + '/' + kind + '-' + n + '.png' });
   const logIn = () => app.getByRole('button', { name: 'Have an account? Log in' });
+  const locked = async () => { await see('Welcome back'); await see('@ana'); };
 
   await check(kind + ' New: splash > welcome > opening > home', async () => {
     await go('new');
-    await app.locator('.coin-mark').waitFor({ state: 'visible', timeout: 4000 });
+    await app.locator('.splash').waitFor({ state: 'visible', timeout: 4000 });
     await shot('new-1-splash');
     await see('Have an account?');
     await sleep(700); await shot('new-2-welcome');
@@ -97,14 +98,16 @@ async function run(kind) {
     await see("Can't find your passkey?");
     await sleep(600);
     const box = await app.boundingBox();
-    if (kind === 'phone') await page.touchscreen.tap(box.x + box.width / 2, box.y + 150);
-    else await page.mouse.click(box.x + box.width / 2, box.y + 150);
+    const sheet = await app.locator('.np-sheet').boundingBox();
+    const y = box.y + 60 + (sheet.y - box.y - 60) / 2;
+    if (kind === 'phone') await page.touchscreen.tap(box.x + box.width / 2, y);
+    else await page.mouse.click(box.x + box.width / 2, y);
     await gone("Can't find your passkey?");
   });
 
   await check(kind + ' Returning: locked > Unlock app > Face ID > opening > home', async () => {
     await go('returning');
-    await see('Welcome back, @ana');
+    await locked();
     await sleep(700); await shot('returning-1-locked');
     await tap(app.getByRole('button', { name: 'Unlock app' }));
     await see('Face ID');
@@ -115,14 +118,14 @@ async function run(kind) {
 
   await check(kind + ' Returning: Use passkey instead > close > use passkey > home', async () => {
     await go('returning');
-    await see('Welcome back, @ana');
+    await locked();
     await sleep(600);
     await tap(app.getByRole('button', { name: 'Use passkey instead' }));
     await see('Use Selected Passkey');
     await sleep(600); await shot('returning-3-sheet');
     await tap(app.getByRole('button', { name: 'Close' }));
     await gone('Use Selected Passkey');
-    await see('Welcome back, @ana');
+    await locked();
     await tap(app.getByRole('button', { name: 'Use passkey instead' }));
     await see('Use Selected Passkey');
     await sleep(600);
@@ -135,12 +138,12 @@ async function run(kind) {
     await check('desktop picker + Restart', async () => {
       await page.goto(base + '/');
       await page.getByRole('radio', { name: /Returning/ }).click();
-      await see('Welcome back, @ana');
+      await locked();
       if (!page.url().includes('s=returning')) throw new Error('url not updated');
       await tap(app.getByRole('button', { name: 'Unlock app' }));
       await see('Opening your wallet', 4000);
       await page.getByRole('button', { name: 'Restart' }).click();
-      await see('Welcome back, @ana');
+      await locked();
       await page.getByRole('radio', { name: /^Log in with no passkey/ }).click();
       await see('Have an account?');
     });
@@ -158,14 +161,14 @@ async function run(kind) {
       await page.getByText('Pick a scenario to start.').waitFor({ timeout: 4000 });
       await shot('landing');
       await page.getByRole('radio', { name: /Returning/ }).tap();
-      await see('Welcome back, @ana');
+      await locked();
       await sleep(500); await shot('fullscreen-locked');
       await page.mouse.move(195, 20); await page.mouse.down(); await sleep(900); await page.mouse.up();
       await page.getByText('Test controls').waitFor({ timeout: 3000 });
       await shot('test-controls');
       await page.getByRole('button', { name: 'Restart' }).tap();
       await page.getByText('Test controls').waitFor({ state: 'hidden', timeout: 3000 });
-      await see('Welcome back, @ana');
+      await locked();
     });
     await check('phone fills the screen', async () => {
       const b = await page.locator('.device').boundingBox();

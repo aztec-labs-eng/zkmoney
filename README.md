@@ -1,6 +1,6 @@
 # zk.money mobile demo
 
-A tappable demo of the zk.money mobile app for user testing. Built from the Paper file "Mobile App" (fileId 01M8EYS2YQTMPQA069649CD6V8, page p-2-0). Everything is mocked: no real passkeys, wallet or network. The test user is @ana.
+A tappable demo of the zk.money mobile app for user testing. Built from the Paper file "iOS App" (fileId 01M8EYS2YQTMPQA069649CD6V8, page p-2-0). Everything is mocked: no real passkeys, wallet or network. The test user is @ana.
 
 ## Run it
 
@@ -50,9 +50,9 @@ To retire the demo, remove the GitHub variable, wait for any running deploy to f
 | --- | --- |
 | New | 8JA-1 Splash, WOA-0 Welcome, 932-1 Opening your wallet |
 | Log in | 9KE-1 Splash, 9KZ-1 Welcome, 8Z0-1 iOS passkey sheet, 9LT-1 Opening your wallet, 916-1 Can't find your passkey |
-| Returning | 9MJ-1 Splash, 8QB-1 Locked, 9N4-1 Opening your wallet |
+| Returning | 8QB-1 Locked, 9N4-1 Opening your wallet (the demo opens on the 8JA-1 splash first) |
 
-Home is not designed yet, so every flow ends on a placeholder screen.
+Home and Wallet are designed in Paper (page Receive) but not built here yet, so every flow ends on a placeholder screen.
 
 ## Adding a flow
 

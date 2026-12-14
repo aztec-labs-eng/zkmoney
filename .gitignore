@@ -1,6 +1,7 @@
 node_modules
 dist
 *.tsbuildinfo
+flow-shots/
 .vercel
 /iac/.terraform/
 /iac/*.tfstate

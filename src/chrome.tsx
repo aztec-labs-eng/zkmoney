@@ -28,32 +28,16 @@ export function StatusBar({ tone }: { tone: 'light' | 'dark' }) {
   )
 }
 
-export function HomeIndicator() {
-  return <div className="home-indicator" />
+export function HomeIndicator({ tone }: { tone: 'light' | 'dark' }) {
+  return <div className="home-indicator" style={{ backgroundColor: tone === 'light' ? '#FFFFFF' : '#000000' }} />
 }
 
-export function CoinMark() {
+export function Spinner({ tone }: { tone: 'light' | 'dark' }) {
+  const ink = tone === 'light' ? '#FFFFFF' : '#1C1A18'
   return (
-    <svg width="72" height="72" viewBox="-16.5 0 334 334" aria-hidden>
-      <defs>
-        <linearGradient id="coin-mark-fill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="301" y2="334">
-          <stop offset="0" stopColor="#D8C8B4" />
-          <stop offset="1" stopColor="#A8957C" />
-        </linearGradient>
-      </defs>
-      <path
-        fill="url(#coin-mark-fill)"
-        d="M0 97A10 10 0 0 1 10 87L50 87A10 10 0 0 1 60 97L60 252A22 22 0 0 0 82 274L98 274A22 22 0 0 0 120 252L120 70A10 10 0 0 1 130 60L159 60A22 22 0 0 0 181 38L181 10A10 10 0 0 1 191 0L231 0A10 10 0 0 1 241 10L241 38A22 22 0 0 0 263 60L291 60A10 10 0 0 1 301 70L301 237A10 10 0 0 1 291 247L251 247A10 10 0 0 1 241 237L241 82A22 22 0 0 0 219 60L203 60A22 22 0 0 0 181 82L181 264A10 10 0 0 1 171 274L142 274A22 22 0 0 0 120 296L120 324A10 10 0 0 1 110 334L70 334A10 10 0 0 1 60 324L60 296A22 22 0 0 0 38 274L10 274A10 10 0 0 1 0 264ZM28 10A10 10 0 0 1 38 0L78 0A10 10 0 0 1 88 10L88 50A10 10 0 0 1 78 60L38 60A10 10 0 0 1 28 50ZM213 284A10 10 0 0 1 223 274L263 274A10 10 0 0 1 273 284L273 324A10 10 0 0 1 263 334L223 334A10 10 0 0 1 213 324Z"
-      />
-    </svg>
-  )
-}
-
-export function Spinner() {
-  return (
-    <svg className="spinner" width="24" height="24" viewBox="0 0 22 22" aria-hidden>
-      <circle cx="11" cy="11" r="9" fill="none" stroke="#1C1A1826" strokeWidth="2.2" />
-      <path d="M11 2a9 9 0 0 1 9 9" fill="none" stroke="#1C1A18" strokeWidth="2.2" strokeLinecap="round" />
+    <svg className="spinner" width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+      <circle cx="11" cy="11" r="9" fill="none" stroke={tone === 'light' ? '#FFFFFF33' : '#1C1A181F'} strokeWidth="2.2" />
+      <path d="M11 2a9 9 0 0 1 9 9" fill="none" stroke={ink} strokeWidth="2.2" strokeLinecap="round" />
     </svg>
   )
 }
@@ -61,40 +45,20 @@ export function Spinner() {
 export const FACE_ID_PATH =
   'M4 20V12a8 8 0 0 1 8-8h8M44 4h8a8 8 0 0 1 8 8v8M60 44v8a8 8 0 0 1-8 8h-8M20 60h-8a8 8 0 0 1-8-8v-8M22 23v6M42 23v6M33 23v12h-3M23 44c5 4.5 13 4.5 18 0'
 
-export function SandButton({
+/** The primary call to action, from the Paper frames: purple gradient pill, full width or hugging its label. */
+export function PrimaryButton({
   children,
   onClick,
-  wide = true,
-  size = 16,
-  className = '',
+  hug = false,
 }: {
   children: ReactNode
   onClick?: () => void
-  wide?: boolean
-  size?: 16 | 17
-  className?: string
+  hug?: boolean
 }) {
   return (
     <motion.button
       type="button"
-      className={`sand ${wide ? 'sand-wide' : ''} ${className}`}
-      onClick={onClick}
-      whileTap={{ scale: 0.97 }}
-      transition={{ type: 'spring', duration: 0.3, bounce: 0.3 }}
-    >
-      <span className={`sand-face ${wide ? '' : 'sand-face-hug'}`}>
-        <span className={size === 16 ? 'sand-label' : 'sand-label sand-label-17'}>{children}</span>
-      </span>
-    </motion.button>
-  )
-}
-
-/** The primary call to action, from the Welcome frame. */
-export function PrimaryButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return (
-    <motion.button
-      type="button"
-      className="primary"
+      className={hug ? 'primary primary-hug' : 'primary'}
       onClick={onClick}
       whileTap={{ scale: 0.97 }}
       transition={{ type: 'spring', duration: 0.3, bounce: 0.3 }}

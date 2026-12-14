@@ -28,6 +28,9 @@ export function Prototype({ scenario, chrome }: { scenario: Scenario; chrome: bo
   const closeOverlay = useCallback(() => setOverlay('none'), [])
 
   const sheetOpen = overlay === 'passkey' || overlay === 'no-passkey'
+  const openingTone = scenario === 'returning' ? 'light' : 'dark'
+  const darkGround = screen === 'splash' || (screen === 'opening' && openingTone === 'dark')
+  const statusTone = darkGround || screen === 'welcome' ? 'light' : 'dark'
 
   return (
     <>
@@ -47,7 +50,7 @@ export function Prototype({ scenario, chrome }: { scenario: Scenario; chrome: bo
           {screen === 'locked' && (
             <Locked onUnlock={() => setOverlay('face-id')} onUsePasskey={() => setOverlay('passkey')} />
           )}
-          {screen === 'opening' && <Opening />}
+          {screen === 'opening' && <Opening tone={openingTone} />}
           {screen === 'home' && <HomePlaceholder />}
         </motion.div>
       </AnimatePresence>
@@ -57,7 +60,7 @@ export function Prototype({ scenario, chrome }: { scenario: Scenario; chrome: bo
           {sheetOpen && (
             <Dim
               key="dim"
-              strength={overlay === 'passkey' ? 'light' : 'strong'}
+              tone={overlay === 'passkey' ? 'shade' : 'frost'}
               onTap={overlay === 'no-passkey' ? closeOverlay : undefined}
             />
           )}
@@ -78,8 +81,8 @@ export function Prototype({ scenario, chrome }: { scenario: Scenario; chrome: bo
       </div>
 
       <div className="top-layer">
-        {chrome && <StatusBar tone={screen === 'welcome' ? 'light' : 'dark'} />}
-        {chrome && <HomeIndicator />}
+        {chrome && <StatusBar tone={statusTone} />}
+        {chrome && <HomeIndicator tone={darkGround ? 'light' : 'dark'} />}
       </div>
     </>
   )

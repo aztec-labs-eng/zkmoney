@@ -1,18 +1,23 @@
 import { AnimatePresence, motion, useAnimate } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { FACE_ID_PATH, SandButton, TextButton } from './chrome.tsx'
+import { FACE_ID_PATH, PrimaryButton, TextButton } from './chrome.tsx'
 
 const SHEET_SPRING = { type: 'spring', duration: 0.5, bounce: 0.12 } as const
 const SHEET_OUT = { duration: 0.32, ease: [0.32, 0, 0.67, 0] } as const
 const CHECK_PATH = 'M17 33.5l10 10L47 22'
 
-export function Dim({ strength, onTap }: { strength: 'light' | 'strong'; onTap?: () => void }) {
+const DIM_TONES = {
+  shade: { backgroundColor: '#05040966', backdropFilter: 'blur(0px) saturate(100%)' },
+  frost: { backgroundColor: '#EFEEFA73', backdropFilter: 'blur(4px) saturate(140%)' },
+}
+
+export function Dim({ tone, onTap }: { tone: 'shade' | 'frost'; onTap?: () => void }) {
   return (
     <motion.div
       className="dim"
       onClick={onTap}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1, backgroundColor: strength === 'light' ? '#05040966' : '#05040980' }}
+      initial={{ opacity: 0, ...DIM_TONES[tone] }}
+      animate={{ opacity: 1, ...DIM_TONES[tone] }}
       exit={{ opacity: 0, transition: { duration: 0.3 } }}
       transition={{ duration: 0.35 }}
     />
@@ -95,12 +100,7 @@ export function PasskeySheet({ onClose, onUse }: { onClose: () => void; onUse: (
       </div>
       <div className="ios-list">
         <div className="ios-row">
-          <div className="ios-app-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
-              <circle cx="8" cy="12" r="4" fill="none" stroke="#FFFFFF" strokeWidth="2.2" />
-              <path d="M12 12h9M18 12v3M21 12v2" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
-            </svg>
-          </div>
+          <img className="ios-app-icon" src="/assets/apple-passwords.svg" alt="" width={40} height={40} draggable={false} />
           <div className="ios-row-text">
             <div className="ios-row-title">ana</div>
             <div className="ios-row-sub">Passkey</div>
@@ -149,23 +149,26 @@ export function NoPasskeySheet({
       role="dialog"
       aria-label="Can't find your passkey?"
     >
-      <div className="np-grabber" />
-      <div className="np-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden>
-          <circle cx="9" cy="8" r="4" fill="none" stroke="#7A6650" strokeWidth="1.8" />
-          <path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.3 0 2.5.3 3.5 1" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="17.5" cy="14.5" r="2.5" fill="none" stroke="#7A6650" strokeWidth="1.8" />
-          <path d="M17.5 17v4.5M17.5 19.5h1.8" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
+      <div className="np-top">
+        <motion.button
+          type="button"
+          className="np-close"
+          aria-label="Close"
+          onClick={onDismiss}
+          whileTap={{ scale: 0.92 }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden>
+            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="#1C1A18" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </motion.button>
       </div>
+      <img className="np-coin" src="/assets/passkey-coin.webp" alt="" width={112} height={112} draggable={false} />
       <div className="np-title">Can't find your passkey?</div>
       <div className="np-body">Check where you saved it when you created your account. Then try again.</div>
       <div className="np-card">
         <div className="np-row">
           <div className="np-row-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-              <path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <img src="/assets/icloud-keychain.svg" alt="" width={24} height={24} draggable={false} />
           </div>
           <div className="np-row-text">
             <div className="np-row-title">iCloud Keychain</div>
@@ -175,36 +178,35 @@ export function NoPasskeySheet({
         <div className="np-divider" />
         <div className="np-row">
           <div className="np-row-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-              <circle cx="8" cy="12" r="3.6" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M11.6 12H21M18 12v3M21 12v2" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <img src="/assets/chrome.svg" alt="" width={22} height={22} draggable={false} />
           </div>
           <div className="np-row-text">
             <div className="np-row-title">Chrome or a password manager</div>
-            <div className="np-row-body">Turn it on in Settings &gt; General &gt; AutoFill &amp; Passwords.</div>
+            <div className="np-row-body">
+              Turn it on in <b>Settings &gt; General &gt; AutoFill &amp; Passwords</b>.
+            </div>
           </div>
         </div>
         <div className="np-divider" />
         <div className="np-row">
           <div className="np-row-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-              <rect x="7" y="3" width="10" height="18" rx="2.5" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M11 18h2" fill="none" stroke="#7A6650" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+              <rect x="6" y="2" width="12" height="20" rx="3" fill="none" stroke="#1C1A18" strokeWidth="2" />
+              <path d="M11 18h2" fill="none" stroke="#1C1A18" strokeWidth="2" strokeLinecap="round" />
             </svg>
           </div>
           <div className="np-row-text">
             <div className="np-row-title">Another phone or tablet</div>
-            <div className="np-row-body">Tap Try again, then More Options &gt; Scan QR Code.</div>
+            <div className="np-row-body">
+              Tap Try again, then <b>More Options &gt; Scan QR Code</b>.
+            </div>
           </div>
         </div>
       </div>
       <div className="np-buttons">
-        <SandButton size={17} onClick={onTryAgain}>
-          Try again
-        </SandButton>
+        <PrimaryButton onClick={onTryAgain}>Try again</PrimaryButton>
         <div className="np-link-row">
-          <TextButton className="login-text" onClick={onGetStarted}>
+          <TextButton className="np-link" onClick={onGetStarted}>
             New to zk.money? <b>Get started</b>
           </TextButton>
         </div>
