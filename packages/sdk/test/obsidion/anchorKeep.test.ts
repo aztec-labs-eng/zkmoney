@@ -1,7 +1,7 @@
 /**
  * How `ObsidionWallet` holds its anchor between advances: a send keeps a recent anchor that holds
  * the last payment (`anchorReusable`), a read that names a tx past the anchor advances first
- * (`syncPastTx`), and a warm-up syncs a send's contracts at the current anchor
+ * (`syncPastTx`, `pastAnchor`), and a warm-up syncs a send's contracts at the current anchor
  * (`warmContractSyncs`).
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -80,6 +80,39 @@ describe("ObsidionWallet syncPastTx", () => {
     await wallet.atAnchor(() => wallet.syncPastTx({} as never))
     expect(node.getTxReceipt).not.toHaveBeenCalled()
     expect(pxe.sync).not.toHaveBeenCalled()
+  })
+
+  it("says whether a tx sits in a block past the anchor, and says so when the node does not answer", async () => {
+    const { wallet, node, setTip } = await anchoredWallet()
+    setTip(102)
+    node.getTxReceipt.mockResolvedValueOnce({ blockNumber: 102 })
+    expect(await wallet.pastAnchor({} as never)).toBe(true)
+    node.getTxReceipt.mockResolvedValueOnce({ blockNumber: 100 })
+    expect(await wallet.pastAnchor({} as never)).toBe(false)
+    expect(await wallet.pastAnchor({} as never)).toBe(false)
+    node.getTxReceipt.mockRejectedValueOnce(new Error("node down"))
+    expect(await wallet.pastAnchor({} as never)).toBe(true)
+  })
+
+  it("lets a read outside every lease advance past a tx while another lease is open", async () => {
+    const { wallet, pxe, node, setTip } = await anchoredWallet()
+    setTip(102)
+    node.getTxReceipt.mockResolvedValue({ blockNumber: 102 })
+    let entered!: () => void
+    const open = new Promise<void>((r) => (entered = r))
+    let release!: () => void
+    const held = wallet.atAnchor(() => {
+      entered()
+      return new Promise<void>((r) => (release = r))
+    })
+    await open
+    await wallet.syncPastTx({} as never)
+    expect(pxe.sync).not.toHaveBeenCalled()
+    const read = wallet.atAnchor(async () => 7n, { fresh: await wallet.pastAnchor({} as never) })
+    release()
+    await held
+    expect(await read).toEqual({ value: 7n, anchorBlock: 102 })
+    expect(pxe.sync).toHaveBeenCalledTimes(1)
   })
 
   it("advances before an event read whose tx is in a block past the anchor", async () => {

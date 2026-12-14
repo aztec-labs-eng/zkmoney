@@ -250,10 +250,15 @@ export async function readPaylinkEscrow(
   const fundingTx = funding?.txHash.toString()
   const kept = keptEscrowRead(held, funding?.txHash)
   if (kept?.deposit) return kept
-  // The deposit may be newer than this wallet's anchor, and the note and its event sit in it.
-  if (funding) await deps.wallet.syncPastTx(funding.txHash)
+  // The deposit may be newer than this wallet's anchor, and the note and its event sit in it. The
+  // lease comes first, as in the voucher's read, so the advance waits for any open lease.
+  const fresh =
+    !kept?.note && funding !== undefined && (await deps.wallet.pastAnchor(funding.txHash))
   const escrow = Contract.at(instance.address, artifact, deps.wallet)
-  const note = await readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO, kept?.note)
+  const { value: note } = await deps.wallet.atAnchor(
+    () => readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO, kept?.note),
+    { fresh },
+  )
   const deposit = await readEscrowDepositMeta(
     deps,
     instance.address,

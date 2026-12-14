@@ -526,7 +526,7 @@ describe("transferEvents", () => {
     expect(pxe.syncs).toBe(2)
   })
 
-  it("moves the anchor to the newest block on a wake's first chunk only", async () => {
+  it("moves the anchor to the newest block on a pass's first chunk only", async () => {
     const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 25_000 }))
     const h = harness({ head: 25_000, events: [], readSnapshot })
     await h.pass({ full: true })

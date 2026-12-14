@@ -382,11 +382,13 @@ function paymentsOverFakeNotes() {
     } as never,
     0,
   )
-  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockImplementation(async () => {
-    picked = notes.find(unspentAtAnchor)
-    if (!picked) throw new Error("no unspent note")
-    return simulated
-  })
+  const simulate = vi
+    .spyOn(BaseWallet.prototype, "simulateViaEntrypoint")
+    .mockImplementation(async () => {
+      picked = notes.find(unspentAtAnchor)
+      if (!picked) throw new Error("no unspent note")
+      return simulated
+    })
   vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
     {} as never,
   )
@@ -406,7 +408,7 @@ function paymentsOverFakeNotes() {
       payload as never,
       { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
     )
-  return { pxe, spent, send, restart }
+  return { pxe, spent, send, restart, simulate }
 }
 
 describe("ObsidionWallet never spends a note twice", () => {
@@ -457,6 +459,20 @@ describe("ObsidionWallet never spends a note twice", () => {
     await send()
     // The one sync is the advance once its receipt is in, so reads see the tx.
     expect(pxe.syncs).toBe(syncs + 1)
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+
+  it("sends again at a fresh anchor when its pre-simulation fails at a kept one", async () => {
+    const { pxe, spent, send, simulate } = paymentsOverFakeNotes()
+
+    await send()
+    await pxe.sync()
+    const syncs = pxe.syncs
+    // A note received since the kept anchor is what the send needs.
+    simulate.mockRejectedValueOnce(new Error("no unspent note"))
+    await send()
+    // The retry's advance, then the advance once its receipt is in.
+    expect(pxe.syncs).toBe(syncs + 2)
     expect(spent).toEqual(["note-a", "note-b"])
   })
 })

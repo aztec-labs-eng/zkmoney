@@ -818,8 +818,8 @@ export class ObsidionWallet extends BaseWallet {
   // a populated account). The anchor therefore moves only when a caller needs a newer block:
   //   - `atAnchor(read)` holds the anchor while `read` runs, and returns the block it ran at.
   //   - `atAnchor(read, { fresh: true })` advances first, for a read that needs the chain head.
-  //   - a send is a fresh lease from its entry until submit, so its simulation, attestation and
-  //     proof share one anchor.
+  //   - a send is one lease from its entry until submit, so its simulation, attestation and
+  //     proof share one anchor. The lease is fresh unless the send can keep a recent anchor (below).
   //   - every other read runs at the current anchor and never syncs. The session's first read
   //     waits for its first advance: a reloaded PXE holds the anchor the last session left.
   //
@@ -833,7 +833,7 @@ export class ObsidionWallet extends BaseWallet {
   private readonly gate = new AnchorGate()
   /** The session's first advance, which every read waits for. A failed one is tried again. */
   private firstAnchor?: Promise<void>
-  /** Sends inside their lease: 0 or 1, since the prover grants one send at a time. */
+  /** Sends from their anchor check until submit: 0 or 1, since the prover grants one at a time. */
   private sendsHolding = 0
   /** The anchor's hash at the last warm-up. */
   private warmedAnchor: string | undefined
@@ -882,20 +882,29 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Advances when `txHash` sits in a block past the anchor, so the reads that follow see that tx,
-   * which another wallet may have sent a block ago. Advances when the node or the PXE does not
-   * answer, so the sync decides. Skips while a lease holds the anchor.
+   * which another wallet may have sent a block ago. Skips while a lease holds the anchor, since the
+   * caller may run inside it. A read outside every lease reads through `atAnchor` instead, fresh when
+   * `pastAnchor` says so: that advance waits for the open leases.
    */
   async syncPastTx(txHash: TxHash): Promise<void> {
     await this.anchored()
     if (this.gate.leased) return
+    if ((await this.pastAnchor(txHash)) && !this.gate.leased) await this.advance()
+  }
+
+  /**
+   * Whether `txHash` sits in a block past the anchor. True when the node or the PXE does not answer,
+   * so the advance decides.
+   */
+  async pastAnchor(txHash: TxHash): Promise<boolean> {
+    await this.anchored()
     try {
       const anchor = await this.pxe.getSyncedBlockHeader()
       const txBlock = includedBlock(await this.node.getTxReceipt(txHash))
-      if (txBlock === undefined || txBlock <= Number(anchor.globalVariables.blockNumber)) return
+      return txBlock !== undefined && txBlock > Number(anchor.globalVariables.blockNumber)
     } catch {
-      // No answer: the advance decides.
+      return true
     }
-    if (!this.gate.leased) await this.advance()
   }
 
   /**
