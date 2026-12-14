@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
-import { DOMAIN_CARD, DOMAIN_TXN } from "./constants.js"
+import { DOMAIN_APPLICATION, DOMAIN_BIND, DOMAIN_CARD, DOMAIN_TXN } from "./constants.js"
 
 const CHUNK = 31
 
@@ -39,4 +39,33 @@ export function centsToBase(cents: bigint, decimals: number): bigint {
 export function baseToCents(base: bigint, decimals: number): bigint {
   if (decimals < 2) throw new Error("card.decimals")
   return base / 10n ** BigInt(decimals - 2)
+}
+
+/**
+ * What a KYC proof commits to: the applying account and the contact details and terms version it
+ * signs. `poseidon2([DOMAIN_APPLICATION, account, id(email), id(phone), id(termsVersion)])`.
+ */
+export async function applicationHash(
+  account: string,
+  email: string,
+  phone: string,
+  termsVersion: string,
+): Promise<Fr> {
+  return poseidon2Hash([
+    new Fr(DOMAIN_APPLICATION),
+    Fr.fromHexString(account),
+    await idField(email),
+    await idField(phone),
+    await idField(termsVersion),
+  ])
+}
+
+/** The hash the account signs to bind a card auth key: `poseidon2([DOMAIN_BIND, x, y, account])`. */
+export async function bindHash(pub: { x: string; y: string }, account: string): Promise<Fr> {
+  return poseidon2Hash([
+    new Fr(DOMAIN_BIND),
+    Fr.fromHexString(pub.x),
+    Fr.fromHexString(pub.y),
+    Fr.fromHexString(account),
+  ])
 }

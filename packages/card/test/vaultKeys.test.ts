@@ -55,3 +55,15 @@ describe("field encodings", () => {
     expect(baseToCents(1_559_999n, 6)).toBe(155n)
   })
 })
+
+describe("application and bind hashes", () => {
+  it("changes when any committed field changes", async () => {
+    const { applicationHash, bindHash } = await import("../src/fields")
+    const a = await applicationHash("0x01", "a@b.co", "+5255123456", "v1")
+    expect((await applicationHash("0x01", "a@b.co", "+5255123456", "v1")).equals(a)).toBe(true)
+    expect((await applicationHash("0x02", "a@b.co", "+5255123456", "v1")).equals(a)).toBe(false)
+    expect((await applicationHash("0x01", "a@b.co", "+5255123456", "v2")).equals(a)).toBe(false)
+    const b = await bindHash({ x: "0x01", y: "0x02" }, "0x03")
+    expect((await bindHash({ x: "0x01", y: "0x03" }, "0x03")).equals(b)).toBe(false)
+  })
+})

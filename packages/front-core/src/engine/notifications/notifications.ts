@@ -34,6 +34,15 @@ export type ResidualItem =
 /** Why a stopped upgrade waits for the user. */
 export type UpgradeStop = "failed" | "needsApproval" | "needsAttention" | "paused"
 
+/** What a card notice says. The words live in wallet-features. */
+export type CardNotice =
+  | "applicationApproved"
+  | "applicationDeclined"
+  | "cardReady"
+  | "cardLocked"
+  | "withdrawalReady"
+  | "shortfall"
+
 /** A fact the bell reports that no record holds. */
 export type NotificationEvent = { id: string; at: number } & (
   | {
@@ -50,6 +59,8 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
+  /** The Card System reported something the user should see. `ref` tells repeats of one kind apart. */
+  | { kind: "cardNotice"; data: { notice: CardNotice; ref?: string } }
   /** A backup add's ending the bell listed, kept once the add's record is gone. */
   | {
       kind: "backupAddEnded"

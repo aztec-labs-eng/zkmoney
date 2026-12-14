@@ -19,6 +19,10 @@ export const DOMAIN_VAULT = 2002n
 export const DOMAIN_VAULT_SALT = 2003n
 /** A Vault's recovery key: `poseidon2([DOMAIN_RECOVERY, msk, index])`. */
 export const DOMAIN_RECOVERY = 2004n
+/** The application hash a KYC proof commits to. */
+export const DOMAIN_APPLICATION = 2005n
+/** The account's signed binding of its card auth key. */
+export const DOMAIN_BIND = 2006n
 /** One card auth key per account, so the salt is fixed. */
 export const CARD_AUTH_SALT = 0n
 

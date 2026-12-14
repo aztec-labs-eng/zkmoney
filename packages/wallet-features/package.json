@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "v6.0.0",
+    "@obsidion/card": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",

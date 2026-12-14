@@ -46,7 +46,9 @@ export async function deriveVaultSecrets(msk: Fr, index: number): Promise<VaultS
  * its messages. They do not sign for the Vault: only the controller moves funds. `mssk` and
  * `fsk` are the two further master keys that a v6 PXE registration asks for.
  */
-export function vaultKeysPayload(s: VaultSecrets): VaultKeysPayload & { mssk: string; fsk: string } {
+export function vaultKeysPayload(
+  s: VaultSecrets,
+): VaultKeysPayload & { mssk: string; fsk: string } {
   return {
     nhk: s.keys.masterNullifierHidingSecretKey.toString(),
     ivsk: s.keys.masterIncomingViewingSecretKey.toString(),

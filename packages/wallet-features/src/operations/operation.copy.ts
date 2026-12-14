@@ -39,6 +39,13 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
+    // Proposed: a card vault or card change.
+    "card": {
+      live: "Updating card",
+      settled: "Card updated",
+      failed: "Card update failed",
+      busy: "Waiting for your card update to finish",
+    },
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",

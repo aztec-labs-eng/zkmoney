@@ -358,6 +358,10 @@ function eventText(
       }
     case "migrationRun":
       return { title: copy.migration.run, description: copy.migration[event.data.stop] }
+    case "cardNotice": {
+      const words = copy.card[event.data.notice]
+      return { title: words.title, description: words.description }
+    }
   }
 }
 

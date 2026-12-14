@@ -52,13 +52,20 @@ describe("card details reveal", () => {
       key.publicHex,
       JSON.stringify({ pan: "4111111111111111", expiry: "12/29", cvv: "123" }),
     )
-    expect(await key.decrypt(blob)).toEqual({ pan: "4111111111111111", expiry: "12/29", cvv: "123" })
+    expect(await key.decrypt(blob)).toEqual({
+      pan: "4111111111111111",
+      expiry: "12/29",
+      cvv: "123",
+    })
   })
 
   it("refuses a ciphertext made for another key", async () => {
     const key = await newRevealKey()
     const other = await newRevealKey()
-    const blob = await encryptTo(other.publicHex, JSON.stringify({ pan: "1", expiry: "1", cvv: "1" }))
+    const blob = await encryptTo(
+      other.publicHex,
+      JSON.stringify({ pan: "1", expiry: "1", cvv: "1" }),
+    )
     await expect(key.decrypt(blob)).rejects.toMatchObject({ code: "card.revealFailed" })
   })
 })

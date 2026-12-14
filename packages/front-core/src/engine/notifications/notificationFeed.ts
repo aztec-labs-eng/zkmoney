@@ -76,6 +76,7 @@ export type NotificationTarget =
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
   | { type: "previous.move" }
+  | { type: "card.open" }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -547,6 +548,11 @@ function eventEntry(
       const { stop } = event.data
       const severity = stop === "needsAttention" || stop === "failed" ? "error" : "info"
       return entry(severity, "exclamationmark.circle", { type: "migration.run" })
+    }
+    case "cardNotice": {
+      const { notice } = event.data
+      const bad = notice === "applicationDeclined" || notice === "shortfall"
+      return entry(bad ? "error" : "info", "creditcard", { type: "card.open" })
     }
   }
 }

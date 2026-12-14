@@ -156,6 +156,32 @@ export default {
     needsAttention: "Your upgrade stopped. Open it to see why and continue.",
     paused: "Your upgrade is paused. Open it to continue.",
   },
+  card: {
+    applicationApproved: {
+      title: "Your card application was approved",
+      description: "Open Card to set up your card.",
+    },
+    applicationDeclined: {
+      title: "Your card application was not approved",
+      description: "Your zk.money funds are not affected.",
+    },
+    cardReady: {
+      title: "Your card is ready",
+      description: "Open Card to see your card and add funds.",
+    },
+    cardLocked: {
+      title: "Your card was locked",
+      description: "The card provider locked your card. Open Card to see what you can do.",
+    },
+    withdrawalReady: {
+      title: "Your withdrawal is ready",
+      description: "Open Card to finish your withdrawal.",
+    },
+    shortfall: {
+      title: "Your card has an unpaid amount",
+      description: "New purchases are declined until you repay it. Open Card to repay it.",
+    },
+  },
   panel: {
     title: "Notifications",
     new: "{count} new",
