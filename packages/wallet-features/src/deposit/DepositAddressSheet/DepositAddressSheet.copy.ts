@@ -41,6 +41,7 @@ export default {
   },
   openActivity: "Open Activity",
   balance: "Balance at this address: ${amount}",
+  balanceUnits: "Balance at this address: {amount}",
   waiting: "Waiting...",
   copiedCta: "Address copied",
   copyAgain: "Copy address again",

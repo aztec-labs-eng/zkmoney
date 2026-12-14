@@ -34,7 +34,7 @@ import {
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
-import { SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
+import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
@@ -132,7 +132,14 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.invest.title}
                 subtitle={copy.invest.subtitle}
-                comingSoon={copy.comingSoon}
+                {...(session.page.config.invest?.length
+                  ? {
+                      value: figure(totals.invest),
+                      valueTestId: "invest-balance",
+                      valueBusy: totals.syncing,
+                      onClick: () => navigate(INVEST_PATH),
+                    }
+                  : { comingSoon: copy.comingSoon })}
               />
             </MenuList>
           </Section>
