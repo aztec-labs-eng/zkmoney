@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
+import { EncryptionPublicKey } from "@oxide/oxide-lib/encryption.js"
 
 /** The world a light-node file runs against, as test/lightnode/setup.ts holds it. */
 export interface LightWorld {
@@ -32,6 +33,7 @@ const revivers: Record<string, (v: string) => unknown> = {
   AztecAddress: (v) => AztecAddress.fromStringUnsafe(v),
   EthAddress: (v) => EthAddress.fromString(v),
   Buffer32: (v) => Buffer32.fromString(v),
+  EncryptionPublicKey: (v) => EncryptionPublicKey.fromString(v),
 }
 
 export function encode(value: unknown): string {
