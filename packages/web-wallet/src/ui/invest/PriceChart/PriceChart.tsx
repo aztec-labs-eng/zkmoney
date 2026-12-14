@@ -1,4 +1,4 @@
-import { useId, type PointerEvent } from "react"
+import { useId, type KeyboardEvent, type PointerEvent } from "react"
 import { chartPath } from "./chartPath"
 import styles from "./PriceChart.module.css"
 
@@ -8,12 +8,14 @@ const HEIGHT = 180
 /**
  * A price over time as a line with a fade under it, colored by whether it rose or fell. A pointer
  * over it, or a finger dragged across it, marks the nearest price and hands its index to `onPoint`.
+ * It is also a slider: once focused, the arrow keys, Home and End move the mark.
  */
 export function PriceChart({
   prices,
   tone,
   label,
   point,
+  pointText,
   onPoint,
 }: {
   /** The prices, oldest first, in any one unit. */
@@ -22,6 +24,8 @@ export function PriceChart({
   label: string
   /** The index of the marked price, if any. */
   point?: number
+  /** The marked price and its time, read out for the slider's value. */
+  pointText?: string
   onPoint: (index: number | undefined) => void
 }) {
   const fade = useId()
@@ -33,9 +37,35 @@ export function PriceChart({
     const along = Math.min(Math.max((event.clientX - box.left) / box.width, 0), 1)
     onPoint(Math.round(along * (prices.length - 1)))
   }
+  const last = prices.length - 1
+  const step = (event: KeyboardEvent<HTMLDivElement>) => {
+    const from = point ?? last
+    const to =
+      event.key === "ArrowLeft" || event.key === "ArrowDown"
+        ? Math.max(from - 1, 0)
+        : event.key === "ArrowRight" || event.key === "ArrowUp"
+        ? Math.min(from + 1, last)
+        : event.key === "Home"
+        ? 0
+        : event.key === "End"
+        ? last
+        : undefined
+    if (to === undefined) return
+    event.preventDefault()
+    onPoint(to)
+  }
   return (
     <div
       className={`${styles.frame} ${styles[tone]}`}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={last}
+      aria-valuenow={point ?? last}
+      aria-valuetext={pointText}
+      onKeyDown={step}
+      onBlur={() => onPoint(undefined)}
       onPointerDown={nearest}
       onPointerMove={nearest}
       onPointerLeave={() => onPoint(undefined)}
@@ -45,8 +75,7 @@ export function PriceChart({
         className={styles.chart}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="none"
-        role="img"
-        aria-label={label}
+        aria-hidden
         data-testid="invest-chart"
       >
         <defs>
