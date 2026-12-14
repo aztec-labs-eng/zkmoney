@@ -56,7 +56,7 @@ describe("depositUnit", () => {
   })
 
   it.each([
-    ["wrapped ether", { tokenAddress: WETH, tokenSymbol: "WETH" }, "WETH"],
+    ["wrapped ether", { tokenAddress: WETH, tokenSymbol: "WETH" }, "ETH"],
     ["ether a row wraps", { tokenAddress: NATIVE, rowToken: WETH, tokenSymbol: "ETH" }, "ETH"],
     ["a dollar coin", { tokenAddress: DAI, tokenSymbol: "DAI" }, undefined],
     ["ether no row wraps", { tokenAddress: NATIVE, tokenSymbol: "ETH" }, undefined],

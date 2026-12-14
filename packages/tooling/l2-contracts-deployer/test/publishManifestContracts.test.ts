@@ -39,8 +39,8 @@ const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const STEAKUSDC = "0xbeef088055857739C12CD3765F20b7679Def0f51"
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-// The WETH bridge the staging target lists under Invest.
-const WETH_PORTAL = STAGING.portals.invest[0].portal
+// The live v6-staging WETH bridge, not the target's portal, so a mistyped target fails.
+const WETH_PORTAL = "0xf8C85A40C4ef394a680ED22972fbF68861c070A3"
 const OXIDE_SHA = "d".repeat(40)
 
 const address = (byte: string) => "0x" + byte.repeat(20)

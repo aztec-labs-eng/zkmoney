@@ -33,11 +33,14 @@ export function selectAssetUnits(
   )
 }
 
+/** What an unwrap pays, and what wrapped ether reads as, whatever the profile calls the asset. */
+const UNWRAPPED = "ETH"
+
 /**
  * The symbol a deposit counts in when it settles in an investing asset's token: it reads in the
  * asset's units, never in dollars. Funds the deposit address wraps settle in the record's row token.
  * A token `units` does not name counts in its own symbol when that is no dollar coin's, so an
- * unread or failed assets read never shows ether as dollars.
+ * unread or failed assets read never shows ether as dollars, and wrapped ether reads as ETH.
  */
 export const depositUnit = (
   units: AssetUnits | undefined,
@@ -48,11 +51,9 @@ export const depositUnit = (
   const named = units?.get(token.toLowerCase())
   if (named) return named
   const symbol = record.tokenSymbol && displayTokenSymbol(record.tokenSymbol)
+  if (symbol === "WETH") return UNWRAPPED
   return symbol && countsInOwnUnits(symbol) ? symbol : undefined
 }
-
-/** What an unwrap pays, whatever the profile calls the asset it burns. */
-const UNWRAPPED = "ETH"
 
 /**
  * The symbol a withdrawal counts in when it burns an investing asset's token: it reads in the

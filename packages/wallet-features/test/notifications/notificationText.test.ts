@@ -326,8 +326,8 @@ describe("a deposit of an investing asset", () => {
     )
   })
 
-  it("counts it in its token until the assets are read, never as dollars", () => {
-    expect(ended()).toBe(fmt(copy.bridge.arrived, { amount: ["0.4999", "WETH"].join(" ") }))
+  it("counts wrapped ether as ETH until the assets are read, never as dollars", () => {
+    expect(ended()).toBe(fmt(copy.bridge.arrived, { amount: ["0.4999", "ETH"].join(" ") }))
   })
 
   it("counts ether the address wraps in the asset's units, floored", () => {
