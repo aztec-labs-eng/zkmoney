@@ -62,7 +62,9 @@ export type StrandedSession = FrozenDepositSession &
 
 /**
  * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the
- * account's chain on a retired tuple.
+ * account's chain on a retired tuple. Its resolver search starts at daily nonce `resolverFrom`,
+ * and one that stops short fails with `recovery.searchIncomplete`, whose `data.searched` is where
+ * it resumes.
  */
 export async function readStrandedToken(
   session: StrandedSession,
@@ -76,6 +78,7 @@ export async function readStrandedToken(
   token: Address,
   networkId: string,
   previousVersion: OpenSourceChain | undefined,
+  resolverFrom?: number,
 ): Promise<StrandedToken | StrandedFrozenDeposit>
 export async function readStrandedToken(
   session: StrandedSession,
@@ -83,6 +86,7 @@ export async function readStrandedToken(
   token: Address,
   networkId: string,
   previousVersion?: OpenSourceChain,
+  resolverFrom?: number,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
@@ -101,16 +105,25 @@ export async function readStrandedToken(
   const searched =
     record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
   if (!record) record = await stored()
+  let resume: number | undefined
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(session, sipa, previousVersion).catch((error: unknown) => {
-      console.warn("[sipaRecovery] previous version lookup failed:", error)
-      throw new WalletError("recovery.previousVersionUnreadable")
-    })
+    resume = await findPreviousVersionDeposit(session, sipa, previousVersion, resolverFrom).catch(
+      (error: unknown) => {
+        console.warn("[sipaRecovery] previous version lookup failed:", error)
+        throw new WalletError("recovery.previousVersionUnreadable")
+      },
+    )
     record = await stored()
   }
   if (!record) {
+    const checked = healed && rederived && searched
+    // An address at a nonce the search has not reached may still be this account's.
+    if (checked && resume !== undefined)
+      throw new WalletError("recovery.searchIncomplete", undefined, {
+        data: { searched: String(resume) },
+      })
     throw new WalletError(
-      !(healed && rederived && searched)
+      !checked
         ? "recovery.addressesUnchecked"
         : previousVersion
         ? "recovery.noDepositAnyVersion"

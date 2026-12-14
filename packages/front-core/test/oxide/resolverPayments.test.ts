@@ -31,15 +31,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 
 import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
+import { MAX_NONCE } from "@obsidion/core/constants"
 import {
   createResolverWindow,
   readResolverDeployments,
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
   RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
+  RESOLVER_SEARCH_PASS,
   RESOLVER_SLOTS,
+  searchResolverNonces,
   type ResolverDeployment,
   type ResolverDeploymentSource,
+  type ResolverSearchSpan,
 } from "../../src/oxide/resolverPayments"
 
 const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
@@ -315,5 +319,68 @@ describe("readResolverDeployments", () => {
     expect(await read(sources)).toEqual([])
     mocks.readAccountResolution.mockResolvedValueOnce(resolution(DAI_TABLE, RESOLVER_PUBLIC))
     expect(await read(sources)).toEqual([])
+  })
+})
+
+describe("searchResolverNonces", () => {
+  /**
+   * Two resolver deployments, of 76 and 65 days of one key, the second holding the address at daily
+   * nonce `nonce`, and a deployment with no resolver key, which nothing may search.
+   */
+  function world(nonce: number | undefined) {
+    const asked: { slots: number; from: number; to: number }[] = []
+    const span = (slots: number, holds: boolean): ResolverSearchSpan<"record"> => ({
+      slots,
+      async search(nonces) {
+        if (!slots) throw new Error("searched a deployment with no resolver key")
+        asked.push({ slots, ...nonces })
+        const inBand = nonce !== undefined && nonces.from <= nonce && nonce < nonces.to
+        return holds && inBand ? "record" : null
+      },
+    })
+    return { asked, spans: [span(76, false), span(0, false), span(65, true)] }
+  }
+
+  it.each([
+    ["nonce 128", 128],
+    ["nonce 240", 240],
+    ["the last nonce", MAX_NONCE - 1],
+    ["no nonce", undefined],
+  ])(
+    "passes on from where it stopped until it finds %s, within its budget each pass",
+    async (_, nonce) => {
+      const { asked, spans } = world(nonce)
+      let from = 0
+      for (;;) {
+        const before = asked.length
+        const pass = await searchResolverNonces(spans, from)
+        const bands = asked.slice(before)
+        expect(bands.every((band) => band.from === from)).toBe(true)
+        expect(bands.reduce((sum, b) => sum + b.slots * (b.to - b.from), 0)).toBeLessThanOrEqual(
+          RESOLVER_SEARCH_PASS,
+        )
+        if (!pass || "record" in pass) {
+          expect(pass).toEqual(nonce === undefined ? null : { record: "record" })
+          break
+        }
+        expect(pass.next).toBe(bands.at(-1)!.to)
+        from = pass.next
+      }
+      if (nonce === undefined) expect(asked.at(-1)!.to).toBe(MAX_NONCE)
+    },
+  )
+
+  it("finds an address at daily nonce 127 of 141 days in its first pass", async () => {
+    expect(await searchResolverNonces(world(127).spans, 0)).toEqual({ record: "record" })
+  })
+
+  it("finds the address past a deployment whose search fails, and throws the failure when none holds it", async () => {
+    const failure = new Error("node unreachable")
+    const failing = (nonce: number | undefined): ResolverSearchSpan<"record">[] => {
+      const [first, ...rest] = world(nonce).spans
+      return [{ slots: first!.slots, search: () => Promise.reject(failure) }, ...rest]
+    }
+    await expect(searchResolverNonces(failing(0), 0)).resolves.toEqual({ record: "record" })
+    await expect(searchResolverNonces(failing(undefined), 0)).rejects.toBe(failure)
   })
 })
