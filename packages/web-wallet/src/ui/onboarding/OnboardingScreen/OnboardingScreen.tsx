@@ -1325,7 +1325,6 @@ export function OnboardingScreen({
           onBoundGrant={boundGrant}
           onUnlock={(h) => void flow.unlockAccess(h)}
           onLogIn={flow.logIn}
-          onCancelSignIn={flow.cancelUnlock}
         />
       )}
     </>

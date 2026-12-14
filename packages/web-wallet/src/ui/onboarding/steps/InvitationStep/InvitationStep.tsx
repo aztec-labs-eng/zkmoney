@@ -30,7 +30,6 @@ export function InvitationStep({
   onBoundGrant,
   onUnlock,
   onLogIn,
-  onCancelSignIn,
 }: {
   /** The tag field the signup flow keeps and probes. */
   tagField: TagField
@@ -50,8 +49,6 @@ export function InvitationStep({
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
-  /** Abandons whatever made this step busy. */
-  onCancelSignIn: () => void
 }) {
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
@@ -125,15 +122,6 @@ export function InvitationStep({
           isLoading={busy}
           onClick={activate}
         />
-        {busy && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-            onClick={onCancelSignIn}
-          >
-            {copy.cancelSignIn}
-          </button>
-        )}
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
@@ -193,15 +181,6 @@ export function InvitationStep({
         </button>
       </form>
       <div className={styles.notes}>{errors}</div>
-      {busy && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-          onClick={onCancelSignIn}
-        >
-          {copy.cancelSignIn}
-        </button>
-      )}
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
