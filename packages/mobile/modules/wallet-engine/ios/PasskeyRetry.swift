@@ -1,10 +1,9 @@
 import Foundation
 
-/// Asks iOS for a passkey once more when its first answer was a failure that came before any sheet
-/// could have come up. iOS answers that way while it has not verified that the passkey domain's
-/// `apple-app-site-association` names the app, which it checks when the app is installed or
-/// updated, and its words ask to try again in a few seconds. It uses Foundation alone, so a test
-/// drives it on virtual time.
+/// Asks iOS for a passkey once more when its first answer said it has not verified that the passkey
+/// domain's `apple-app-site-association` names the app. iOS checks that when the app is installed or
+/// updated, fails every passkey request at once until it has, and its words ask to try again in a
+/// few seconds. It uses Foundation alone, so a test drives it on virtual time.
 @MainActor
 final class PasskeyRetry {
   /// A failure this soon after the request came before the person could have seen a sheet.
@@ -23,35 +22,34 @@ final class PasskeyRetry {
     self.wait = wait
   }
 
-  /// `attempt`'s answer. When it throws an error `failed` names within `unshownWithin`, it runs
-  /// once more after `pause`, and a second such error throws `Unverified`. Any other error is
-  /// thrown as it is.
+  /// `attempt`'s answer. When it throws an error `unverified` names within `unshownWithin`, it
+  /// runs once more after `pause` if the app is still `inFront`, and a second such error throws
+  /// `Unverified`. Any other error, or the first one once the app has left the front, is thrown as
+  /// it is.
   func ask<Answer>(
-    _ attempt: () async throws -> Answer, failed: (Error) -> Bool
+    _ attempt: () async throws -> Answer, unverified: (Error) -> Bool, inFront: () -> Bool
   ) async throws -> Answer {
-    if case .answered(let answer) = try await once(attempt, failed: failed) { return answer }
-    try await wait(Self.pause)
-    if case .answered(let answer) = try await once(attempt, failed: failed) { return answer }
-    throw Unverified()
-  }
-
-  private enum Outcome<Answer> {
-    case answered(Answer)
-    case unshown
-  }
-
-  private func once<Answer>(
-    _ attempt: () async throws -> Answer, failed: (Error) -> Bool
-  ) async throws -> Outcome<Answer> {
-    let asked = now()
+    var asked = now()
     do {
-      return .answered(try await attempt())
-    } catch {
-      guard failed(error), now().timeIntervalSince(asked) < Self.unshownWithin else { throw error }
-      return .unshown
+      return try await attempt()
+    } catch let error where unshown(error, since: asked, unverified) {
+      try await wait(Self.pause)
+      guard inFront() else { throw error }
+    }
+    asked = now()
+    do {
+      return try await attempt()
+    } catch let error where unshown(error, since: asked, unverified) {
+      throw Unverified(cause: error)
     }
   }
 
-  /// iOS failed both asks before any sheet came up.
-  struct Unverified: Error {}
+  private func unshown(_ error: Error, since asked: Date, _ unverified: (Error) -> Bool) -> Bool {
+    unverified(error) && now().timeIntervalSince(asked) < Self.unshownWithin
+  }
+
+  /// iOS failed both asks before any sheet came up. `cause` is its second failure.
+  struct Unverified: Error {
+    let cause: Error
+  }
 }

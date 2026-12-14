@@ -15,26 +15,30 @@ final class PasskeyCreator {
   private static let approvalLasts: TimeInterval = 120
   /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
-  /// When iOS last refused to create a passkey because it has not verified the passkey domain for
-  /// this app. The sign-up's request then fails with that (`requestCreating`).
-  private(set) var unverifiedAt: Date?
+  /// Counts the confirmed requests, so a passkey asked for in an earlier one never marks a later one.
+  private var approvals = 0
+  /// iOS refused the running request's passkey: it has not verified the passkey domain for this app.
+  private var unverified = false
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
-  /// read it once. Gives the page's reply and the passkey it created. One at a time.
+  /// read it once. Gives the page's reply, the passkey it created, and whether iOS refused it
+  /// because it has not verified the passkey domain for this app. One at a time.
   func approving(_ request: () async throws -> String) async throws -> (
-    reply: String, created: Data?
+    reply: String, created: Data?, unverified: Bool
   ) {
     guard !confirmed else { throw Refused(errorDescription: "a sign-up is still running") }
     confirmed = true
+    approvals += 1
     approvedUntil = Date().addingTimeInterval(Self.approvalLasts)
     defer {
       confirmed = false
       approvedUntil = nil
       created = nil
       readOnce = false
+      unverified = false
     }
     let reply = try await request()
-    return (reply, created)
+    return (reply, created, unverified)
   }
 
   /// A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
@@ -48,15 +52,16 @@ final class PasskeyCreator {
       throw Refused(errorDescription: "this build cannot ask iOS for a passkey")
     }
     let named = try Creation(ask)
+    let approval = approvals
     let made: (answer: String, credential: Data)?
     do {
       made = try await PasskeyPrompt(window: window).create(
         userName: named.userName, userHandle: named.userHandle, for: request)
     } catch is NoScreenLockException {
       return Self.noScreenLock
-    } catch let unverified as PasskeyUnverifiedException {
-      unverifiedAt = Date()
-      throw unverified
+    } catch let refused as PasskeyUnverifiedException {
+      if confirmed, approvals == approval { unverified = true }
+      throw refused
     }
     guard let made else { return "null" }
     created = made.credential

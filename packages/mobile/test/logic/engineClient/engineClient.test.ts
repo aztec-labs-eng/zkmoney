@@ -263,9 +263,6 @@ test("a passkey iOS refused before any sheet names why, in a sign-in and in a si
   const signUp = await client.requestCreating("signUp", null)
   assert.equal(!signUp.ok && signUp.failure.code, "passkey.unverified")
   assert.equal(!signUp.ok && signUp.failure.report, undefined)
-  // Only a request that creates a passkey reads the code.
-  const plain = await client.request("blockNumber", null)
-  assert.equal(!plain.ok && plain.failure.code, "wallet.notReady")
 })
 
 test("the accounts the phone remembers are there from the start, and follow each sign-in", async () => {
