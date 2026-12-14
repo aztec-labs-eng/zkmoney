@@ -1,9 +1,11 @@
 import type { Page } from "@playwright/test"
+import { formatUnits } from "viem"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
+  bellEntries,
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
@@ -11,7 +13,7 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
-import { l1Balance, sendWeth, wethBridge } from "../support/invest"
+import { exportedActivity, l1Balance, sendWeth, wethBridge } from "../support/invest"
 import { onboard } from "../support/onboarding"
 import { depositAddressDialog, homeScreen, navigateTo } from "../support/wallet"
 
@@ -119,6 +121,12 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   const received = WITHDRAWN - PROTOCOL_FEE - BigInt(record!.relayerTip!)
   expect(l1Balance(RECIPIENT) - etherBefore).toBe(received)
   expect(l1Balance(feeJar, weth) - jarBefore).toBe(PROTOCOL_FEE)
+  // The bell names what left in ETH, never in dollars.
+  await expect
+    .poll(async () => (await bellEntries(page)).map((e) => `${e.title} ${e.description}`), {
+      timeout: 60_000,
+    })
+    .toContainEqual(expect.stringMatching(/^[^$]* ETH sent to Ethereum[^$]*$/))
 
   await navigateTo(page, "Activity")
   // The withdrawal counts in ETH on its row and in its detail, never as dollars.
@@ -136,6 +144,28 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await shot(page, "activity-withdrawal-detail.png")
   await detail.getByRole("button", { name: "Close", exact: true }).click()
   await expect(detail).toBeHidden()
+  // The export counts what the recipient received in ETH, and the tip and fee as its fee.
+  expect(await exportedActivity(page)).toContainEqual(
+    expect.objectContaining({
+      "Sent Amount": formatUnits(received, 18),
+      "Sent Currency": "ETH",
+      "Fee Amount": formatUnits(WITHDRAWN - received, 18),
+      "Fee Currency": "ETH",
+    }),
+  )
+  // Saved as a contact, the recipient's chat counts the withdrawal in ETH.
+  await navigateTo(page, "Contacts")
+  await page.getByRole("button", { name: "Add contact", exact: true }).first().click()
+  const add = page.getByRole("dialog")
+  await add.getByRole("button", { name: /External wallet/ }).click()
+  await add.getByLabel("Paste the address").fill(RECIPIENT)
+  await add.getByLabel("Name", { exact: true }).fill("Recipient")
+  await add.getByTestId("add-contact-save").click()
+  await add.getByTestId("add-contact-open").getByRole("button").first().click()
+  const chat = page.getByTestId("contact-page")
+  await expect(chat).toContainText("0.1 ETH", { timeout: 60_000 })
+  await expect(chat).not.toContainText("$0.1")
+  await shot(page, "contact-withdrawal.png", true)
 
   // The withdrawal lowers Total value and spends no dollars: its fees came out of the ETH.
   await navigateTo(page, "Accounts")

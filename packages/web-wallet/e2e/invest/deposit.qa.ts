@@ -1,8 +1,13 @@
 import type { Page } from "@playwright/test"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
-import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
-import { sendWeth, wethBridge } from "../support/invest"
+import {
+  addVirtualAuthenticator,
+  bellEntries,
+  FLOW_TIMEOUT,
+  forwardBrowserProblems,
+} from "../support/browser"
+import { exportedActivity, sendWeth, wethBridge } from "../support/invest"
 import { onboard } from "../support/onboarding"
 import { depositAddressDialog, navigateTo } from "../support/wallet"
 
@@ -83,6 +88,12 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(invest.getByTestId("invest-value")).toHaveText(USD)
   await expect(invest.getByTestId("invest-value")).not.toHaveText("$0.00")
   await shot(page, "invest-held.png", true)
+  // The bell names what arrived in ETH, never in dollars.
+  await expect
+    .poll(async () => (await bellEntries(page)).map((e) => `${e.title} ${e.description}`), {
+      timeout: 60_000,
+    })
+    .toContainEqual(expect.stringMatching(new RegExp(`^[^$]*${CREDITED} arrived[^$]*$`)))
 
   await navigateTo(page, "Activity")
   // The deposit counts in ETH on its row and in its detail, never as dollars.
@@ -96,6 +107,15 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await shot(page, "activity-detail.png")
   await detail.getByRole("button", { name: "Close" }).first().click()
   await expect(detail).toBeHidden()
+  // The export counts the deposit in ETH, with its fee.
+  expect(await exportedActivity(page)).toContainEqual(
+    expect.objectContaining({
+      "Received Amount": "0.5",
+      "Received Currency": "ETH",
+      "Fee Amount": "0.0001",
+      "Fee Currency": "ETH",
+    }),
+  )
 
   // The ETH raises Total value and counts in no dollar balance.
   await navigateTo(page, "Accounts")
@@ -104,6 +124,13 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(portfolio.getByTestId("portfolio-total")).not.toHaveText(totalBefore)
   await expect(portfolio.getByTestId("wallet-balance")).toHaveText(dollarsBefore)
   await shot(page, "portfolio.png", true)
+  // The Invest row names its asset and opens Invest.
+  const investRow = portfolio
+    .getByRole("button")
+    .filter({ has: page.getByTestId("invest-balance") })
+  await expect(investRow).toContainText("Ether")
+  await investRow.click()
+  await expect(invest).toBeVisible()
 
   // Savings keeps to the holdings that earn a yield.
   await navigateTo(page, "Savings")
