@@ -5,6 +5,7 @@ import {
   derived,
   loadRecords,
   normalizeTag,
+  recordBurnDuration,
   requestAmountBucket,
   savingsMoveFigure,
   upsertSavedL1WalletContact,
@@ -314,19 +315,24 @@ export function bridgedSession(
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
           const { page } = session
-          const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
-            const swap = await withdrawalSwap(deps.payout, recipient, burn, coin, proverTip)
-            return submitSponsoredWithdrawal(
-              { screener: deps.screener, session },
-              recipient,
-              burn,
-              () => {},
-              undefined,
-              coin,
-              swap,
-              proverTip,
-            )
-          })
+          const record = await reportedWithdrawal(
+            page.platform.telemetry,
+            page.now,
+            async () => {
+              const swap = await withdrawalSwap(deps.payout, recipient, burn, coin, proverTip)
+              return submitSponsoredWithdrawal(
+                { screener: deps.screener, session },
+                recipient,
+                burn,
+                () => {},
+                undefined,
+                coin,
+                swap,
+                proverTip,
+              )
+            },
+            (durationMs) => recordBurnDuration(session.burnDurations, durationMs),
+          )
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
           // Best effort, as the web's: the withdrawal stands whether or not the save lands.

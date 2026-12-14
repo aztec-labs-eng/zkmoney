@@ -7,6 +7,7 @@ import type {
   WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { cents } from "../amount/amount.ts"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
@@ -51,7 +52,7 @@ export interface WithdrawSpeedState {
 export function withdrawSpeed(
   offer: WithdrawSpeedOffer | undefined,
   picked: WithdrawalSpeed | undefined,
-  balance?: { atomic: string },
+  balance?: { atomic: string; decimals: number },
   baseFee?: string,
 ): WithdrawSpeedState {
   const faster = offer?.faster
@@ -64,7 +65,7 @@ export function withdrawSpeed(
       settled: false,
       blocked: false,
       proverTip: 0n,
-      totalFee: baseFee,
+      totalFee: undefined,
       standardEtaSeconds,
     }
   }
@@ -92,10 +93,13 @@ export function withdrawSpeed(
     }
   }
   const tip = BigInt(faster.proverTip)
+  // PaySheet accepts whole-cent amounts, so Fast is only affordable when the cent-floored balance
+  // exceeds baseFee + tip (matching `checkAmount` in pay.ts).
   const blocked =
     balance !== undefined &&
     baseFee !== undefined &&
-    BigInt(balance.atomic) <= BigInt(baseFee) + tip
+    cents(balance.atomic, balance.decimals) * BigInt(`1${"0".repeat(balance.decimals)}`) <=
+      (BigInt(baseFee) + tip) * 100n
   const selected: WithdrawalSpeed = blocked ? "standard" : picked ?? "faster"
   const proverTip = selected === "faster" ? tip : 0n
   const totalFee = baseFee !== undefined ? String(BigInt(baseFee) + proverTip) : undefined

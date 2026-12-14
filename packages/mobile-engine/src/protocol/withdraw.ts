@@ -50,8 +50,6 @@ export interface WithdrawSpeedOffer {
     etaSeconds: number
     /** True when no tip would save enough time: already as fast as it can be, so no tip is paid. */
     settled: boolean
-    /** The ETAs come from recent L1 proofs, so a prover is known to act on tips. */
-    measured: boolean
   }
 }
 

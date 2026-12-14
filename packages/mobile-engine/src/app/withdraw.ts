@@ -147,7 +147,6 @@ export function fasterOfferView(
             proverTip: shown.offer.proverTip.toString(),
             etaSeconds: shown.offer.tippedEtaSeconds,
             settled: !fasterIsWorthIt(shown.offer),
-            measured: shown.offer.measured,
           },
         }),
       }
@@ -248,16 +247,20 @@ export async function reportedWithdrawal(
   telemetry: Pick<PlatformTelemetry, "event">,
   now: () => number,
   send: () => Promise<WithdrawalRecord>,
+  onMined?: (durationMs: number) => Promise<unknown>,
 ): Promise<WithdrawalRecord> {
   bestEffortSync("unknown", () => telemetry.event("withdraw_confirmed"), undefined)
   const elapsed = lapTimer(now)
   const record = await send()
+  const mined = record.phase !== "submitting"
+  const durationMs = elapsed()
+  if (mined && onMined) void bestEffort("unknown", onMined(durationMs))
   bestEffortSync(
     "unknown",
     () =>
       telemetry.event("withdraw_submitted", {
         // Only a mined burn's duration spans the confirm to the mine.
-        duration_ms: record.phase === "submitting" ? undefined : elapsed(),
+        duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       }),
     undefined,

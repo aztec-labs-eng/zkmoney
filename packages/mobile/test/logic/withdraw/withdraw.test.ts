@@ -47,22 +47,22 @@ test("arrives as the coin picked while the address takes it, else the page's fir
 test("resolves withdrawal speed across loading, unavailable, settled, blocked, and user choice", () => {
   const baseFee = "50000"
   const tip = "500000"
-  const rich = { atomic: "10000000" }
-  const poor = { atomic: "550000" }
+  const rich = { atomic: "10000000", decimals: 6 }
+  const poor = { atomic: "550000", decimals: 6 }
   const live: WithdrawSpeedOffer = {
     loading: false,
     standardEtaSeconds: 2_400,
-    faster: { proverTip: tip, etaSeconds: 180, settled: false, measured: true },
+    faster: { proverTip: tip, etaSeconds: 180, settled: false },
   }
 
-  // Loading before the first offer arrives.
+  // Loading before the first offer arrives leaves totalFee undefined so the form never prices Standard early.
   assert.deepEqual(withdrawSpeed(undefined, undefined, rich, baseFee), {
     loading: true,
     selected: undefined,
     settled: false,
     blocked: false,
     proverTip: 0n,
-    totalFee: baseFee,
+    totalFee: undefined,
     standardEtaSeconds: undefined,
   })
   assert.equal(withdrawSpeed({ loading: true, standardEtaSeconds: 2_400 }, undefined).loading, true)
@@ -85,7 +85,7 @@ test("resolves withdrawal speed across loading, unavailable, settled, blocked, a
   const settled: WithdrawSpeedOffer = {
     loading: false,
     standardEtaSeconds: 200,
-    faster: { proverTip: tip, etaSeconds: 180, settled: true, measured: true },
+    faster: { proverTip: tip, etaSeconds: 180, settled: true },
   }
   assert.deepEqual(withdrawSpeed(settled, "standard", rich, baseFee), {
     loading: false,
@@ -122,6 +122,18 @@ test("resolves withdrawal speed across loading, unavailable, settled, blocked, a
     faster: live.faster,
   })
 
+  // Unknown balance or baseFee does not block Fast; unknown baseFee leaves totalFee undefined.
+  assert.deepEqual(withdrawSpeed(live, undefined, undefined, undefined), {
+    loading: false,
+    selected: "faster",
+    settled: false,
+    blocked: false,
+    proverTip: 500_000n,
+    totalFee: undefined,
+    standardEtaSeconds: 2_400,
+    faster: live.faster,
+  })
+
   // When the whole balance cannot exceed baseFee + tip, Fast is blocked and Standard is selected.
   assert.deepEqual(withdrawSpeed(live, "faster", poor, baseFee), {
     loading: false,
@@ -133,6 +145,17 @@ test("resolves withdrawal speed across loading, unavailable, settled, blocked, a
     standardEtaSeconds: 2_400,
     faster: live.faster,
   })
+
+  // Sub-cent dust above baseFee + tip is still blocked because PaySheet accepts whole cents only:
+  // $0.5580 floors to $0.55, which cannot cover a $0.5543 combined fee.
+  const dustBalance = { atomic: "558000", decimals: 6 }
+  const fractionalOffer: WithdrawSpeedOffer = {
+    loading: false,
+    standardEtaSeconds: 2_400,
+    faster: { proverTip: "504300", etaSeconds: 180, settled: false },
+  }
+  assert.equal(withdrawSpeed(fractionalOffer, undefined, dustBalance, "50000").blocked, true)
+  assert.equal(withdrawSpeed(fractionalOffer, undefined, dustBalance, "50000").selected, "standard")
 })
 
 test("keeps the first six characters and the last four", () => {

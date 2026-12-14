@@ -229,6 +229,19 @@ describe("withdrawalSwap", () => {
       code: "withdraw.swapFeeUnavailable",
     })
   })
+
+  it("forwards proverTip to the arrival read for swapped payouts", async () => {
+    const seen: (bigint | undefined)[] = []
+    const reads: PayoutReads = {
+      arrival: async (_recipient, _amount, _coin, tip) => {
+        seen.push(tip)
+        return PRICE
+      },
+      coins: offering("DAI", "USDC"),
+    }
+    expect(await withdrawalSwap(reads, TO, BURN, "USDC", 750_000n)).toEqual(PRICE)
+    expect(seen).toEqual([750_000n])
+  })
 })
 
 describe("quoteWithdrawalArrival", () => {
@@ -330,7 +343,6 @@ describe("fasterOfferView", () => {
         proverTip: "500000000000000000",
         etaSeconds: 180,
         settled: false,
-        measured: true,
       },
     })
 
@@ -426,5 +438,23 @@ describe("reportedWithdrawal", () => {
     const failed = reportedWithdrawal(telemetry, now, () => Promise.reject(new Error("refused")))
     await expect(failed).rejects.toThrow("refused")
     expect(sent).toEqual([["withdraw_confirmed", undefined]])
+  })
+
+  it("records the burn duration only for a mined burn, and ignores a recording failure", async () => {
+    const { telemetry, now, send } = reporting(4_000)
+    const recorded: number[] = []
+    await reportedWithdrawal(telemetry, now, send(burn("submitting")), async (ms) => {
+      recorded.push(ms)
+    })
+    expect(recorded).toEqual([])
+
+    const mined = burn("l2_mined")
+    expect(
+      await reportedWithdrawal(telemetry, now, send(mined), async (ms) => {
+        recorded.push(ms)
+        throw new Error("disk full")
+      }),
+    ).toBe(mined)
+    expect(recorded).toEqual([4_000])
   })
 })

@@ -362,6 +362,9 @@ export function PaySheet({
 
   // A withdrawal pays only above its fee, which comes out of the amount.
   const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
+  const feeNote = tipText
+    ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
+    : fill(copy.address.note, { fee: feeText ?? "…" })
   /** What there is to spend, as the sheet shows it. */
   const shownBalance = hidden
     ? copy.hidden
@@ -412,28 +415,30 @@ export function PaySheet({
             : copy.link.submit
         }
         ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
+        busy={!!address && checkAmount(amount, balance) === "ok" && speed.loading}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
+            : address && speed.loading
+            ? undefined
             : coin && swapped && request
             ? arrival
               ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
                   coin,
                   fee: feeText ?? "…",
+                  ...(tipText && { tip: tipText }),
                 })
               : arrival === null
-              ? copy.address.swapBelowFee
-              : arriving.failure
               ? tipText
-                ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
-                : fill(copy.address.note, { fee: feeText ?? "…" })
+                ? copy.address.swapBelowFeeWithTip
+                : copy.address.swapBelowFee
+              : arriving.failure
+              ? feeNote
               : fill(copy.address.pricing, { coin })
             : address
-            ? tipText
-              ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
-              : fill(copy.address.note, { fee: feeText ?? "…" })
+            ? feeNote
             : toTag
             ? undefined
             : copy.link.note

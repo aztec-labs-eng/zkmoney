@@ -96,8 +96,15 @@ const DEMO_FASTER_OFFER: WithdrawSpeedOffer = {
     proverTip: DEMO_FASTER_TIP.toString(),
     etaSeconds: 180,
     settled: false,
-    measured: true,
   },
+}
+const DEMO_FASTER_STORE: EngineStore<WithdrawSpeedOffer> = {
+  get: () => DEMO_FASTER_OFFER,
+  subscribe: () => () => {},
+}
+const EMPTY_STORE: EngineStore<undefined> = {
+  get: () => undefined,
+  subscribe: () => () => {},
 }
 /** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
 const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
@@ -610,10 +617,8 @@ export function createDemoEngineClient(
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
     // ponytail: the demo serves only `fasterOffer` as a Store; its other screens read WalletState and `payment`.
-    store: ((name: StoreName) => ({
-      get: () => (name === "fasterOffer" ? DEMO_FASTER_OFFER : undefined),
-      subscribe: () => () => {},
-    })) as EngineClient["store"],
+    store: ((name: StoreName) =>
+      name === "fasterOffer" ? DEMO_FASTER_STORE : EMPTY_STORE) as EngineClient["store"],
     payment: paymentStore,
     reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
