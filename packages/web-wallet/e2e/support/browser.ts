@@ -350,7 +350,7 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  * covers both, so none outlives the call: when two pending actions reach a locator handler at the
  * same moment, Playwright resumes only one, and the other waits out its whole timeout.
  */
-export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
+export async function raceErrorModal(page: Page, successText: string | RegExp, timeout = 300_000) {
   const success = page.getByText(successText)
   const alert = page.getByRole("alertdialog").filter({ visible: true })
   // `first()` picks in page order, so a hidden match must not be in the running.
@@ -363,6 +363,24 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
   // As strict as a plain wait on the text: more than one match, hidden ones included, fails.
   const matches = await success.count()
   if (matches > 1) throw new Error(`"${successText}" matches ${matches} elements`)
+}
+
+/**
+ * After a paylink create: the sheet closes onto Paylinks as the passkey ceremony ends, and the link
+ * lists there once its deposit lands. Opens the newest row's detail sheet, failing fast on an error.
+ */
+export async function openCreatedPaylink(page: Page, timeout = 300_000) {
+  const row = page
+    .getByTestId("paylinks")
+    .getByRole("button", { name: "Open payment details" })
+    .first()
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  await row.or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(`paylink create surfaced an error: ${(await bodyText(page)).slice(0, 400)}`)
+  }
+  await row.click()
+  await raceErrorModal(page, "Date created", 30_000)
 }
 
 /**
@@ -515,10 +533,10 @@ export async function bellEntries(page: Page): Promise<{ title: string; descript
     if (opened) await bell.click()
     const panel = page.getByRole("dialog", { name: "Notifications" })
     await panel.waitFor()
-    const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
+    const entries = await panel.locator(".zkm-notification-row__open").evaluateAll((rows) =>
       rows.map((row) => ({
-        title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
-        description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
+        title: row.querySelector(".zkm-notification-row__title")?.textContent ?? "",
+        description: row.querySelector(".zkm-notification-row__desc")?.textContent ?? "",
       })),
     )
     if (opened) await bell.click()

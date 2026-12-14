@@ -1,6 +1,6 @@
 export default {
   notice: {
-    listed: (tag: string) => `@${tag} is already on this browser — choose it in the list above, or`,
+    listed: (tag: string) => `@${tag} is already on this browser. Choose it in the list above, or`,
     inconclusive: (tag: string) =>
       `@${tag}'s account has more passkeys than this version can read. Sign in on the device you registered on.`,
     notFound: (tag: string) =>

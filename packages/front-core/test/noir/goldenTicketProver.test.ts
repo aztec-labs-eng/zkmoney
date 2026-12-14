@@ -11,7 +11,9 @@ const h = vi.hoisted(() => ({
   abi: { default: async () => {}, abiEncode: () => new Map() },
 }))
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: replaces web-wallet/test/features/paylink/ticket/goldenTicketProof.test.ts's mock of src/platform/noirProver.ts; mocks a third-party wasm build, not a wallet module
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: replaces web-wallet/test/features/paylink/ticket/goldenTicketProof.test.ts's mock of src/platform/noirProver.ts; mocks a third-party wasm build, not a wallet module
 
 describe("browserGoldenTicketProver", () => {

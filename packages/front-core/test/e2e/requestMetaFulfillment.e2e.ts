@@ -17,7 +17,7 @@ import {
 import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { derived } from "../../src/engine/store/store"
 
 /**
@@ -71,6 +71,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
@@ -82,7 +83,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     return {
       id: Fr.random().toString(),
       contactTag: "alice",
-      amount: Number(AMOUNT_HUMAN),
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
@@ -139,8 +139,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
           symbol: "DAI",
           decimals: tokenDecimals,
           logo: "",
-          amount: Number(AMOUNT_HUMAN),
-          price: 0,
         },
         timestamp: Date.now(),
         blockNumber: sent.blockNumber,

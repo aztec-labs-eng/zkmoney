@@ -20,11 +20,14 @@ import { BootScreenContext, createBootScreen, type BootScreen } from "./app/boot
 import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./app/dialogLayers"
 import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/errorModal"
 import { reportUncaught } from "./errors/uncaughtErrors"
+import { AttentionProvider } from "./ui/parts/AttentionProvider/AttentionProvider"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
+import "../../design-system/src/styles/contacts.css"
+import "../../design-system/src/styles/savings.css"
 
 /** The config editor's draft over `input`, where it is on. */
 async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> {
@@ -121,18 +124,20 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
         <AnalyticsContext.Provider value={root.analytics}>
           <ErrorModalContext.Provider value={root.errors}>
             <DialogLayersContext.Provider value={root.dialogs}>
-              {DemoBoot && scenario ? (
-                <Suspense fallback={null}>
-                  <DemoBoot
-                    scenario={scenario}
-                    read={bootRead}
-                    preview={previewInput}
-                    real={(pace, visible) => realBoot(pace, visible, root)}
-                  />
-                </Suspense>
-              ) : (
-                <RealBoot root={root} profileFetch={profileFetch} />
-              )}
+              <AttentionProvider>
+                {DemoBoot && scenario ? (
+                  <Suspense fallback={null}>
+                    <DemoBoot
+                      scenario={scenario}
+                      read={bootRead}
+                      preview={previewInput}
+                      real={(pace, visible) => realBoot(pace, visible, root)}
+                    />
+                  </Suspense>
+                ) : (
+                  <RealBoot root={root} profileFetch={profileFetch} />
+                )}
+              </AttentionProvider>
             </DialogLayersContext.Provider>
           </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>

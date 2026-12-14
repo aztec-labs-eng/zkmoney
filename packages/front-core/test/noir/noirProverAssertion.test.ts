@@ -57,6 +57,7 @@ describe("proveNoirCircuit on a failed assert", () => {
       now: () => 0,
     }).catch((e: unknown) => e)) as Error & { cause?: { rawAssertionPayload?: unknown } }
     expect(err).toBeInstanceOf(Error)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
     expect(err.message).toBe("escrow class is not a paylink")
     expect(err.cause?.rawAssertionPayload).toBeDefined()
   }, 60_000)

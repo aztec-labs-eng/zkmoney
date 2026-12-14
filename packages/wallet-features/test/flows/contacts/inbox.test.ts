@@ -160,6 +160,7 @@ function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
     networkId: "aztec-dev",
     identity: identity(BOB),
     requests: createRequests({
+      milestones: { reached: () => true },
       db,
       payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
     }),

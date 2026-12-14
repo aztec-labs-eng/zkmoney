@@ -184,6 +184,19 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  TextLink: ({
+    children,
+    testId,
+    onClick,
+  }: {
+    children?: React.ReactNode
+    testId?: string
+    onClick?: () => void
+  }) => (
+    <button data-testid={testId} onClick={onClick}>
+      {children}
+    </button>
+  ),
   TopNavIconButton: ({
     ariaLabel,
     testId,
@@ -235,7 +248,7 @@ async function openPage() {
     pxeBoot(
       {} as never,
       target,
-      async () => ({ wallet: true, node: {}, syncAhead: () => {} } as never),
+      async () => ({ wallet: true, node: {}, advance: async () => {} } as never),
       page.tabState,
       page.analytics,
       page.now,

@@ -72,7 +72,8 @@ your private balance on the Aztec Network. It has no owner and cannot be upgrade
 
 <span id="oxide-relayer"></span> <span id="sweep"></span> _Oxide relayer._ The service that moves
 your deposit from its deposit address into the Aztec Network, and sends the final Ethereum
-transaction of a withdrawal. Anyone can do either job.
+transaction of a withdrawal. Anyone can do either job. See
+[How to run a relayer](/docs/run-a-relayer).
 
 <span id="oxide-resolver"></span> _Oxide resolver._ The service that turns your tag into a fresh
 deposit address when someone sends you money from an Ethereum wallet outside zk.money. It cannot

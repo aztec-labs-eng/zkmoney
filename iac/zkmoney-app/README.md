@@ -47,7 +47,7 @@ It creates no SSM secret values. CI roles live in the [account roots](../README.
 
 ## What differs per tier
 
-Every difference is a ternary in [`environment.tf`](environment.tf). Staging is prod's shape on testnet, smaller.
+Every difference is a ternary in [`environment.tf`](environment.tf). Staging is prod's shape on mainnet, smaller.
 
 | Setting | dev | staging | prod |
 | --- | --- | --- | --- |

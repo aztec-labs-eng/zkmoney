@@ -52,7 +52,7 @@
     },
     {
       "action": "click",
-      "selector": "[role=\"group\"][aria-label=\"ETH for gas\"] button:has-text(\"None\")"
+      "selector": "[role=\"group\"][aria-label=\"ETH for network fees\"] button:has-text(\"None\")"
     },
     {
       "action": "click",
@@ -118,7 +118,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__item:has-text(\"Withdrawal failed\")"
+      "selector": ".zkm-notification-row:has-text(\"Withdrawal failed\")"
     },
     {
       "action": "screenshot",
