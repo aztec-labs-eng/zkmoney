@@ -15,7 +15,7 @@ phone, or kept on a YubiKey 5, Trezor or Ledger security key. [Passkeys](/docs/p
 when it does not work.
 
 If you lose your passkey and have no [backup passkey](/docs/passkeys#backup-passkeys), you lose the
-wallet. There is no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
+wallet. There is no escrow and no reset. Read [Trust](/docs/trust-overview) before you put funds into zk.money.
 
 ## Your tag
 
@@ -37,7 +37,7 @@ A reserved name can be claimed only by messaging the zk.money account on X,
 tag. If the handle matches, you will be sent a claim link for that tag.
 
 Reserved names are the only exception. Every other tag is first come, first served; see
-[Trust model](/docs/trust).
+[Services and risks](/docs/trust).
 
 ## What you need to get started
 

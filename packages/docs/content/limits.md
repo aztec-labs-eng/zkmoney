@@ -32,7 +32,7 @@ until capacity refills, and your money is not lost.
 Try again later, or send them back to an Ethereum address you control from your activity list.
 
 The caps exist for two reasons. They hold down the loss in the failure described on
-[Trust model](/docs/trust). They are also a launch safeguard, while the system is new.
+[Services and risks](/docs/trust). They are also a launch safeguard, while the system is new.
 
 ## What it costs
 

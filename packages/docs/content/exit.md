@@ -1,6 +1,6 @@
 # Exiting zk.money
 
-None of the services from the [Trust model](/docs/trust) can take your funds, but each one can stop
+None of the services in [Services and risks](/docs/trust) can take your funds, but each one can stop
 being available on its own accord. Your way out of the zk.money system does not depend on any
 individual service staying operational, since the published code, the local copy of your wallet in
 zk.money Desktop, and the open registries on Ethereum exist.

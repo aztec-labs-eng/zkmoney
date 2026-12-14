@@ -1,88 +1,49 @@
 # Privacy
 
-This page describes the privacy model for zk.money. For more information, see the
-[Privacy Policy](/privacy-policy).
+Payments inside zk.money are private. Money that enters or leaves zk.money crosses Ethereum, and every Ethereum transaction is public. See also the [Privacy Policy](/privacy-policy).
 
-In general, what happens inside zk.money is private. Whatever crosses the edge of the system, into
-and out of Ethereum, is not private. Every Ethereum transaction works that way; it is not
-particular to zk.money.
+## Who can see what
 
-## Who can see your funds
+An Oxide enclave can never spend a user's money, and no one outside the Oxide enclave can read the operations inside. The wallet encrypts each operation to the Oxide enclave. The Oxide enclave opens the operation inside a sealed server only to check it and co-sign it, and never receives the user's [signing key](/docs/passkeys#signing-and-secret-keys). The company that runs the machine around the Oxide enclave sees only encrypted bytes and their sizes, never a balance or a payment.
 
-**An enclave can never spend your funds, and nobody can read what it sees.** Your wallet encrypts
-each operation to the enclave, and the enclave opens it inside a sealed server only to co-sign it.
-Co-signing is what it checks the operation for; it never receives your
-[signing key](/docs/passkeys#signing-and-secret-keys).
-The company running the machine around the enclave sees only encrypted bytes and their sizes,
-never your balance and never your payments.
+A payment between two zk.money users is not public. No amount and no name reaches a public blockchain.
 
-**A payment between two zk.money users is not public.** No amount and no name reaches a public
-chain.
+A paylink sends nothing to a web server. Everything a paylink holds sits after the `#` in the link, and a browser never sends that part to a server.
 
-**A payment link carries nothing to a web server.** Everything a link holds sits after the `#` in
-the address, which a browser never sends to a server.
+Money enters zk.money from an address on Ethereum, or on a network the user bridges from. Money leaves to an address on Ethereum, or on a network the user bridges to. Those amounts and addresses are public. The tie between a deposit address and the user is not public, because the deposit address comes from a shared secret. The deposit that claims a user's tag is the exception: that deposit is tied to the user's account address in public.
 
-**Ethereum is public.** Funds enter from an address on Ethereum, or on a network
-you bridge from, and leave to an address on Ethereum, or on a network you bridge to. Those amounts
-and addresses are public. The tie between a deposit address and you is not, because that address
-comes from a shared secret. The deposit that claims your tag is different: it is tied to your
-account address in public.
+A user's tag and addresses are linked in public. Two contracts on Ethereum hold the link. The NameRegistry pairs the tag with the user's Ethereum account address. The AccountMetadataRegistry pairs that account with the user's Aztec address and a public key. The NameRegistry stores the tag as a hash, so an address cannot easily be turned back into a tag. But anyone who knows or guesses a tag can compute the hash and read the addresses. Users should treat their tag as public.
 
-**The tag-to-address link is public.** Two contracts on Ethereum hold it. The NameRegistry pairs
-your tag with your Ethereum account address, and the AccountMetadataRegistry pairs that account
-with your Aztec address and a public key. Your tag is stored as a hash, so an address cannot easily be
-turned back into a tag. But anyone who knows or guesses your tag can compute that hash and read
-your addresses. Treat your tag as public.
+A user's messaging address is public and permanent. zk.money writes nothing about XMTP to Ethereum, but the messaging address becomes part of the user's Ethereum account when the account is created. Anyone who looks up the tag can read the messaging address, and the messaging address can never change.
 
-**Your messaging address is public and permanent.** zk.money writes nothing about XMTP to Ethereum,
-but your messaging address is fixed into your Ethereum account when the account is created. Anyone
-who looks up your tag can read it, and it can never change.
+Two services see a little more than Ethereum and the Aztec Network show. The Aztec node the wallet reads from can tell that one account made a set of note requests, which links those requests. When someone outside zk.money pays a user's tag, the resolver sees the sender's network address, the user's tag and address, and the amount. Neither service sees a balance, and neither service can move money.
 
-**Two services see slightly more than the chain does.** The Aztec node your wallet reads from can
-tell that one account is behind a set of note requests, which links those requests to each other.
-When someone outside zk.money pays your tag, the resolver sees that sender's network address, your
-tag and address, and the amount. Neither one sees your balance, and neither can move anything.
+## How to stay private
 
-## What you can do about it
-
-- **Your tag is public, and so is the address behind it.** Anyone who knows your tag can look up
-  your Aztec address. They cannot see your balance, your payments, or who you pay. But if you pick a
-  tag people already associate with you, they can tell the account is yours.
-- **Deposits and withdrawals are visible on Ethereum**, like any other Ethereum transaction: the
-  address, the amount and the time. If you deposit from an exchange account in your name, that
-  exchange knows you funded zk.money. If you withdraw to an address already tied to you, the
-  destination is tied to you.
-- **A deposit and a withdrawal of the same size, close together, invite a guess**, even though no
-  contract links the two.
-- **Do not use a deposit address twice.**
+- Pick a tag that people do not already link to the user. Anyone who knows a tag can look up the Aztec address behind the tag, but not the balance, the payments or who the user pays.
+- Expect deposits and withdrawals to show the address, the amount and the time on Ethereum. A deposit from an exchange account in the user's name tells that exchange that the user added money to zk.money. A withdrawal to an address already tied to the user ties that destination to the user.
+- Avoid a deposit and a withdrawal of the same size close together. The match invites a guess, even though no contract links the two.
+- Use each deposit address once.
 
 ## What zk.money services keep
 
-zk.money's services see operational metadata — a deposit-address request, a tag claim, a
-rate-limit counter — and never your balance or what a payment inside zk.money says.
+zk.money's services see operational metadata, such as a deposit-address request, a tag claim or a rate-limit counter. The services never see a balance or what a payment inside zk.money says.
 
-The account service that signs your tag claim keeps a hash of the name, the account address it was
-issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-limit counters keyed
-by a hashed client identifier, which expire with their window.
+The account service signs tag claims. For each claim, the account service keeps the name's hash, the account address, a nonce, the signature and timestamps. The account service also keeps rate-limit counters, keyed by a hashed client identifier, which expire with their window.
 
-It also keeps an invite code for your account, stored beside your messaging address, for the
-**Invite friends** link on Home. If someone signs up using your link, it records that
- they were referred by you.
+The account service also keeps an invite code for each account, stored beside the messaging address, for the **Invite friends** link on Home. When someone signs up through a user's link, the account service records that the user referred them.
 
-The web wallet is a static site with no server of its own. If you turn analytics on, it sends usage
-events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an
-anonymized ID, never exact amounts, addresses, or tags. The deposit and screening events never carry
-an address. Whatever your answer, it counts signup and login steps and one wallet visit a day, with
-no ID.
+The web wallet is a static site with no server of its own. With analytics on, the web wallet sends usage events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an anonymised ID. The usage events never carry exact amounts, addresses or tags, and the deposit and screening events never carry an address. Whatever the user answers to the analytics prompt, the web wallet counts signup and login steps and one wallet visit a day, with no ID.
 
-These docs count page views, reading depth and searches, with no ID. A search's words stay on zk.money's servers.
+The docs site counts page views, reading depth and searches, with no ID. A search's words stay on zk.money's servers.
 
-An error report is different. You choose to send one, and it goes whether or not analytics is on. A
-report can quote your tag or an address in its free text, and it travels under its own identifier,
-so it cannot be joined to your usage events.
+An error report is different. A user sends one only by choice, whether analytics is on or off. A report can quote the user's tag or an address in its free text. A report travels under its own identifier, so it cannot be joined to the user's usage events.
 
-The wallet sends some Ethereum addresses to Predicate, an outside screening service, through
-zk.money's servers: the address you withdraw to, the address a paylink pays out to on Ethereum, a
-wallet you connect to deposit, and the address a registration deposit came from when you sweep it
-yourself. Predicate checks each address against a sanctions policy, so it learns that the address
-was checked.
+The wallet sends these Ethereum addresses to Predicate, an outside screening service, through zk.money's servers:
+
+- the address a user withdraws to
+- the address a paylink pays out to on Ethereum
+- a wallet the user connects to deposit
+- the address a registration deposit came from, when the user moves that deposit in from their own Ethereum wallet
+
+Predicate checks each address against a sanctions policy, so Predicate learns that the address was checked.

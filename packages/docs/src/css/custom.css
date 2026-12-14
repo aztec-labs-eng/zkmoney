@@ -125,6 +125,32 @@ html[data-theme="dark"] {
   font-weight: 500;
 }
 
+/* The Trust scorecard keeps each dimension and its rating on one line, and only Details wraps.
+   On a phone, Details moves under the other two. */
+.trust-scorecard th:nth-child(-n + 2),
+.trust-scorecard td:nth-child(-n + 2) {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .trust-scorecard tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .trust-scorecard th,
+  .trust-scorecard td {
+    border-bottom: 0;
+  }
+
+  .trust-scorecard th:nth-child(3),
+  .trust-scorecard td:nth-child(3) {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+}
+
 /* Article links read as the old pages did: white, underlined, with room under the line. */
 .markdown a,
 .not-found-link {

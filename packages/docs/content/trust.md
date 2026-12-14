@@ -1,123 +1,33 @@
-# Trust model
+# Services and risks
 
-What each party in the system can and cannot do to your funds. For who can see what, see
-[Privacy](/docs/privacy). For how you get your funds out if a service stops, see
-[Exiting zk.money](/docs/exit).
+No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing-and-secret-keys), so no service can move a user's money. A service can still delay or stop transactions. [Exiting zk.money](/docs/exit) covers the ways out if a service stops.
 
-```text
-   your device                operators                    chains
-+---------------+     +---------------------+     +--------------------+
-| passkey       |     | Oxide enclave       |     | Aztec Network      |
-| your keys     |<--->| fee-paying contract |<--->| your private notes |
-| private       |     | Oxide relayer       |     +--------------------+
-| execution     |     | Oxide resolver      |<--->| Ethereum           |
-+---------------+     | Aztec node          |     | portal, registry   |
-                      +---------------------+     +--------------------+
-```
+## What each service can do
 
-## What zk.money protects against
+| Service | What it can do |
+| --- | --- |
+| Oxide enclave | Co-signs every send and withdrawal, so both stop while no Oxide enclave runs. Anyone can [register their own Oxide enclave](/docs/run-an-enclave) that runs the approved software. |
+| Oxide relayer | Can delay deposits and withdrawals. Users can finish both steps themselves in the web wallet. |
+| Fee-paying contract | Pays every network fee inside zk.money. If it runs empty, transactions stop until it is topped up. |
+| Aztec node | Carries the wallet's reads and sends. If it stops, users can enter another node in **Endpoints** in Settings. |
+| Account service | Can stop new tags, but not existing accounts. |
+| Screening service | Can block a withdrawal address. The wallet stops a withdrawal if the check fails. See [Limits](/docs/limits). |
+| Contract address list | Tells the wallet which contracts to use. Nothing signs the list, so a bad list could point the wallet at the wrong contracts. |
+| Oxide resolver | Gives deposit addresses to people who pay a tag from outside zk.money. Ethereum checks the proof behind each address, and the wallet works out its own addresses without the resolver. |
+| Savings vaults | Savings sits in Sky's savings vault or the Steakhouse Prime vault on Morpho. zk.money runs neither, and each has its own risks. See [Savings](/docs/savings). |
 
-No zk.money or Oxide service holds your [signing key](/docs/passkeys#signing-and-secret-keys). Every service in the system can refuse to
-participate in your transaction, but no service can move your funds for you.
+## What the contracts allow
 
-The contracts on Ethereum cannot be changed once they are deployed. There is no upgrade function.
-There is no function that lets any person take your funds out of the portal.
+- The portal on Ethereum has no owner, no admin functions and no upgrade function. The Oxide enclave software it accepts is fixed when the TEERegistry contract is deployed.
+- Taking money out of the portal needs two failures at once: a fault in the Aztec Network's proofs and a compromised Oxide enclave.
+- Anyone can freeze the portal once the Aztec Network moves to a new rollup, and nobody can freeze it before then. Money still comes out after a freeze. See [Upgrades](/docs/upgrades).
 
-The last Ethereum step of a deposit and of a withdrawal is open to everyone. zk.money builds that
-transaction for you, and you can send it yourself.
+## If zk.money is attacked
 
-The signing enclave is also open to everyone. Anyone can register an enclave on the enclave registry
-contract.
-See "If every operator stops operating" on [Exiting zk.money](/docs/exit).
+Whoever controls the code repository, the web deployment or the domain could ship a wallet that asks users to sign something harmful. That wallet cannot take the signing key, but the user would sign the transaction. zk.money Desktop runs the wallet from the user's own computer, with any Aztec node, Ethereum RPC or Oxide enclave.
 
-The public chain does not show your balance. It does not show the amount of a payment inside
-zk.money.
+## Losing a passkey
 
-The same passkey gives you the same wallet on a different computer. Your accounts do not live in the
-browser.
+A user who loses every passkey loses the wallet. The keys come only from the first passkey and the [backup passkey](/docs/passkeys#backup-passkeys). zk.money holds no copy and cannot restore an account.
 
-## The parties in the system and what they can do
-
-**Oxide enclaves.** An enclave is a program running in a sealed server, and it co-signs every token
-operation, so each send and each withdrawal needs a signature from one. There is no single enclave
-and no privileged operator. The enclave registry on Ethereum registers any enclave that proves it
-runs the approved software on AWS Nitro hardware, any number may register, and nobody can stop you
-registering yours. You need an AWS account, an Ethereum account with gas, and command-line work, so
-it is not a button in the app, and AWS must still attest honestly. zk.money Desktop then points your
-wallet at your own enclave.
-
-**Every exit from the Aztec Network needs a signature from a live enclave registered on the
-portal.** A normal withdrawal needs one, and so does each of the three refund routes that exist
-after a freeze. If no registered enclave is running, nobody exits until one runs again.
-
-**The fee-paying contract.** You do not pay network fees inside zk.money. A contract on the network
-pays them for you. If that contract runs empty, your transactions stop until it is topped up again,
-and you cannot pay a fee out of your own balance instead.
-
-**The Oxide relayer.** It moves a deposit from its arrival address into the network, and finishes a
-withdrawal on Ethereum. It can only delay you. Both jobs are open to anyone, and the web wallet
-has a button for each. You pay the Ethereum gas and collect the fee the relayer would have taken. A
-withdrawal you finish yourself still needs an enclave signature.
-
-**The Oxide resolver.** The resolver derives a deposit address for a person who pays your tag from
-outside zk.money. Your wallet does not use it; your wallet derives your address on your device, so a
-resolver that stops reaches only those outside payers. The resolver can never return a wrong
-address: Ethereum verifies the proof behind every resolution. See
-[Receive and send](/docs/receive-and-send).
-
-**The Aztec node.** Your wallet reads the network and sends transactions through an Aztec node
-hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
-another one. **Endpoints** in Settings, in the web wallet and in zk.money Desktop, lets you enter a
-different node address.
-
-**The account service.** It authorizes new tag registrations, so it can stop a new account but not
-one you already have.
-
-**The screening service.** It can block the Ethereum address you withdraw to. The portal holds no
-list of addresses and accepts a signed withdrawal to any address; the screening is a policy the
-wallet and the relayer apply. See [Limits](/docs/limits).
-
-**The Savings vaults.** Money in Savings sits in a vault that zk.money does not run: Sky's savings
-vault, or the Steakhouse Prime vault on Morpho. Each vault's own rules and risks apply. See
-[Savings](/docs/savings).
-
-**The service that publishes the contract addresses.** It can point your wallet at the wrong
-contracts, and nothing signs that list today.
-
-The portal has no owner and no admin functions. The enclave software version it accepts is fixed when the TEERegistry contract is deployed.
-
-Nobody can freeze the portal on demand. Anyone can freeze it once the Aztec Network has moved to a
-new rollup, and a freeze is permanent. It stops new deposits and fixes the portal to the state it
-had at the freeze. Funds still come out. A withdrawal that left your balance before the freeze
-still finishes, and a balance still on the Aztec Network comes back through three refund routes on
-the portal, one each for your notes, for a deposit that was swept but never claimed, and for a
-deposit that never arrived. Each refund needs a proof from your wallet and an enclave signature,
-and anyone can send the bundle to Ethereum for you.
-
-## What breaks if zk.money is attacked
-
-**The contracts cannot change.** They are fixed at deployment. Nobody can upgrade them or alter
-their rules.
-
-**The software can change.** Whoever controls how zk.money reaches you — the code repository, the
-web deployment, or the domain — could push a version that asks you to sign
-something harmful. A bad version cannot take your signing key, but you would be signing the
-transaction yourself, so fixed contracts do not help. Read what you sign.
-
-**You can run it yourself.** zk.money Desktop serves the wallet from your own computer, and its
-endpoint settings take any Aztec node, Ethereum RPC or enclave. Every Ethereum step is open to you
-as well. You can register your own enclave, sweep your own deposit, and finish your own withdrawal.
-
-**A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
-funds, because your signing key never leaves your passkey. Taking funds out of the portal needs a
-soundness fault in the Aztec Network *and* a compromised enclave at the same time.
-
-## Losing your passkey
-
-**If you lose every passkey on your account, you lose the wallet.** Your [keys](/docs/passkeys#signing-and-secret-keys) come from your first passkey, and from your [backup passkey](/docs/passkeys#backup-passkeys) if you add one, and from nothing else. zk.money holds no copy, there is no escrow, and no one can restore your account.
-
-zk.money works out your secret key from your passkey each time you sign in, and holds it in your
-browser, unencrypted, until you sign out. Someone who gets it, for example through a harmful browser
-extension or by using your computer, can see your balance and history, and read or send messages as
-you. They still cannot move your funds. That needs your signing key, which never leaves your
-passkey. Sign out when you finish on a computer you share.
+The wallet keeps the secret key in the browser, unencrypted, until the user signs out. Someone who gets it, through a harmful browser extension or a shared computer, can see the balance and Activity and read or send messages as the user. They still cannot move money, which needs the signing key in the passkey. Sign out after using a shared computer.

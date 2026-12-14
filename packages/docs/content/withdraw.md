@@ -131,7 +131,7 @@ The fee is shown on the review before you confirm, and comes out of the amount y
   at the limit; the fees come out of it. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
   nothing for you to set up. If none is running, withdrawals wait until one is. See
-  [Trust model](/docs/trust).
+  [Services and risks](/docs/trust).
 
 ## Troubleshooting failed withdrawals
 

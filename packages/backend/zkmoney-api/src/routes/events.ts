@@ -233,6 +233,7 @@ const DOCS_PAGES = [
   "settings",
   "limits",
   "trust",
+  "trust-overview",
   "privacy",
   "privacy-hygiene",
   "exit",

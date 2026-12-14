@@ -26,6 +26,7 @@ const EXPECTED_ROUTES = [
   "/docs/savings",
   "/docs/settings",
   "/docs/limits",
+  "/docs/trust-overview",
   "/docs/trust",
   "/docs/privacy",
   "/docs/privacy-hygiene",
@@ -60,7 +61,8 @@ const EXPECTED_NAV = [
     group: "About the system",
     labels: [
       "Limits",
-      "Trust model",
+      "Trust",
+      "Services and risks",
       "Privacy",
       "Maintaining privacy hygiene",
       "Exiting zk.money",
