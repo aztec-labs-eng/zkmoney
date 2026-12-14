@@ -33,9 +33,9 @@ async function run(kind) {
     await go('new');
     await app.locator('.coin-mark').waitFor({ state: 'visible', timeout: 4000 });
     await shot('new-1-splash');
-    await see('private by default.');
+    await see('Have an account?');
     await sleep(700); await shot('new-2-welcome');
-    await tap(app.getByRole('button', { name: 'Create account' }));
+    await tap(app.getByRole('button', { name: 'Get started' }));
     await see('Opening your wallet');
     await sleep(500); await shot('new-3-opening');
     await see('Home', 5000); await see('Placeholder');
@@ -44,14 +44,14 @@ async function run(kind) {
 
   await check(kind + ' Log in: sheet, close back to welcome, then passkey > opening > home', async () => {
     await go('login');
-    await see('private by default.');
+    await see('Have an account?');
     await sleep(600);
     await tap(logIn());
     await see('Use Selected Passkey');
     await sleep(700); await shot('login-1-sheet');
     await tap(app.getByRole('button', { name: 'Close' }));
     await gone('Use Selected Passkey');
-    await see('private by default.');
+    await see('Have an account?');
     await tap(logIn());
     await see('Use Selected Passkey');
     await sleep(600);
@@ -63,7 +63,7 @@ async function run(kind) {
 
   await check(kind + ' No passkey: cant find > try again > sheet > use passkey > home', async () => {
     await go('no-passkey');
-    await see('private by default.');
+    await see('Have an account?');
     await sleep(600);
     await tap(logIn());
     await see("Can't find your passkey?");
@@ -79,7 +79,7 @@ async function run(kind) {
 
   await check(kind + ' No passkey: cant find > Get started > opening > home', async () => {
     await go('no-passkey');
-    await see('private by default.');
+    await see('Have an account?');
     await sleep(600);
     await tap(logIn());
     await see("Can't find your passkey?");
@@ -91,7 +91,7 @@ async function run(kind) {
 
   await check(kind + ' No passkey: dismiss sheet by tapping the dim', async () => {
     await go('no-passkey');
-    await see('private by default.');
+    await see('Have an account?');
     await sleep(600);
     await tap(logIn());
     await see("Can't find your passkey?");
@@ -142,7 +142,7 @@ async function run(kind) {
       await page.getByRole('button', { name: 'Restart' }).click();
       await see('Welcome back, @ana');
       await page.getByRole('radio', { name: /^Log in with no passkey/ }).click();
-      await see('private by default.');
+      await see('Have an account?');
     });
     await check('desktop small window scales phone to fit', async () => {
       await page.setViewportSize({ width: 1280, height: 720 });

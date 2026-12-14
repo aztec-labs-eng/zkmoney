@@ -37,7 +37,7 @@ To retire the demo, remove the GitHub variable, wait for any running deploy to f
 - `src/flow.ts`: scenarios (New, Log in, Log in with no passkey, Returning) and timings.
 - `src/Prototype.tsx`: the state machine (screen + overlay) and screen transitions.
 - `src/screens.tsx`: Splash, Welcome, Opening your wallet, Locked, Home placeholder.
-- Welcome coins: `public/assets/coins-intro.mp4` plays once, then `coins-idle.mp4` loops. With Reduce Motion, or when the browser blocks autoplay, the still `coins-still.webp` shows.
+- Welcome coins: `src/coinRain.ts` draws silver pixels that rain straight down and land as sharp tiles of `public/assets/coins.webp`, then a light sweep loops every 6s. It draws on a canvas at the screen's pixel density. With Reduce Motion it shows the finished coins.
 - `src/sheets.tsx`: iOS passkey sheet, "Can't find your passkey?" sheet, simulated Face ID.
 - `src/App.tsx`: desktop phone frame with the scenario picker and Restart outside it; full screen on phones (width 500px or less), with a scenario landing page and test controls on a long press at the top edge.
 - Screens are laid out on a 402pt-wide canvas like the Paper frames, then scaled to the phone's width.

@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
-import { CoinMark, FACE_ID_PATH, InkButton, SandButton, Spinner, TextButton } from './chrome.tsx'
+import { useEffect, useRef } from 'react'
+import { CoinMark, FACE_ID_PATH, PrimaryButton, SandButton, Spinner, TextButton } from './chrome.tsx'
+import { playCoinRain } from './coinRain.ts'
 
 const rise = (delay: number) => ({
   initial: { opacity: 0, y: 14 },
@@ -23,30 +24,10 @@ export function Splash() {
   )
 }
 
-/** The welcome coins: blue particles fall from the sky and settle into silver coins once, then the idle loop runs. */
 function CoinHero() {
-  const intro = useRef<HTMLVideoElement>(null)
-  const idle = useRef<HTMLVideoElement>(null)
-  const [settled, setSettled] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
-
-  useEffect(() => {
-    if (settled) return
-    intro.current?.play().catch(() => setSettled(true))
-  }, [settled])
-
-  const startIdle = () => {
-    setSettled(true)
-    idle.current?.play().catch(() => {})
-  }
-
-  return (
-    <div className="hero">
-      <video ref={idle} className="hero-video" src="/assets/coins-idle.mp4" poster="/assets/coins-still.webp" muted playsInline loop preload="auto" aria-hidden />
-      {!settled && (
-        <video ref={intro} className="hero-video" src="/assets/coins-intro.mp4" poster="/assets/coins-start.webp" muted playsInline preload="auto" onEnded={startIdle} aria-hidden />
-      )}
-    </div>
-  )
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => playCoinRain(canvas.current!, matchMedia('(prefers-reduced-motion: reduce)').matches), [])
+  return <canvas ref={canvas} className="hero" aria-hidden />
 }
 
 export function Welcome({ onGetStarted, onLogIn }: { onGetStarted: () => void; onLogIn: () => void }) {
@@ -57,15 +38,8 @@ export function Welcome({ onGetStarted, onLogIn }: { onGetStarted: () => void; o
         <CoinHero />
       </div>
       <div className="welcome-bottom">
-        <motion.div className="headline-wrap" {...rise(0.25)}>
-          <div className="headline">
-            Your money,
-            <br />
-            private by default.
-          </div>
-        </motion.div>
         <motion.div className="sand-slot" {...rise(0.35)}>
-          <InkButton onClick={onGetStarted}>Create account</InkButton>
+          <PrimaryButton onClick={onGetStarted}>Get started</PrimaryButton>
         </motion.div>
         <motion.div className="login-row" {...rise(0.42)}>
           <TextButton className="login-text" onClick={onLogIn}>
