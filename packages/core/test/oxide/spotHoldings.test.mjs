@@ -112,6 +112,11 @@ test("an invest portal the wallet cannot read is rejected with its reason, and h
       { ...ETH, price: { ...ETH_PRICE, coin: "weth" } },
       "price coin weth",
     ],
+    [
+      "a coin on another chain",
+      { ...ETH, price: { ...ETH_PRICE, coin: `base:${WETH}` } },
+      `price coin base:${WETH}`,
+    ],
     ["a manifest feature's id", { ...ETH, id: "fea-sky-v6" }, "fea-sky-v6"],
     ["a savings portal's id", { ...ETH, id: STEAK.id }, STEAK.id],
     ["an earlier entry's id", { ...ETH, id: BTC.id }, BTC.id],
@@ -145,6 +150,15 @@ test("a profile whose invest portals and assets the pinned deployment holds has 
   const portals = { main: [DAI_PORTAL], savings: [], invest: [ETH, BTC] }
 
   assert.deepEqual(profileHoldingsProblems(deployment(), { portals, invest: ["eth"] }), [])
+})
+
+test("an investing asset listed under holdings is a problem: Savings would list it", () => {
+  const portals = { main: [DAI_PORTAL], savings: [], invest: [ETH] }
+
+  assert.deepEqual(
+    profileHoldingsProblems(deployment(), { portals, holdings: ["eth"], invest: ["eth"] }),
+    ["holding eth is no holding of v6.0.0"],
+  )
 })
 
 test("an invest portal the deployment lacks, an asset it rejects, or one no portal names, is a problem", () => {
