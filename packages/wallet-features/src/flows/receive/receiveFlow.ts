@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   clearCode,
+  codeAmountInput,
   listCode,
   openCode,
   setCodeAmount,
@@ -189,7 +190,8 @@ export function openReceiveFlow(
         !!v.code &&
         amount !== null &&
         !s.failed &&
-        codeFormKey(amount, s.note) !== codeFormKey(v.code.amount, v.code.note ?? "")
+        codeFormKey(amount ? String(amount) : "", s.note) !==
+          codeFormKey(codeAmountInput(v.code), v.code.note ?? "")
       return { ...s, code: v.code, updating }
     }),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),

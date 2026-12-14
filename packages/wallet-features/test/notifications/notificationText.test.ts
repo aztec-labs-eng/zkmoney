@@ -91,7 +91,12 @@ describe("a contact's request entry", () => {
       {
         about: {
           kind: "incomingRequest",
-          request: { contactTag: "alice", amountAtomic: "12000000", status: "pending" },
+          request: {
+            contactTag: "alice",
+            amountAtomic: "12000000",
+            tokenDecimals: 6,
+            status: "pending",
+          },
         },
       } as unknown as NotificationEntry,
       undefined,
@@ -99,7 +104,7 @@ describe("a contact's request entry", () => {
     ).title
 
   it("names the requester by their saved name, else by their @tag", () => {
-    const amount = shareRequestAmount({ amountAtomic: "12000000" })
+    const amount = shareRequestAmount({ amountAtomic: "12000000", tokenDecimals: 6 })
     expect(asked(saved)).toBe(fmt(copy.incomingRequest.asked, { name: "Alice Lee", amount }))
     expect(asked()).toBe(fmt(copy.incomingRequest.asked, { name: "@alice", amount }))
   })

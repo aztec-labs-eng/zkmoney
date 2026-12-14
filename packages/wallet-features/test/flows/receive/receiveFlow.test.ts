@@ -144,7 +144,7 @@ it("reads as updating from a keystroke until the code holds what was typed", asy
   flow.setAmount("5")
   expect(shown().updating).toBe(true)
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown()).toMatchObject({ updating: false, code: { amount: 5 } })
+  expect(shown()).toMatchObject({ updating: false, code: { amountAtomic: "5000000000000000000" } })
   flow.setAmount("5.")
   expect(shown().updating).toBe(false)
 })
