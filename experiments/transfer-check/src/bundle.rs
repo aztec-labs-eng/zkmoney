@@ -5,11 +5,13 @@ use serde_json::Value;
 use crate::field::{fr_hex, scalar_hex, Fr, GScalar};
 use crate::withdrawal::Pending;
 
-/// Tags scanned per handshake found by its announcement, from index 0.
-const DEFAULT_WINDOW: u64 = 20;
+/// Tags read per sender from its next index. A payment uses two, one for its note and one for
+/// its `Transfer` event, so this covers 10 payments.
+pub const DEFAULT_WINDOW: u64 = 20;
 
 pub struct Bundle {
     pub node_url: String,
+    pub node_api_key: Option<String>,
     pub token: Fr,
     pub transfer_selector: Fr,
     pub sipa_selector: Fr,
@@ -47,6 +49,7 @@ impl Bundle {
         };
         Self {
             node_url: str_of("nodeUrl").to_string(),
+            node_api_key: b["nodeApiKey"].as_str().map(str::to_string),
             token: fr_hex(str_of("tokenAddress")),
             transfer_selector: fr_hex(str_of("transferEventSelector")),
             sipa_selector: fr_hex(str_of("sipaEventSelector")),

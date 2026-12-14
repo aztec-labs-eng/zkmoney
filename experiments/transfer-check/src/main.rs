@@ -5,29 +5,17 @@
 //!
 //! Derivations mirror aztec-nr v6 and stdlib `logs/`; README.md lists them.
 
-mod bundle;
-mod decrypt;
-mod event;
-mod field;
-mod handshake;
-mod l1;
-mod node;
-mod poseidon2;
-mod sipa;
-mod tags;
-mod transfer;
-mod withdrawal;
-
 use std::time::Instant;
 
 use serde_json::json;
 
-use bundle::Bundle;
-use field::fr_to_hex;
-use l1::L1;
-use node::Node;
-use sipa::Sipa;
-use transfer::Transfer;
+use transfer_check::bundle::Bundle;
+use transfer_check::field::{self, fr_to_hex};
+use transfer_check::l1::L1;
+use transfer_check::node::Node;
+use transfer_check::sipa::{self, Sipa};
+use transfer_check::transfer::Transfer;
+use transfer_check::{decrypt, handshake, tags, withdrawal};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -40,6 +28,7 @@ fn main() {
     let bundle = Bundle::read(path);
     let node = Node {
         url: &bundle.node_url,
+        api_key: bundle.node_api_key.as_deref(),
     };
     let from = args
         .iter()

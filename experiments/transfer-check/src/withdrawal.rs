@@ -7,7 +7,7 @@ use ark_ff::PrimeField;
 use serde_json::{json, Value};
 
 use crate::field::fr_hex;
-use crate::l1::{address_topic, L1};
+use crate::l1::{address_topic, L1Log, L1};
 
 /// `keccak256("WithdrawalOrRefund(uint8,bytes32,address,uint256)")`: `OxidePortal.WithdrawalOrRefund`.
 const RELEASE_TOPIC: &str = "0x0ef2e2e9f18042ca214d1bee833209f28326ffa8f4a6b0dc92172caf71bc5433";
@@ -25,6 +25,19 @@ pub struct Pending {
     pub recipient: String,
 }
 
+/// The portals' releases of any of `ids` in L1 blocks `[from, to]`.
+pub fn releases(l1: &L1, portals: &[String], ids: &[String], from: u64, to: u64) -> Vec<L1Log> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    l1.logs(
+        portals,
+        json!([RELEASE_TOPIC, WITHDRAWAL_FLOW_TOPIC, ids]),
+        from,
+        to,
+    )
+}
+
 /// Each withdrawal's state: whether its burn is proven, and its release in L1 blocks `[from, to]`
 /// with what the recipient received in that tx.
 pub fn check(
@@ -35,16 +48,8 @@ pub fn check(
     from: u64,
     to: u64,
 ) -> Vec<Value> {
-    if pending.is_empty() {
-        return vec![];
-    }
-    let ids: Vec<&str> = pending.iter().map(|w| w.id.as_str()).collect();
-    let releases = l1.logs(
-        portals,
-        json!([RELEASE_TOPIC, WITHDRAWAL_FLOW_TOPIC, ids]),
-        from,
-        to,
-    );
+    let ids: Vec<String> = pending.iter().map(|w| w.id.clone()).collect();
+    let releases = releases(l1, portals, &ids, from, to);
     pending
         .iter()
         .map(|w| {

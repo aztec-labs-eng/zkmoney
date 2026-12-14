@@ -6,6 +6,7 @@ This directory is not a pnpm workspace member, and no package test runs it.
 
 ## Files
 
+- `src/lib.rs`: the same modules as a library, and `check_transfers`, which the Android and iOS apps call through UniFFI. It checks transfers, deposits and withdrawals, and words each one as the bell does.
 - `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since `fromBlock`, adds 20 tags for each, queries `node_getPrivateLogsByTags` with all the tags, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
 - `src/bundle.rs`: the check bundle. `src/node.rs`: the node's JSON-RPC calls.
 - `src/tags.rs`: message and announcement tags. `src/handshake.rs`: a new sender's tagging secret from its announcement.
@@ -14,6 +15,7 @@ This directory is not a pnpm workspace member, and no package test runs it.
 - `src/field.rs` and `src/poseidon2.rs`: field, curve and hash helpers.
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
 - `vitest.config.mts`: runs the driver from `packages/sdk` and resolves its imports through the sdk package.
+- `uniffi-bindgen.rs`: the UniFFI binding generator that each app's build script runs.
 
 ## Run the demo
 
@@ -38,6 +40,33 @@ The driver runs three rounds. Bob holds his account alone in his own PXE, and it
 Each bundle also holds Bob's address and address secret, the token address, the `Transfer` and `SIPA` event selectors, the node URL, and `fromBlock`, the block after Bob's PXE's synced block. For L1 it holds the L1 URL, `l1FromBlock`, the portals, the commitments of the SIPAs the app knows (`sipaCommitments`), the message keys of swept deposits not yet claimable (`pendingMessageKeys`), and the withdrawals the app saw mined (`withdrawals`: id, L2 block, recipient). The CLI output of each round goes to `out/round<n>-rust.json`.
 
 Run the CLI on its own against a bundle with `./target/release/transfer-check out/bundle-round2.json [--from-block N] [--confirm]`. It reads L2 blocks from `fromBlock` (or `N`) and L1 blocks from `l1FromBlock`, each up to its chain's current block. It prints `{ checkedUpTo, l1CheckedUpTo, events, sipas, deposits, pendingMessages, withdrawals }` on stdout, so the next run can start after both, and a summary with its run time on stderr.
+
+## The phones' check
+
+The Android and iOS apps run the library's `check_transfers` in the background, with no page and no PXE.
+
+The page exports the bundle (`packages/mobile-engine/src/app/transferCheck.ts`). Like the demo, it wraps `SiloedTag.compute` while the account is open. Five seconds after the PXE computes its last tag of a sync, the page asks the node which of those tags have a log up to the PXE's synced block. Then it sends the app a bundle with each unconstrained tagging secret and its sender's next index. That index is one past the highest index with a log. A secret with no log starts at the lowest index the PXE asked for. The bundle starts at the block after the PXE's synced one, since the sync stops a few blocks short of the tip. It also holds the node URL and API key, the token's decimals, the account's address secret, each contact's tag and the words of the app's receive notification.
+
+Each run reads the next 20 tags of each sender, from the bundle's `fromBlock` to the node's tip. A payment uses two tags, one for its note and one for its `Transfer` event. The run also reads the handshakes announced in those blocks, and adds each new sender from index 0. Then it moves the bundle past what it read. `fromBlock` moves to the block after the tip, and each sender's index moves past its last log. The app saves the moved bundle if the file still holds the bundle it read. The next run then starts where this one ended, until the page exports a new one.
+
+The run also reads L1, in one `eth_getLogs` for deposits and one for withdrawals, from the bundle's `l1FromBlock` to the L1 tip. For this, the page adds the L1 URL, the portals and the L1 block after its export to the bundle. It also adds the commitments of the account's deposit addresses, each deposit that the app saw swept but the L2 cannot claim yet, and each withdrawal that the portal has not released yet. A deposit reports once the L2 can claim it, and waits in the bundle's `pendingDeposits` until then. A withdrawal reports at its release. A Savings move is a withdrawal here, because the bell reports the release of its burn. `l1FromBlock` moves past the L1 tip. A failed L1 read leaves the L1 part of the bundle as it was, and the run's payments still report.
+
+The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, then by the tag the sender claims, then by the cut address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time.
+
+The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, and a withdrawal's is its withdrawal id. It skips events whose `to` is not the account, such as the sender's own copy of a send.
+
+### Known limits
+
+- A run finds at most 10 payments from one sender, and the node returns at most 20 handshake announcements a call. A sender with more payments between two runs, or more new senders, goes unnoticed until the app opens.
+- A run misses a payment that lands after a later payment from the same sender, because the sender's index already moved past it.
+- A run reads up to the node's latest block. If a chain prune drops a payment that the run posted, the notification stays.
+- The senders include the account's own payees, since the PXE computes their tags too. Their logs never decrypt, so they only add lookups.
+- A run reads at most the last 10,000 L1 blocks, about 33 hours, as the sdk does. A phone off for longer misses what came before.
+- The app claims a deposit only when it next opens. Only deposits to the account's own token's portal report, so each amount is in that token.
+- A deposit to an address that the page has not exported does not report, such as an address that a resolver made after the export.
+- A withdrawal reports only if the page saw its id before its last export. The page skips grouped withdrawals, bridge-outs and swaps, which the bell ends after the release.
+- A release that lands before the page's last export, while the page still shows the withdrawal as pending, does not report.
+- A deposit or a release that lands between the page's last export and the app's close shows in the bell and as a notification.
 
 ## Derivations
 
