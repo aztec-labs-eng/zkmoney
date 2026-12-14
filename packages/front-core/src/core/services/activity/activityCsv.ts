@@ -443,8 +443,11 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
-  // An unwrap burns wrapped ether and pays ETH.
-  const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
+  // A released unwrap pays ETH; a recovered one returns the wrapped ether it burned.
+  const currency =
+    record.executorUnwrap && record.phase !== "recovered"
+      ? "ETH"
+      : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
   // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
