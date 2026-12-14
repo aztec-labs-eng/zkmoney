@@ -112,8 +112,28 @@ export interface LinkRequest {
   standing: boolean
 }
 
+/**
+ * Where a signed-in payer's landing hands a link: a set amount to its pay sheet over Home, as a
+ * split's link does; any amount to the send screen, which asks for it.
+ */
+export type SignedInHandOff = LinkPayRoute | { request: LinkRequest }
+
+/** A set amount's pay sheet over Home, in the router state a split's link opens its share with. */
+export interface LinkPayRoute {
+  openLinkShare: {
+    share: {
+      id: string
+      contactTag: string
+      amountAtomic: string
+      tokenDecimals: number
+      note?: string
+    }
+    link: { requesterPin?: string }
+  }
+}
+
 export interface SignedInRequestInputs {
-  navigate: (to: string, options: { replace: true; state: { request: LinkRequest } }) => void
+  navigate: (to: string, options: { replace: true; state: SignedInHandOff }) => void
   /** The landing's path and fragment, which the send screen links back to. */
   link: string
 }
@@ -123,7 +143,7 @@ export interface SignedInRequestFlow {
   start(signal: AbortSignal): void
 }
 
-/** A signed-in payer's landing: check the link, then hand it to the contact send screen. */
+/** A signed-in payer's landing: check the link, then hand it to its pay sheet or the send screen. */
 export function openSignedInRequestFlow(
   { page, packet, standing, rollupAddress }: LandingDeps,
   latest: () => SignedInRequestInputs,
@@ -148,6 +168,23 @@ export function openSignedInRequestFlow(
           )
       if (found) return dispatch({ type: "problem", problem: found })
       const { navigate, link } = latest()
+      const requesterPin = packet.requesterAddress ?? packet.requesterPin
+      if (packet.amountAtomic > 0n)
+        return navigate("/", {
+          replace: true,
+          state: {
+            openLinkShare: {
+              share: {
+                id: packet.requestId,
+                contactTag: packet.requesterTag,
+                amountAtomic: packet.amountAtomic.toString(),
+                tokenDecimals: packet.tokenDecimals ?? 6,
+                ...(packet.note && { note: packet.note }),
+              },
+              link: { ...(requesterPin && { requesterPin }) },
+            },
+          },
+        })
       navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
         replace: true,
         state: {
@@ -156,7 +193,7 @@ export function openSignedInRequestFlow(
             tag: packet.requesterTag,
             amount: requestAmountDisplay(packet),
             source: "link",
-            requesterPin: packet.requesterAddress ?? packet.requesterPin,
+            requesterPin,
             note: packet.note,
             link,
             standing,

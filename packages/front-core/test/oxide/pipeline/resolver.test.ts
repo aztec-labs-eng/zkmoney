@@ -68,7 +68,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     const record = (await w.get(paid.sipaAddress))!
     expect(record).toMatchObject({
       phase: "sweeping",
-      amount: "25",
+      amountAtomic: "25000000000000000000",
       tokenAddress: DAI,
       tokenSymbol: "DAI",
       recipientL2Address: RECIPIENT.toString(),
@@ -105,7 +105,11 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     await w.scan({ resolverCandidates: window })
 
     const record = (await w.get(window[3]!.sipaAddress))!
-    expect(record).toMatchObject({ amount: "0.1", tokenAddress: zeroAddress, tokenSymbol: "ETH" })
+    expect(record).toMatchObject({
+      amountAtomic: "100000000000000000",
+      tokenAddress: zeroAddress,
+      tokenSymbol: "ETH",
+    })
     // No sweep moves ETH: nothing to publish.
     expect(record.broadcast).toBeUndefined()
   })
@@ -156,7 +160,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
         recoveryAddress: "",
         l1ChainId: 1,
         networkId: "0x01",
-        amount: "25",
+        amountAtomic: "25000000000000000000",
         tokenSymbol: "DAI",
         startTime: 1,
         endTime: 1,

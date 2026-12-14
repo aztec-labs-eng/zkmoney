@@ -15,7 +15,7 @@ Each run follows whatever deployment Oxide last published for its target, so a n
 2. **Periphery.** `deploy-oxide-periphery.yml` deploys the root, the resolver and its operator, composes the app deployment and publishes the app manifest (`publication: manifest`).
 3. **Wallet.** `deploy-new-version.yml` deploys every layer of the target, with the environment app manifest (`https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json` for dev) and the planned Portal as `OXIDE_PORTAL`.
 
-Each step runs only after the one before succeeds. A failed scheduled run posts its target, commit and run link to #obsidion-ci.
+Each step runs only after the one before succeeds. A failed scheduled run posts its target, commit and run link to #obsidion-ci. A run from `main` that succeeds, scheduled or dispatched, posts to #team-obsidion the PRs from the commit of the workflow's previous successful run on `main` to its own, as the Obsidion CI bot (`.github/scripts/deploy-digest.mjs`). A run with no new commits posts nothing.
 
 ## What the plan reads
 

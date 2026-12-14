@@ -18,7 +18,7 @@ import {
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
   type AccountlessLandingDeps,
-  type LinkRequest,
+  type SignedInHandOff,
   type RequestReports,
 } from "../../../src/flows/requests/requestLandingFlow"
 import type { RequestReport } from "../../../src/flows/requests/requestReports"
@@ -90,11 +90,11 @@ function signedIn({
   status = "resolved" as RegistryTagResolution["status"],
   rollupAddress = async () => ROLLUP,
 } = {}) {
-  const handedOff: { to: string; request: LinkRequest }[] = []
+  const handedOff: { to: string; state: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
     { page: landingPage(status), packet, standing, rollupAddress },
     () => ({
-      navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
+      navigate: (to, { state }) => void handedOff.push({ to, state }),
       link: "/request#fragment",
     }),
   )
@@ -285,26 +285,51 @@ describe("an accountless payer who paid another way", () => {
 })
 
 describe("a signed-in payer's landing", () => {
-  it("hands a link that passes its checks to the send screen", async () => {
+  it("hands a set amount that passes its checks to its pay sheet over Home", async () => {
     const { flow, handedOff } = signedIn()
     flow.start(new AbortController().signal)
     await settle()
     expect(handedOff).toEqual([
       {
-        to: "/contacts/alice/send",
-        request: {
-          id: packetFor().requestId,
-          tag: "alice",
-          amount: "1",
-          source: "link",
-          requesterPin: packetFor().requesterAddress,
-          note: packetFor().note,
-          link: "/request#fragment",
-          standing: false,
+        to: "/",
+        state: {
+          openLinkShare: {
+            share: {
+              id: packetFor().requestId,
+              contactTag: "alice",
+              amountAtomic: "1000000",
+              tokenDecimals: 6,
+              note: packetFor().note,
+            },
+            link: { requesterPin: packetFor().requesterAddress },
+          },
         },
       },
     ])
     expect(flow.state.get()).toEqual({ kind: "checking" })
+  })
+
+  it("hands any amount that passes its checks to the send screen", async () => {
+    const { flow, handedOff } = signedIn({ packet: packetFor({ amountAtomic: 0n }) })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toEqual([
+      {
+        to: "/contacts/alice/send",
+        state: {
+          request: {
+            id: packetFor().requestId,
+            tag: "alice",
+            amount: "",
+            source: "link",
+            requesterPin: packetFor().requesterAddress,
+            note: packetFor().note,
+            link: "/request#fragment",
+            standing: false,
+          },
+        },
+      },
+    ])
   })
 
   it.each([

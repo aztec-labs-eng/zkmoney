@@ -54,7 +54,7 @@ describe("transferEvents", () => {
         from: ALICE,
         senderL2Address: ALICE,
         to: "me",
-        token: { ...TOKEN, name: "DAI", logo: "", amount: 5, price: 1 },
+        token: { ...TOKEN, name: "DAI", logo: "" },
         amountAtomic: 5_000_000n,
         timestamp: 10_000,
         networkId: "net",
@@ -118,7 +118,7 @@ describe("transferEvents", () => {
       blockNumber: 10,
       timestamp: 10_000,
     })
-    expect(h.adds[0]!.token).toMatchObject({ address: TOKEN.address, symbol: "DAI", amount: 5 })
+    expect(h.adds[0]!.token).toMatchObject({ address: TOKEN.address, symbol: "DAI" })
     expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
   })
 
@@ -175,7 +175,7 @@ describe("transferEvents", () => {
       ],
     })
     // That build read only the second transfer, and filed it under the bare hash.
-    const token = { ...TOKEN, name: "DAI", logo: "", amount: 0.0002, price: 1 }
+    const token = { ...TOKEN, name: "DAI", logo: "" }
     await h.transfers.record(
       scannedRow({
         txHash: event().txHash,

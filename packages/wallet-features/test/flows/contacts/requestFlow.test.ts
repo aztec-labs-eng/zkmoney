@@ -26,7 +26,8 @@ function incomingRow(overrides: Partial<StoredRequest> = {}): StoredRequest {
   return {
     id: "req-1",
     contactTag: "alice",
-    amount: 25,
+    amountAtomic: "25000000000",
+    tokenDecimals: 9,
     asset: "DAI",
     direction: "incoming",
     status: "pending",
@@ -43,7 +44,6 @@ describe("newOutgoingRequest", () => {
     expect(row).not.toBeNull()
     expect(row).toMatchObject({
       contactTag: "alice",
-      amount: 25.5,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
@@ -73,7 +73,7 @@ describe("newOutgoingRequest", () => {
     expect(newOutgoingRequest("alice", " 1", 9, NOW)).toBeNull()
     expect(newOutgoingRequest("alice", "1.111", 9, NOW)).toBeNull()
     expect(newOutgoingRequest("alice", "9007199254740993", 9, NOW)).toBeNull()
-    expect(newOutgoingRequest("alice", ".5", 9, NOW)!.amount).toBe(0.5)
+    expect(newOutgoingRequest("alice", ".5", 9, NOW)!.amountAtomic).toBe("500000000")
   })
 
   it("rejects sub-cent amounts and keeps exact base units for cents", () => {
@@ -83,7 +83,7 @@ describe("newOutgoingRequest", () => {
 })
 
 describe("announceOutgoingRequest", () => {
-  const row = { ...incomingRow(), direction: "outgoing" as const, amountAtomic: "25000000000" }
+  const row = { ...incomingRow(), direction: "outgoing" as const }
 
   it("announces over XMTP with the resolved address and requester identity", async () => {
     const announce = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
