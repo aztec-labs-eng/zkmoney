@@ -360,6 +360,16 @@ describe("deposits across rows", () => {
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
   })
 
+  it("reports wrapped ether as ETH, with its fee", () => {
+    const ether = { tokenSymbol: "WETH", tokenDecimals: 18 }
+    const swept = sweep("7", "0.5", "0.4999", { ...ether, fundingTokenSymbol: "ETH" })
+    const row = only({ items: [deposit({ ...ether, sweeps: [swept] })] })
+    expect([row?.received, row?.fee]).toEqual([
+      { amount: "0.5", currency: "ETH" },
+      { amount: "0.0001", currency: "ETH" },
+    ])
+  })
+
   it("reports a past payment split out of its address's record once, among the record's sweeps", () => {
     const split: ActivityItem = {
       kind: "bridge.sipaDeposit",
