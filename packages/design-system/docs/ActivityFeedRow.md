@@ -8,11 +8,13 @@ One entry of the Activity feed: a 40px tile, a title that names the other side (
 
 The tile is the `icon` glyph in the primary text color on a neutral disc (`--activity-tile`), as
 Paper's activity rows draw it (p-L-0/17XV-1, 1L6B-1): the glyph names what happened and the badge
-names its state, so the disc carries no color of its own. The row sits on `--surface-activity-row`
-inside a 1px `--border-activity-row` outline. Pass `leading` instead for a vault's coin or a chain's
+names its state, so the disc carries no color of its own. On its own the row sits on `--surface-activity-row`
+inside a 1px `--border-activity-row` outline; in a `RowGroup` it drops both and the group draws the
+card and the dividers. Pass `leading` instead for a vault's coin or a chain's
 mark, at 40px. `badge` puts a small mark on the tile's corner, `progress` while the entry is still
-running (its crescent turns with the design system's spinner and stays still under reduced motion),
-`failed` once it failed, and `waiting` (a clock) while it waits on the user; give it a `badgeLabel`
+running (its notched circle turns with the design system's spinner and stays still under reduced motion),
+`failed` once it failed, `waiting` (a clock) while it waits, and `recovery` (a warning triangle)
+when it needs recovering; give it a `badgeLabel`
 so a screen reader hears the state.
 
 `amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned
@@ -25,8 +27,8 @@ A row that needs the user, such as a withdrawal to finalize, takes `actions` und
 just before the amount, 8px apart, while the rest of the row still opens the entry. Give a second
 action the neutral style. `trailingActionsPlacement="afterAmount"` moves them after the amount at
 the full button size, for a list whose rows are mostly their actions, as Paylinks' Cancel and Copy
-link. Group rows under `SectionHeader tone="muted"` date labels with 6px between rows and 24px
-between groups.
+link. Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with 24px
+between groups. The row stays clickable but takes no pointer fill; only its action buttons do.
 
 `amountDetail` puts a second, smaller line under the amount in the secondary color, such as its
 worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,

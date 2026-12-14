@@ -18,6 +18,7 @@
   --palette-neutral-500: #6a6b71;
   --palette-neutral-600: #5a5a5a;
   --palette-neutral-700: #3c3c3c;
+  --palette-neutral-750: #333333;
   --palette-neutral-800: #292929;
   --palette-neutral-850: #1e1e1e;
   --palette-neutral-900: #1d1e21;
@@ -126,7 +127,8 @@
   /* An activity row (Paper p-L-0/17XV-1): its fill and outline, and the neutral disc behind its glyph. */
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
-  --activity-tile: var(--palette-neutral-800);
+  --activity-tile: var(--surface-icon); /* an avatar's default disc */
+  --border-row-divider: var(--palette-neutral-750); /* between the rows of a RowGroup */
   /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
      ring in the row's own fill that cuts it from the tile. */
   --badge-progress: var(--palette-indigo-900);
@@ -405,7 +407,8 @@
   --radio-off-border: var(--palette-neutral-300);
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
-  --activity-tile: var(--palette-neutral-50);
+  --activity-tile: var(--surface-icon);
+  --border-row-divider: var(--palette-neutral-100);
   --badge-progress: var(--palette-indigo-100);
   --badge-progress-ink: var(--palette-indigo-600);
   --badge-failed: var(--palette-red-100);
@@ -651,13 +654,8 @@
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
       var(--zkm-hover-base, none);
   }
-  /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
-     whole card, a quick action's tile rather than tile and caption together. A feed row's glyph
-     tile takes it too, so the tile keeps its step from the lit card instead of matching it. */
-  .zkm-feed-row:has(> button.zkm-feed-row__main:hover),
-  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
-  .zkm-feed-row:has(> button.zkm-feed-row__main:hover) .zkm-feed-row__tile,
-  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover) .zkm-feed-row__tile,
+  /* Where the pointer target is a button inside a card, the card takes the fill: a quick action's
+     tile rather than tile and caption together. A status row takes none; only its buttons do. */
   .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
@@ -821,8 +819,8 @@ button.zkm-glass-circle:disabled {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 56px;
-  /* A CTA inside a height-capped flex column (the modal sheets) must keep its 56px: with
+  height: 48px;
+  /* A CTA inside a height-capped flex column (the modal sheets) must keep its 48px: with
      overflow hidden its flex min-height is 0, so without this it collapses when the sheet scrolls. */
   flex-shrink: 0;
   border-radius: 9999px;
@@ -1295,6 +1293,32 @@ button.zkm-glass-circle:disabled {
   min-width: 8px;
 }
 
+/* ---- RowGroup: status rows in one card, Paper p-D-0 224A-4 ---- */
+.zkm-row-group {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.zkm-row-group > .zkm-feed-row,
+.zkm-row-group > .zkm-activity-row,
+.zkm-row-group > .zkm-row-group__row {
+  padding: var(--space-12) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.zkm-row-group.zkm-row-group > * + * {
+  border-top: 1px solid var(--border-row-divider);
+}
+@media (hover: hover) {
+  .zkm-row-group > .zkm-hover.zkm-hover:hover {
+    background-image: none;
+  }
+}
+
 .zkm-activity-row {
   display: flex;
   flex-direction: column;
@@ -1400,8 +1424,7 @@ button.zkm-glass-circle:disabled {
   font-weight: 600;
 }
 .zkm-activity-action--neutral {
-  background: rgba(var(--ink-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-strong);
 }
 .zkm-activity-action--sm {
   flex: none;
@@ -2022,7 +2045,7 @@ button.zkm-glass-circle:disabled {
   padding: 0 16px;
   border-radius: var(--radius-12);
   background: var(--surface-faint);
-  --field-edge: var(--border-hairline);
+  --field-edge: transparent;
 }
 .zkm-field--error .zkm-field__box {
   --field-edge: var(--accent-pink);

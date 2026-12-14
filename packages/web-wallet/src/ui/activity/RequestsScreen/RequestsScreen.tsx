@@ -8,6 +8,7 @@ import {
   PillButton,
   Section,
   SectionHeader,
+  RowGroup,
 } from "@obsidion/web-ds"
 import {
   ActivityDetailHost,
@@ -83,7 +84,7 @@ function Requests() {
               accessory={<CountBadge count={received.length} size="sm" tone="neutral" />}
             />
             {feed.requestsUnavailable && <RequestsUnavailableNotice />}
-            <div className={styles.list}>
+            <RowGroup>
               {receivedListed.map((item) =>
                 item.kind === "split" ? (
                   <SplitRow key={item.id} entry={item} />
@@ -94,8 +95,8 @@ function Requests() {
                 ),
               )}
               <NonContactRequestsEntry title={copy.notInContacts} />
-              {received.length === 0 && others === 0 && <EmptyState body={copy.emptyReceived} />}
-            </div>
+            </RowGroup>
+            {received.length === 0 && others === 0 && <EmptyState body={copy.emptyReceived} />}
           </Section>
           <Section aria-label={copy.sent}>
             <SectionHeader
@@ -104,7 +105,7 @@ function Requests() {
               tone="muted"
               accessory={<CountBadge count={sent.length} size="sm" tone="neutral" />}
             />
-            <div className={styles.list}>
+            <RowGroup>
               {sentListed.map((item) =>
                 item.kind === "split" ? (
                   <SplitRow key={item.id} entry={item} />
@@ -114,8 +115,8 @@ function Requests() {
                   <ActivityRow key={item.id} item={item} />
                 ),
               )}
-              {sent.length === 0 && <EmptyState body={copy.emptySent} />}
-            </div>
+            </RowGroup>
+            {sent.length === 0 && <EmptyState body={copy.emptySent} />}
           </Section>
         </>
       )}

@@ -6,6 +6,7 @@ import {
   PageHeader,
   PillButton,
   type TransactionRowAction,
+  RowGroup,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -63,11 +64,11 @@ function Paylinks() {
         <EmptyState icon="link" title={copy.emptyTitle} body={copy.emptyBody} />
       )}
       {feed.hydrated && links.length > 0 && (
-        <div className={styles.list} aria-label={copy.label}>
+        <RowGroup ariaLabel={copy.label}>
           {links.map((item) => (
             <PaylinkEntry key={item.id} item={item} host={host} phone={compact} now={now} />
           ))}
-        </div>
+        </RowGroup>
       )}
     </div>
   )

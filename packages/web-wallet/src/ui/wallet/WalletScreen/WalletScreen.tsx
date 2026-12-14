@@ -13,6 +13,7 @@ import {
   Section,
   SectionHeader,
   Spinner,
+  RowGroup,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -216,16 +217,24 @@ function Wallet() {
               <PrimaryGradientButton title={copy.depositFunds} onClick={openDeposit} />
             </div>
           ) : (
-            <div className={styles.rows}>
-              {transactions.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityFeedEntry
-                  key={item.id}
-                  item={item}
-                  source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
-                />
-              ))}
+            <>
+              {transactions.length > 0 && (
+                <RowGroup>
+                  {transactions.slice(0, PREVIEW_ROWS).map((item) => (
+                    <ActivityFeedEntry
+                      key={item.id}
+                      item={item}
+                      source={{
+                        vaults: vaultNames,
+                        config: page.config,
+                        ensNames: page.chain.ensName,
+                      }}
+                    />
+                  ))}
+                </RowGroup>
+              )}
               {transactions.length === 0 && <EmptyState body={copy.noTransactions} />}
-            </div>
+            </>
           )}
         </Section>
         <EntryTiles>

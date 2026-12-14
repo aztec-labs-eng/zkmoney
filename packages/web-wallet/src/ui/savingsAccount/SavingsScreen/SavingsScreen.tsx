@@ -14,6 +14,7 @@ import {
   SkeletonBlock,
   VaultCard,
   type HomeQuickAction,
+  RowGroup,
 } from "@obsidion/web-ds"
 import type { MoveDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -276,11 +277,11 @@ function Savings() {
             {!hydrated ? (
               <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
             ) : (
-              <div className={styles.rows}>
+              <RowGroup>
                 {items.slice(0, PREVIEW_ROWS).map((item) => (
                   <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
                 ))}
-              </div>
+              </RowGroup>
             )}
           </Section>
         )}

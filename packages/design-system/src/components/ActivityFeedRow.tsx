@@ -24,7 +24,7 @@ export interface ActivityFeedRowProps {
   /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
   leading?: ReactNode
   /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
-  badge?: "progress" | "failed" | "waiting"
+  badge?: "progress" | "failed" | "waiting" | "recovery"
   /** The badge for screen readers, such as "In progress". */
   badgeLabel?: string
   /** Buttons under the row, for a row that needs the user, such as Recover. */
@@ -84,9 +84,7 @@ export function ActivityFeedRow({
     <>
       <span className="zkm-feed-row__tile-wrap">
         {leading ?? (
-          <span className="zkm-feed-row__tile">
-            {icon && <Icon name={icon} size={20} />}
-          </span>
+          <span className="zkm-feed-row__tile">{icon && <Icon name={icon} size={20} />}</span>
         )}
         {badge && <TileBadge state={badge} label={badgeLabel} />}
       </span>
@@ -190,7 +188,7 @@ export function ActivityFeedSkeleton({
           <SkeletonBlock width={48} height={17} />
         </div>
       )}
-      <div className="zkm-feed-skeleton__list">
+      <div className="zkm-row-group">
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="zkm-feed-row">
             <div className="zkm-feed-row__main">

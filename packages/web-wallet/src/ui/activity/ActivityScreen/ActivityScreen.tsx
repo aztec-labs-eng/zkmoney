@@ -26,6 +26,7 @@ import {
   Section,
   SectionHeader,
   SheetDragHandle,
+  RowGroup,
 } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -356,7 +357,7 @@ function Activity({ pages }: { pages: TransferPages }) {
         days.map(({ day, rows }) => (
           <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
-            <div className={styles.list}>{rows}</div>
+            <RowGroup>{rows}</RowGroup>
           </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}

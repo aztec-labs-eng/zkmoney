@@ -112,22 +112,24 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       icon={GLYPH[type]}
       leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={40} /> : undefined}
       badge={
-        status === "failed"
+        words.badge?.state ??
+        (status === "failed"
           ? "failed"
           : words.sweep
           ? "waiting"
           : status === "inProgress" && !isUnclaimedLink(item)
           ? "progress"
-          : undefined
+          : undefined)
       }
       badgeLabel={
-        status === "failed"
+        words.badge?.label ??
+        (status === "failed"
           ? copy.status.failed
           : words.sweep
           ? copy.status.sweepNeeded
           : status === "inProgress" && !isUnclaimedLink(item)
           ? copy.status.inProgress
-          : undefined
+          : undefined)
       }
       actions={inline ? [] : actions}
       trailingActions={inline}

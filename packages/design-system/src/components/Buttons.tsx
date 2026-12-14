@@ -56,7 +56,7 @@ const GLASS_STYLES = {
   },
 } satisfies Record<string, { tint: string; optics: Partial<GlassOptics> }>
 
-/** Full-width 56px capsule CTA in one of the `buttonStyle`s. */
+/** Full-width 48px capsule CTA in one of the `buttonStyle`s. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",

@@ -285,6 +285,7 @@ export {
   type ActivityAmountTone,
 } from "./components/ActivityFeedRow"
 export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
+export { RowGroup, type RowGroupProps } from "./components/RowGroup"
 
 // ---- end shell content ----
 

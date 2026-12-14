@@ -3242,7 +3242,7 @@ dialog.ww-modal-overlay[data-closing] {
   border: 1px solid rgba(var(--ink-rgb), 0.1);
 }
 .ww-deposit__input {
-  --field-edge: rgba(var(--ink-rgb), 0.1);
+  --field-edge: transparent;
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -7084,7 +7084,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-receive__actions .zkm-primary-btn {
   box-sizing: border-box;
-  height: 50px;
   padding: 0 var(--space-12);
   font-size: 16px;
 }
