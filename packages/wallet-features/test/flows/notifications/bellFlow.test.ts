@@ -6,6 +6,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type NotificationEntry,
   type NotificationEvent,
   type NotificationSources,
 } from "@obsidion/front-core/headless"
@@ -26,6 +27,8 @@ const SOURCES: NotificationSources = {
   moves: [],
   processing: new Map(),
   registrations: [],
+  requests: [],
+  contactTags: new Set(),
   operations: { ended: [], running: [], records: [] },
   loaded: true,
 }
@@ -52,7 +55,8 @@ async function world(scope?: NotificationScope) {
     operations,
   }
   const clock = { now: () => now, seconds: seconds.readonly }
-  const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope }))
+  let held = false
+  const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope, held }))
   const shown = new AbortController()
   flow.start(shown.signal)
   /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
@@ -76,7 +80,12 @@ async function world(scope?: NotificationScope) {
   const unread = () =>
     [...notifications.state.get().values()].filter((r) => r.readAt === undefined).map((r) => r.id)
   const head = () => flow.state.get().queue[0]?.id
-  return { flow, shown, open, pass, add, toggle, unread, head }
+  /** An open sheet or the keep-open notice holds the toasts, or lets them go, as the bell relists. */
+  const hold = (next: boolean) => {
+    held = next
+    flow.relist()
+  }
+  return { flow, shown, open, pass, add, toggle, unread, head, hold, notifications }
 }
 
 describe("openBellFlow", () => {
@@ -105,6 +114,23 @@ describe("openBellFlow", () => {
     expect(w.head()).toBeUndefined()
   })
 
+  it("keeps its head while held, and gives it the whole 8 s once released", async () => {
+    const w = await world()
+    w.hold(true)
+    const a = await w.add("0x1")
+    await w.pass(9_000)
+    expect(w.head()).toBe(a)
+    w.hold(false)
+    await w.pass(7_000)
+    expect(w.head()).toBe(a)
+    w.hold(true)
+    await w.pass(9_000)
+    expect(w.head()).toBe(a)
+    w.hold(false)
+    await w.pass(8_000)
+    expect(w.head()).toBeUndefined()
+  })
+
   it("moves on at once when the head is dismissed, and empties the queue when the panel opens", async () => {
     const w = await world()
     await w.add("0x1")
@@ -126,6 +152,22 @@ describe("openBellFlow", () => {
     expect(w.unread()).toEqual([c])
     await w.toggle()
     expect(w.unread()).toEqual([])
+  })
+
+  it("keeps an opened contact's request listed and read, where any other opened entry is cleared", async () => {
+    const w = await world()
+    const contact = await w.add("0x1")
+    const share = "split-share:0xab"
+    await w.notifications.observe([{ id: share }], [], NOW, true)
+    const opened = (id: string, target: NotificationEntry["target"]) =>
+      w.flow.opened({ id, target, pending: false } as NotificationEntry)
+    opened(contact, { type: "contact.added", contactId: "0x1" })
+    opened(share, { type: "request.pay", requestId: "0xab" })
+    await w.pass(0)
+    const state = w.notifications.state.get()
+    expect(state.get(contact)?.dismissedAt).toBeDefined()
+    expect(state.get(share)?.readAt).toBe(NOW)
+    expect(state.get(share)?.dismissedAt).toBeUndefined()
   })
 
   it("marks only its scope's entries read", async () => {

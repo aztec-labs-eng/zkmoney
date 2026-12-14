@@ -208,9 +208,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     wallet: ObsidionWallet,
     recipient: AztecAddress,
     inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
-    tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    tokenServiceFor?: (
+      l2Token: string,
+    ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>,
   ) => ({
     store,
+    wallet,
     node: wallet.node as never,
     recipient,
     tuple: inputs.tuple,
@@ -351,6 +354,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
+      // The resolver's window reads L1 and derives offline, so it runs while discovery sets up. A
+      // direct deposit's record, which the pass may write first, holds no slot of its window.
+      const candidates = deps.visible.get()
+        ? bestEffort("scan.incomplete", resolverCandidates(keys, signal))
+        : undefined
       await deps.discovery().ready(signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
@@ -359,13 +367,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             "scan.incomplete",
             discoverDirectDeposits(keys, wallet.networkId, inputs),
           )
-          const candidates = deps.visible.get()
-            ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
-            : []
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
-            resolverCandidates: candidates,
+            resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
             signal,
@@ -418,7 +423,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
      */
     async passFor(
       recipient: AztecAddress,
-      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+      tokenServiceFor: (
+        l2Token: string,
+      ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>,
     ): Promise<{ completed: boolean; scanned?: SipaScanResult; claimed?: SipaClaimResult }> {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()

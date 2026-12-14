@@ -2,7 +2,7 @@ export default {
   pending: {
     title: "Finishing your registration",
     message:
-      "Sending, withdrawing and payment links unlock as soon as your registration reaches the network. This takes a few minutes.",
+      "Sending, withdrawing and paylinks unlock as soon as your registration reaches the network. This takes a few minutes.",
   },
   required: {
     title: "Register a name first",

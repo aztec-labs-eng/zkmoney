@@ -9,7 +9,11 @@ export default {
     retired: {
       title: "This link has been retired",
       caption:
-        "It was made before the latest zk.money upgrade and can't be claimed. The funds go back to the sender when they upgrade.",
+        "It was made before the latest zk.money upgrade and can't be claimed. The money goes back to the sender when they upgrade.",
+    },
+    unrecognized: {
+      title: "This link can't be claimed",
+      caption: "Unsupported token. Ask the sender to send a new link.",
     },
   },
   status: {
@@ -17,6 +21,7 @@ export default {
     claimed: "Claimed",
     expired: "Expired",
     retired: "Retired",
+    unrecognized: "Unrecognized",
   },
   readyAnyMoment: "Ready to claim any moment now",
   readyIn: "Ready to claim in {countdown}",

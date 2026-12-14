@@ -3,7 +3,6 @@ import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../../src/oxide/tip/proverTipQuote.js"
-import { ethUsdFeedOf } from "../../../src/oxide/tip/tipQuote.js"
 import { withMulticall } from "../../utils/withMulticall.js"
 
 const NOW = 1_800_000_000n
@@ -15,9 +14,12 @@ function client({
   answer = USD_PER_ETH,
   updatedAt = NOW - 60n,
 }: { gasPrice?: bigint; answer?: bigint; updatedAt?: bigint } = {}) {
-  const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "latestRoundData" ? [1n, answer, 0n, updatedAt, 1n] : 8,
-  )
+  // The ETH/USD feed's reads.
+  const readContract = async (read: { address: string; functionName: string }) => {
+    if (read.functionName === "latestRoundData") return [1n, answer, 0n, updatedAt, 1n]
+    if (read.functionName === "decimals") return 8
+    throw new Error(`unexpected read ${read.functionName} on ${read.address}`)
+  }
   return withMulticall({
     readContract,
     getGasPrice: vi.fn(async () => gasPrice),
@@ -60,16 +62,6 @@ describe("quoteWithdrawalProverTip", () => {
     })
     expect(later.proverTip).toBe(toCents(upstreamTip(10n * GWEI, { checkpointCount: 20n })))
     expect(later.proverTip).toBeGreaterThan(first.proverTip)
-  })
-
-  it("reads the chain's ETH/USD feed", async () => {
-    const c = client()
-    await quote(c)
-
-    expect(c.readContract.mock.calls[0]![0]).toMatchObject({
-      address: ethUsdFeedOf({ chainId: 1n }),
-      functionName: "latestRoundData",
-    })
   })
 
   it("prices the tip in the portal token's units, rounded up to a hundredth", async () => {

@@ -9,7 +9,7 @@ import {
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
-vi.mock("../../src/ui/parts/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../../src/ui/parts/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick, isDisabled }: any) => (
     <button disabled={isDisabled} onClick={onClick}>
@@ -110,7 +110,10 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
       <DemoModeContext.Provider value={demo}>
         <AnalyticsContext.Provider value={analytics}>
           <ErrorModalContext.Provider value={errors}>
-            <Host network={Network.SANDBOX} now={() => 0} />
+            <Host
+              network={Network.SANDBOX}
+              clock={{ now: () => 0, seconds: { get: () => 0, subscribe: () => () => {} } }}
+            />
           </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>
       </DemoModeContext.Provider>,

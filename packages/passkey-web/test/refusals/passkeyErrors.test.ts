@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 import { WalletError } from "@obsidion/core/errors"
-import { describe, expect, it, vi } from "vitest"
-import {
-  BrowserPasskeyCeremony,
-  DEFAULT_CEREMONY_TIMING,
-} from "../../src/ceremony/passkeyCeremony.js"
-import { timerClock } from "../support/clock.js"
+import { describe, expect, it } from "vitest"
 import {
   appleRefusedHere,
   backupRefused,
   creationIncomplete,
   deviceBound,
-  isExtensionPasskeyError,
   laptopRefused,
   markPasskeyWritten,
   noPrf,
@@ -30,15 +24,6 @@ import {
   parseUserAgent,
 } from "../../src/browser/userAgentInfo.js"
 import { windows } from "../support/laptopRows.js"
-
-const BITWARDEN_FRAME =
-  "CredentialsContainer.<anonymous> (chrome-extension://nngceckbapebfimnlniiiahkandclblb/content/fido2-page-script.js:1259:27)"
-const PAGE_FRAME = "select (https://launch.zk.money/app.js:1:1)"
-
-const thrownAt = (error: Error, frame: string) => {
-  error.stack = `${error.name}: ${error.message}\n    at ${frame}`
-  return error
-}
 
 const iphone = parseUserAgent({
   userAgent:
@@ -241,40 +226,6 @@ describe("the browser floors", () => {
     expect(relatedOrigin(cause).data).toEqual({})
     expect(relatedOrigin(cause, { bitwarden: true }).data).toEqual({ bitwarden: "true" })
     expect(relatedOrigin(cause, { bitwarden: false }).data).toEqual({})
-  })
-})
-
-describe("isExtensionPasskeyError", () => {
-  it.each([
-    ["Something went wrong.", BITWARDEN_FRAME],
-    ["Unexpected failure", "get@moz-extension://0b6d2f3c/content/fido2-page-script.js:12:3"],
-    ["", "get@safari-web-extension://0B6D2F3C/content/fido2-page-script.js:12:3"],
-  ])("matches a plain Error %j thrown by an extension script", (message, frame) => {
-    expect(isExtensionPasskeyError(thrownAt(new Error(message), frame))).toBe(true)
-  })
-
-  it.each([
-    ["a page error", thrownAt(new Error("x"), PAGE_FRAME)],
-    ["a page error naming an extension", thrownAt(new Error("chrome-extension://x"), PAGE_FRAME)],
-    ["a DOMException", thrownAt(new DOMException("x", "NotAllowedError"), BITWARDEN_FRAME)],
-    ["a policy refusal", thrownAt(relatedOrigin(undefined), BITWARDEN_FRAME)],
-    ["a value with no stack", { name: "Error", message: "x" }],
-  ])("rejects %s", (_, error) => {
-    expect(isExtensionPasskeyError(error)).toBe(false)
-  })
-
-  it("sees the extension's error unchanged after the ceremony rejects", async () => {
-    const thrown = thrownAt(new Error("Something went wrong."), BITWARDEN_FRAME)
-    Object.defineProperty(navigator, "credentials", {
-      configurable: true,
-      value: { get: vi.fn().mockRejectedValue(thrown) },
-    })
-    vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(timerClock, DEFAULT_CEREMONY_TIMING)
-    const error = await ceremony
-      .assert({ rpId: "localhost", challenge: new Uint8Array(32) })
-      .catch((e) => e)
-    expect(error).toBe(thrown)
   })
 })
 

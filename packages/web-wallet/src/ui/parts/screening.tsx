@@ -6,7 +6,7 @@ import copy from "./screening.copy"
 import { Opened } from "./useScreenFlow"
 
 /** The flow a blocked verdict reports to analytics. */
-export type ScreeningFlow = "deposit" | "withdraw" | "deposit-exit"
+export type ScreeningFlow = "deposit" | "withdraw" | "deposit-exit" | "past-user"
 
 /** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
 export type ScreeningVerdict = {

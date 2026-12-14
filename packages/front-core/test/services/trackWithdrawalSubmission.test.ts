@@ -5,7 +5,10 @@ import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage } from "@obsidion/core/types"
 import { createProver } from "../../src/engine/runtime/prover"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals/withdrawals"
-import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawals/withdrawalTracker"
+import {
+  stampWithdrawal,
+  trackWithdrawalSubmission,
+} from "../../src/engine/withdrawals/withdrawalTracker"
 import { createOperations } from "../../src/engine/operations/operations"
 import type { Database } from "../../src/engine/store/database"
 

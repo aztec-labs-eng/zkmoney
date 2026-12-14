@@ -1,4 +1,5 @@
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { shortL1Addr } from "../../parts/format"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
@@ -32,7 +33,6 @@ import {
   PrimaryGradientButton,
   Spinner,
   TextField,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -221,21 +221,11 @@ export function DepositExitModal({
 
   return (
     <Modal variant="bare" label={copy.label} onClose={phase === "working" ? undefined : onClose}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {title}
-        </span>
-        {phase !== "working" && (
-          <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-        )}
-      </div>
+      <SheetHeader
+        title={title}
+        onClose={phase === "working" ? undefined : onClose}
+        closeLabel={copy.close}
+      />
 
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -379,7 +369,7 @@ export function DepositExitModal({
             />
             <ConfirmationSheetDetailRow
               label={paidLabel}
-              value={target ? shortL1Addr(target) : "—"}
+              value={target ? shortL1Addr(target) : "--"}
             />
             <ConfirmationSheetDetailRow
               label={copy.rows.network}

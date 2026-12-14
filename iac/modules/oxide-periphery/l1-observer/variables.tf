@@ -106,3 +106,9 @@ variable "check_failure_minutes" {
   type        = number
   default     = 30
 }
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
+}

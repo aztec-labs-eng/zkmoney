@@ -1,7 +1,7 @@
 # Fees: the FeePool, which holds the AZTEC that the fee converter buys, the FPCFunderFeePool, which bridges it to the
 # FPC of the funded bridge, and the fee converter: a Uniswap TJAR jar and its ExchangeReleaser, which the factory
 # creates, and the TokenJarThresholdSetter, which opens the jar. The forwarding tables pay the jar
-# (docs/oxide-periphery/fpc-funding.md). The owner appends the funder as a spender of the pool.
+# (internal-docs/oxide-periphery/fpc-funding.md). The owner appends the funder as a spender of the pool.
 
 mixer = var.mixer
 

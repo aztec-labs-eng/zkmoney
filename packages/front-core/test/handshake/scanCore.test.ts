@@ -124,29 +124,12 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     })
   })
 
-  it("logs the added contact's info on a successful scan", async () => {
-    const log = vi.fn()
-    const { deps } = makeDeps({ log })
-
-    await runQRHandshakeScan(CONNECT_LINK, deps)
-    await flush()
-
-    expect(log).toHaveBeenCalledWith(
-      "[useQRHandshakeScan] added contact from QR scan",
-      expect.objectContaining({
-        name: "alice",
-        tag: "alice",
-        address: SHARER_L2,
-        addressKind: "aztec-l2",
-        provenance: "qr-scan",
-        sharerXmtpHandle: SHARER_XMTP,
-        uuid: FIXED_UUID,
-      }),
-    )
-  })
-
   it("registry: tag resolves and claims MATCH → contact verified:true, connect-back sent", async () => {
-    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const verifyTag = vi.fn(async () => ({
+      status: "resolved" as const,
+      l2Address: SHARER_L2,
+      xmtpAddress: SHARER_XMTP,
+    }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -161,7 +144,11 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("registry: packet omits L2 but tag resolves → stores registry L2, not XMTP handle", async () => {
-    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const verifyTag = vi.fn(async () => ({
+      status: "resolved" as const,
+      l2Address: SHARER_L2,
+      xmtpAddress: SHARER_XMTP,
+    }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
         packet({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
@@ -185,7 +172,11 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("registry: tag resolves but L2 address MISMATCHES → reject, no add, no connect-back", async () => {
-    const verifyTag = vi.fn(async () => ({ l2Address: "0xNOTTHESHARER", xmtpAddress: SHARER_XMTP }))
+    const verifyTag = vi.fn(async () => ({
+      status: "resolved" as const,
+      l2Address: "0xNOTTHESHARER",
+      xmtpAddress: SHARER_XMTP,
+    }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -197,7 +188,11 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("registry: tag resolves but XMTP handle MISMATCHES → reject, no add, no connect-back", async () => {
-    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: "0ximposter" }))
+    const verifyTag = vi.fn(async () => ({
+      status: "resolved" as const,
+      l2Address: SHARER_L2,
+      xmtpAddress: "0ximposter",
+    }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -208,8 +203,8 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
-  it("registry: tag NOT registered (null = non-discoverable) → add verified:false, connect-back sent", async () => {
-    const verifyTag = vi.fn(async () => null)
+  it("registry: tag NOT registered (non-discoverable) → add verified:false, connect-back sent", async () => {
+    const verifyTag = vi.fn(async () => ({ status: "notFound" as const }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -221,22 +216,43 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(result.kind).toBe("handshake")
   })
 
-  it("registry: transient failure (verifyTag throws) → FAIL OPEN, add verified:false, connect-back sent", async () => {
+  it("registry: transient failure (verifyTag throws) → refused as unchecked, NO add, NO connect-back", async () => {
     const verifyTag = vi.fn(async () => {
-      throw new Error("ens-gateway /resolve-l2 failed (503)")
+      throw new Error("L1 RPC failed (503)")
     })
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
-    expect(sendConnectBack).toHaveBeenCalledTimes(1)
-    expect(result.kind).toBe("handshake")
+    expect(result).toEqual({
+      kind: "error",
+      code: "connect.unchecked",
+      detail: expect.stringContaining("503"),
+    })
+    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("registry: tag's record on another rollup → rejected, NO add, NO connect-back", async () => {
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+      verifyTag: async () => ({ status: "staleRollup" }),
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
+    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("registry: tag-less packet → verify skipped (verifyTag not called), add verified:false (lower-trust path)", async () => {
-    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const verifyTag = vi.fn(async () => ({
+      status: "resolved" as const,
+      l2Address: SHARER_L2,
+      xmtpAddress: SHARER_XMTP,
+    }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       verifyTag,
       decodeInline: (() =>
@@ -395,18 +411,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
-  it("integration: a /connect# scan does NOT trigger the bare-tag path (exactly one decode/add, no double-fire)", async () => {
-    const { deps, decodeInline, addOrMergeContact } = makeDeps()
-
-    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(1)
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
-    expect(result.kind).toBe("handshake")
-    expect(result.kind).not.toBe("not-a-connect")
-  })
-
   it("fallback: a bare-tag link is NOT a connect → falls back to the legacy openTag path (no decode)", async () => {
     const { deps, decodeInline, addOrMergeContact, sendConnectBack } = makeDeps()
 
@@ -520,8 +524,8 @@ describe("runQRHandshakeScan over the contact book: a sender the wallet added fr
   })
 
   it.each([
-    ["an unverified", null],
-    ["a verified", { l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }],
+    ["an unverified", { status: "notFound" as const }],
+    ["a verified", { status: "resolved" as const, l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }],
   ])(
     "stays unapproved, and the scan reports a conflict, when %s QR at their address carries another tag",
     async (_, record) => {

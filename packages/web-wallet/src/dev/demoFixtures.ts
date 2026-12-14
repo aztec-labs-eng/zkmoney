@@ -7,13 +7,14 @@
  * fail-closes on. That makes the Recover button in the `recovery` scenario a genuine end-to-end
  * run against the fake wallet, not a mocked one.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
 import type {
   BridgeInRecord,
   Contact,
+  FoundPayDetails,
   PaylinkTransaction,
   StoredRequest,
   SipaDeposit,
@@ -116,10 +117,10 @@ const l1Recipient = (seed: string): Address => getAddress(address(seed))
 /** Base units at the flat 18 decimals, for the fields writers persist raw. */
 const atomic = (display: string): string => parseUnits(display, 18).toString()
 
-/** A fixture row before the activity store's key and raw amount, which `keyed` derive. */
+/** A fixture row before the activity store's key, which `keyed` derives. A row with no token moves nothing. */
 type DemoRow = Transaction extends infer T
   ? T extends Transaction
-    ? Omit<T, "id" | "amountAtomic">
+    ? Omit<T, "id" | "amountAtomic"> & { amountAtomic?: bigint }
     : never
   : never
 
@@ -127,18 +128,19 @@ const keyed = (row: DemoRow): Transaction =>
   ({
     ...row,
     id: row.operationId ?? row.txHash,
-    amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
+    amountAtomic: row.amountAtomic ?? 0n,
   } as Transaction)
 
-const daiToken = (amount: number) => ({
+const daiToken = {
   address: DEMO_L2_TOKEN,
   name: WALLET_TOKEN_SYMBOL,
   symbol: WALLET_TOKEN_SYMBOL,
   decimals: 18,
   logo: "",
-  amount,
-  price: 1,
-})
+}
+
+/** A row's token and amount, in whole DAI. */
+const dai = (amount: number) => ({ token: daiToken, amountAtomic: parseUnits(String(amount), 18) })
 
 /** The stealth keypair a demo session unlocks to — half of every recovery key below. */
 export function demoStealthKey() {
@@ -175,7 +177,7 @@ function depositFrom(spec: DepositSpec, now: number): SipaDeposit {
     recipientHash: Fr.random().toString(),
     recoveryAddress,
     l1ChainId: 11155111,
-    amount: spec.amount,
+    amountAtomic: parseUnits(spec.amount, DEFAULT_DECIMALS).toString(),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: spec.phase,
     startTime,
@@ -292,6 +294,13 @@ export function demoContacts(): Contact[] {
       addressKind: "ethereum-l1",
       l1Wallet: { provider: "metamask", provenance: "saved-recipient" },
     },
+    // The ether.fi Cash address withdrawals went to: an app contact with its logo.
+    {
+      name: "ether.fi Cash",
+      address: l1Recipient("bb"),
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "etherfi", provenance: "saved-recipient" },
+    },
   ]
 }
 
@@ -314,7 +323,7 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
  * `paylink`: `markLinkClaimed` / `markLinkRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
-function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAtomic">[] {
+function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id">[] {
   const sec = (ms: number) => Math.floor(ms / 1000)
   const base = {
     action: "Pay To Email" as const,
@@ -328,7 +337,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(30),
+      ...dai(30),
       timestamp: now - 6 * DAY,
       txHash: hash("66"),
       payToEmailSecret: `0x${"71".repeat(32)}`,
@@ -341,7 +350,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
       ...base,
       flavor: "email",
       to: "friend@example.com",
-      token: daiToken(12),
+      ...dai(12),
       timestamp: now - 40 * DAY,
       txHash: hash("67"),
       payToEmailSecret: `0x${"72".repeat(32)}`,
@@ -353,7 +362,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(20),
+      ...dai(20),
       timestamp: now - 30 * DAY,
       txHash: hash("6b"),
       payToEmailSecret: `0x${"75".repeat(32)}`,
@@ -365,7 +374,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
     {
       ...base,
       flavor: "direct",
-      token: daiToken(75),
+      ...dai(75),
       timestamp: now - 13 * DAY,
       txHash: hash("68"),
       payToEmailSecret: `0x${"73".repeat(32)}`,
@@ -380,7 +389,7 @@ function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAt
       ...base,
       flavor: "email",
       to: "nobody@example.com",
-      token: daiToken(9),
+      ...dai(9),
       timestamp: now - 45 * DAY,
       txHash: hash("69"),
       payToEmailSecret: `0x${"74".repeat(32)}`,
@@ -417,7 +426,7 @@ export function demoTransactions(now: number): Transaction[] {
     // running (spinner), a hash means it is in the mempool (one tick).
     {
       action: "send",
-      token: daiToken(18),
+      ...dai(18),
       to: ada,
       timestamp: provingSince(now - 2 * MINUTE),
       status: "pending",
@@ -428,7 +437,7 @@ export function demoTransactions(now: number): Transaction[] {
     // A pre-submit row a closed tab left behind: `recoverInterrupted` fails it on the next load.
     {
       action: "send",
-      token: daiToken(27),
+      ...dai(27),
       to: cleo,
       timestamp: now - 2 * HOUR,
       status: "pending",
@@ -437,7 +446,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(42),
+      ...dai(42),
       to: ada,
       timestamp: now - 25 * MINUTE,
       status: "pending",
@@ -445,7 +454,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "receive",
-      token: daiToken(120),
+      ...dai(120),
       from: "bo",
       senderL2Address: bo,
       to: DEMO_HANDLE,
@@ -456,7 +465,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(15.5),
+      ...dai(15.5),
       to: cleo,
       timestamp: now - 2 * DAY,
       status: "success",
@@ -464,7 +473,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(8),
+      ...dai(8),
       to: ada,
       timestamp: now - 3 * DAY,
       // The send path keeps the thrown message as detail; this is aztec.js's receipt wait giving up
@@ -478,7 +487,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "receive",
-      token: daiToken(64),
+      ...dai(64),
       from: "ada",
       senderL2Address: ada,
       to: DEMO_HANDLE,
@@ -492,7 +501,7 @@ export function demoTransactions(now: number): Transaction[] {
       action: "Claim With Email",
       emailPaymentAction: "Claim With Email",
       flavor: "direct",
-      token: daiToken(45),
+      ...dai(45),
       timestamp: now - 7 * DAY,
       status: "success",
       txHash: hash("77"),
@@ -501,14 +510,14 @@ export function demoTransactions(now: number): Transaction[] {
       action: "Claim Back",
       emailPaymentAction: "Claim Back",
       flavor: "direct",
-      token: daiToken(22),
+      ...dai(22),
       timestamp: now - 8 * DAY,
       status: "success",
       txHash: hash("88"),
     },
     {
       action: "receive",
-      token: daiToken(7.25),
+      ...dai(7.25),
       from: STRANGER_TAG,
       senderL2Address: STRANGER_ADDRESS,
       to: DEMO_HANDLE,
@@ -518,7 +527,7 @@ export function demoTransactions(now: number): Transaction[] {
     },
     {
       action: "send",
-      token: daiToken(19),
+      ...dai(19),
       to: STRANGER_ADDRESS,
       timestamp: now - 12 * DAY,
       status: "success",
@@ -694,6 +703,25 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
   ]
 }
 
+/** The demo account's other ways to get paid, which a link its payer paid another way names. */
+export function demoPayDetails(): FoundPayDetails {
+  return {
+    version: 1,
+    lastId: 2,
+    methods: [
+      { id: 1, kind: "app", app: "revolut", handle: "@demo" },
+      {
+        id: 2,
+        kind: "bank",
+        country: "GB",
+        name: "Demo Account",
+        format: "gb",
+        fields: { sortCode: "601613", account: "31926819" },
+      },
+    ],
+  }
+}
+
 /**
  * Every request row the wallet draws: contact requests in both directions, requests from people
  * outside the contact book, and a shareable link request. The token trio and `networkId` come with
@@ -710,7 +738,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       id: hash("0d"),
       tokenAddress: hash("1b"),
       contactTag: "",
-      amount: 10,
       amountAtomic: atomic("10"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
@@ -730,7 +757,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       id: hash("0e"),
       tokenAddress: hash("1b"),
       contactTag: "",
-      amount: 25,
       amountAtomic: atomic("25"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
@@ -745,9 +771,27 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
     },
     {
       ...token,
+      // Its payer said they paid with Revolut, so it reads paid.
+      id: hash("0f"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amountAtomic: atomic("40"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      createdAt: now - 3 * HOUR,
+      kind: "link",
+      note: "Taxi home",
+      expiresAt: now + 5 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+      claimedPaid: { method: 1, at: now - 30 * MINUTE },
+      paidOutside: true,
+    },
+    {
+      ...token,
       id: "req_demo_in",
       contactTag: "bo",
-      amount: 24,
       amountAtomic: atomic("24"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "incoming",
@@ -760,7 +804,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_out",
       contactTag: "cleo",
-      amount: 180,
       amountAtomic: atomic("180"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
@@ -773,7 +816,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_ada_out",
       contactTag: "ada",
-      amount: 23,
       amountAtomic: atomic("23"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
@@ -786,7 +828,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_ada_in",
       contactTag: "ada",
-      amount: 12,
       amountAtomic: atomic("12"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "incoming",
@@ -799,7 +840,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_ada_declined",
       contactTag: "ada",
-      amount: 10,
       amountAtomic: atomic("10"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
@@ -812,7 +852,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_stranger_mina",
       contactTag: "mina",
-      amount: 42,
       amountAtomic: atomic("42"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "incoming",
@@ -825,7 +864,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_stranger_paul",
       contactTag: "paul_c",
-      amount: 1250,
       amountAtomic: atomic("1250"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "incoming",
@@ -838,7 +876,6 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       ...token,
       id: "req_demo_stranger_jj",
       contactTag: "jj_8",
-      amount: 5,
       amountAtomic: atomic("5"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "incoming",
@@ -846,11 +883,38 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       createdAt: now - 3 * DAY,
       kind: "contact",
     },
+    // A split share this account was tagged in, still owed: its bell row offers Pay.
+    {
+      ...token,
+      id: "req_demo_share_owed",
+      contactTag: "honktheg00se",
+      amountAtomic: atomic("31"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "incoming",
+      status: "pending",
+      createdAt: now - 30 * MINUTE,
+      kind: "contact",
+      note: "Dinner at Taberna",
+      splitShare: true,
+    },
+    // One already paid: its bell row says so and opens on the paid page.
+    {
+      ...token,
+      id: "req_demo_share_paid",
+      contactTag: "mina",
+      amountAtomic: atomic("18"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "incoming",
+      status: "paid",
+      createdAt: now - 4 * HOUR,
+      kind: "contact",
+      note: "Lunch at Prado",
+      splitShare: true,
+    },
     {
       ...token,
       id: "req_demo_done",
       contactTag: "ada",
-      amount: 60,
       amountAtomic: atomic("60"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",

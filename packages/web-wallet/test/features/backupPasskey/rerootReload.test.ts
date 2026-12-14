@@ -101,6 +101,8 @@ function reroot(session: Session) {
     root: { credentialId: CRED, pubkeyHex: ROOT },
     switchAccount: () => {},
   })
+  // The session runs no Task, so its Savings never read; these tests hold no Savings move.
+  deps.savings = () => "settled"
   const commitSigner = deps.commit
   deps.commit = async (provider) => {
     await commit.pass()

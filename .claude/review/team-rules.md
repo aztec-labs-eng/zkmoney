@@ -12,4 +12,4 @@ Each `## <login>` section holds one reviewer's rules. A rule is a bullet with a 
   > "Another quoted comment." (owner/repo#456)
 ```
 
-The skills count a line that starts with `- **` as a rule. While no rule exists, they skip the team pass.
+The skills count a line outside a code block that starts with `- **` as a rule. While no rule exists, they skip the team pass.

@@ -52,7 +52,7 @@ scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts   # one test, 
 
 No test needs a sandbox: each runs in its own process against an in-process light node, L1 sim or
 E2E world. CI runs the same commands through CI3. The approach and its goals, which every change to
-the build or the tests keeps to, are in [Running every test at once](docs/conventions/test-all.md#goals).
+the build or the tests keeps to, are in [Running every test at once](internal-docs/conventions/test-all.md#goals).
 
 ## Alpha Account Contract
 

@@ -44,12 +44,12 @@ pnpm start send-request <tag> 5 --note "lunch"
 | Command                            | Description                                                                                                                                                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `listen [--auto-pay-max <atomic>]` | Run the full counterparty: the chain-native transfer scanner + front-core inbox driver (requests). Scanned transfers land as spendable balance; incoming requests within the cap are auto-paid (the send carries the request id in `Transfer.meta`); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
-| `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address (contact store first, then Registry forward-resolve); the sender tag (and optional `--note` memo, ≤145 UTF-8 bytes) rides the on-chain `Transfer.meta`, so the recipient needs no message. |
-| `send-request <tag> <amount>`      | Send a payment request over XMTP (`--note` optional); a declined signal arriving in `listen` flips the local row; a fulfilling transfer flips it via its on-chain `meta`. |
+| `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address in the Registry, or to a scanned contact's when the Registry has no record of `<tag>`. A record on another rollup or a failed Registry read refuses the send; the sender tag (and optional `--note` memo, ≤145 UTF-8 bytes) rides the on-chain `Transfer.meta`, so the recipient needs no message. |
+| `send-request <tag> <amount>`      | Send a payment request over XMTP to `<tag>`, resolved as `send-payment` does (`--note` optional); a declined signal arriving in `listen` flips the local row; a fulfilling transfer flips it via its on-chain `meta`. |
 | `list-requests [--status] [--direction]` | Print payment-request rows from the bot's local store. Incoming rows only appear after `listen` has received them. |
 | `balance`                          | Bootstrap the wallet (persists `l2Address` on first run) and print the private balance. |
 | `handshake-generate`               | Act as the QR-handshake **sharer**: build an inline-packet connect, render its QR in the terminal, and wait for the scanner's XMTP connect-back. `--no-wait` mints + exits, `--no-qr` prints the link only. Serverless — nothing is uploaded. |
-| `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link (locally, no server), then send the connect-back over XMTP. The wallet mints no links, so the sharer is another bot's `handshake-generate`.                                           |
+| `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link (locally, no server), check its tag in the Registry, save the sharer, then send the connect-back over XMTP. The wallet mints no links, so the sharer is another bot's `handshake-generate`.                                           |
 
 ## Options
 
@@ -112,10 +112,7 @@ debug-level logs.
 
 ## QR contact-handshake testing
 
-The bot plays the sharer of the QR / link contact handshake so you can exercise the wallet's
-scanner on one phone plus the terminal — no second device. The wallet mints no handshake links. The handshake is **serverless**: the whole
-packet rides inline in the link fragment, so there is no connect store and the only shared
-infrastructure is the XMTP env. Neither command bootstraps the Aztec PXE, so they start fast.
+The bot plays the sharer of the QR / link contact handshake so you can exercise the wallet's scanner on one phone plus the terminal — no second device. The wallet mints no handshake links. The handshake is **serverless**: the whole packet rides inline in the link fragment, so there is no connect store. The shared infrastructure is the XMTP env, plus the L1 Registry that `handshake-scan` checks the link's tag in. Neither command bootstraps the Aztec PXE, so they start fast.
 
 > The bot **mirrors** the inline CBOR codec (`encodeInline` / `decodeInline`) and link helpers from
 > front-core, guarded by a committed golden vector
@@ -141,9 +138,7 @@ wallet has bootstrapped at least once (run `register` first); otherwise the app 
 
 ### Bot scans
 
-`handshake-scan '<host>.zk.money/connect#<packet>'` plays the scanner: it decodes a link from
-another bot's `handshake-generate` locally, prints `connect-resolved`, and sends the connect-back
-over XMTP to the sharer's handle.
+`handshake-scan '<host>.zk.money/connect#<packet>'` plays the scanner: it decodes a link from another bot's `handshake-generate` locally, prints `connect-resolved`, and sends the connect-back over XMTP to the sharer's handle. Like the wallet's scanner, it first reads the link's tag from the Registry and refuses the link, saving nothing, when the Registry holds the tag for other addresses or on another rollup, or can't be read. A tag the Registry has no record of is saved unconfirmed: `send-payment` and `send-request` still reach it, but `listen` doesn't file transfers under it, and a later link that binds the tag to another inbox is refused.
 
 > **Optional dependency.** The terminal QR uses the `qrcode` package. If it isn't installed the
 > command still prints the link and warns instead of rendering — run `pnpm install` (it's declared

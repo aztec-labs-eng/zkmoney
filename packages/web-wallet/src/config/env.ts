@@ -185,10 +185,9 @@ function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Net
 
 /**
  * Screening arms on the verification hash; the chain then becomes mandatory too. The API key is
- * optional: the AWS slot's same-origin `/svc/predicate` proxy injects it server-side, while a
- * direct dial (dev `.env.local`, the Vercel slot's pass-through rewrite) bakes it via
- * `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone is inert, not a
- * misconfiguration. Predicate serves no CORS headers, so the default base is the same-origin
+ * optional. The deployed same-origin `/svc/predicate` proxy injects it server-side. Direct
+ * development calls read `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL`
+ * alone is inert. Predicate serves no CORS headers, so the default base is the same-origin
  * `/svc/predicate` proxy (vite dev/preview; the deployed slot's CDN behavior/rewrite — its
  * upstream is what picks the Predicate tier there). `VITE_PREDICATE_BASE_URL` overrides for a
  * direct dial.

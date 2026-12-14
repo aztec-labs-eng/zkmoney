@@ -45,3 +45,10 @@ export function shortRequestUrl(links: LinkOrigins, seed: Uint8Array, network: N
   const host = apex(links, network)
   return host ? `${host}/r#${fragment}` : `${links.requestOrigin(network)}/request#${fragment}`
 }
+
+/** A split bill's link: every payer opens the same one and picks their place in it. */
+export function shortSplitUrl(links: LinkOrigins, seed: Uint8Array, network: Network): string {
+  const fragment = encodeLinkFragment(LinkKind.Split, seed)
+  const host = apex(links, network)
+  return host ? `${host}/s#${fragment}` : `${links.requestOrigin(network)}/split#${fragment}`
+}

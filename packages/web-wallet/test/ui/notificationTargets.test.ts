@@ -45,13 +45,10 @@ function entry(target: NotificationEntry["target"]): NotificationEntry {
 }
 
 describe("notification target -> activity detail", () => {
-  it("opens a request link's publish at its request's sheet, as it has no activity row", () => {
+  it("opens a request link's page, as a split's entry opens the split's", () => {
     expect(
       notificationRoute(entry({ type: "request.share", requestId: "0x0a1b" }), session),
-    ).toEqual({
-      to: "/activity",
-      state: { openRequestId: "0x0a1b" },
-    })
+    ).toEqual({ to: "/request-links/0x0a1b" })
   })
 
   it("routes bridge targets by kind and tx targets by hash", () => {
@@ -73,6 +70,10 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+    expect(
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
+        ?.state,
+    ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
   })
 
   it("asks for a link recheck from a sent link's entry, and from no other", () => {

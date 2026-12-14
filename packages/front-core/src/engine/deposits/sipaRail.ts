@@ -128,20 +128,24 @@ export function openSipaDiscovery(
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
-      await setupSipaDiscovery({
-        artifactFor: (address) => chain.broadcasterArtifact(wallet, address),
-        pxe: wallet.pxe as never,
-        node: wallet.node as never,
-        scans: chain.scans,
-        publicClient: l1PublicClient(config),
-        tuple,
-        sponsorFpc,
-      })
       const address = requireTupleField(tuple, "l2Broadcaster")
+      // The broadcaster's artifact is read beside the setup, which reads it only on a first run.
+      const [, artifact] = await Promise.all([
+        setupSipaDiscovery({
+          artifactFor: (at) => chain.broadcasterArtifact(wallet, at),
+          pxe: wallet.pxe as never,
+          node: wallet.node as never,
+          scans: chain.scans,
+          publicClient: l1PublicClient(config),
+          tuple,
+          sponsorFpc,
+        }),
+        chain.broadcasterArtifact(wallet, address),
+      ])
       // `.at()` registers the contract in the PXE, so it is built once per wallet.
       const broadcaster = BroadcasterContract.at(
         AztecAddress.fromStringUnsafe(address),
-        await chain.broadcasterArtifact(wallet, address),
+        artifact,
         wallet as never,
       )
       return { broadcaster }

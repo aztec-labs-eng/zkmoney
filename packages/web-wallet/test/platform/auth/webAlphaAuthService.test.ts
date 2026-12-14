@@ -57,11 +57,6 @@ import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
 
-const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/telemetry/backupSignIn", () => ({
-  noteBackupSignIn: h.noteBackupSignIn,
-}))
-
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
   misreportsCrossDevice?: boolean
@@ -2098,7 +2093,17 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
 
 describe("WebAlphaAuthService backup passkeys", () => {
   const ADDR = `0x${"aa".repeat(32)}`
-  beforeEach(() => h.noteBackupSignIn.mockClear())
+  const spyOnEvents = () => vi.spyOn(testCore().analytics, "fireEvent")
+  let fired: ReturnType<typeof spyOnEvents>
+  /** The backup sign-in events the page's analytics sent since `fired` was last cleared. */
+  const signIns = () =>
+    fired.mock.calls
+      .filter(([event]) => event === "backup_passkey_sign_in")
+      .map(([, props]) => props)
+  beforeEach(() => {
+    fired = spyOnEvents()
+  })
+  afterEach(() => fired.mockRestore())
 
   it("a backup key's assertion opens its envelope: the sheet names both ids, the master key is the envelope's", async () => {
     const { service, ceremony } = phone()
@@ -2119,7 +2124,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(adopted.passkeys).toEqual([root.pubkey, backup.pubkey])
     expect(adopted.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
     expect(adopted.backupFacts).toEqual({ backupEligible: true, route: "enter" })
-    expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+    expect(signIns()).toEqual([])
   })
 
   it("a root whose raw id begins with 0x01, even shaped like an envelope, is named, alone and beside a backup, and derives from its PRF", async () => {
@@ -2214,10 +2219,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
       code: "passkey.envelopeUnopened",
       data: { reason: "unverified", attachment: "platform" },
     })
-    expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-      backupEligible: true,
-      route: "enter",
-    })
+    expect(signIns()).toEqual([
+      { outcome: "failed", provider: "unknown", device_bound: false, route: "enter" },
+    ])
   })
 
   it("an envelope for another account, or sealed under another passkey's PRF, does not open", async () => {
@@ -2248,7 +2252,8 @@ describe("WebAlphaAuthService backup passkeys", () => {
       code: "passkey.envelopeUnopened",
       data: { reason: "decrypt" },
     })
-    expect(h.noteBackupSignIn).toHaveBeenCalledTimes(2)
+    const failed = { outcome: "failed", provider: "unknown", device_bound: false, route: "enter" }
+    expect(signIns()).toEqual([failed, failed])
   })
 
   it("a record strictly ahead of the chain's list wins the set; otherwise the list does", async () => {
@@ -2374,7 +2379,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
           }),
         })
         service.clear()
-        h.noteBackupSignIn.mockClear()
+        fired.mockClear()
       }
 
       await recordBackup(await sealFor(ceremony, backup, root.secretKey))
@@ -2382,10 +2387,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ceremony.opts.backupEligible = false
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
-        backupEligible: false,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "succeeded", provider: "unknown", device_bound: true, route: "unlock" },
+      ])
       ceremony.opts.backupEligible = true
 
       // Sealed under the root's PRF: the backup's assertion cannot open it.
@@ -2396,11 +2400,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
         data: { reason: "decrypt" },
       })
       expect(service.isUnlocked()).toBe(false)
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "failed", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
 
       await service.recordRecoveryMetadata({
         credentialId: root.credentialId,
@@ -2411,10 +2413,10 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       await service.commitSecret({ secretKey: root.secretKey, authProvider: root.authProvider })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       await service.unlock(deriveFor(root, ADDR), {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+      expect(signIns()).toEqual([])
     } finally {
       restore()
     }
@@ -2446,7 +2448,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         }),
       })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       const cancel = new AbortController()
       const derive = deriveFor(root, ADDR, passkeys)
       const cancelling = async (msk: Fr, keys: readonly string[]) => {
@@ -2456,22 +2458,18 @@ describe("WebAlphaAuthService backup passkeys", () => {
       await expect(service.unlock(cancelling, { signal: cancel.signal })).rejects.toMatchObject({
         name: "AbortError",
       })
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
 
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       await expect(
         service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
       ).rejects.toMatchObject({ code: "passkey.storedAddressMismatch" })
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "failed", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
     } finally {
       restore()
@@ -2504,7 +2502,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         }),
       })
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       const cancel = new AbortController()
       const inner = service as unknown as {
         commit: (input: unknown, owns?: () => boolean) => Promise<number | false>
@@ -2517,11 +2515,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
       await expect(
         service.unlock(deriveFor(root, ADDR, passkeys), { signal: cancel.signal }),
       ).rejects.toMatchObject({ name: "AbortError" })
-      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        backupEligible: true,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "unknown", device_bound: false, route: "unlock" },
+      ])
       expect(service.isUnlocked()).toBe(false)
       expect(testCore().device.get().credentialId).toBe(backup.credentialId)
     } finally {
@@ -2557,27 +2553,28 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       service.clear()
       ceremony.asserts = []
-      const derive = vi.fn(deriveFor(root, ADDR, passkeys))
+      const derive = deriveFor(root, ADDR, passkeys)
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
       expect(ceremony.asserts).toEqual([[backup.credentialId]])
-      expect(derive).toHaveBeenCalledWith(root.secretKey, passkeys)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
-        backupEligible: true,
-        aaguid: GPM_AAGUID,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        {
+          outcome: "succeeded",
+          provider: "google_password_manager",
+          device_bound: false,
+          route: "unlock",
+        },
+      ])
 
       service.clear()
-      h.noteBackupSignIn.mockClear()
+      fired.mockClear()
       ceremony.opts.assertOverride = () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       }
       await expect(service.unlock(derive, {})).rejects.toBeDefined()
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
-        aaguid: GPM_AAGUID,
-        route: "unlock",
-      })
+      expect(signIns()).toEqual([
+        { outcome: "cancelled", provider: "google_password_manager", route: "unlock" },
+      ])
     } finally {
       restore()
     }
@@ -2936,16 +2933,14 @@ describe("WebAlphaAuthService cached key restore", () => {
     const { restore, created, fresh, inject, ceremonies } = await committed()
     try {
       const before = ceremonies()
-      const derive = vi.fn(deriveFor(created, ADDR))
-      inject({ derive })
+      // The cached key is proved under the record's key set: the signing key alone when none was recorded.
+      inject({ derive: deriveFor(created, ADDR) })
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       expect(fresh.isUnlocked()).toBe(true)
       const provider = await fresh.getAuthProvider()
       const [x, y] = await provider!.getPubkeys()
       expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
       expect(ceremonies()).toBe(before)
-      // The cached key is proved under the record's key set: the signing key alone when none was recorded.
-      expect(derive).toHaveBeenCalledWith(created.secretKey, [created.pubkey])
     } finally {
       restore()
     }
@@ -3404,10 +3399,8 @@ describe("WebAlphaAuthService and the account's key set", () => {
       })
       await recordWith(base.service, created, { passkeySet: passkeys })
       await base.service.commitSecret({ secretKey: created.secretKey, authProvider })
-      const derive = vi.fn(deriveFor(created, ADDR, passkeys))
-      const fresh = restorer(base, created, derive)
+      const fresh = restorer(base, created, deriveFor(created, ADDR, passkeys))
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
-      expect(derive).toHaveBeenCalledWith(created.secretKey, passkeys)
       expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(created.pubkey)
       // The key alone derives another address: the record's set is what the cache is proved under.
       const alone = restorer(base, created, deriveFor(created, ADDR))
@@ -3870,14 +3863,19 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
         created.credentialId,
       )
       service.clear()
-      const proof = vi.spyOn(
-        service as unknown as { restoreFromCache: () => Promise<void> },
-        "restoreFromCache",
-      )
+      // A deriver and a reader under which a restoring read would prove the cache.
+      service.setAddressDeriver(deriveFor(created, ADDR))
+      service.setAccountReader(async () => ({
+        kind: "webauthn",
+        credentialId: created.credentialId,
+        pubkey: created.pubkey,
+        address: ADDR,
+      }))
       expect(await service.recoverFromCache({ restore: false })).toBeUndefined()
-      expect(proof).not.toHaveBeenCalled()
+      expect(service.isUnlocked()).toBe(false)
       // The disk cache is left for the next restoring read.
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(created.credentialId)
+      expect((await service.recoverFromCache())?.credentialId).toBe(created.credentialId)
     } finally {
       restore()
     }

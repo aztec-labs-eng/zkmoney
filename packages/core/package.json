@@ -40,6 +40,12 @@
       "types": "./dist/text/index.d.ts",
       "import": "./dist/text/index.js",
       "require": "./dist/text/index.js"
+    },
+    "./passkeyTelemetry": {
+      "source": "./src/passkeyTelemetry/index.ts",
+      "types": "./dist/passkeyTelemetry/index.d.ts",
+      "import": "./dist/passkeyTelemetry/index.js",
+      "require": "./dist/passkeyTelemetry/index.js"
     }
   },
   "scripts": {

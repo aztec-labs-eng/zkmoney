@@ -38,6 +38,28 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   PrimaryGradientButton: ({
     title,
     testId,
@@ -244,7 +266,6 @@ describe("UnlockGate", () => {
         "Unlock with the backup passkey",
       ])
       expect(otherKey()).toBeNull()
-      expect(byTestId("unlock-choose-passkey")?.textContent).toBe("Use a different passkey")
       await act(async () => backupCard()!.click())
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
@@ -366,7 +387,6 @@ describe("UnlockGate", () => {
         "Unlock with the backup passkey 1",
         "Unlock with the backup passkey 2",
       ])
-      expect(container.textContent).toContain("Any of them opens the same wallet.")
       expect(otherKey()).toBeNull()
       await act(async () => card("Unlock with the backup passkey 2")!.click())
       await flush()

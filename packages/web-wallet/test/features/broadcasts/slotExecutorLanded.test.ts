@@ -44,7 +44,11 @@ const walletWithEventsOf = (recipient: string) => {
         ]
       : [],
   )
-  const wallet = { networkId: "0xnet", getPrivateEvents } as never
+  const wallet = {
+    networkId: "0xnet",
+    getPrivateEvents,
+    atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+  } as never
   return { wallet, getPrivateEvents }
 }
 
@@ -58,7 +62,7 @@ const recordFor = (recipient?: string) =>
     l1ChainId: 31337,
     networkId: "0xnet",
     tokenAddress: TUPLE.portal,
-    amount: "5",
+    amountAtomic: "5000000000000000000",
     tokenSymbol: "DAI",
     startTime: 1,
   } as Omit<SipaDepositFields, "sipaAddress" | "phase">)

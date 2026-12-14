@@ -1,5 +1,6 @@
 /** What a withdrawal record's phase means to the screens and the tracker. */
 
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
@@ -38,6 +39,23 @@ export function isPostMineNonTerminal(phase: WithdrawalPhase): boolean {
 /** Proven-or-later: a receipt can skip past `proven` straight to `finalized`. */
 export function isAtLeastProven(status: TxStatus): boolean {
   return status === TxStatus.PROVEN || status === TxStatus.FINALIZED
+}
+
+/**
+ * Whether a sent burn whose receipt failed it may still land, so it stays in flight. A node says
+ * dropped of any tx it does not hold, even one another node includes later, while a reverted
+ * inclusion is final. Only a move's burn waits on a dropped answer: its deposit lands for this
+ * device to claim, and a burn it took for failed would strand it. It waits until its expiry passes,
+ * or the sdk's cap on any tx's life where an older build saved none. Any other burn ends on it.
+ */
+export function droppedMayLand(
+  record: Pick<WithdrawalRecord, "skyMove" | "vaultMove" | "expiresAtMs" | "startTime">,
+  receipt: { status: TxStatus },
+  now: number,
+): boolean {
+  if (receipt.status !== TxStatus.DROPPED || (!record.skyMove && !record.vaultMove)) return false
+  const expiresAtMs = record.expiresAtMs ?? record.startTime + MAX_TX_LIFETIME_MS
+  return now <= expiresAtMs + CLOCK_SKEW_MARGIN_MS
 }
 
 /**

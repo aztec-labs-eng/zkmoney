@@ -1,0 +1,107 @@
+.body {
+  padding-bottom: var(--space-24);
+}
+/* Paper 17DB-1: the progress summary, then the rows, 16px apart. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-20);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.progressHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  font-size: var(--font-size-14);
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+.progressHead > b {
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.rows :global(.zkm-settings-row) {
+  min-height: 0;
+}
+.rows :global(.zkm-settings-row--described) {
+  row-gap: var(--space-2);
+}
+.rows :global(.zkm-settings-row__leading) {
+  align-self: center;
+}
+.rows :global(.zkm-settings-row__label) {
+  font-weight: 600;
+  line-height: 18px;
+}
+.rows :global(.zkm-settings-row__description) {
+  font-size: var(--font-size-12);
+  line-height: 16px;
+}
+.bar {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(var(--ink-rgb), 0.08);
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-green);
+}
+.rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.paid {
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--accent-green);
+}
+:global(.zkm-btn-reset).rowAction {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-12);
+  font-size: var(--font-size-13);
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: none;
+}
+.owed {
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+}
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-20);
+}
+.fullyPaid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

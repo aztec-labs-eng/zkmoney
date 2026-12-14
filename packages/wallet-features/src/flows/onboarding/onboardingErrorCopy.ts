@@ -1,16 +1,21 @@
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import {
+  accountServiceRefusal,
   isClaimAttemptsExhausted,
   isClaimConflict,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { isNameTaken } from "./tagClaim"
+import { isNameTaken, isTicketLinkSpent } from "./tagClaim"
 
 const OTHER_VERSION_LINK =
   "Couldn't finish signup with this payment. Its link was made with another version of the app."
 const TICKET_RETRY_SOON =
   "Couldn't finish signup with this payment right now. Try again in a moment."
 
-/** The golden ticket's circuit and service refusals, in words a payer can act on. */
+/**
+ * The golden ticket's refusals in words a payer can act on: the service's, by the `error` it
+ * answers, and the circuit's, by the assert `registration.ticketUnproven` names.
+ */
 const TICKET_REFUSALS: [string, string][] = [
   ["escrow class is not a paylink", OTHER_VERSION_LINK],
   ["ticket_class_unreviewed", OTHER_VERSION_LINK],
@@ -36,6 +41,21 @@ const TICKET_REFUSALS: [string, string][] = [
   ],
 ]
 
+/** The refusals of the payment itself, which the claim's words lay on the payment, not the tag. */
+const PAYMENT_REFUSALS: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  "registration.ticketRefused",
+  "registration.ticketBelowThreshold",
+  "registration.ticketCannotCover",
+  "registration.fundingUncovered",
+])
+
+/** What refused a golden ticket: the service's `error`, or the circuit's assert. */
+const ticketRefusal = (err: unknown): string =>
+  accountServiceRefusal(err)?.error ??
+  (err instanceof WalletError && err.code === "registration.ticketUnproven"
+    ? err.data?.assert ?? ""
+    : "")
+
 const clearsAt = (untilSeconds: number | undefined, nowMs: number): string => {
   const untilMs = untilSeconds === undefined ? NaN : untilSeconds * 1000
   if (!(untilMs > nowMs)) return "within an hour"
@@ -47,14 +67,9 @@ const clearsAt = (untilSeconds: number | undefined, nowMs: number): string => {
  * written before one.
  */
 export function onboardingErrors(platform: Pick<WalletPlatform, "errors" | "passkey" | "now">) {
-  const errorSummary = (err: unknown): string => {
-    if (!(err instanceof Error)) return ""
-    const short = (err as { shortMessage?: unknown }).shortMessage
-    const line = (platform.errors.words(err) ?? (typeof short === "string" ? short : err.message))
-      .split("\n")[0]
-      .trim()
-    return line.replace(/\.$/, "")
-  }
+  /** The first line of the error's words; none when its code has none. */
+  const errorSummary = (err: unknown): string =>
+    (platform.errors.words(err) ?? "").split("\n")[0]!.trim().replace(/\.$/, "")
 
   const withCause = (lead: string, err: unknown): string => {
     const cause = errorSummary(err)
@@ -89,6 +104,8 @@ export function onboardingErrors(platform: Pick<WalletPlatform, "errors" | "pass
     // tag reaches the same answer, so the copy sends them to the field rather than to a retry.
     // Each refusal leads somewhere different, so each says what it is rather than "couldn't claim".
     if (isNameTaken(err)) return platform.errors.message(err)
+    // A claim or refund spent the link: no retry redeems its ticket.
+    if (isTicketLinkSpent(err)) return platform.errors.message(err)
     // The attempts budget is per (device, name) and outlives the reservation, so retrying is futile.
     if (isClaimAttemptsExhausted(err)) {
       const on = tag ? ` on @${tag}` : ""
@@ -105,18 +122,14 @@ export function onboardingErrors(platform: Pick<WalletPlatform, "errors" | "pass
     if ((err as { retryable?: unknown })?.retryable === true) {
       return withCause("Your payment isn't visible on the network yet. Try again in a moment", err)
     }
-    const cause = errorSummary(err)
-    const refusal = TICKET_REFUSALS.find(([message]) => cause.includes(message))
+    const refused = ticketRefusal(err)
+    const refusal = refused && TICKET_REFUSALS.find(([key]) => refused.includes(key))
     if (refusal) return refusal[1]
-    // A circuit assert the prover could not name.
-    if (/^Assertion failed\b/.test(cause)) {
+    // A circuit assert the claim has no words for.
+    if (refused === "unnamed") {
       return "Couldn't claim your tag. Your payment couldn't be proven. Try again."
     }
-    if (
-      /cannot cover the account deposit|did not waive the tag price|not issuing paylink tickets|below the amount that waives/.test(
-        cause,
-      )
-    ) {
+    if (err instanceof WalletError && PAYMENT_REFUSALS.has(err.code)) {
       return withCause("Couldn't finish signup with this payment", err)
     }
     return withCause("Couldn't claim your tag", err)

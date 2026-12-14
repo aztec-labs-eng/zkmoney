@@ -4,11 +4,8 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
   type NotificationEntry,
-  type QueryState,
   type ReadonlyStore,
   receivesToAccount,
-  type SavingsMoveTiming,
-  serviceStatus,
   type SwapExitReason,
   UNREAD,
   swapExitReasonFor,
@@ -19,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../parts/format"
 import { BalanceSkeleton } from "../../parts/Skeletons"
@@ -66,8 +63,8 @@ import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
-
-const PENDING: QueryState<SavingsMoveTiming> = { status: "pending", refreshing: false }
+import styles from "./PaylinkVisitorScreen.module.css"
+import { useContactDirectory } from "../../../session/contacts"
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -140,12 +137,8 @@ export function PaylinkVisitorScreen({
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
   const now = useOptionalStore(burned ? wallClock : undefined, openedAt)
-  // The release estimate the Savings moves share, read once the burn is sent and the wallet is up.
-  const walletUp = useStore(session.wallet, serviceStatus) === "ready"
-  const timing = useOptionalStore(
-    burned && walletUp ? session.page.savingsMoveTiming() : undefined,
-    PENDING,
-  )
+  // The release estimate the Savings moves share, read once the burn is sent.
+  const timing = useStore(burned ? session.page.savingsMoveTiming() : UNREAD)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -255,13 +248,9 @@ export function PaylinkVisitorScreen({
             />
           )}
           {hasClaimReceipt(withdrawal) && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiptOpen(true)}
-            >
+            <TextLink onClick={() => setReceiptOpen(true)} inline>
               {copy.viewReceipt}
-            </button>
+            </TextLink>
           )}
         </div>
       </InvitationChrome>
@@ -411,6 +400,7 @@ function VisitorSummary({
   noVoucher: boolean
 }) {
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
+  const { contacts } = useContactDirectory()
   return (
     <>
       <span className="ww-invite-modal-badge">
@@ -418,7 +408,11 @@ function VisitorSummary({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? copy.youWithdrew : closed ? closed.title : senderLine(link.senderTag)}
+          {withdrawal
+            ? copy.youWithdrew
+            : closed
+            ? closed.title
+            : senderLine(link.senderTag, contacts)}
         </span>
         {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
             gross of the fee the receipt itemizes. */}
@@ -479,7 +473,7 @@ function VisitorChoices({
           onClick={account.onClick}
         >
           {privateFlag && (
-            <span className="ww-paymethod__flag">
+            <span className={styles.flag}>
               <span>{copy.private}</span>
             </span>
           )}
@@ -518,9 +512,9 @@ function VisitorChoices({
       )}
       <p className="ww-invite-modal-foot">
         {copy.haveAccount}{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+        <TextLink onClick={onLogIn} inline>
           {copy.logIn}
-        </button>
+        </TextLink>
       </p>
     </>
   )

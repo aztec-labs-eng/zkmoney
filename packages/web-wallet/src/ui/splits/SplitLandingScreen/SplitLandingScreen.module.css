@@ -1,0 +1,136 @@
+/* The fully paid page's heading over its card. */
+.lead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+/* A section's heading over its options, as S4 and S5 set it. */
+.section {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text-primary);
+  text-align: left;
+}
+/* Every step starts 40px under the top bar, with the 24px the page pads above it, and sits on the
+   page itself, with no card around it. */
+.page.page {
+  width: min(480px, 100%);
+  margin-top: 16px;
+  padding: 0 24px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+@media (min-width: 641px) {
+  .page.page {
+    padding: 0;
+  }
+}
+/* Each view slides in as a modal's step does: forward from the right, Back from the left. */
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: inherit;
+  width: 100%;
+}
+.step > * {
+  width: 100%;
+}
+.step[data-slide="fwd"] {
+  animation: step-fwd 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.step[data-slide="back"] {
+  animation: step-back 264ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* The view leaving, put back while it goes: forward to the left, Back to the right. */
+.step[data-slide="out-fwd"] {
+  animation: step-out-left 198ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.step[data-slide="out-back"] {
+  animation: step-out-right 198ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes step-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@keyframes step-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+@keyframes step-fwd {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+@keyframes step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step[data-slide] {
+    animation: none;
+  }
+}
+/* The back button keeps its corner of the card, now inside the step. */
+.step > :global(.ww-invite__back) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: auto;
+}
+/* The bill's note, over the list of names. */
+.bill {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 31px;
+  color: var(--text-primary);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+/* The ways to pay: zk.money first, then the others under their label. */
+.ways {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ways > .section {
+  padding-bottom: 4px;
+}
+/* The side navigation's 44px brand tile, filling the 40px tile of a way to pay. */
+.brandTile {
+  flex: none;
+  transform: scale(0.9091);
+}
+/* I’m not on the list: a small link under Continue. */
+:global(.zkm-btn-reset).notListed {
+  align-self: center;
+  width: auto;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--accent-indigo-text);
+}
+@media (hover: hover) {
+  :global(.zkm-btn-reset).notListed:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}

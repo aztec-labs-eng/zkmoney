@@ -169,6 +169,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: state.token, ...body }),
+        // eslint-disable-next-line local/timer-in-view -- ZKM-2604
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch {
@@ -286,9 +287,10 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       <div className="ww-endpoints__field">
         <label htmlFor="config-profile-url">{copy.url.label}</label>
         <input
+          autoCorrect="off"
           id="config-profile-url"
           type="url"
-          className="ww-endpoints__input"
+          className="zkm-field-focus ww-endpoints__input"
           placeholder={
             !state.profile.overridden && state.profile.url
               ? fmt(copy.url.defaultPlaceholder, { url: state.profile.url })

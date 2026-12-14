@@ -18,6 +18,10 @@ const ROUTES = {
     paths: ["/v2/attestation"],
     headers: { "x-api-key": "PREDICATE_API_KEY" },
   },
+  other: {
+    upstream: "https://other.test",
+    paths: ["/x"],
+  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
@@ -206,7 +210,27 @@ test("names the app page's origin on an error answer too, with its status and bo
   )
 })
 
-test("names no other origin, and no origin on any other route", async () => {
+test("names the app page's origin on a screening answer, and sends Predicate JSON with the key", async () => {
+  for (const origin of ["zkm-engine://app", "https://appassets.androidplatform.net"]) {
+    const { handler, sent } = load()
+    const response = await call(handler, "/svc/predicate/v2/attestation", {
+      origin,
+      "content-type": "text/plain;charset=UTF-8",
+    })
+    assert.deepEqual(
+      { ...response.headers },
+      {
+        "content-type": "application/json",
+        "access-control-allow-origin": origin,
+        "vary": "origin",
+      },
+    )
+    assert.equal(sent[0].headers["content-type"], "application/json")
+    assert.equal(sent[0].headers["x-api-key"], PARAMS.PREDICATE_API_KEY)
+  }
+})
+
+test("names no other origin", async () => {
   for (const origin of [
     undefined,
     "",
@@ -224,11 +248,25 @@ test("names no other origin, and no origin on any other route", async () => {
       { "content-type": "application/json" },
       JSON.stringify(origin),
     )
+    assert.deepEqual(
+      await responseHeaders(
+        "/svc/predicate/v2/attestation",
+        origin === undefined ? {} : { origin },
+      ),
+      { "content-type": "application/json" },
+      `predicate ${JSON.stringify(origin)}`,
+    )
   }
-  assert.deepEqual(
-    await responseHeaders("/svc/predicate/v2/attestation", { origin: "zkm-engine://app" }),
-    { "content-type": "application/json" },
-  )
+})
+
+test("names no origin on a route the app page does not use", async () => {
+  for (const origin of ["zkm-engine://app", "https://appassets.androidplatform.net"]) {
+    assert.deepEqual(
+      await responseHeaders("/svc/other/x", { origin }),
+      { "content-type": "application/json" },
+      origin,
+    )
+  }
 })
 
 test("refuses a caller without CloudFront's origin credential before any upstream call", async () => {

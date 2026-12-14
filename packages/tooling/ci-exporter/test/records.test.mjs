@@ -52,10 +52,7 @@ test("the run record sums only this attempt's work", () => {
     "Sandbox Tests / Web Wallet E2E (ordinary)",
     "gate",
   ])
-  assert.equal(
-    r.runner_s,
-    fresh.reduce((s, j) => s + j.duration_s, 0),
-  )
+  assert.equal(r.runner_s, 1471)
   assert.equal(r.self_hosted_s, 1466)
   assert.equal(r.wall_s, 1477)
 })

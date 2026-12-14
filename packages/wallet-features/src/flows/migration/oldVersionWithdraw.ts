@@ -8,7 +8,7 @@ import { memoryStore, type PageChainCore } from "@obsidion/front-core/headless"
 import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
+import { FrozenWithdrawalSource } from "@obsidion/sdk"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
@@ -92,7 +92,7 @@ export async function openOldVersionExit(
     client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
     client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
-  if (!(session.source instanceof FrozenMetadataMigrationSource))
+  if (!(session.source instanceof FrozenWithdrawalSource))
     throw new WalletError("withdraw.sourceNotFrozen")
   return {
     runtime: session.source.runtime,

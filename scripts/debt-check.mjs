@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the wallet rules that lint does not cover (the
-// checks table in docs/proposals/web-wallet-refactor-preamble.md). Usage:
+// checks table in internal-docs/proposals/web-wallet-refactor-preamble.md). Usage:
 //   node scripts/debt-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
@@ -64,7 +64,7 @@ const mockSpec = (text, next) => {
 }
 
 // A hit names its rule, then says what is wrong and how to fix it, with the guideline behind it.
-const GUIDE = "docs/conventions/wallet-architecture.md"
+const GUIDE = "internal-docs/conventions/wallet-architecture.md"
 const why = (fix, heading) => (heading ? `${fix} (${GUIDE}, "${heading}").` : `${fix}.`)
 // User-facing text in a component: JSX text, or a title/label/placeholder/aria-label/alt literal.
 const JSX_TEXT = /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/
@@ -278,7 +278,7 @@ const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
 const WEB_WALLET = /^(@obsidion\/web-wallet(\/|$)|packages\/web-wallet\/)/
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
-const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
+const PREAMBLE = "internal-docs/proposals/web-wallet-refactor-preamble.md"
 const preamble = readFileSync(PREAMBLE, "utf8")
 const order = /The order: (.*?)\. A slice/s.exec(preamble)?.[1]
 if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)

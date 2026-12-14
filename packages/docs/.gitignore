@@ -1,0 +1,4 @@
+.docusaurus/
+dist/
+# Written from faq.json by the build (src/content.ts).
+content/faq.md

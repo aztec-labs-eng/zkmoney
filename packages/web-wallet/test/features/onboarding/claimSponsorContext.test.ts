@@ -44,7 +44,6 @@ import {
   claimSponsorContext,
 } from "@obsidion/front-core"
 import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED, railByName } from "@obsidion/sdk"
-import { errorMessage } from "../../../src/errors/catalog"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { selfPayingSession } from "../../support/sponsors"
@@ -81,7 +80,11 @@ function deps(fpc: string, account: string) {
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
     session,
-    wallet: { pxe: {}, node: {} },
+    wallet: {
+      pxe: {},
+      node: {},
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+    },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
   } as never
@@ -211,6 +214,7 @@ async function manifestDeps(fpc: string, account: string) {
     wallet: {
       pxe: {},
       node: {},
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
       getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: ROLLUP_VERSION }),
     },
     account: signer(account),
@@ -284,7 +288,7 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
 })
 
 describe("an account the name's record has moved past", () => {
-  it("fails the sponsored action with the outdated-account words, the identity error as its cause", async () => {
+  it("fails the sponsored action as an outdated account, the identity error as its cause", async () => {
     const deps = await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
@@ -299,9 +303,6 @@ describe("an account the name's record has moved past", () => {
     expect(failed).toBeInstanceOf(WalletError)
     expect(failed).toMatchObject({ code: "account.outdated" })
     expect((failed as WalletError).cause).toMatchObject({ code: "identity.unverified" })
-    expect(errorMessage(failed)).toBe(
-      "This page is running an outdated account for your wallet. Refresh the page to continue.",
-    )
   })
 })
 

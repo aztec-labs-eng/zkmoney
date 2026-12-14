@@ -430,6 +430,7 @@ export const opfsBackend: DatabaseBackend = {
   getMany: async (keys) => openDb().getMany(keys),
   range: async (prefix, opts) => openDb().range(prefix, opts),
   apply: async (ops) => enqueue(ops),
+  durable: walletStoreIsPersistent,
 }
 
 /** Reads of other databases in flight, by store generation and key. */
