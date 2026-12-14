@@ -1,9 +1,13 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { floorToCents, parseAmount } from "../../parts/format"
+import { floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep } from "../../parts/flow/useFlowSteps"
+import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 import { useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
@@ -11,7 +15,7 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon } from "@obsidion/web-ds"
 import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
-import { PayModalChrome } from "../../parts/PayModalChrome"
+import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
@@ -26,6 +30,7 @@ import {
   contactPaySavesPayee,
   contactPayTarget,
   contactPayUpgraded,
+  type ContactPayPhase,
   type ContactPayRouteState,
 } from "@obsidion/wallet-features/flows/contacts/contactPayTransition"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -39,6 +44,7 @@ import { useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
@@ -52,8 +58,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   return <ContactPayFlow key={idOrTag} mode={mode} />
 }
 
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH: Record<ContactPayPhase, number> = { amount: 0, confirm: 1, working: 2, sent: 3 }
+
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
+  const openDeposit = useOpenDeposit()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as ContactPayRouteState | null
   const request = routerState?.request
@@ -83,7 +93,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     ),
   )
   const s = useStore(flow.state)
-  const { entry, lookupFailure, phase, stage, refused } = s
+  const { entry, lookupFailure, phase, refused } = s
 
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
@@ -113,89 +123,116 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Paying a request or a pay page.
   const paying = isSend && !!request
   const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
+  const payee = (entry && l2ContactLabel(entry)) ?? `@${handle}`
+  const payTitle = paying ? (
+    <PayeeTitle
+      template={copy.payRequest}
+      name={payee}
+      onOpen={() => navigate(`/contacts/${encodeURIComponent(handle)}`, { replace: true })}
+    />
+  ) : (
+    title
+  )
 
+  // Hosted, so a sheet it replaces on the page's overlay, as the request it pays, slides away.
   return (
-    <Modal
-      variant="bare"
+    <ModalSteps
+      hosted
       label={title}
-      className="ww-pay"
-      onClose={phase === "working" || phase === "sent" ? undefined : back}
+      className={flowStyles.stepped}
+      dir="fwd"
+      animateHeight
+      onAnimationEnd={settleStep}
     >
-      {phase === "sent" ? (
-        <div className="ww-pay__working">
-          <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-          <span className="ww-pay__title">{copy.requestSent}</span>
-        </div>
-      ) : phase === "working" && isSend ? (
-        <OperationHandOff
-          onLeave={flow.leave}
-          onCancel={stage === "resolving" ? flow.cancel : undefined}
-        />
-      ) : phase === "working" ? (
-        <PayWorking beat="preparing" label={copy.sendingRequest} warn={false} />
-      ) : (
-        <>
-          <PayModalChrome
-            title={title}
-            subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
-            name={handle}
-            onClose={back}
-            onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
+      <Modal
+        variant="bare"
+        label={title}
+        className="ww-pay"
+        step={phase}
+        stepDepth={PHASE_DEPTH[phase]}
+        onClose={phase === "working" || phase === "sent" ? undefined : back}
+      >
+        {phase === "sent" ? (
+          <div className="ww-pay__working">
+            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+            <span className="ww-pay__title">{copy.requestSent}</span>
+          </div>
+        ) : phase === "working" && isSend ? (
+          <OperationHandOff
+            onLeave={flow.leave}
+            note={fmt(copy.passkeySend, { amount: usd(parsed), name: payee })}
           />
-          {/* A request fails while messaging can't start; surface the state before submit. */}
-          {!isSend && <MessagingBanner />}
-
-          {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
-          {lookupFailure && (
-            <div className="ww-pay__handle">{errorMessage(new WalletError(lookupFailure))}</div>
-          )}
-          {checking && <div className="ww-pay__handle">{fmt(copy.checking, { handle })}</div>}
-          {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
-
-          {!blocked && phase === "amount" && (
-            <PayAmountForm
-              amount={amount}
-              note={note}
-              isSend={isSend}
-              walletBalance={fixedCents(main && { ...main, decimals })}
-              maxAmount={main ? floorToCents(main.atomic, decimals) : undefined}
-              overspent={overspent}
-              balanceUnconfirmed={!balance.readThisSession}
-              limitError={limitError}
-              validAmount={validAmount}
-              onAmount={setAmount}
-              onNote={setNote}
-              onContinue={flow.toConfirm}
-              submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
+        ) : phase === "working" ? (
+          <PayWorking beat="preparing" title={copy.sendingRequest} note={null} />
+        ) : (
+          <>
+            <PayModalChrome
+              title={payTitle}
+              subtitle={paying ? note.trim() || null : fmt(copy.tag, { handle })}
+              name={paying ? undefined : handle}
+              onClose={back}
+              // A request that names an amount opens on review: there is no amount to go back to.
+              onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
             />
-          )}
+            {/* A request fails while messaging can't start; surface the state before submit. */}
+            {!isSend && <MessagingBanner />}
 
-          {!blocked && phase === "confirm" && (
-            <PayConfirmForm
-              title={title}
-              amount={parsed}
-              note={note}
-              ready={ready}
-              busy={busy}
-              overspent={overspent}
-              balanceUnconfirmed={!balance.readThisSession}
-              limitError={limitError}
-              isSend={isSend}
-              payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
-              onConfirm={flow.submit}
-            />
-          )}
-          {!blocked && phase === "confirm" && request?.source === "link" && request.link && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-claim-modal__alt"
-              onClick={() => navigate(request.link!, { state: { external: true } })}
-            >
-              {copy.payExternal}
-            </button>
-          )}
-        </>
-      )}
-    </Modal>
+            {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
+            {lookupFailure && (
+              <div className="ww-pay__handle">{errorMessage(new WalletError(lookupFailure))}</div>
+            )}
+            {checking && <div className="ww-pay__handle">{fmt(copy.checking, { handle })}</div>}
+            {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
+
+            {!blocked && phase === "amount" && (
+              <PayAmountForm
+                amount={amount}
+                note={note}
+                isSend={isSend}
+                walletBalance={fixedCents(main && { ...main, decimals })}
+                maxAmount={main ? floorToCents(main.atomic, decimals) : undefined}
+                overspent={overspent}
+                balanceUnconfirmed={!balance.readThisSession}
+                limitError={limitError}
+                validAmount={validAmount}
+                onAmount={setAmount}
+                onNote={setNote}
+                onContinue={paying || !isSend ? flow.toConfirm : () => void flow.sendNow()}
+                submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
+                sends={paying || !isSend ? undefined : { ready, busy }}
+              />
+            )}
+
+            {!blocked && phase === "confirm" && (
+              <PayConfirmForm
+                title={title}
+                amount={parsed}
+                note={note}
+                ready={ready}
+                busy={busy}
+                overspent={overspent}
+                balanceUnconfirmed={!balance.readThisSession}
+                limitError={limitError}
+                isSend={isSend}
+                payee={
+                  paying
+                    ? {
+                        tag: handle,
+                        savesContact: savesPayee,
+                        amount: validAmount
+                          ? usdAtomicFloor(parseUnits(amount, decimals), decimals)
+                          : usd(parsed),
+                        balance: main ? usdAtomicFloor(main.atomic, decimals) : undefined,
+                      }
+                    : undefined
+                }
+                onConfirm={flow.submit}
+                onAddMoney={isSend ? () => openDeposit() : undefined}
+              />
+            )}
+          </>
+        )}
+      </Modal>
+    </ModalSteps>
   )
 }

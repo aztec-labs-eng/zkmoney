@@ -4,6 +4,7 @@ import {
   CODE_LIFETIME_MS,
   codeNeedsReplacing,
   currentCode,
+  listCode,
   openCode,
   setCodeAmount,
 } from "../../src/receive/receiveCode"
@@ -110,6 +111,51 @@ describe("receive code", () => {
     expect(opened.address).toBe(addr(8))
     expect(opened.amount).toBe(0)
     expect(cancelled).not.toContain(first.requestId)
+  })
+})
+
+describe("listCode", () => {
+  it("keeps a handed-out code listed while later codes are only typed", async () => {
+    const { deps, cancelled, listed } = harness([{ address: addr(9), day: TODAY }])
+    const handed = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, handed.requestId)
+    expect(listed).toEqual([handed.requestId])
+    const typed = await setCodeAmount(deps, { amountInput: "20", noteInput: "" }, NOW)
+    const opened = await openCode(deps, NOW)
+    expect(cancelled).toEqual([typed.requestId])
+    expect(opened.listed).toBe(handed.requestId)
+  })
+
+  it("lists an any-amount code once handed out, in place of the one handed out before", async () => {
+    const { deps, cancelled, listed } = harness([{ address: addr(10), day: TODAY }])
+    const first = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, first.requestId)
+    const plain = await setCodeAmount(deps, { amountInput: "", noteInput: "" }, NOW)
+    expect(await listCode(deps, plain.requestId)).toMatchObject({ listed: plain.requestId })
+    expect(listed).toEqual([first.requestId, plain.requestId])
+    expect(cancelled).toEqual([first.requestId])
+  })
+
+  it("lists nothing for a code already replaced", async () => {
+    const { deps, listed } = harness([{ address: addr(11), day: TODAY }])
+    const old = await currentCode(deps, NOW)
+    await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
+    await listCode(deps, old.requestId)
+    expect(listed).toEqual([])
+  })
+
+  it("drops the handed-out code once a later one is paid", async () => {
+    const { deps, cancelled, paidIds } = harness([
+      { address: addr(12), day: TODAY },
+      { address: addr(13), day: TODAY },
+    ])
+    const handed = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, handed.requestId)
+    const typed = await setCodeAmount(deps, { amountInput: "15", noteInput: "" }, NOW)
+    paidIds.add(typed.requestId)
+    const next = await openCode(deps, NOW + 1)
+    expect(cancelled).toEqual([handed.requestId])
+    expect(next.listed).toBeUndefined()
   })
 })
 

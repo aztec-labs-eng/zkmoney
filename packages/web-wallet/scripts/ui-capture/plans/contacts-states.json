@@ -1,0 +1,90 @@
+{
+  "scenario": "contacts",
+  "path": "/contacts",
+  "ready": {
+    "selector": "[data-testid=\"contacts\"]"
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "list.png",
+      "state": "Contacts list with the non-contact requests card"
+    },
+    {
+      "action": "goto",
+      "path": "/contacts/newfriend"
+    },
+    {
+      "action": "waitFor",
+      "testId": "contact-page"
+    },
+    {
+      "action": "screenshot",
+      "file": "non-contact.png",
+      "state": "A non-contact's page with the Add contact card"
+    },
+    {
+      "action": "goto",
+      "path": "/contacts/ada"
+    },
+    {
+      "action": "waitFor",
+      "testId": "contact-page"
+    },
+    {
+      "action": "screenshot",
+      "file": "friend.png",
+      "state": "A friend's thread"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "How privacy is rated",
+      "first": true
+    },
+    {
+      "action": "wait",
+      "ms": 500
+    },
+    {
+      "action": "screenshot",
+      "file": "explainer.png",
+      "state": "The privacy explainer from a contact"
+    },
+    {
+      "action": "press",
+      "key": "Escape",
+      "selector": "body"
+    },
+    {
+      "action": "goto",
+      "path": "/requests/non-contacts"
+    },
+    {
+      "action": "waitFor",
+      "testId": "non-contact-requests"
+    },
+    {
+      "action": "screenshot",
+      "file": "requests.png",
+      "state": "Requests from non-contacts"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "View",
+      "exact": true,
+      "first": true
+    },
+    {
+      "action": "wait",
+      "ms": 500
+    },
+    {
+      "action": "screenshot",
+      "file": "request-dialog.png",
+      "state": "Request from a non-contact"
+    }
+  ],
+  "finalScreenshot": false
+}

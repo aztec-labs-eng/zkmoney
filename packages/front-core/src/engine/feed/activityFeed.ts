@@ -193,6 +193,11 @@ export interface FeedContext {
    * waiting there, which the Passkeys panel's check finds.
    */
   previousAccount?: string
+  /**
+   * The account is saved but not activated: the chain holds nothing of it yet, so the feed waits
+   * for its saved records only, not for the history scan or the Savings replay.
+   */
+  activating?: boolean
 }
 
 interface Base {
@@ -1141,7 +1146,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.bridgeIns.hydrated &&
       movesRead &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      !sources.catchingUp,
+      (ctx.activating === true || !sources.catchingUp),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1164,7 +1169,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
+      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
@@ -1212,16 +1217,11 @@ export function selectActivity<T extends Base & { kind?: string }>(
   return items.filter((item) => matchesFilter(item, filter))
 }
 
-/** Requests' boxes: the unpaid ones made by the user, those made to them, and the inbox count. */
-export function selectRequests(
-  feed: Feed,
-  nonContacts: number,
-): { sent: FeedItem[]; received: FeedItem[]; receivedCount: number } {
+/** Requests' boxes: the unpaid ones made by the user and those made to them by contacts. */
+export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedItem[] } {
   const unpaid = feed.items.filter(isUnpaidRequest)
-  const received = unpaid.filter(isIncomingRequest)
   return {
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
-    received,
-    receivedCount: received.length + nonContacts,
+    received: unpaid.filter(isIncomingRequest),
   }
 }

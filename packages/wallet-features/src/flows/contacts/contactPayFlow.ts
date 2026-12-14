@@ -228,6 +228,12 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       dispatch({ type: "amount" })
     },
 
+    /** A plain send has no review: Send money asks for the passkey straight from the amount. */
+    sendNow() {
+      if (!route.request) telemetry.event("send_amount_confirmed")
+      return this.submit()
+    },
+
     /** Offered while the send resolves the recipient: it stops before proving starts. */
     cancel() {
       cancelled = true

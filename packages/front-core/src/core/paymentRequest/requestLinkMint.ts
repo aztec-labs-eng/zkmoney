@@ -38,8 +38,8 @@ export interface MintRequestLinkArgs {
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
   /**
-   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. One without an
-   * amount is unlisted.
+   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. It is unlisted
+   * until it is handed out.
    */
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
@@ -179,7 +179,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     requesterAddress: args.requesterAddress,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
-    ...(args.compact && human === 0 ? { unlisted: true } : {}),
+    ...(args.compact ? { unlisted: true } : {}),
   }
 
   return {

@@ -15,6 +15,7 @@ export function harness(ready: Array<ReadyAddress | null> = [], requester?: stri
   ++seq
   const db = openDatabase(memoryBackend())
   const cancelled: string[] = []
+  const listed: string[] = []
   const minted: Array<{ amountInput: string; sipaAddress?: ReadyAddress["address"] }> = []
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
@@ -38,7 +39,8 @@ export function harness(ready: Array<ReadyAddress | null> = [], requester?: stri
       } as MintedRequestLink
     },
     cancel: async (id: string) => cancelled.push(id),
+    list: async (id: string) => listed.push(id),
     paid: async (code) => paidIds.has(code.requestId),
   }
-  return { deps, cancelled, paidIds, minted }
+  return { deps, cancelled, listed, paidIds, minted }
 }

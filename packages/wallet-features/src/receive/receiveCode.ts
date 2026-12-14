@@ -2,6 +2,7 @@
  * Receive's live code: one minted request per address, kept until it is paid. The address comes
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
 
 type Address = `0x${string}`
@@ -37,6 +38,8 @@ export interface CodeDeps {
     args: CodeForm & { sipaAddress?: Address; durationMs: number; now: number },
   ): Promise<MintedRequestLink>
   cancel(requestId: string): Promise<unknown>
+  /** Lists the request in Requests. */
+  list(requestId: string): Promise<unknown>
   /** The code's request is fulfilled or its address took a deposit. */
   paid(code: ReceiveCode): Promise<boolean>
 }
@@ -64,8 +67,9 @@ export function codeNeedsReplacing(code: ReceiveCode, now: number, requester?: s
 }
 
 /**
- * Mints the code anew. An unpaid code it replaces is cancelled, so it leaves the requests list; a
- * paid one stays for its fulfillment.
+ * Mints the code anew. An unpaid code it replaces is cancelled unless it was handed out: only a code
+ * handed out replaces the one Requests lists. A paid one stays for its fulfillment, and the handed-out
+ * code it leaves behind goes, as its address is spent.
  */
 export async function replaceCode(
   deps: CodeDeps,
@@ -88,10 +92,27 @@ export async function replaceCode(
     day: next.ready?.day,
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
     requester: minted.row.requesterAddress,
+    ...(!next.previousPaid && previous?.listed && { listed: previous.listed }),
   }
   await deps.codes.put(deps.id, code)
-  if (previous && !next.previousPaid) await deps.cancel(previous.requestId)
+  if (!previous) return code
+  if (!next.previousPaid) {
+    if (previous.requestId !== previous.listed) await deps.cancel(previous.requestId)
+  } else if (previous.listed && previous.listed !== previous.requestId) {
+    await deps.cancel(previous.listed)
+  }
   return code
+}
+
+/** The code was handed out: Requests lists it in place of the one handed out before. */
+export async function listCode(deps: CodeDeps, requestId: string): Promise<ReceiveCode> {
+  const code = await deps.codes.get(deps.id)
+  if (!code) throw new WalletError("wallet.notReady", "no receive code")
+  if (code.requestId !== requestId || code.listed === requestId) return code
+  await deps.list(requestId)
+  await deps.codes.put(deps.id, { ...code, listed: requestId })
+  if (code.listed) await deps.cancel(code.listed)
+  return { ...code, listed: requestId }
 }
 
 const BLANK_FORM: CodeForm = { amountInput: "", noteInput: "" }

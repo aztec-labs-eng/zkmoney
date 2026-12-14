@@ -213,6 +213,17 @@ describe("requestTransition", () => {
     }
   })
 
+  it("lists an unlisted request once, only while it reads pending", () => {
+    const list = { type: "list" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status, unlisted: true }), list, resolved)
+      expect(next?.unlisted, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? false : undefined,
+      )
+      if (next) expect(requestTransition(next, list, resolved)).toBeUndefined()
+    }
+  })
+
   it("changes only a pending outgoing split share for a payment made another way", () => {
     const share = request({ split: { index: 0, share: 1 }, kind: "link", contactTag: "" })
     const events: RequestEvent[] = [
@@ -244,7 +255,7 @@ describe("requestTransition", () => {
     ).toBeUndefined()
   })
 
-  it("reads a plain request the feed lists paid on its payer's claim, and gives a shown address only to a split share", () => {
+  it("keeps a plain request unpaid on its payer's claim until its requester confirms, and gives a shown address only to a split share", () => {
     const link = request({ kind: "link", contactTag: "" })
     const confirm = { type: "paidOutside" } as const
     const claim = { type: "claimPaid", method: 2, at: 9 } as const
@@ -263,7 +274,8 @@ describe("requestTransition", () => {
     expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
     const claimed = requestTransition(link, claim, "pending")!
     expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
-    expect(resolve([claimed])[REQ]).toMatchObject({
+    expect(resolve([claimed])[REQ]?.status).toBe("pending")
+    expect(resolve([requestTransition(claimed, confirm, "pending")!])[REQ]).toMatchObject({
       status: "fulfilled",
       fulfillmentTxHash: undefined,
     })

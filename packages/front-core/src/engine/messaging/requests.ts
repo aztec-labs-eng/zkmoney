@@ -60,7 +60,7 @@ export interface StoredRequest {
   remindedAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
-  /** A Receive code minted without an amount: kept out of the requests the feed lists. */
+  /** A Receive code not handed out yet: kept out of the requests the feed lists. */
   unlisted?: boolean
   /** Its payer was made a full contact. Set once, so a payer deleted since stays deleted. */
   payerApproved?: boolean
@@ -68,12 +68,12 @@ export interface StoredRequest {
   shortLink?: string
   /** A share of one of the account's split bills: the split's index, and the share's place in it. */
   split?: { index: number; share: number }
-  /**
-   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
-   * share. It reads paid, with no payment to show.
-   */
+  /** Paid another way, as its requester confirmed. It reads paid, with no payment to show. */
   paidOutside?: boolean
-  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  /**
+   * Its payer said they paid with the requester's pay method `method`, at `at`. It stays unpaid
+   * until its requester confirms the payment arrived.
+   */
   claimedPaid?: { method: number; at: number }
   /** An incoming request for this account's share of someone's split bill. */
   splitShare?: boolean
@@ -122,6 +122,8 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** Lists a Receive code's request once it is handed out. */
+  list(id: string): Promise<{ applied: boolean }>
   /** The requester confirmed a split share was paid another way. */
   /** With `w`, it joins that transaction. */
   markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
@@ -202,6 +204,7 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "list" }
   | { type: "paidOutside" }
   | { type: "claimPaid"; method: number; at: number }
   | { type: "depositAddress"; sipaAddress: string }
@@ -236,6 +239,8 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+    case "list":
+      return row.unlisted ? { ...row, unlisted: false } : undefined
   }
   if (row.direction !== "outgoing" || row.unlisted) return undefined
   switch (event.type) {
@@ -243,8 +248,7 @@ export function requestTransition(
       return { ...row, paidOutside: true }
     case "claimPaid": {
       if (row.claimedPaid) return undefined
-      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
-      return row.split ? claimed : { ...claimed, paidOutside: true }
+      return { ...row, claimedPaid: { method: event.method, at: event.at } }
     }
     case "depositAddress":
       return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
@@ -363,6 +367,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    list: (id) => apply(id, { type: "list" }),
     markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
     claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
     setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
