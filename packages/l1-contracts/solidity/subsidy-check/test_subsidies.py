@@ -1,6 +1,5 @@
-"""Tests of subsidies.py: the farm-safety and gas-row rules that zk.money's subsidy check adds to Oxide's registry, and
-the gas-row states and flows that it reads. The evidence cases run on the fixtures of Oxide's registry tests
-(vendor/oxide/l1-contracts/subsidy-check/test_registry.py).
+"""Tests of subsidies.py: the farm-safety and gas-row rules that zk.money's subsidy check adds to the registry, and the
+gas-row states and flows that it reads. The evidence cases run on the fixtures of the registry tests (test_registry.py).
 
 Run: python3 -I test_subsidies.py (check.sh runs it).
 """
@@ -15,7 +14,6 @@ import unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[3] / "vendor" / "oxide" / "l1-contracts" / "subsidy-check"))
 sys.path.insert(0, str(HERE))
 
 import flows  # noqa: E402

@@ -40,12 +40,11 @@ export const loadFasterWithdrawal = async (
   page: {
     config: Pick<PageChainConfig, "l1ChainId">
     chain: Pick<PageChainCore, "l1Client">
-    speedupEstimator: Service<WithdrawalSpeedupEstimator>
   },
+  estimator: Pick<WithdrawalSpeedupEstimator, "estimate">,
   signal: AbortSignal,
 ): Promise<FasterWithdrawalQuote> => {
   const { config, chain } = page
-  const estimator = await page.speedupEstimator.ready(signal)
   const estimate = await estimator.estimate(await burnLanding(durations))
   const quote = await quoteWithdrawalProverTip(chain.l1Client(), {
     chainId: BigInt(config.l1ChainId),

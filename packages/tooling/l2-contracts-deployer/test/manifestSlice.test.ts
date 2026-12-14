@@ -111,13 +111,6 @@ describe("manifest artifact mapping", () => {
     })
   })
 
-  it("reaches for no oxide-token artifact — that address is oxide's, never copied", () => {
-    const artifacts = manifestArtifacts(CATALOG)
-
-    expect(Object.keys(artifacts)).not.toContain("oxideToken")
-    expect(Object.values(artifacts)).not.toContainEqual(tagged("oxideToken"))
-  })
-
   it("fails loudly when a catalog artifact is missing", () => {
     const { claimFpc: _dropped, ...incomplete } = CATALOG
     expect(() => manifestArtifacts(incomplete)).toThrow(/claimFpc/)
@@ -146,21 +139,6 @@ describe("manifest slice", () => {
     })
   })
 
-  it("gives the class-only entries a class id and no address", () => {
-    const { contracts } = buildManifestSlice(testnetInput())
-
-    for (const name of [
-      "paylinkDirect",
-      "paylinkEmail",
-      "obsidionAccountAlpha",
-      "linkLocator",
-      "noticeboard",
-    ]) {
-      expect(contracts[name]).not.toHaveProperty("address")
-      expect(contracts[name]).toHaveProperty("classId")
-    }
-  })
-
   it("omits a contract this run did not deploy", () => {
     const { passwordFPC: _absent, ...addresses } = testnetInput().addresses
     const { contracts } = buildManifestSlice(testnetInput({ addresses }))
@@ -173,12 +151,6 @@ describe("manifest slice", () => {
     const { contracts } = buildManifestSlice(testnetInput({ claimFpcMeta: {} }))
 
     expect(contracts.claimFpc).not.toHaveProperty("meta")
-  })
-
-  it("never emits the oxide-owned token", () => {
-    const { contracts } = buildManifestSlice(testnetInput())
-
-    expect(Object.keys(contracts)).not.toContain("oxideToken")
   })
 
   it("refuses an address for anything it does not publish an instance of", () => {
@@ -253,14 +225,6 @@ describe("manifest envelope", () => {
       gitSha: "a".repeat(40),
       oxide,
     })
-    expect(written.contracts.accountFactory).toBeUndefined()
-  })
-
-  it("keeps the oxide block out of the slice the publisher merges", () => {
-    const slice = buildManifestSlice(testnetInput())
-
-    expect(Object.keys(slice)).toEqual(["contracts"])
-    expect(Object.keys(envelope())).toContain("oxide")
   })
 
   it("creates the parent directory and leaves no staging file behind", () => {

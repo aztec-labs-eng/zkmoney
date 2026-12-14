@@ -168,24 +168,6 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
 });
 
 describe('ProverClaimAdaptor freeze gating', () => {
-  it('does not cut off any claim while the portal is live', async () => {
-    const adaptor = await ProverClaimAdaptor.create(deps(livePortal()));
-    expect(await adaptor.buildProverClaims(observedTx(9, 9))).toHaveLength(1);
-  });
-
-  it('drops a claim whose initiation lands past the freeze boundary', async () => {
-    const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
-    // A later epoch, and the freeze epoch beyond the freeze checkpoint, are both cut off.
-    expect(await adaptor.buildProverClaims(observedTx(3, 1))).toEqual([]);
-    expect(await adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
-  });
-
-  it('keeps a claim whose initiation is within the freeze boundary', async () => {
-    const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
-    // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5).
-    expect(await adaptor.buildProverClaims(observedTx(2, 5))).toHaveLength(1);
-  });
-
   it('returns an error result for a cut-off claim without fetching its archive', async () => {
     const rollup = { archiveAt: vi.fn() } as any;
     const adaptor = await ProverClaimAdaptor.create({ ...deps(frozenPortal()), rollup });

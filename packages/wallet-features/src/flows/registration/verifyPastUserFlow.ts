@@ -4,7 +4,10 @@ import {
   derived,
   lookup,
   memoryStore,
+  RECEIVE_TO_ACCOUNT,
   valueOf,
+  waitingPastUserLink,
+  type Navigate,
   type Page,
   type ReadonlyStore,
   type Session,
@@ -24,12 +27,19 @@ export interface VerifyDeps {
   claim: ChosenNameClaim
   /** Whether an address is on the past-user list. */
   lookup: (address: Hex) => Promise<boolean>
+  /** The account has its tag already, so a pass earns only the paylink. */
+  registered?: boolean
 }
 
 /** The modal's latest render. */
 export interface VerifyInputs {
   /** Opens the wallet's connect picker. */
   connect(): Promise<void>
+  navigate: Navigate
+  /** Opens the free name's pick. */
+  choose(): void
+  /** The paid tag waiting on activation, which a pass claims at the free price. */
+  tag?: string
 }
 
 export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInputs) {
@@ -62,7 +72,32 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
   let pending: "fill" | "sign" | null = null
 
   const same = (other: string) => other.toLowerCase() === address.get().toLowerCase()
-  const check = (old: Hex) => void pastUser.check(old, account())
+  const { tabStash } = session.page.platform.storage
+  /** The past-user link waiting in this tab, which a pass shows as its ticket. */
+  const link = memoryStore<string | undefined>(undefined)
+  const linkRead = lookup(link, session.linkStatus, { delayMs: 0 })
+  const ticket = derived([link, linkRead], (fragment, read) => {
+    if (fragment === undefined) return undefined
+    const note = read.status === "answered" && read.key === fragment ? read.value.link : undefined
+    return { amount: note?.baseUnits, senderTag: note?.senderTag }
+  })
+  /**
+   * Where a pass goes from the modal. Before any account it goes to its link's signup, which the
+   * link pays. With no link left it goes to the free name's pick. A signed-in pass with a link, or
+   * with a tag to claim, stays on its ticket.
+   */
+  const handOff = () => {
+    link.set(waitingPastUserLink(tabStash))
+    const fragment = link.get()
+    const { navigate, choose, tag } = latest()
+    if (deps.registered || pastUser.current(owner()).step !== "confirmed") return
+    if (fragment ? owner() !== undefined : tag !== undefined) return
+    pastUser.setOpen(false)
+    if (fragment) navigate(`/link#${fragment}`, { replace: true, state: RECEIVE_TO_ACCOUNT })
+    else choose()
+  }
+  const check = (old: Hex) =>
+    void pastUser.check(old, account(), session.linkStatus, deps.registered).then(handOff)
   const connecting = (next: "fill" | "sign") => {
     pending = next
     void latest().connect()
@@ -70,6 +105,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
 
   return {
     view,
+    ticket,
     type: (text: string) => address.set(text),
     retry: () => answer.retry(),
     connectWallet() {
@@ -113,6 +149,8 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
         else address.set(connected)
       })
       last = l1Account.get()
+      // A pass kept from before this modal opened.
+      handOff()
       signal.addEventListener("abort", () => (unwatch(), off(), active.set(false)))
     },
   }

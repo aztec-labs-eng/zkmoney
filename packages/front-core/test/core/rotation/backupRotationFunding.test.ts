@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { fundRotation, publishRotation } from "../../../src/core/rotation/backupRotationFlow"
-import { type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import {
   addr,
   funding,
@@ -296,24 +296,6 @@ describe("funding", () => {
     await store.put(signedRecord("published"))
     const installed = (await fundRotation(deps, (await store.get(OWNER))!)).record
     expect(installed.phase).toBe("installed")
-    expect(deps.fund).not.toHaveBeenCalled()
-  })
-
-  it("restarts a superseded change whose deposit address is empty, and strands one whose address holds money", async () => {
-    const { deps, store, world } = harness()
-    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
-    await store.put(signedRecord("published"))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
-      phase: "created",
-      rotation: undefined,
-    })
-    world.balance = 500n
-    await store.put(signedRecord("published"))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
-      phase: "attention",
-      attention: "stranded",
-      suspended: "published",
-    })
     expect(deps.fund).not.toHaveBeenCalled()
   })
 

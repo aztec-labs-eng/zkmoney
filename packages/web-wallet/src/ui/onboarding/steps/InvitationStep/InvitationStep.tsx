@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
-import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { type ReactNode, useState } from "react"
+import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/onboarding/steps/InvitationStep/InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
 import { tagSubmit, type TagField } from "@obsidion/front-core"
@@ -55,7 +55,15 @@ export function InvitationStep({
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
+  const [shapeShown, setShapeShown] = useState(false)
+  // A malformed tag says why only when the button is tapped, so typing does not flash rules.
+  const dimmed = !valid && !busy
+  const type = (raw: string) => {
+    setShapeShown(false)
+    onType(raw)
+  }
   const activate = () => {
+    if (dimmed) return setShapeShown(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onUnlock(typed)
@@ -68,8 +76,8 @@ export function InvitationStep({
     <TagAvailabilityNotes
       typed={typed}
       valid={valid}
+      shapeShown={shapeShown}
       availability={availability}
-      checking={false}
       resuming={resuming}
       allowBlocked={allowBlocked}
       grantUnverified={grantUnverified}
@@ -86,32 +94,32 @@ export function InvitationStep({
         onSubmit={submit}
       >
         {header}
-        <label className="ww-invite-field">
+        <div className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.tagLabel}</span>
-          <span className="ww-invite-field__input">
+          <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               data-testid="invite-tag-field"
               aria-label={copy.tagLabel}
               placeholder={copy.tagPlaceholder}
               value={typed}
               autoFocus={!typed}
-              onChange={(e) => onType(e.target.value)}
+              onChange={(e) => type(e.target.value)}
               disabled={busy}
             />
             <span>{copy.domain}</span>
-          </span>
-        </label>
-        {checking && (
-          <p className="ww-invite__checking">
-            <Spinner size={14} />
-            {copy.checking}
-          </p>
-        )}
+            {checking && <Spinner size={16} />}
+          </label>
+        </div>
         {errors}
         <PrimaryGradientButton
           title={recoverBoundGrant ? copy.continueWithPasskey : copy.createAccount}
-          isDisabled={!submittable}
+          isDisabled={!submittable && !dimmed}
+          isDimmed={dimmed}
           isLoading={busy}
           onClick={activate}
         />
@@ -127,9 +135,9 @@ export function InvitationStep({
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
-            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+            <TextLink onClick={onLogIn} inline>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
       </form>
@@ -140,15 +148,19 @@ export function InvitationStep({
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
       <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
-      <form className={styles.inputRow} onSubmit={submit}>
+      <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className={styles.input}
           data-testid="invite-tag-field"
           aria-label={copy.tagLabel}
           placeholder={copy.tagLabel}
           value={typed}
           autoFocus={!typed}
-          onChange={(e) => onType(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           disabled={busy}
         />
         {checking ? (
@@ -166,7 +178,8 @@ export function InvitationStep({
           type="submit"
           data-testid="unlock-access"
           className="ww-invite__unlock"
-          disabled={!submittable || busy}
+          disabled={busy || (!submittable && !dimmed)}
+          aria-disabled={dimmed || undefined}
         >
           {busy ? (
             <Spinner size={14} color="#fff" />
@@ -177,7 +190,7 @@ export function InvitationStep({
           )}
         </button>
       </form>
-      {errors}
+      <div className={styles.notes}>{errors}</div>
       {busy && (
         <button
           type="button"
@@ -190,9 +203,9 @@ export function InvitationStep({
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+          <TextLink onClick={onLogIn} inline>
             {copy.logIn}
-          </button>
+          </TextLink>
         </p>
       )}
     </div>

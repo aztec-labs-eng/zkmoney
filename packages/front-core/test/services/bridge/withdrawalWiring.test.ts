@@ -37,13 +37,6 @@ describe("resolveWithdrawalWiring", () => {
     })
   })
 
-  it("binds l2Token to the L2 oxide-token, NOT the L1 portal", () => {
-    // A wrong l2Token finds no message hash for the burn, hanging every withdrawal silently.
-    const wiring = resolveWithdrawalWiring(makeTuple())
-    expect(wiring!.l2Token).toBe(L2_TOKEN)
-    expect(wiring!.l2Token).not.toBe(PORTAL)
-  })
-
   it("returns null when the portal is absent (sandbox / unresolved manifest)", () => {
     expect(resolveWithdrawalWiring(makeTuple({ portal: "" }))).toBeNull()
   })

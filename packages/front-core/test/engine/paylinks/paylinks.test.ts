@@ -36,6 +36,9 @@ const OTHER_SECRET = new Fr(8n).toString()
 /** The rows' URLs name no rollup this build reads, so their records' rollup is their network. */
 const ID = linkId("direct", SECRET, "0xnet")
 
+/** The row's token without the display copy older builds kept beside its base units. */
+const CURRENT_TOKEN = { symbol: "DAI", name: "Dai", address: "0xtoken", logo: "", decimals: 18 }
+
 /** A created link's activity row as builds before this one saved it. */
 const linkRow = (over: Record<string, unknown> = {}) => ({
   id: "op-1",
@@ -147,7 +150,7 @@ describe("createPaylinks: the move out of activity", () => {
       networkId: "0xnet",
       kind: "paylink-create",
       amountAtomic: 25n,
-      token: linkRow().token,
+      token: CURRENT_TOKEN,
       tokenAddress: "0xtoken",
       flavor: "direct",
       payToEmailSecret: SECRET,
@@ -211,12 +214,9 @@ describe("createPaylinks: the move out of activity", () => {
     const prepared = linkRow({ id: "op-2", payToEmailSecret: undefined, paylink: undefined })
     const claim = linkRow({ id: "op-3", action: "Claim", emailPaymentAction: "Claim" })
     const backend = seed([prepared, claim])
-    const before = new Map(backend.entries)
     await openStores(backend).ready
-    for (const id of ["op-2", "op-3"])
-      expect(backend.entries.get(`${NS}acct/transfers/${id}`)).toBe(
-        before.get(`${NS}acct/activity/${id}`),
-      )
+    for (const saved of [prepared, claim])
+      expect(row(backend, saved.id)).toEqual({ ...saved, token: CURRENT_TOKEN })
   })
 
   it("reads the secret and flavor of a row that saved only its URL", async () => {
@@ -474,10 +474,21 @@ describe("createPaylinks: the deleted stores' keys", () => {
     expect(dead.filter((key) => backend.entries.has(key))).toEqual([])
     expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
 
-    // A store already at version 2 reads none of them again.
+    // A store at a later version reads none of them again.
     backend.entries.set(dead[0]!, "written-later")
     await openStores(backend).ready
     expect(backend.entries.get(dead[0]!)).toBe("written-later")
+  })
+
+  it("a version 2 store drops each link's display copy of its amount", async () => {
+    const backend = seed([linkRow()])
+    await openStores(backend).ready
+    const key = `${NS}acct/paylinks/${ID}`
+    const link = decodeRecord(backend.entries.get(key)!) as PaylinkRecord
+    backend.entries.set(key, encodeRecord({ ...link, token: linkRow().token }))
+    backend.entries.set(`${NS}acct/meta/paylinks`, "2")
+
+    expect((await openStores(backend).get(ID))?.token).toEqual(CURRENT_TOKEN)
   })
 })
 

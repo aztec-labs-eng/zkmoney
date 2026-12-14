@@ -517,6 +517,16 @@ export class AccountServiceClient {
     return this.post("/domain/eligibility/grant", req)
   }
 
+  /**
+   * POST /domain/eligibility/link — open; the paylink the signer of the campaign message holds, the
+   * same one each time, spending nothing, and `spent` when a proof of that signature was spent
+   * before. The plain signature is the credential. A signer off the list is refused with 404
+   * `past_user_not_listed`.
+   */
+  async pastUserLink(req: { signature: Hex }): Promise<{ link?: string; spent?: boolean }> {
+    return this.post("/domain/eligibility/link", req)
+  }
+
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
   async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
     return (await this.availableNameDetails(nameHash)).status

@@ -30,6 +30,19 @@ export const ThreeActions: Story = {
   },
 }
 
+/** The shell's tiles, as in `BalanceHeroCard`. */
+export const Large: Story = {
+  args: {
+    size: "lg",
+    actions: [
+      { title: "Deposit", icon: "arrow-down-line" },
+      { title: "Send", icon: "arrow-right-up-line" },
+      { title: "Move", icon: "arrow-left-right-fill" },
+      { title: "Withdraw", icon: "expand-right-line" },
+    ],
+  },
+}
+
 export const WithDisabled: Story = {
   args: {
     actions: [

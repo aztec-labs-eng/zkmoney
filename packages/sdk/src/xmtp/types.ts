@@ -1,7 +1,6 @@
 import { z } from "zod"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
+import { metaRequestId, TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
 
 /**
  * Maximum accepted length of a connect-back `uuid` string, in characters.
@@ -58,21 +57,63 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
+/**
+ * Wire `requestId`: 64 hex digits naming a nonzero BN254 field. A fulfilling send's `Transfer.meta`
+ * carries that field and reads it back as the same digits in lowercase, so the id an installation
+ * reads off the chain differs from the stored one at most in case.
+ */
 const PaymentRequestIdSchema = z
   .string()
-  .regex(/^0x[0-9a-fA-F]{1,64}$/)
-  .refine((id) => {
-    try {
-      Fr.fromHexString(id)
-      return true
-    } catch {
-      return false
-    }
-  }, "requestId must fit a BN254 field")
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .refine((id) => metaRequestId(id) !== undefined, "requestId must be a nonzero BN254 field")
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
+
+/** Max length of a request's `token`: an Aztec address, `0x` and 64 hex digits. */
+const PAYMENT_REQUEST_TOKEN_MAX_LEN = 66
+
+/** Max length of a `networkId`: a rollup's L1 address, with room for a field-sized id. */
+const PAYMENT_REQUEST_NETWORK_ID_MAX_LEN = 66
+
+const U128_MAX = (1n << 128n) - 1n
+
+/** A token amount in base units: a u128, as the token and a request link carry it. */
+const AmountAtomicSchema = z
+  .string()
+  .regex(/^[0-9]+$/)
+  .refine((v) => /^[0-9]{1,39}$/.test(v) && BigInt(v) <= U128_MAX, "amountAtomic must fit a u128")
+
+const NetworkIdSchema = z.string().min(1).max(PAYMENT_REQUEST_NETWORK_ID_MAX_LEN)
+
+/** The `request` announcement. Every string is capped, so a stored request stays small. */
+const PaymentRequestAnnouncementSchema = z.object({
+  kind: z.literal("request"),
+  /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfillment. */
+  requestId: PaymentRequestIdSchema,
+  /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
+  requesterTag: z.string().min(1).max(MAX_TAG_LENGTH),
+  /** Raw amount in the token's base units. `"0"` = "any amount". */
+  amountAtomic: AmountAtomicSchema,
+  /** Token contract address (Aztec address, hex). */
+  token: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]+$/)
+    .min(4)
+    .max(PAYMENT_REQUEST_TOKEN_MAX_LEN),
+  /** Optional token symbol/ticker for UI convenience. */
+  tokenSymbol: z.string().max(16).optional(),
+  /** Decimals for the token (UI formatting only). */
+  decimals: z.number().int().min(0).max(36),
+  /** Aztec network the request targets — keeps cross-network requests unambiguous. */
+  networkId: NetworkIdSchema,
+  /** Optional short note from the requester, capped to keep payloads small. */
+  note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
+  /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
+  expiresAt: z.number().int().nonnegative().optional(),
+  /** The payer's share of a split bill. A wallet that predates it drops it and shows a plain request. */
+  splitShare: z.boolean().optional(),
+})
 
 /**
  * Payment-request content carried by the custom XMTP content type
@@ -85,42 +126,38 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
+ *   - `request-paid-another-way` — a payer with no account says they paid with one of the
+ *     requester's other ways to pay. A plain request reads paid at once; a split share waits for
+ *     its requester to confirm it.
+ *   - `request-deposit-address` — a payer with no account names the deposit address they were
+ *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
- * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
- * must fit one Field). Payloads carry no `Fr`/`Point` — only
- * strings/numbers — so the wire form is plain JSON (mirrors
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a nonzero BN254 field written
+ * as 64 `0x`-hex digits, which `Transfer.meta` reads back in lowercase. Payloads carry no
+ * `Fr`/`Point` — only strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("request"),
-    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfillment. */
-    requestId: PaymentRequestIdSchema,
-    /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
-    requesterTag: z.string().min(1),
-    /** Raw amount in the token's base units. `"0"` = "any amount". */
-    amountAtomic: z.string().regex(/^[0-9]+$/),
-    /** Token contract address (Aztec address, hex). */
-    token: z
-      .string()
-      .regex(/^0x[0-9a-fA-F]+$/)
-      .min(4),
-    /** Optional token symbol/ticker for UI convenience. */
-    tokenSymbol: z.string().max(16).optional(),
-    /** Decimals for the token (UI formatting only). */
-    decimals: z.number().int().min(0).max(36),
-    /** Aztec network the request targets — keeps cross-network requests unambiguous. */
-    networkId: z.string().min(1),
-    /** Optional short note from the requester, capped to keep payloads small. */
-    note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
-    /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
-    expiresAt: z.number().int().nonnegative().optional(),
-  }),
+  PaymentRequestAnnouncementSchema,
   z.object({
     kind: z.literal("request-declined"),
     requestId: PaymentRequestIdSchema,
-    networkId: z.string().min(1),
+    networkId: NetworkIdSchema,
+  }),
+  z.object({
+    kind: z.literal("request-paid-another-way"),
+    requestId: PaymentRequestIdSchema,
+    networkId: NetworkIdSchema,
+    /** The id, in the requester's pay-details record, of the way the payer used. */
+    method: z.number().int().min(1).max(255),
+  }),
+  z.object({
+    kind: z.literal("request-deposit-address"),
+    requestId: PaymentRequestIdSchema,
+    networkId: NetworkIdSchema,
+    /** The L1 deposit address the payer was shown. */
+    sipaAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   }),
 ])
 

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{pastUsers.title}}</title>
+    <meta name="description" content="{{pastUsers.offer.lede}}" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/pastUsers/pastUsers.css" />
+  </head>
+  <body>
+    <!-- Without JavaScript the page shows the unavailable state: the count needs a script. -->
+    <header class="pu-top">
+      <a class="nav__brand" href="/" aria-label="{{pastUsers.home}}">
+        <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
+        <span>zk.money</span>
+      </a>
+      <a class="pu-top__back" href="/">
+        <span class="pu-top__long">{{pastUsers.back}}</span>
+        <span class="pu-top__short">{{pastUsers.backShort}}</span>
+      </a>
+    </header>
+
+    <main class="wrap pu" data-offer>
+      <div class="pu__intro">
+        <p class="pu__badge">{{pastUsers.badge}}</p>
+        <h1 class="pu__title">
+          {{pastUsers.welcome}} <br /><span data-when="offer">{{pastUsers.offer.title}}</span
+          ><span data-when="claimed" hidden>{{pastUsers.claimed.title}}</span>
+        </h1>
+        <p class="pu__lede" data-when="offer">{{pastUsers.offer.lede}}</p>
+        <p class="pu__lede" data-when="claimed" hidden>{{pastUsers.claimed.lede}}</p>
+        <ol class="pu__steps">
+          <li>{{pastUsers.verifyStep}}</li>
+          <li>{{pastUsers.createStep}}</li>
+          <li data-when="offer">{{pastUsers.offer.lastStep}}</li>
+          <li data-when="claimed" hidden>{{pastUsers.claimed.lastStep}}</li>
+        </ol>
+        <p class="pu__notice" data-notice>{{pastUsers.notice}}</p>
+      </div>
+
+      <section class="pu-card" aria-labelledby="pu-left">
+        <h2 class="pu-card__label" id="pu-left">{{pastUsers.left}}</h2>
+        <div data-when="count" hidden>
+          <p class="pu-card__count">
+            <span data-remaining></span> <span class="pu-card__of" data-total></span>
+          </p>
+          <div class="pu-card__bar" aria-hidden="true"><div data-bar></div></div>
+          <p class="pu-card__meta"><span data-claimed></span><span>{{pastUsers.updated}}</span></p>
+        </div>
+        <p class="pu-card__unavailable" data-when="unavailable">{{pastUsers.unavailable}}</p>
+        <dl class="pu-card__terms">
+          <div>
+            <dt>{{pastUsers.each}}</dt>
+            <dd>{{pastUsers.eachValue}}</dd>
+          </div>
+          <div>
+            <dt>{{pastUsers.paidIn}}</dt>
+            <dd>{{pastUsers.paidInValue}}</dd>
+          </div>
+        </dl>
+        <a class="btn btn--primary btn--block" href="https://wallet.zk.money/?welcome-back" data-verify
+          >{{pastUsers.verify}}</a
+        >
+        <p class="pu-card__foot" data-when="left" hidden>{{pastUsers.offer.footnote}}</p>
+        <p class="pu-card__foot" data-when="claimed" hidden>{{pastUsers.claimed.footnote}}</p>
+        <p class="pu-card__foot" data-when="unavailable">{{pastUsers.unavailableFootnote}}</p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/pastUsers/main.ts"></script>
+  </body>
+</html>

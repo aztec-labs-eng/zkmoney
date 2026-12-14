@@ -4,7 +4,7 @@ import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
-import { apyPercent } from "../../savings/EarningsCalculator"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { useStore } from "@obsidion/front-core/react"
 import type { LandingRate } from "@obsidion/front-core"
 import { useDomEffect } from "../../parts/useDomEffect"
@@ -19,7 +19,7 @@ const CARDS: {
   {
     eyebrow: "SAVINGS",
     title: "Daily rewards",
-    body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
+    body: "Rewards tick into your balance every day. Move money back to your spending account any time.",
     art: [{ src: savingsArt, width: 417 }],
   },
   {
@@ -35,7 +35,7 @@ const CARDS: {
     ],
   },
   {
-    eyebrow: "GET PAID",
+    eyebrow: "RECEIVE",
     title: "Paylinks",
     body: "A link, a QR code or your @tag. Anyone can pay you without ever seeing an address.",
     art: [{ src: paylinksArt, width: 299 }],

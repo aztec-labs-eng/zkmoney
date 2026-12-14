@@ -6,6 +6,7 @@ import {
   movedAccountMark,
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
+import { TextLink } from "@obsidion/web-ds"
 import styles from "./MovedAccountLine.module.css"
 
 /**
@@ -33,14 +34,9 @@ export function MovedAccountLine() {
       <span className="ww-banner__text">
         <span className="ww-banner__body">{copy.body}</span>
       </span>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        onClick={() => setDismissed(true)}
-        data-testid="moved-account-dismiss"
-      >
+      <TextLink onClick={() => setDismissed(true)} testId="moved-account-dismiss" inline>
         {copy.ok}
-      </button>
+      </TextLink>
     </div>
   )
 }

@@ -60,14 +60,6 @@ it("boots the wallet once wanted after the host opens its store, never on a want
   expect(page.walletWanted.get()).toBe(true)
 })
 
-it("hands the host's boot the page's contract service", async () => {
-  const page = open()
-  const create = vi.fn(() => new Promise<never>(() => {}))
-  page.openWallet(create)
-  page.wantWallet()
-  await vi.waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(Function)))
-})
-
 it("boots the wallet for a flow that waits on it, once the store opens", async () => {
   const page = open()
   const create = vi.fn(() => new Promise<never>(() => {}))

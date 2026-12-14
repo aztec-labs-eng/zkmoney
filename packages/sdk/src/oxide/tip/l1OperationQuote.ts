@@ -1,17 +1,14 @@
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
 import {
   estimateL1OperationFeeValues,
   quoteL1Operation,
   readOperationExecutorVersion,
-  relayerGasCost,
   simulateL1Operation,
 } from "@obsidion/app-client/l1_operation_quote.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
-import { readTokenUnitsPerEth } from "@obsidion/app-client/price_oracle/price_oracle.js"
 import { RoutedPriceOracle } from "@obsidion/app-client/price_oracle/routed_price_oracle.js"
 import { withTipMargin } from "./tipQuote.js"
 
@@ -79,28 +76,6 @@ export async function quoteL1OperationTip(
   }
 }
 
-/** What a backup rotation's sweep pays the relayer against what the relayer requires, token units. */
-export interface BackupSweepQuote {
-  /** The executor's return: the sweep tip plus the subsidy, at the quote block's base fee. */
-  payout: bigint
-  /** The relayer's gas cost for the operation at the quote price. */
-  floor: bigint
-  gasToCover: bigint
-  gasUsed: bigint
-  baseFeePerGas: bigint
-  maxFeePerGas: bigint
-  maxPriorityFeePerGas: bigint
-  /** Payout-token units that one ETH is worth. */
-  tokenWeiPerEth: bigint
-}
-
-export class UnprofitableSweepError extends Error {
-  constructor(readonly payout: bigint, readonly floor: bigint) {
-    super(`The sweep pays ${payout} against a relayer floor of ${floor}`)
-    this.name = "UnprofitableSweepError"
-  }
-}
-
 /**
  * The sweep reverts in the executor's simulation, so the relayer would not send it. A read that
  * does not complete throws its own error instead, since it says nothing about the sweep.
@@ -113,13 +88,13 @@ export class RevertingSweepError extends Error {
 }
 
 /**
- * Prices a rotation's deploy-and-sweep as the relayer will: the SIPA is given `funding` of the token
- * by storage override, the operation is simulated once for its payout and once more with that
- * payout as the executor's floor for the gas it covers, and the relayer's floor is that gas at the
- * quote price in the payout token.
+ * Runs a rotation's deploy-and-sweep as the relayer will send it, with the SIPA given `funding` of
+ * the token by storage override, and answers the executor's payout. Throws `RevertingSweepError`
+ * when the sweep reverts. It does not ask whether the payout covers the relayer's gas.
  */
-export async function quoteBackupSweep(
-  client: QuoteClient & Pick<PublicClient, "getCode">,
+export async function simulateBackupSweep(
+  client: Pick<QuoteClient, "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks"> &
+    Pick<PublicClient, "getCode" | "readContract">,
   args: {
     operation: BroadcastL1Operation
     executor: Address
@@ -130,76 +105,44 @@ export async function quoteBackupSweep(
     /** The token the SIPA holds when it is swept. */
     funding: bigint
   },
-): Promise<BackupSweepQuote> {
+): Promise<bigint> {
   const { executor, sender } = args
   const operation = {
     target: args.operation.target.toString() as Address,
     calldata: `0x${args.operation.calldata.toString("hex")}` as Hex,
     payoutToken: args.operation.payoutToken.toString() as Address,
   }
-  const [version, balanceOfSlot, chainId, quoteBlock] = await Promise.all([
+  const [version, balanceOfSlot, quoteBlock] = await Promise.all([
     readOperationExecutorVersion(client, executor),
     findBalanceOfSlot(client, args.token),
-    client.getChainId(),
     client.getBlock({ blockTag: "latest" }),
   ])
-  const priceOracle = new RoutedPriceOracle(client, BigInt(chainId))
-  const [feeValues, tokenWeiPerEth] = await Promise.all([
-    estimateL1OperationFeeValues(client, quoteBlock),
-    readTokenUnitsPerEth(priceOracle, EthAddress.fromString(operation.payoutToken)),
-  ])
-  const stateOverrides = [
-    {
-      address: args.token,
-      stateDiff: [
-        {
-          slot: mappingSlot(args.sipa, balanceOfSlot),
-          value: numberToHex(args.funding, { size: 32 }),
-        },
-      ],
-    },
-  ]
-  const simulate = (minPayout: bigint) =>
-    simulateL1Operation(client, {
-      executor,
-      executorVersion: version,
-      sender,
-      operation,
-      feeValues,
-      minPayout,
-      quoteBlock,
-      stateOverrides,
-    })
-  const run = await simulate(0n)
+  const run = await simulateL1Operation(client, {
+    executor,
+    executorVersion: version,
+    sender,
+    operation,
+    feeValues: await estimateL1OperationFeeValues(client, quoteBlock),
+    minPayout: 0n,
+    quoteBlock,
+    stateOverrides: [
+      {
+        address: args.token,
+        stateDiff: [
+          {
+            slot: mappingSlot(args.sipa, balanceOfSlot),
+            value: numberToHex(args.funding, { size: 32 }),
+          },
+        ],
+      },
+    ],
+  })
   if (run.status === "failure") {
     throw new RevertingSweepError(`The backup sweep does not run: ${run.error.message}`, run.error)
   }
-  const payout = decodeFunctionResult({
+  return decodeFunctionResult({
     abi: version === "legacy" ? LegacyOperationExecutorAbi : OperationExecutorAbi,
     functionName: "execute",
     data: run.data,
   }) as bigint
-  const priced = await simulate(payout)
-  if (priced.status === "failure") {
-    throw new RevertingSweepError(
-      `The backup sweep does not pay its own payout: ${priced.error.message}`,
-      priced.error,
-    )
-  }
-  const floor = relayerGasCost(version, priced.gasToCover, quoteBlock, feeValues, tokenWeiPerEth)
-  return {
-    payout,
-    floor,
-    gasToCover: priced.gasToCover,
-    gasUsed: priced.gasUsed,
-    baseFeePerGas: priced.baseFeePerGas,
-    maxFeePerGas: feeValues.maxFeePerGas,
-    maxPriorityFeePerGas: feeValues.maxPriorityFeePerGas,
-    tokenWeiPerEth,
-  }
-}
-
-/** The relayer takes a sweep whose payout covers its floor. */
-export function assertBackupSweepProfitable(quote: BackupSweepQuote): void {
-  if (quote.payout < quote.floor) throw new UnprofitableSweepError(quote.payout, quote.floor)
 }

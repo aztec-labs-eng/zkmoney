@@ -111,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view source-generations >/dev/null 2>&1; then
-            gh release create source-generations --title "Source generation bundles" \
+            gh release create source-generations --latest=false --title "Source generation bundles" \
               --notes "Bundles of older Aztec releases, named by wallet commit, protocol and inputs hash. Never replace an asset."
           fi
           if gh release view source-generations --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then

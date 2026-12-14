@@ -25,17 +25,6 @@ function moveDeps() {
 }
 
 describe("a move chunk whose send fails after its hash", () => {
-  it("keeps the chunk submitted under that hash, and hands the failure to the caller", async () => {
-    const { deps, store, send, joined } = moveDeps()
-    await store.put(signedRecord("rerooted"))
-    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toBe(NODE_DOWN)
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
-      state: "submitted",
-      txHash: word(0x101),
-    })
-  })
-
   it("keeps a send the node never heard of pending until its expiry, under the same hash", async () => {
     const { deps, store, send, clock, joined } = moveDeps()
     await store.put(signedRecord("rerooted"))

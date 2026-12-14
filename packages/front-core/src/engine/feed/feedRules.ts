@@ -3,7 +3,10 @@
  * in. They name an action, never its words.
  */
 import { formatUnits, type Hex } from "viem"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
@@ -543,6 +546,35 @@ export function backupFee(
 }
 
 /**
+ * What a registration's burn costs: its gross less what the deposit address sends back, the signed
+ * minimum above the sweep fee, on a deposit the feed hides behind the burn. The record keeps the
+ * return it planned; a burn rebuilt from chain reads it off the claimed sweep. A return of at most
+ * the bridge remainder counts as fee, as the signup review counts it, and a deposit recovered to L1
+ * returns nothing to the account. Undefined for any other burn, a failed one, and while the return
+ * is unknown. Base units.
+ */
+export function registrationCost(
+  record: WithdrawalRecord,
+  deposit: SipaDeposit | undefined,
+): bigint | undefined {
+  if (record.phase === "failed") return undefined
+  if (record.intent !== "registration" && deposit?.intent !== "registration") return undefined
+  const released = withdrawalAmounts(record)
+  const less = (returned: bigint) =>
+    returned <= GOLDEN_TICKET_BRIDGE_REMAINDER
+      ? released.grossAtomic
+      : released.grossAtomic - returned
+  if (deposit && neverCreditsL2(deposit.phase)) return released.grossAtomic
+  if (record.returned !== undefined) return less(BigInt(record.returned))
+  const sweep = record.phase === "done" ? deposit?.sweeps?.[0] : undefined
+  if (sweep?.fee == null || !released.feeKnown) return undefined
+  const returned = BigInt(sweep.netAmount)
+  // Other money paid to the address before the sweep would read as returned.
+  if (returned + BigInt(sweep.fee) !== released.netAtomic) return undefined
+  return less(returned)
+}
+
+/**
  * Whether the attempt a backup passkey funding paid is still running, so the Passkeys sheet shows
  * its progress. A stopped one's funding reads its recovery instead.
  */
@@ -582,18 +614,22 @@ export function backupFundingQuote(
 /**
  * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
  * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
- * dropped it. The run's sheet offers recovery too.
+ * dropped it. The run's sheet offers recovery too. A vault move's recovery releases its burn to an
+ * address in place of its route, so once the relayer dropped it, recovery comes before finalize,
+ * which would run the route the relayer's release kept reverting on.
  */
 export function moveExitOffer(
   item: {
     state: MoveState
-    move: Pick<MoveRecord, "phase" | "releasedAt">
+    move: Pick<MoveRecord, "phase" | "releasedAt" | "rail">
     burn?: WithdrawalRecord
   },
   rail: { recoverable: boolean; runnable: boolean },
   now: number,
 ): "finalize" | "run" | "recover" | null {
   const { burn } = item
+  const recoverable = item.state.kind === "delayed" && item.state.dropped && rail.recoverable
+  if (recoverable && item.move.rail === "executor") return "recover"
   if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
   const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
   const released = burn ? doneAt : item.move.releasedAt
@@ -605,7 +641,7 @@ export function moveExitOffer(
     now - released >= SWAP_STUCK_THRESHOLD_MS
   )
     return "run"
-  return item.state.kind === "delayed" && item.state.dropped && rail.recoverable ? "recover" : null
+  return recoverable ? "recover" : null
 }
 
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */

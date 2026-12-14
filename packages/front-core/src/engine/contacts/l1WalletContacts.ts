@@ -13,6 +13,9 @@ const UNKNOWN_PROVIDER = "unknown"
 /** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
 export const ETHERFI_PROVIDER = "etherfi"
 
+/** The name an ether.fi Cash address is saved under. */
+export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
+
 export const isEtherfiContact = (entry: Contact) =>
   entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
 

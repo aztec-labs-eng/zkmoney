@@ -18,14 +18,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
-  linkAnnounceInteraction: async (
+  linkAnnounceInteractions: async (
     _wallet: unknown,
     _contractService: unknown,
     _kind: number,
     key: { seed: Uint8Array },
+    payloads: readonly Uint8Array[],
   ) => {
     h.announced.push(hex(key.seed))
-    return { request: async () => ({ calls: [] }) }
+    return payloads.map(() => ({ request: async () => ({ calls: [] }) }))
   },
 }))
 
@@ -43,7 +44,8 @@ const { openTestSession } = await import("../../support/session")
 let CODE = {
   requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
-  amount: 0,
+  amountAtomic: "0",
+  tokenDecimals: 18,
   expiresAt: 0,
 }
 let requests = 0

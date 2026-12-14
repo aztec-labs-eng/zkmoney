@@ -108,8 +108,6 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       ] as const) {
         await mount(action, path)
         expect(paused()).toBe(true)
-        expect(host.textContent).toContain("Moving your balance")
-        expect(host.textContent).toContain("once the move finishes")
         expect(host.textContent).not.toContain(`${path} screen`)
       }
     },

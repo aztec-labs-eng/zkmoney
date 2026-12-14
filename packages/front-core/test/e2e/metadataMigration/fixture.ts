@@ -465,6 +465,7 @@ export function sandboxDepositRail(
     await claimSipaDeposits({
       now: () => Date.now(),
       store,
+      wallet: o.wallet,
       node: o.wallet.node as never,
       recipient: o.recipient,
       tuple,

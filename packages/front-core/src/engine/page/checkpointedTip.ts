@@ -11,11 +11,12 @@ export type CheckpointedTip = QueryEntry<number>
  */
 export function checkpointedTip(
   query: QueryFactory,
-  wallet: Pick<Service<{ node: Pick<AztecNode, "getBlockNumber"> }>, "ready">,
+  wallet: Service<{ node: Pick<AztecNode, "getBlockNumber"> }>,
 ): CheckpointedTip {
-  return query<[], number>("checkpointedTip", {
-    load: async (signal) =>
-      Number(await (await wallet.ready(signal)).node.getBlockNumber("checkpointed")),
+  const needs = { wallet }
+  return query<[], number, typeof needs>("checkpointedTip", {
+    needs,
+    load: async (_signal, { wallet }) => Number(await wallet.node.getBlockNumber("checkpointed")),
     stale: 0,
   })()
 }

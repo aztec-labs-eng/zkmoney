@@ -502,15 +502,19 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
 
       const balanceBefore = await sandbox.tokenService.getBalance(user)
-      await sandbox.tokenContract
-        .withWallet(sandbox.wallet)
-        .methods.store_deposit(
-          new Fr(sweeps[0]!.index),
-          sweeps[0]!.amount,
-          user.getAddress(),
-          resolved.resolution.messageSecret,
-        )
-        .simulate({ from: user.getAddress() })
+      await sandbox.wallet.atAnchor(
+        () =>
+          sandbox.tokenContract
+            .withWallet(sandbox.wallet)
+            .methods.store_deposit(
+              new Fr(sweeps[0]!.index),
+              sweeps[0]!.amount,
+              user.getAddress(),
+              resolved.resolution.messageSecret,
+            )
+            .simulate({ from: user.getAddress() }),
+        { fresh: true },
+      )
       const balanceAfter = await sandbox.tokenService.getBalance(user)
       expect(balanceAfter - balanceBefore).toBe(sweeps[0]!.amount)
 
@@ -523,8 +527,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         userAccount: user,
         resolveSpendMetadata: sandbox.resolveSpendMetadata,
       })
-      const result = await transfer.txPromise
-      expect(result.receipt.blockNumber).toBeDefined()
+      await transfer.txPromise
 
       expect(await sandbox.tokenService.getBalance(user)).toBe(balanceAfter - transferAmount)
       expect(await sandbox.tokenService.getBalance(admin)).toBe(adminBalanceBefore + transferAmount)

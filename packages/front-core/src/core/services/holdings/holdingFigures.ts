@@ -1,23 +1,10 @@
-// What a holding line's shares are worth and earn: the vault's share price and rate, read on L1,
-// the shares the wallet's sync keeps in the balance store, and the cost of those shares from the
-// moves.
+// A holding's vault share price and yearly rate, read on L1.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
-import type { BalanceEntry } from "../../../engine/balances/balances"
-import {
-  holdingEarned,
-  holdingEarnedPending,
-  holdingLedger,
-  lineMoves,
-} from "../../../engine/balances/holdingLedger"
-import type { LedgerBurn, LedgerMove } from "../../../engine/balances/holdingLedger"
-import { heldShares } from "../../../engine/balances/holdings"
-import type { HoldingLine } from "../../../engine/balances/holdings"
-import type { RecordSet } from "../../../engine/store/persistentStore"
-import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/runtime/query"
+import type { QueryEntry, QueryFactory } from "../../../engine/runtime/query"
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
@@ -152,45 +139,4 @@ export function holdingPrices(
     poll: HOLDING_PRICE_EVERY_MS,
   })
   return (holding) => price(holding.held.underlying)
-}
-
-export interface HoldingFigures {
-  /** Undefined until the balance store holds a read of the line's token. */
-  shares?: bigint
-  rate?: bigint
-  /** What the shares redeem for, in the vault asset's base units. */
-  value?: bigint
-  /** `value` less what the shares cost; undefined while unknown. */
-  earned?: bigint
-  /** `earned` is unknown only until the burns it waits on are seen mined. */
-  earnedPending: boolean
-}
-
-/**
- * A line's figures. `moves` may hold any holding's: the line counts those of its token's holdings.
- * A price kept through a failed read still values the shares.
- */
-export function selectHoldingFigures(
-  line: Pick<HoldingLine, "l2Token" | "holdingIds">,
-  price: QueryState<HoldingPrice>,
-  balances: RecordSet<BalanceEntry>,
-  scope: string,
-  moves: readonly LedgerMove[],
-  burns: ReadonlyMap<string, LedgerBurn>,
-): HoldingFigures {
-  const shares = heldShares(balances, scope, line.l2Token)
-  const read = price.status === "ready" ? price.value : undefined
-  const value = shares !== undefined && read ? holdingValue(shares, read) : undefined
-  const ledger = holdingLedger(lineMoves(moves, line.holdingIds), burns)
-  const earned =
-    shares !== undefined && value !== undefined && read
-      ? holdingEarned(ledger, value, shares, read.shareDecimals)
-      : undefined
-  return {
-    ...(shares === undefined ? {} : { shares }),
-    ...(read?.rate === undefined ? {} : { rate: read.rate }),
-    ...(value === undefined ? {} : { value }),
-    ...(earned === undefined ? {} : { earned }),
-    earnedPending: holdingEarnedPending(ledger),
-  }
 }

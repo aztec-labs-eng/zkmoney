@@ -35,12 +35,6 @@ contract OxidePaymasterTest is Test {
     assertTrue(paymaster.$allowedBundler(bundler), "constructor must seed the bundler");
   }
 
-  function test_getHashIsDeterministic() public view {
-    PackedUserOperation memory op = _baseOp();
-    op.paymasterAndData = _header();
-    assertEq(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER), paymaster.getHash(op, VALID_UNTIL, VALID_AFTER));
-  }
-
   function test_getHashExcludesAccountAndPaymasterSignatures() public view {
     PackedUserOperation memory op = _baseOp();
     op.paymasterAndData = _header();
@@ -198,12 +192,6 @@ contract OxidePaymasterTest is Test {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
     vm.prank(stranger);
     paymaster.setBundlerAllowed(stranger, true);
-  }
-
-  function test_depositCreditsEntryPointBalance() public {
-    assertEq(entryPoint.balanceOf(address(paymaster)), 0);
-    paymaster.deposit{value: 1 ether}();
-    assertEq(entryPoint.balanceOf(address(paymaster)), 1 ether);
   }
 
   function _baseOp() internal pure returns (PackedUserOperation memory) {

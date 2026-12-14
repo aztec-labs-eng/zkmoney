@@ -5,7 +5,7 @@ description: Rules for every test you add or change in this repo, covering what 
 
 # Write tests
 
-Follow the [Testing strategy](../../../docs/conventions/wallet-architecture.md#testing-strategy) of the wallet architecture and coding guidelines. It holds the rules for what a test asserts and what it must not do.
+Follow the [Testing strategy](../../../internal-docs/conventions/wallet-architecture.md#testing-strategy) of the wallet architecture and coding guidelines. It holds the rules for what a test asserts and what it must not do.
 
 ## Rules the guidelines do not state
 

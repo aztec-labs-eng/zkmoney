@@ -126,6 +126,7 @@ export const LINK_BINDING = [
   "paylinkFunded",
   "paylinkId",
   "paylinkDeposit",
+  "paylinkPastUser",
   "paylinkAmount",
   "paylinkSender",
   "paylinkBlocked",

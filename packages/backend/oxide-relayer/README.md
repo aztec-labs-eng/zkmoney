@@ -84,8 +84,6 @@ The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the 
 
 The read RPC must answer `eth_simulateV1` with validation on; the mode probes `eth_simulateV1` at startup. Without validation, the simulated block can run at a base fee of 0, and the subsidies, which price the base fee and the gas price, then quote less than they pay on chain. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
-See [Relayer](../../../docs/oxide-periphery/relayer.md).
-
 ### Priority fee
 
 The relayer sets the L1 priority fee to the `eth_maxPriorityFeePerGas` estimate of the read RPC. For L1 operations, the relayer caps this value at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, in `noir-projects/oxide_lib/src/constants.nr`).
@@ -101,8 +99,6 @@ Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to lim
 The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSDS. It converts gas to a token with the Chainlink ETH/USD price and the USD value of the token. On mainnet, the relayer prices only a fixed list of tokens, each at a market price or at its peg. It refuses to start when it does not price a configured payout token or a token of the pinned entry. It skips such a token from any other manifest entry with a warning, and keeps serving the other tokens. On other chains, each token is worth one USD.
 
 ### L1 Operations
-
-The payout model and its formulas are in [the relayer design doc](../../../docs/oxide-periphery/relayer.md#payout-and-profit).
 
 The gas limit is 3/2 of the gas that an `eth_simulateV1` run uses, and a second run at that limit confirms it. If that run fails, the relayer doubles the gas limit until a run passes, up to 15M gas, and then requires a payout that covers at least 2/3 of the gas limit. The relayer does not use `eth_estimateGas`, because it runs on a different block than `eth_simulateV1`, because it starts above the gas cap of a transaction (2^24, EIP-7825), where a subsidy can pay a different amount, and because the target controls the limit that it returns.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).

@@ -273,7 +273,7 @@ export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
 /**
  * Label the account's Aztec secret key is derived from the master secret under. The suffix counts
- * rotations of this derivation, not releases (see docs/account/README.md, "Key and address
+ * rotations of this derivation, not releases (see internal-docs/account/README.md, "Key and address
  * derivation"); a different label silently derives a different account for the same passkey.
  */
 export const ACCOUNT_SECRET_KEY_LABEL = "obsidion.wallet.account.secret.v1"
@@ -516,7 +516,7 @@ export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 /**
  * Blocks behind the Ethereum tip at which the backup add reads a block as settled: the sweep, the
  * install, a funding's release and a recovery count once this deep. One block, because the add
- * re-checks the sweep after the re-root instead of waiting; docs/account/l1-settled-depth.md.
+ * re-checks the sweep after the re-root instead of waiting; internal-docs/account/l1-settled-depth.md.
  */
 export const L1_SETTLED_DEPTH = 1n
 
@@ -658,11 +658,10 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
-// Mainnet a1 values the app supplies itself — the prod.v4.json entry leaves them zero/empty by
-// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
-// every chain); ensDomain is the naming domain the wallet composes tags under.
-// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
-// only ships via an app release, not a manifest rotation.
+// Mainnet a1 values the app supplies itself. entryPoint is the canonical ERC-4337 v0.8 singleton
+// (same address on every chain), pinned over the manifest's; a change only ships via an app
+// release. ensDomain is prod's naming domain, the one the wallet composes tags under when a
+// mainnet manifest entry leaves its own ensDomain empty.
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
 

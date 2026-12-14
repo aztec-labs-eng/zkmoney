@@ -4,7 +4,7 @@ import { createCatchUp } from "../../../src/engine/store/catchUp"
 import {
   createMilestones,
   type After,
-  type Milestone,
+  type MarkedMilestone,
 } from "../../../src/engine/runtime/milestones"
 import { fakeClock, flush } from "../taskTable"
 
@@ -55,7 +55,7 @@ function boot(waits = {}) {
     m,
     catchUp,
     waiter,
-    mark: (...names: Milestone[]) => names.forEach((name) => m.mark(name)),
+    mark: (...names: MarkedMilestone[]) => names.forEach((name) => m.mark(name)),
     syncing: () => m.sync.get().syncing,
   }
 }
@@ -87,7 +87,7 @@ describe("milestones", () => {
     expect(m.reached("historyAtHead")).toBe(true)
   })
 
-  it.each<[Milestone, Milestone]>([
+  it.each<[MarkedMilestone, MarkedMilestone]>([
     ["firstBalance", "depositsReplayed"],
     ["depositsReplayed", "firstBalance"],
   ])(
@@ -105,6 +105,23 @@ describe("milestones", () => {
     },
   )
 
+  it("reaches settled once the balance and the replays are in, or the deposits wait ran out", async () => {
+    const replayed = boot()
+    replayed.mark("firstBalance")
+    await flush()
+    // A boot sync never opened, so the moves count as replayed with the balance.
+    expect(replayed.m.reached("settled")).toBe(false)
+    replayed.mark("depositsReplayed")
+    expect(replayed.m.reached("settled")).toBe(true)
+
+    const stalled = boot({ deposits: 1_000 })
+    stalled.mark("firstBalance")
+    await vi.advanceTimersByTimeAsync(999)
+    expect(stalled.m.reached("settled")).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stalled.m.reached("settled")).toBe(true)
+  })
+
   it("does not report a milestone reached whose wait only gave up", async () => {
     const { m, waiter } = boot()
     const first = waiter({ firstBalance: 1_000 })
@@ -113,7 +130,7 @@ describe("milestones", () => {
     expect(m.reached("firstBalance")).toBe(false)
   })
 
-  it.each<[string, After, Milestone[]]>([
+  it.each<[string, After, MarkedMilestone[]]>([
     ["deposits", { firstBalance: 1_000, depositsReplayed: 1_000 }, ["firstBalance"]],
     ["history", { ...SETTLED, historyAtHead: 1_000 }, ["firstBalance", "depositsReplayed"]],
   ])("bounds the %s wait from the end of the one before it", async (_, after, before) => {
@@ -125,6 +142,20 @@ describe("milestones", () => {
     expect(reader.over).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(reader.over).toBe(true)
+  })
+
+  it("passes a store once its wait would end, waiting only while subscribed, and stays passed", async () => {
+    const { m } = boot()
+    const passed = m.passed({ firstBalance: 1_000 })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(passed.get()).toBe(false)
+    const off = passed.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(999)
+    expect(passed.get()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(passed.get()).toBe(true)
+    off()
+    expect(passed.get()).toBe(true)
   })
 
   it("opens the boot sync on a catch-up before settle, holding its own catch-up until settle", async () => {

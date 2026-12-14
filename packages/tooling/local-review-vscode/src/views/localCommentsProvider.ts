@@ -14,15 +14,27 @@ const GROUPS: { stage: ThreadStage; expanded: boolean }[] = [
     { stage: 'closed', expanded: false },
 ];
 
+/** One worktree of the Comments view: its threads, or none when its path is missing. */
+export interface CommentsEntry {
+    key: string;
+    title: string;
+    root: vscode.Uri;
+    storage?: StorageService;
+}
+
 /**
  * Navigator over the active review's comment threads: one row per thread
  * (`file:line — snippet`), grouped by stage, click to jump to the comment's location.
+ * A stack shows one node per worktree, in stack order, each holding its groups.
  */
 export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     private _onDidChangeTreeData = new vscode.EventEmitter<vscode.TreeItem | undefined>();
     readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
-    constructor(private storageService: StorageService) {}
+    constructor(
+        private entries: CommentsEntry[],
+        private stacked: boolean
+    ) {}
 
     getTreeItem(element: vscode.TreeItem): vscode.TreeItem {
         return element;
@@ -30,12 +42,31 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
 
     getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
         // A group's children are its threads (already file→line ordered below).
-        if (element instanceof CommentGroupItem) {
+        if (element instanceof CommentGroupItem || element instanceof WorktreeCommentsItem) {
             return element.children;
         }
-        const comments = this.storageService.loadComments();
-        if (!comments || comments.threads.length === 0) {
-            return [];
+        if (!this.stacked) {
+            const entry = this.entries[0];
+            const { todo, groups } = entry ? this.groupsOf(entry) : { todo: 0, groups: [] };
+            if (groups.length === 0) {
+                return [];
+            }
+            return [new StepThroughHeaderItem(todo), ...groups];
+        }
+        const sections = this.entries.map(e => ({ e, ...this.groupsOf(e) }));
+        const todo = sections.reduce((n, s) => n + s.todo, 0);
+        return [
+            new StepThroughHeaderItem(todo),
+            ...sections.map(s => new WorktreeCommentsItem(s.e, s.groups, s.todo)),
+        ];
+    }
+
+    /** One worktree's non-empty stage groups, and how many of its threads are To do. */
+    private groupsOf(entry: CommentsEntry): { todo: number; groups: CommentGroupItem[] } {
+        const storage = entry.storage;
+        const comments = storage?.loadComments();
+        if (!storage || !comments || comments.threads.length === 0) {
+            return { todo: 0, groups: [] };
         }
         const ownUser = os.userInfo().username;
 
@@ -47,19 +78,20 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
         for (const t of sorted) {
             const stage = stageOf(t);
             const item = new CommentNavItem(
-                t, ownUser, this.storageService.outdatedThreadIds.has(t.id));
+                t, entry.root, ownUser, storage.outdatedThreadIds.has(t.id));
             (byStage.get(stage) ?? byStage.set(stage, []).get(stage)!).push(item);
         }
 
-        // Pinned step-through launcher on top (always visible, not hover-gated),
-        // then the non-empty groups in display order.
-        const out: vscode.TreeItem[] = [new StepThroughHeaderItem((byStage.get('todo') ?? []).length)];
+        // The non-empty groups in display order. A stack keys each group's id by its
+        // worktree, so each keeps its own expand state.
+        const groups: CommentGroupItem[] = [];
         for (const g of GROUPS) {
             const children = byStage.get(g.stage);
             if (!children || children.length === 0) { continue; }
-            out.push(new CommentGroupItem(g.stage, children, g.expanded));
+            const id = this.stacked ? `commentGroup.${entry.key}.${g.stage}` : `commentGroup.${g.stage}`;
+            groups.push(new CommentGroupItem(g.stage, children, g.expanded, id));
         }
-        return out;
+        return { todo: (byStage.get('todo') ?? []).length, groups };
     }
 
     refresh(): void {
@@ -100,7 +132,13 @@ export class CommentNavItem extends vscode.TreeItem {
     // thread with no live inline instance (code committed away).
     readonly threadId: string;
 
-    constructor(thread: ReviewThread, ownUser: string, outdated = false) {
+    constructor(
+        thread: ReviewThread,
+        // The root of the worktree the thread belongs to.
+        readonly root: vscode.Uri,
+        ownUser: string,
+        outdated = false
+    ) {
         const base = thread.filePath.substring(thread.filePath.lastIndexOf('/') + 1);
         // Stored lines are 0-based (VS Code Range); show 1-based to the user.
         super(`${base}:${thread.startLine + 1}`, vscode.TreeItemCollapsibleState.None);
@@ -143,6 +181,7 @@ export class CommentNavItem extends vscode.TreeItem {
             command: 'localPrReview.openCommentInDiff',
             title: 'Go to Comment',
             arguments: [{
+                root: root.fsPath,
                 filePath: thread.filePath,
                 startLine: thread.startLine,
                 before: thread.onWorkingTree === false,
@@ -162,15 +201,43 @@ export class CommentGroupItem extends vscode.TreeItem {
     constructor(
         stage: ThreadStage,
         public readonly children: CommentNavItem[],
-        expanded: boolean
+        expanded: boolean,
+        id: string
     ) {
         super(STAGE_LABEL[stage], expanded
             ? vscode.TreeItemCollapsibleState.Expanded
             : vscode.TreeItemCollapsibleState.Collapsed);
-        this.id = `commentGroup.${stage}`;
+        this.id = id;
         this.description = `${children.length}`;
         this.contextValue = `commentGroup.${stage}`;
         this.iconPath = STAGE_ICONS[stage];
+    }
+}
+
+/** A stack's worktree in the Comments view, labeled with its issue and branch. */
+export class WorktreeCommentsItem extends vscode.TreeItem {
+    constructor(
+        entry: CommentsEntry,
+        public readonly children: CommentGroupItem[],
+        todoCount: number
+    ) {
+        super(entry.title, entry.storage && children.length > 0
+            ? vscode.TreeItemCollapsibleState.Expanded
+            : vscode.TreeItemCollapsibleState.None);
+        this.id = `commentWorktree.${entry.key}`;
+        if (!entry.storage) {
+            this.description = 'missing';
+            this.tooltip = `${entry.root.fsPath} does not exist, so the stack skips it.`;
+            this.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground'));
+            this.contextValue = 'commentWorktree.missing';
+            return;
+        }
+        this.description = children.length === 0 ? 'no threads'
+            : todoCount > 0 ? `${todoCount} to do`
+            : 'nothing to do';
+        this.tooltip = entry.root.fsPath;
+        this.iconPath = new vscode.ThemeIcon('repo');
+        this.contextValue = 'commentWorktree';
     }
 }
 

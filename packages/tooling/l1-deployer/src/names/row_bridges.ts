@@ -1,5 +1,4 @@
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { requireValue } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { type Requires, type Store, dependency, requireCurrentRevision } from '../lib/unit_record.js';
@@ -32,8 +31,7 @@ export function resolveRowBridges(store: Store, bridgeRefs: Record<string, Catal
     requireValue(rowKeyPattern.test(key), `invalid row key: ${key}`);
     const bridge = readBridge(store, ref);
     requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
-    const token = parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase();
-    bridges[key] = { ref, bridge, token };
+    bridges[key] = { ref, bridge, token: bridge.underlying.toLowerCase() };
   }
   const all = Object.values(bridges);
   const chains = new Set(all.map(item => `${item.bridge.l1ChainId}/${item.bridge.l1GenesisHash.toLowerCase()}`));

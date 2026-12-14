@@ -5,7 +5,6 @@ import { quoteWithdrawalProverTip } from "@obsidion/sdk"
 import { createBurnDurations } from "../../../src/engine/withdrawals/burnDurations"
 import { DEFAULT_BURN_LANDING } from "../../../src/engine/withdrawals/burnTiming"
 import { loadFasterWithdrawal } from "../../../src/engine/withdrawals/fasterWithdrawalQuote"
-import { fixed } from "../../../src/engine/runtime/service"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
@@ -52,8 +51,8 @@ describe("loadFasterWithdrawal", () => {
       {
         config: { l1ChainId: 1 },
         chain: { l1Client: () => client },
-        speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
+      { estimate },
       new AbortController().signal,
     )
 

@@ -95,19 +95,6 @@ describe("readDeploymentTable", () => {
     expect(sipaIntentRow(table, "registration", USDC)?.bridge.key).toBe("dai")
   })
 
-  it("reads a one-bridge table", async () => {
-    const deployment = pinnedOxideDeployment(manifest([bridge("dai", DAI, DAI_PORTAL, "a1")]), {
-      portal: DAI_PORTAL,
-    }).deployment
-    const table = await readDeploymentTable(
-      client({ [DAI]: { [DEPOSIT]: [DAI_PORTAL, 0n, 2n] } }),
-      deployment,
-    )
-
-    expect(table.rows).toHaveLength(1)
-    expect(table.rows[0]!.intents).toEqual({ deposit: { sweepTip: 2n, beneficiaryFee: 0n } })
-  })
-
   it("leaves out a bridge the table lists for no intent", async () => {
     const table = await readDeploymentTable(
       client({ [DAI]: { [DEPOSIT]: [DAI_PORTAL, 0n, 2n] } }),

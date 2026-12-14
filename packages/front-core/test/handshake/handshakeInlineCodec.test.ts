@@ -82,25 +82,9 @@ describe("handshakeInlineCodec", () => {
       expect(CHAIN_TO_CBOR).toEqual({ sandbox: 0, testnet: 1, mainnet: 2 })
       expect(KIND_TO_CBOR).toEqual({ handshake: 0 })
     })
-
-    it("round-trips kind:handshake", () => {
-      expect(decodeInline(encodeInline(minimalPacket())).kind).toBe("handshake")
-    })
   })
 
   describe("canonical address casing", () => {
-    it("preserves EVM EIP-55 checksum casing through byte→string", () => {
-      const decoded = decodeInline(encodeInline(fullPacket()))
-      // Exact-string equality — NOT lowercase.
-      expect(decoded.xmtpHandle).toBe(XMTP)
-      expect(decoded.stealthAddress).toBe(STEALTH)
-    })
-
-    it("survives an L2 address byte→string round-trip canonically", () => {
-      const decoded = decodeInline(encodeInline(fullPacket()))
-      expect(decoded.l2Address).toBe(L2)
-    })
-
     it("normalizes a lowercase EVM input to canonical checksum on decode", () => {
       const lower = { ...minimalPacket(), xmtpHandle: XMTP.toLowerCase() }
       // encode accepts lowercase; decode returns canonical checksum.

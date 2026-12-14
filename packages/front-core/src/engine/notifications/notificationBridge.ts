@@ -43,6 +43,7 @@ import {
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
+import { NOTIFICATION_WINDOW_MS } from "./notifications"
 
 /** Withdrawal phases a live row reports. */
 export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
@@ -175,8 +176,23 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
 }
 
 /**
+ * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live before
+ * its release. The tracker must have passed it, its burn must have mined within the bell's window
+ * from a block time the rescan read, and in `finalizing_l1` L1 must have read it unspent. A fresh
+ * device's rescan then shows no live row for an old burn's release, nor for a released one, even
+ * when its release lookup fails. A burn the bell already shows at `awaiting_proven` drops out
+ * when its proof lands, until L1 reads it unspent.
+ */
+function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
+  if (record.phase === "l2_mined") return false
+  if (record.startTimeEstimated || now - record.startTime > NOTIFICATION_WINDOW_MS) return false
+  return record.phase !== "finalizing_l1" || record.unspentAt !== undefined
+}
+
+/**
  * Whether the record has a live row: a withdrawal's burn before it mines is the front's own
- * operation, and a rebuilt one is not live until the tracker sees its release.
+ * operation, and a rebuilt one is live only as `rebuiltLive` says until the tracker sees its
+ * release.
  */
 function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessingKind } | null {
   if (item.kind === "bridge.sipaDeposit") {
@@ -185,8 +201,9 @@ function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessin
     const { phase } = item.record
     return !isUnfundedSipaDeposit(item.record) && LIVE_DEPOSIT_PHASES.has(phase) ? {} : null
   }
-  if (item.record.rebuilt && UNRELEASED.has(item.record.phase)) return null
-  return LIVE_WITHDRAWAL_PHASES.has(item.record.phase) ? {} : null
+  const { record } = item
+  if (record.rebuilt && UNRELEASED.has(record.phase) && !rebuiltLive(record, now)) return null
+  return LIVE_WITHDRAWAL_PHASES.has(record.phase) ? {} : null
 }
 
 /** A group as one withdrawal on its lead leg (the failed one, else funds, else gas). */

@@ -14,7 +14,11 @@ export default defineConfig({
   workers: Number(process.env.E2E_WORKERS ?? 16),
   maxFailures: 0,
   // Each world is its own chain, so nothing orders the projects any more.
-  projects: [{ name: "wallet", testIgnore: [/migration\//] }],
+  // The benchmarks run only when named: scripts/run_test.sh e2e/bench/<file>.bench.ts.
+  projects: [
+    { name: "wallet", testIgnore: [/migration\//] },
+    { name: "bench", testMatch: /bench\/.*\.bench\.ts/ },
+  ],
   use: {
     ...base.use,
     // Recording costs every test, pass or fail: a trace keeps each response body (the whole wallet build per page)

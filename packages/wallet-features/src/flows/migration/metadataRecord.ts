@@ -13,10 +13,13 @@ export const metadataRecordStates = (
   query: QueryFactory,
   account: Service<ObsidionAccount>,
   read: (account: ObsidionAccount) => Promise<AccountRecordState>,
-): Query<[], AccountRecordState> =>
-  query<[], AccountRecordState>("metadataRecordState", {
-    load: async (signal) => read(await account.ready(signal)),
+): Query<[], AccountRecordState> => {
+  const needs = { account }
+  return query<[], AccountRecordState, typeof needs>("metadataRecordState", {
+    needs,
+    load: (_signal, { account }) => read(account),
   })
+}
 
 /**
  * Marks `oldVersionsRead` when the record names the account on this version: it upgraded or was

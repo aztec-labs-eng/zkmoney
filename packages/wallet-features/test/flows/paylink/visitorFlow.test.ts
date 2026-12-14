@@ -7,13 +7,14 @@
  */
 import { beforeEach, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { Network, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
   linkVouchers,
   memoryStore,
   peekTicketSignup,
   queries,
   service as realService,
+  stashPastUserLink,
   type ChainTime,
   type GoldenTicketOffer,
 } from "@obsidion/front-core/headless"
@@ -25,6 +26,7 @@ import {
   type VisitorSession,
 } from "../../../src/flows/paylink/visitorFlow"
 import type { PaymentLink } from "../../../src/paylink/types"
+import type { PastUserVerified } from "../../../src/registration/pastUser"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
 const tab = new Map<string, string>()
@@ -58,14 +60,18 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
   /** Each voucher read the page started, with the token it read with. */
   const reads: { token: string | undefined; answer: (uses: number) => void }[] = []
   const chainClock = memoryStore<ChainTime | undefined>(undefined)
+  const services = { wallet: service({}), contractService: service({}) }
   const session = {
-    wallet: service({}),
-    contractService: service({}),
+    ...services,
     registrations: registrations(),
     withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
     device: memoryStore({ loaded: true, ticketSignups: new Map() }).readonly,
+    pastUser: {
+      state: memoryStore<{ verified: PastUserVerified | undefined }>({ verified: undefined }),
+    },
     linkVouchers: linkVouchers(
       query,
+      services,
       (_fragment, token) => new Promise<number>((answer) => reads.push({ token, answer })),
     ),
     page: {
@@ -193,15 +199,49 @@ it("opens the ticket signup a link elsewhere sent here for, once the ticket is e
   expect(flow.state.get().signup).toBe(false)
 })
 
-it("opens the paid signup a link elsewhere sent here for when the note is below the threshold", async () => {
-  const w = world(OUT_OF_REACH)
+const { earned_tag, standard } = REGISTRATION_SCHEDULE_DEFAULTS
+const PAST_USER: PastUserVerified = {
+  account: "0x00000000000000000000000000000000000000aa",
+  proof: "0x01",
+  publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+}
+it.each([
+  ["the paid signup for a note below the threshold", OUT_OF_REACH, undefined, { paid: true }],
+  [
+    "the past-user check's link on its earned grant, never on the ticket it is eligible for",
+    TICKET,
+    PAST_USER,
+    {
+      paid: true,
+      pastUser: true,
+      feeWaived: true,
+      schedule: { fee: earned_tag.fee.toString(), minDeposit: earned_tag.min.toString() },
+    },
+  ],
+  [
+    "the past-user check's link at the name's own price once its grant is spent",
+    TICKET,
+    { ...PAST_USER, spent: true },
+    {
+      paid: true,
+      pastUser: true,
+      schedule: { fee: standard.fee.toString(), minDeposit: standard.min.toString() },
+    },
+  ],
+] as const)("opens %s, sent here from elsewhere", async (_, fixture, verified, marker) => {
+  const w = world(fixture)
   w.inputs.sentHere = true
+  if (verified) {
+    stashPastUserLink(tabStash, PAYLINK_FRAGMENT)
+    w.session.pastUser.state.set({ verified })
+  }
   const { flow } = w.open()
   await w.up()
   await w.settle()
   await w.answer(1)
   expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
-  expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, paid: true })
+  expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, ...marker })
+  expect(peekTicketSignup(tabStash)?.feeWaived).toBe("feeWaived" in marker || undefined)
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", false)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
 })

@@ -217,3 +217,9 @@ variable "aws_metrics_jobs" {
     error_message = "every aws_metrics_jobs entry needs a non-empty dimensions list and at least one metric."
   }
 }
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
+}

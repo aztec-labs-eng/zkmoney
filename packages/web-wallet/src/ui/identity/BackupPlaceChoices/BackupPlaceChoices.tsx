@@ -5,7 +5,7 @@ import {
   type BackupAddOption,
   type BackupAddOptions,
 } from "@obsidion/passkey-web"
-import { SheetLink } from "@obsidion/web-ds"
+import { TextLink } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { PASSKEYS_DOCS_URL } from "../../../lib/links"
 import { SIGN_UP_ICONS } from "../PhoneSteps"
@@ -65,7 +65,9 @@ export function BackupPlaceChoices({
       {chosen && help?.(chosen)}
       {managers && (
         <div className={styles.link}>
-          <SheetLink label={managers.label} href={`${PASSKEYS_DOCS_URL}#${managers.anchor}`} />
+          <TextLink size={13} href={`${PASSKEYS_DOCS_URL}#${managers.anchor}`}>
+            {managers.label}
+          </TextLink>
         </div>
       )}
     </div>

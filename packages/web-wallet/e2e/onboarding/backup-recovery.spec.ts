@@ -11,7 +11,13 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  homeScreen,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * A backup passkey opens its wallet on a browser that has never held it. The account adds a backup
@@ -21,7 +27,10 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * tag its user handle names, opens the envelope from L1 and lands on the funds the rotation moved.
  */
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = homeScreen
+
+/** How long a press waits for a step that left the sheet before it landed. */
+const PRESS_TIMEOUT = 10_000
 
 /**
  * Press through the add, each step's own button as it shows, until the sheet says the account is
@@ -35,25 +44,29 @@ async function addBackup(page: Page): Promise<void> {
   const protectedTitle = page.getByRole("heading", { name: "Your account is protected" })
   // The sheet is a modal: only its own buttons can be pressed while it is open.
   const steps = [
-    sheet.getByRole("button", { name: "Choose where to save it" }),
+    sheet.getByRole("button", { name: "Choose a place" }),
     sheet.getByRole("button", { name: "Continue", exact: true }),
     sheet.getByTestId("backup-add"),
     sheet.getByRole("button", { name: /^Approve adding / }),
     sheet.getByRole("button", { name: /^Approve and pay / }),
-    sheet.getByRole("button", { name: "Finish with sign-up passkey" }),
+    sheet.getByRole("button", { name: "Finish with passkey" }),
     sheet.getByRole("button", { name: "Check again" }),
   ]
+  const enabled = sheet.getByRole("button", { disabled: false })
   const deadline = Date.now() + FLOW_TIMEOUT
   while (!(await protectedTitle.isVisible())) {
     if (Date.now() > deadline) throw new Error("the backup add did not finish")
     const error = page.getByTestId("backup-error")
     if (await error.isVisible()) throw new Error(`backup add failed: ${await error.innerText()}`)
     for (const step of steps) {
-      const button = step.first()
-      if ((await button.isVisible()) && (await button.isEnabled())) {
-        await button.click()
-        break
-      }
+      // Shown and enabled in one read: a step can leave between two.
+      const button = step.and(enabled).first()
+      if (!(await button.isVisible())) continue
+      // A delay lifts by itself: when its step leaves before the press, the next pass reads the sheet.
+      await button.click({ timeout: PRESS_TIMEOUT }).catch(async (error: unknown) => {
+        if (await button.isVisible()) throw error
+      })
+      break
     }
     await mineBlocks(1)
     await page.waitForTimeout(2_000)
