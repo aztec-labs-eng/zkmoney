@@ -11,7 +11,7 @@ export default {
   acceptLead: "Accept to receive the money in your account",
   note: "Note",
   date: "Date",
-  txHash: "Payment ID",
+  txHash: "Tx Hash",
   timingUnknown: "Couldn't check when this link can be claimed.",
   waitReason: "New links wait a moment so the sender can cancel a mistake.",
   claimToL1: "Claim to an Ethereum wallet instead",

@@ -18,7 +18,7 @@ export default {
     validation: "Validation",
     dateCreated: "Date created",
     date: "Date",
-    txHash: "Payment ID",
+    txHash: "Tx Hash",
     refund: "Refund",
     amount: "Amount",
     status: "Status",

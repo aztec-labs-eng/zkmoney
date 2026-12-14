@@ -19,7 +19,7 @@ export default {
     amount: "Amount",
     note: "Note",
     date: "Request date",
-    hash: "Payment ID",
+    hash: "Tx Hash",
     status: "Status",
   },
 } as const

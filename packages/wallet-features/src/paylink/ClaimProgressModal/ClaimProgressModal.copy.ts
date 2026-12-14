@@ -17,7 +17,7 @@ export default {
   token: "Token",
   network: "Network",
   date: "Date",
-  txHash: "Payment ID",
+  txHash: "Tx Hash",
   viewOnEtherscan: "View on Etherscan",
   status: "Status",
 } as const
