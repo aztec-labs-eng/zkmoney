@@ -65,9 +65,13 @@ turns tickets on) stays env.
 `SignedTerms` quotes the reduced schedule only for a subject holding a row in `entitlements`, and
 the standard schedule for everyone else — so a free tag cannot be issued to someone who has not
 earned one. The row is keyed by the bootstrap address the credential gate recovers, so it follows
-the person rather than one name, and survives them picking a different tag. A standard quote
-upgrades to reduced once the row appears (nonce preserved, never the reverse), because the campaign
-reserves a name before anything is earned.
+the person rather than one name. It prices one name at a time: the reduced row records its subject
+(`earned_by`, migration 030), and while that row stands a new name is quoted the standard schedule.
+The row frees as a ticket's does, once its claim lapsed, its terms went unspent on chain and its
+hold passed, so the entitlement then follows the person to a different tag. A name whose earner's
+claim lapsed is re-priced for whoever holds it next. A standard quote upgrades to reduced once the
+row appears (nonce preserved, never the reverse), because the campaign reserves a name before
+anything is earned.
 
 ## Drawn names (random tags)
 

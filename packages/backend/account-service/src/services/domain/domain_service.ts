@@ -19,6 +19,7 @@ import type {
 import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { safeErrorDetail } from "@obsidion/service-runtime/logging"
+import type { PoolClient } from "pg"
 import type { Address, Hex } from "viem"
 
 import { composeWireNameHash } from "../../db/seed/wireNameHash.js"
@@ -27,6 +28,7 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
 import {
+  NameHeldError,
   NameRegisteredError,
   TicketBoundError,
   type AvailabilityResult,
@@ -52,6 +54,22 @@ const PROBE_CLOCK_FRESH_MS = 5_000
 const DRAWN_GRANT_TTL_SECONDS = 86_400
 /** Names tried per draw before giving up; each miss is a name someone else holds. */
 const DRAW_ATTEMPTS = 8
+
+const registryUnavailable = () =>
+  new HttpError(503, "name registry unavailable", { retryAfterSec: RETRY_AFTER_CLOCK_SEC })
+const nameTaken = () =>
+  new HttpError(409, "this name is not available", { details: { reason: "name_reserved" } })
+
+/** A new earned-grant token: the hash the store keeps, and the reply the wallet gets. */
+function newEarnedGrant() {
+  const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
+  const grantToken = randomBytes(24).toString("base64url")
+  return {
+    expiresAt,
+    tokenHash: createHash("sha256").update(grantToken, "utf8").digest(),
+    reply: { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) },
+  }
+}
 
 export interface SignNameInput {
   keyId: string
@@ -284,14 +302,7 @@ export class DomainService {
 
   /** Refuses (409) a name no earned grant can hold: reserved, held by a grant, or registered. */
   async assertGrantable(nameHash: Hex): Promise<void> {
-    const nameRegistered = this.nameRegistered
-    const registryUnavailable = new HttpError(503, "name registry unavailable", {
-      retryAfterSec: RETRY_AFTER_CLOCK_SEC,
-    })
-    if (!nameRegistered) throw registryUnavailable
-    const taken = new HttpError(409, "this name is not available", {
-      details: { reason: "name_reserved" },
-    })
+    if (!this.nameRegistered) throw registryUnavailable()
     let open: AvailabilityResult
     try {
       open = await this.policy.checkAvailability(
@@ -301,14 +312,21 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (open.status !== "available") throw taken
+    if (open.status !== "available") throw nameTaken()
+    await this.assertUnregistered(nameHash)
+  }
+
+  /** Refuses (409) a name the L1 NameRegistry holds, and 503 when the registry cannot be read. */
+  private async assertUnregistered(nameHash: Hex): Promise<void> {
+    const nameRegistered = this.nameRegistered
+    if (!nameRegistered) throw registryUnavailable()
     let registered: boolean
     try {
       registered = await nameRegistered(nameHash)
     } catch {
-      throw registryUnavailable
+      throw registryUnavailable()
     }
-    if (registered) throw taken
+    if (registered) throw nameTaken()
   }
 
   /** A nullifier as the 32 bytes `name_grants.earned_by` stores. */
@@ -319,52 +337,67 @@ export class DomainService {
   /**
    * Mints the grant a past zk.money user's proof earns for the tag they chose, before any passkey
    * exists. The grant holds the name and prices it as a drawn one; 409 when the name is not free.
-   * `earnedBy` is the proof's nullifier, which a lost reply re-issues against.
+   * `earnedBy` is the proof's nullifier, which a lost reply re-issues against. `spend` burns the
+   * proof in the mint's transaction, so a grant that is not minted spends nothing.
    */
   async mintEarnedGrant(
     nameHash: Hex,
     earnedBy: bigint,
+    spend: (client: PoolClient) => Promise<unknown>,
   ): Promise<{ grantToken: string; expiresAt: number }> {
     await this.assertGrantable(nameHash)
     const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
-    const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
-    const grantToken = randomBytes(24).toString("base64url")
-    const tokenHash = createHash("sha256").update(grantToken, "utf8").digest()
+    const grant = newEarnedGrant()
     let minted: boolean
     try {
       minted = await this.policy.mintDrawnGrant(
-        tokenHash,
+        grant.tokenHash,
         nameHash,
-        expiresAt,
+        grant.expiresAt,
         nowSeconds,
         "earned",
+        this.nullifierBytes(earnedBy),
+        spend,
+      )
+    } catch (err) {
+      if (err instanceof HttpError) throw err
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (!minted) throw nameTaken()
+    return grant.reply
+  }
+
+  /**
+   * A new token for the unspent grant `earnedBy` holds on the name, for a reply that never arrived.
+   * The old token stops binding in the same write, so a re-issue that fails keeps the first grant.
+   * Undefined when the proof holds no such grant.
+   */
+  async reissueEarnedGrant(
+    nameHash: Hex,
+    earnedBy: bigint,
+  ): Promise<{ grantToken: string; expiresAt: number } | undefined> {
+    await this.assertUnregistered(nameHash)
+    const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
+    const grant = newEarnedGrant()
+    let reissued: boolean
+    try {
+      reissued = await this.policy.reissueEarnedGrant(
+        grant.tokenHash,
+        nameHash,
+        grant.expiresAt,
+        nowSeconds,
         this.nullifierBytes(earnedBy),
       )
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (!minted) {
-      throw new HttpError(409, "this name is not available", {
-        details: { reason: "name_reserved" },
-      })
-    }
-    return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
+    return reissued ? grant.reply : undefined
   }
 
   /** Whether `earnedBy` holds an unspent earned grant on `nameHash`. */
   async holdsEarnedGrant(nameHash: Hex, earnedBy: bigint): Promise<boolean> {
     try {
       return await this.policy.holdsEarnedGrant(nameHash, this.nullifierBytes(earnedBy))
-    } catch {
-      throw new HttpError(503, "name policy store unavailable")
-    }
-  }
-
-  /** Voids the unspent earned grant `earnedBy` holds on `nameHash`, before it earns another; false
-   * when it holds none. */
-  async revokeEarnedGrant(nameHash: Hex, earnedBy: bigint): Promise<boolean> {
-    try {
-      return await this.policy.revokeEarnedGrant(nameHash, this.nullifierBytes(earnedBy))
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
@@ -534,6 +567,7 @@ export class DomainService {
       drawn,
       nowSeconds,
       keyId: input.keyId,
+      subject: input.credentialSubject,
       ticket,
     })
     return {
@@ -634,6 +668,7 @@ export class DomainService {
       drawn: boolean
       nowSeconds: number
       keyId: string
+      subject?: Address
       ticket?: TicketBinding
     },
   ): Promise<NameClaimResponse["terms"]> {
@@ -661,6 +696,7 @@ export class DomainService {
             deadline,
             nowSeconds: sign.nowSeconds,
             keyId: sign.keyId,
+            subject: sign.subject,
             ticket: sign.ticket,
             termsConsumed: this.termsConsumed,
           },
@@ -670,6 +706,11 @@ export class DomainService {
         if (err instanceof TicketBoundError) {
           throw new HttpError(409, "this golden ticket is bound to a live grant for another name", {
             details: { reason: "ticket_bound", boundNameHash: err.nameHash },
+          })
+        }
+        if (err instanceof NameHeldError) {
+          throw new HttpError(409, "this name is reserved by another user", {
+            details: { reason: "name_reserved" },
           })
         }
         if (err instanceof NameRegisteredError) {

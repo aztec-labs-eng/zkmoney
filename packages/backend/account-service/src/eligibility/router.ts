@@ -1,10 +1,11 @@
 /**
  *   POST /domain/eligibility/claim - gated; burns a past zk.money user's eligibility nullifier for the
  *                                    subject's entitlement. The proof's public `owner` must be the subject.
- *   POST /domain/eligibility/grant - ungated; burns the nullifier once, on the tag chosen before any
- *                                    passkey, and returns a grant the later claim spends at the drawn
- *                                    price. Sent again for the same tag, it re-issues the grant while
- *                                    unspent. The proof is the credential; its `owner` is unused.
+ *   POST /domain/eligibility/grant - ungated; burns the nullifier once, with the grant it mints on the
+ *                                    tag chosen before any passkey, which the later claim spends at
+ *                                    the drawn price. Sent again for the same tag, it re-issues the
+ *                                    grant while unspent. The proof is the credential; its `owner` is
+ *                                    unused.
  *   POST /domain/eligibility/link  - ungated; takes a plain signature of the campaign message, not a
  *                                    proof, since the link is kept per old address. Spends nothing and
  *                                    answers with the paylink the signer's address holds, the same one
@@ -67,16 +68,21 @@ const PastUserGrantSchema = PastUserSchema.omit({ keyId: true }).extend({
 export interface PastUserDeps {
   root: Hex
   store: PgEligibilityClaimStore
-  /** Mints the name grant a proof's nullifier earns. Absent, the grant route is not mounted. */
+  /** Mints the name grant a proof's nullifier earns, running `spend` in the mint's transaction.
+   * Absent, the grant route is not mounted. */
   mintGrant?: (
     nameHash: Hex,
     nullifier: bigint,
+    spend: (client: PoolClient) => Promise<void>,
   ) => Promise<{ grantToken: string; expiresAt: number }>
-  /** Refuses a name the grant could not hold, before the nullifier is burned. */
+  /** Refuses a name the grant could not hold, before the mint. */
   assertGrantable?: (nameHash: Hex) => Promise<void>
-  /** Voids the unspent earned grant `nullifier` holds on the name, so it can earn it again; false
-   * when it holds none, another proof's grant included. */
-  revokeGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
+  /** A new token for the unspent earned grant `nullifier` holds on the name; undefined when it
+   * holds none, another proof's grant included. */
+  reissueGrant?: (
+    nameHash: Hex,
+    nullifier: bigint,
+  ) => Promise<{ grantToken: string; expiresAt: number } | undefined>
   /** Whether `nullifier` holds an unspent earned grant on the name. */
   holdsGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
   /** Whether `address` is on the past-user list. */
@@ -121,7 +127,7 @@ export function createPastUserRouter(
     store,
     mintGrant,
     assertGrantable,
-    revokeGrant,
+    reissueGrant,
     holdsGrant,
     listed,
     links,
@@ -194,24 +200,21 @@ export function createPastUserRouter(
           // The proof spends once, on the name it is sent with; the name is what the spend records.
           const spentOn = await store.subjectOf(PAST_USER_CATEGORY, proven.nullifier)
           if (spentOn === undefined) {
-            // A spent proof cannot move to another name, so one that is not free is refused first.
             await assertGrantable?.(nameHash)
-            await store.claim(
-              { category: PAST_USER_CATEGORY, subject: nameHash, ...proven },
-              { entitle: false },
-            )
+            // The spend commits only with the grant, so a name the mint cannot hold spends nothing.
+            const spend = (client: PoolClient) =>
+              store.spendOn(client, { category: PAST_USER_CATEGORY, subject: nameHash, ...proven })
+            res.json(await mintGrant(nameHash, proven.nullifier, spend))
           } else if (spentOn === nameHash) {
-            // The same name again is a reply that never arrived or a mint that failed: the grant
-            // this proof holds unspent is voided and minted afresh, so the proof is not burned for
-            // nothing. A grant another proof earned on the name after this one lapsed is not its
-            // to void, and a lapsed proof earns nothing more.
-            if (!(await revokeGrant?.(nameHash, proven.nullifier))) {
-              throw new HttpError(409, "past_user_claimed")
-            }
+            // The same name again is a reply that never arrived: the grant this proof holds unspent
+            // gets a new token. A grant another proof earned on the name after this one lapsed is
+            // not its to re-issue, and a lapsed proof earns nothing more.
+            const reissued = await reissueGrant?.(nameHash, proven.nullifier)
+            if (!reissued) throw new HttpError(409, "past_user_claimed")
+            res.json(reissued)
           } else {
             throw new HttpError(409, "past_user_claimed")
           }
-          res.json(await mintGrant(nameHash, proven.nullifier))
         } catch (err) {
           respondHttpError(res, err, "domain/eligibility/grant")
         }

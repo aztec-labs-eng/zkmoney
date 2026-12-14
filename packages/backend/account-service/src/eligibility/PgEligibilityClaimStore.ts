@@ -1,4 +1,4 @@
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { HttpError } from "../httpError.js"
 
 export const PAST_USER_CAMP = "zkmoney"
@@ -14,13 +14,9 @@ const bytes32 = (v: bigint | string) => Buffer.from(BigInt(v).toString(16).padSt
 export class PgEligibilityClaimStore {
   constructor(private readonly pool: Pool) {}
 
-  /**
-   * "created" on the first claim; "repeat" when the same subject claims the same nullifier again.
-   * `entitle: false` burns the nullifier only, for a proof spent on a name grant with no subject.
-   */
+  /** "created" on the first claim; "repeat" when the same subject claims the same nullifier again. */
   async claim(
     input: EligibilityClaim & { subject: string | null; merkleRoot: string },
-    { entitle = true }: { entitle?: boolean } = {},
   ): Promise<"created" | "repeat"> {
     const nullifier = bytes32(input.nullifier)
     const subject = input.subject?.toLowerCase() ?? null
@@ -44,12 +40,10 @@ export class PgEligibilityClaimStore {
         await client.query("COMMIT")
         return "repeat"
       }
-      if (entitle) {
-        await client.query(
-          `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
-          [subject, PAST_USER_CAMP],
-        )
-      }
+      await client.query(
+        `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
+        [subject, PAST_USER_CAMP],
+      )
       await client.query("COMMIT")
       return "created"
     } catch (err) {
@@ -58,6 +52,27 @@ export class PgEligibilityClaimStore {
     } finally {
       client.release()
     }
+  }
+
+  /**
+   * Burns a nullifier for the name grant it earns, in the transaction that mints the grant, so a
+   * grant that is never minted spends nothing. 409 when the nullifier is already spent.
+   */
+  async spendOn(
+    client: PoolClient,
+    input: EligibilityClaim & { subject: string; merkleRoot: string },
+  ): Promise<void> {
+    const inserted = await client.query(
+      `INSERT INTO eligibility_claims (category, nullifier, subject, merkle_root)
+       VALUES ($1, $2, $3, $4) ON CONFLICT (category, nullifier) DO NOTHING`,
+      [
+        input.category,
+        bytes32(input.nullifier),
+        input.subject.toLowerCase(),
+        bytes32(input.merkleRoot),
+      ],
+    )
+    if (inserted.rowCount === 0) throw new HttpError(409, "past_user_claimed")
   }
 
   /** What a nullifier was spent for: null when spent with no subject, undefined when unspent. */

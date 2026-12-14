@@ -72,6 +72,8 @@ export type TermsSignContext = {
   nowSeconds: number
   /** The caller's reservation key: a ticket leaves a name only once this key no longer holds it. */
   keyId: string
+  /** The caller's credential subject. An earned grant without a ticket is held for it, one at a time. */
+  subject?: string
   ticket?: TicketBinding
   /** Whether the RegistrationController burned this terms nonce, i.e. the name registered. Absent,
    *  a lapsed reduced grant is kept charged: a registration that cannot be ruled out counts. */
@@ -83,6 +85,14 @@ export class TicketBoundError extends Error {
   constructor(readonly nullifier: Hex, readonly nameHash: Hex) {
     super("golden ticket is bound to a live grant for another name")
     this.name = "TicketBoundError"
+  }
+}
+
+/** Another subject's earned grant holds the name until the claim it was signed for lapses. */
+export class NameHeldError extends Error {
+  constructor(readonly nameHash: Hex) {
+    super("another subject's earned grant holds this name")
+    this.name = "NameHeldError"
   }
 }
 
@@ -104,8 +114,9 @@ type TermsRow = {
   retired_at: Date | null
   consumed_at: Date | null
   last_deadline: string | null
+  earned_by: string | null
 }
-/** A ticket-bound grant; migration 022's check keeps its deadline non-null. */
+/** A grant bound to a ticket or an earner; both are only written with a deadline. */
 type BoundRow = {
   name_hash: Buffer
   nonce: string
@@ -114,7 +125,7 @@ type BoundRow = {
 }
 
 const TERMS_COLUMNS =
-  "nonce, fee, min_deposit, reduced, drawn, ticket_nullifier, retired_at, consumed_at, last_deadline"
+  "nonce, fee, min_deposit, reduced, drawn, ticket_nullifier, retired_at, consumed_at, last_deadline, earned_by"
 /** A drawn grant that still holds its name: other keys cannot reserve it until it expires. */
 const LIVE_DRAW = "kind IN ('drawn', 'earned') AND revoked_at IS NULL AND expires_at > now()"
 /** Serializes every reduced-schedule decision, so the cap is counted under one lock. */
@@ -148,6 +159,21 @@ const loweredMinimum = (row: TermsRow, reduced: TermsSchedule): bigint | null =>
   const fee = BigInt(row.fee)
   const minDeposit = total > fee ? total - fee : 0n
   return minDeposit < BigInt(row.min_deposit) ? minDeposit : null
+}
+/**
+ * Whether an entitlement other than the caller's priced this reduced row. A row from before
+ * migration 030 names no earner, so it is another's only to a caller with no entitlement, and only
+ * once its claim lapsed.
+ */
+const earnedByAnother = (
+  row: TermsRow,
+  subject: string | null,
+  earned: boolean,
+  nowSeconds: number,
+): boolean => {
+  if (!row.reduced || row.drawn || row.ticket_nullifier !== null) return false
+  if (row.earned_by !== null) return row.earned_by !== subject
+  return !earned && (row.last_deadline === null || BigInt(row.last_deadline) < BigInt(nowSeconds))
 }
 
 export class PgNamePolicyStore {
@@ -324,7 +350,8 @@ export class PgNamePolicyStore {
 
   /**
    * Mints the grant behind a drawn name. False when the name already carries a live grant, so a
-   * draw that lost the race picks another name.
+   * draw that lost the race picks another name. `spend` runs in the mint's transaction once the
+   * grant is in, so what pays for the grant commits only with it.
    */
   async mintDrawnGrant(
     tokenHash: Buffer,
@@ -334,6 +361,7 @@ export class PgNamePolicyStore {
     kind: "drawn" | "earned" = "drawn",
     /** The past-user nullifier an earned grant is minted for. */
     earnedBy?: Buffer,
+    spend?: (client: PoolClient) => Promise<unknown>,
   ): Promise<boolean> {
     return this.underNameLock(nameHash, async (client) => {
       const result = await client.query(
@@ -344,25 +372,40 @@ export class PgNamePolicyStore {
          ON CONFLICT DO NOTHING`,
         [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds, kind, earnedBy ?? null],
       )
+      const minted = (result.rowCount ?? 0) > 0
+      if (minted) await spend?.(client)
+      return minted
+    })
+  }
+
+  /**
+   * Gives the unspent earned grant `earnedBy` holds on the name a new token and expiry, voiding the
+   * old token in the same statement. False when it holds none, or another key reserved the name.
+   */
+  async reissueEarnedGrant(
+    tokenHash: Buffer,
+    nameHash: Hex,
+    expiresAt: Date,
+    nowSeconds: number,
+    earnedBy: Buffer,
+  ): Promise<boolean> {
+    return this.underNameLock(nameHash, async (client) => {
+      const result = await client.query(
+        `UPDATE name_grants SET token_hash = $1, expires_at = $3
+          WHERE name_hash = $2 AND kind = 'earned' AND earned_by = $5
+            AND used_at IS NULL AND revoked_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM name_reservations WHERE name_hash = $2 AND deadline >= $4)`,
+        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds, earnedBy],
+      )
       return (result.rowCount ?? 0) > 0
     })
   }
 
-  /** Whether `earnedBy` holds an unspent earned grant on the name, the one `revokeEarnedGrant` voids. */
+  /** Whether `earnedBy` holds an unspent earned grant on the name, the one a re-issue replaces. */
   async holdsEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM name_grants
-        WHERE name_hash = $1 AND kind = 'earned' AND earned_by = $2
-          AND used_at IS NULL AND revoked_at IS NULL`,
-      [hexToBuf(nameHash), earnedBy],
-    )
-    return (result.rowCount ?? 0) > 0
-  }
-
-  /** Voids the name's unspent earned grant that `earnedBy` minted; false when it holds none. */
-  async revokeEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE name_grants SET revoked_at = now()
         WHERE name_hash = $1 AND kind = 'earned' AND earned_by = $2
           AND used_at IS NULL AND revoked_at IS NULL`,
       [hexToBuf(nameHash), earnedBy],
@@ -454,7 +497,12 @@ export class PgNamePolicyStore {
    * throws `TicketBoundError` otherwise. A ticket-bound grant is never retired by expiry alone,
    * but a name whose bound claim lapsed and whose reservation passed to someone without that
    * ticket is retired and re-priced for the new holder. Retired rows keep their nonce and stop
-   * counting against the cap. Reduced rows without a ticket keep the name for good.
+   * counting against the cap.
+   *
+   * An entitlement without a ticket prices one name at a time (`earned_by`, the caller's
+   * `sign.subject`). While the subject's row on another name cannot be retired by the ticket rules,
+   * a new name is quoted the standard schedule. Another subject's row on this name is retired and
+   * re-priced for the caller once its claim lapsed, and throws `NameHeldError` before.
    *
    * A grant is retired only once the chain shows its terms nonce unspent (`sign.termsConsumed`);
    * a nonce the RegistrationController burned means the name registered, so the grant is stamped
@@ -525,6 +573,7 @@ export class PgNamePolicyStore {
     const ticket = sign?.ticket
     const ticketBuf = ticket ? hexToBuf(ticket.nullifier) : null
     const deadline = sign?.deadline.toString() ?? null
+    const subject = sign?.subject?.toLowerCase() ?? null
 
     if (earned) await client.query(REDUCED_CAP_LOCK)
 
@@ -555,6 +604,17 @@ export class PgNamePolicyStore {
         // is theirs to re-price once the previous claim lapsed.
         if (!sign || BigInt(existing.last_deadline!) >= BigInt(sign.nowSeconds)) {
           throw new TicketBoundError(bufToHex(existing.ticket_nullifier!), nameHash)
+        }
+        if (await this.consumed(client, { ...existing, name_hash: buf }, sign, req.consumed)) {
+          throw new NameRegisteredError(nameHash)
+        }
+        await this.retire(client, buf)
+        existing = { ...existing, retired_at: new Date() }
+      } else if (sign && earnedByAnother(existing, subject, earned, sign.nowSeconds)) {
+        // Another subject's entitlement priced this name. The caller holds the reservation now, so
+        // the row is retired and the name priced for the caller once that claim lapsed.
+        if (BigInt(existing.last_deadline ?? 0) >= BigInt(sign.nowSeconds)) {
+          throw new NameHeldError(nameHash)
         }
         if (await this.consumed(client, { ...existing, name_hash: buf }, sign, req.consumed)) {
           throw new NameRegisteredError(nameHash)
@@ -602,9 +662,15 @@ export class PgNamePolicyStore {
     }
 
     // Fresh pricing: no row, a retired row, or a live standard row the caller may now upgrade.
-    const open = drawn || (earned && (await this.liveReducedCount(client)) < req.earnedTagMax)
+    const earner = earned && !drawn && ticketBuf === null && sign ? subject : null
+    const heldElsewhere =
+      earner !== null && !(await this.freeEarnedRow(client, earner, buf, sign!, req.consumed))
+    const open =
+      drawn ||
+      (earned && !heldElsewhere && (await this.liveReducedCount(client)) < req.earnedTagMax)
     const schedule = open ? req.reduced : req.standard
     const bind = open ? ticketBuf : null
+    const earnedBy = open && !drawn ? earner : null
 
     if (existing) {
       if (existing.retired_at === null && !open) {
@@ -622,9 +688,18 @@ export class PgNamePolicyStore {
       await client.query(
         `UPDATE terms_grants
             SET fee = $2, min_deposit = $3, reduced = $4, ticket_nullifier = $5,
-                retired_at = NULL, last_deadline = $6, drawn = $7
+                retired_at = NULL, last_deadline = $6, drawn = $7, earned_by = $8
           WHERE name_hash = $1`,
-        [buf, schedule.fee.toString(), schedule.minDeposit.toString(), open, bind, deadline, drawn],
+        [
+          buf,
+          schedule.fee.toString(),
+          schedule.minDeposit.toString(),
+          open,
+          bind,
+          deadline,
+          drawn,
+          earnedBy,
+        ],
       )
       if (bind) await this.recordFirstBind(client, ticket!)
       return {
@@ -639,8 +714,9 @@ export class PgNamePolicyStore {
 
     const inserted = await client.query<TermsRow>(
       `INSERT INTO terms_grants
-         (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier, last_deadline, drawn)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier, last_deadline, drawn,
+          earned_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (name_hash) DO NOTHING
        RETURNING ${TERMS_COLUMNS}`,
       [
@@ -652,6 +728,7 @@ export class PgNamePolicyStore {
         bind,
         deadline,
         drawn,
+        earnedBy,
       ],
     )
     if (inserted.rows[0]) {
@@ -683,6 +760,30 @@ export class PgNamePolicyStore {
     const reservation = held.rows[0]
     if (!reservation) return true
     return BigInt(reservation.deadline) < now || reservation.key_id !== sign.keyId
+  }
+
+  /**
+   * Retires the subject's earned row on another name once the ticket rules free it. False while it
+   * still stands, so this name gets the standard schedule.
+   */
+  private async freeEarnedRow(
+    client: PoolClient,
+    subject: string,
+    nameHashBuf: Buffer,
+    sign: TermsSignContext,
+    consumed: Buffer[],
+  ): Promise<boolean> {
+    const held = await client.query<BoundRow>(
+      `SELECT name_hash, nonce, last_deadline, consumed_at FROM terms_grants
+        WHERE earned_by = $1 AND retired_at IS NULL AND name_hash <> $2
+        FOR UPDATE`,
+      [subject, nameHashBuf],
+    )
+    const other = held.rows[0]
+    if (!other) return true
+    if (!(await this.retirable(client, other, sign, consumed))) return false
+    await this.retire(client, other.name_hash)
+    return true
   }
 
   /**

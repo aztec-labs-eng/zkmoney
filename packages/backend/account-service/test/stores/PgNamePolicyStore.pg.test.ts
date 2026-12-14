@@ -10,7 +10,12 @@ import {
 } from "@obsidion/core/constants"
 
 import { createPool } from "../../src/db/pool.js"
-import { PgNamePolicyStore, TicketBoundError } from "../../src/stores/PgNamePolicyStore.js"
+import {
+  NameHeldError,
+  PgNamePolicyStore,
+  TicketBoundError,
+  type TermsSignContext,
+} from "../../src/stores/PgNamePolicyStore.js"
 import { PgGoldenTicketStore } from "../../src/stores/PgGoldenTicketStore.js"
 
 const pool = createPool()
@@ -977,5 +982,100 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
       "SELECT count(*)::int AS n FROM terms_grants WHERE consumed_at IS NOT NULL AND retired_at IS NULL",
     )
     expect(stamped.rows[0].n).toBe(names.length)
+  })
+})
+
+describe("PgNamePolicyStore.getOrCreateTerms — one earned name per subject", () => {
+  const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
+  const REDUCED = { fee: 500n, minDeposit: 100n }
+  const A = "0x" + "a1".repeat(20)
+  const B = "0x" + "b1".repeat(20)
+  const THIRD_NAME = ("0x" + "33".repeat(32)) as Hex
+  const HOLD = 7 * 86_400
+  // A's claim and its 7-day hold have both lapsed.
+  const LATER = NOW + HOLD + 1
+
+  const sign = (subject: string | undefined, keyId: string, nowSeconds = NOW) => ({
+    deadline: BigInt(nowSeconds + 3600),
+    nowSeconds,
+    keyId,
+    subject,
+    termsConsumed: async () => false,
+  })
+  const terms = (name: Hex, nonce: bigint, earned: boolean, ctx: TermsSignContext) =>
+    store.getOrCreateTerms(name, nonce, STANDARD, REDUCED, 5, earned, ctx)
+  const reducedQuote = (nonce: bigint) => ({ nonce, fee: 500n, minDeposit: 100n, reduced: true })
+  const standardQuote = (nonce: bigint) => ({
+    nonce,
+    fee: 1_000n,
+    minDeposit: 10_000n,
+    reduced: false,
+  })
+  const liveReduced = async (): Promise<number> =>
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM terms_grants WHERE reduced AND NOT drawn AND retired_at IS NULL",
+      )
+    ).rows[0].n
+  const retiredAt = async (name: Hex) =>
+    (await pool.query("SELECT retired_at FROM terms_grants WHERE name_hash = $1", [buf(name)]))
+      .rows[0].retired_at
+
+  /** Entitled A reserves NAME for 7 days and signs it at the reduced schedule. */
+  async function earnName(): Promise<void> {
+    await store.checkAndReserve(NAME, "device-a", BigInt(NOW + HOLD), NOW)
+    expect(await terms(NAME, 1n, true, sign(A, "device-a"))).toEqual(reducedQuote(1n))
+  }
+
+  it("quotes the subject's next name the standard schedule while its earned name stands", async () => {
+    await earnName()
+    expect(await terms(OTHER_NAME, 2n, true, sign(A, "device-a"))).toEqual(standardQuote(2n))
+    expect(await liveReduced()).toBe(1)
+    // A re-sign keeps the earned quote, and the cap still has room for another subject.
+    expect(await terms(NAME, 3n, true, sign(A, "device-a", NOW + 60))).toEqual(reducedQuote(1n))
+    expect(await terms(THIRD_NAME, 4n, true, sign(B, "device-b"))).toEqual(reducedQuote(4n))
+  })
+
+  it("frees the earned name for another once its claim and hold lapsed with its terms unspent", async () => {
+    await earnName()
+    expect(await terms(OTHER_NAME, 2n, true, sign(A, "device-a", LATER))).toEqual(reducedQuote(2n))
+    expect(await retiredAt(NAME)).not.toBeNull()
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("keeps the earned name charged once the chain shows its terms spent", async () => {
+    await earnName()
+    const spent = { ...sign(A, "device-a", LATER), termsConsumed: async () => true }
+    expect(await terms(OTHER_NAME, 2n, true, spent)).toEqual(standardQuote(2n))
+    expect(await retiredAt(NAME)).toBeNull()
+  })
+
+  it.each([
+    { holder: "an unentitled", earned: false, quote: standardQuote(1n), live: 0 },
+    { holder: "an entitled", earned: true, quote: reducedQuote(1n), live: 1 },
+  ])(
+    "re-prices a lapsed earned name for $holder new holder, and frees its earner",
+    async ({ earned, quote, live }) => {
+      await earnName()
+      await expect(terms(NAME, 2n, earned, sign(B, "device-b", NOW + 10))).rejects.toBeInstanceOf(
+        NameHeldError,
+      )
+      await store.checkAndReserve(NAME, "device-b", BigInt(LATER + HOLD), LATER)
+      expect(await terms(NAME, 2n, earned, sign(B, "device-b", LATER))).toEqual(quote)
+      expect(await liveReduced()).toBe(live)
+      expect(await terms(OTHER_NAME, 3n, true, sign(A, "device-a", LATER))).toEqual(
+        reducedQuote(3n),
+      )
+    },
+  )
+
+  it("re-prices a lapsed row from before migration 030 only for a holder with no entitlement", async () => {
+    await terms(NAME, 1n, true, sign(undefined, "device-a"))
+    await terms(OTHER_NAME, 2n, true, sign(undefined, "device-a"))
+    // An entitled holder may be the row's earner, so the row stays reduced.
+    expect(await terms(NAME, 3n, true, sign(B, "device-b", LATER))).toEqual(reducedQuote(1n))
+    expect(await terms(OTHER_NAME, 4n, false, sign(B, "device-b", LATER))).toEqual(
+      standardQuote(2n),
+    )
   })
 })

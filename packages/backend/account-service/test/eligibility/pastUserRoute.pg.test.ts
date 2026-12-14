@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import express, { type Express } from "express"
+import type { PoolClient } from "pg"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
 import { parseSignature, serializeSignature, type Hex } from "viem"
@@ -233,7 +234,11 @@ const sha = (token: string) => createHash("sha256").update(token, "utf8").digest
 const nullifierBytes = (n: bigint) => Buffer.from(n.toString(16).padStart(64, "0"), "hex")
 
 /** The grant the service mints, minus the registry read: an earned grant on the policy store. */
-async function mintGrant(nameHash: Hex, earnedBy: bigint) {
+async function mintGrant(
+  nameHash: Hex,
+  earnedBy: bigint,
+  spend?: (client: PoolClient) => Promise<void>,
+) {
   const grantToken = randomBytes(24).toString("base64url")
   const expiresAt = new Date(Date.now() + 3_600_000)
   const nowSeconds = Math.floor(Date.now() / 1000)
@@ -247,11 +252,26 @@ async function mintGrant(nameHash: Hex, earnedBy: bigint) {
       nowSeconds,
       "earned",
       nullifierBytes(earnedBy),
+      spend,
     ))
   ) {
     throw new HttpError(409, "this name is not available")
   }
   return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
+}
+
+/** The service's re-issue, minus the registry read. */
+async function reissueGrant(nameHash: Hex, earnedBy: bigint) {
+  const grantToken = randomBytes(24).toString("base64url")
+  const expiresAt = new Date(Date.now() + 3_600_000)
+  const reissued = await policy.reissueEarnedGrant(
+    sha(grantToken),
+    nameHash,
+    expiresAt,
+    Math.floor(Date.now() / 1000),
+    nullifierBytes(earnedBy),
+  )
+  return reissued ? { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) } : undefined
 }
 
 function buildGrantApp(): Express {
@@ -267,7 +287,7 @@ function buildGrantApp(): Express {
         store,
         listed: async (address) => address === pastUser.address,
         mintGrant,
-        revokeGrant: (nameHash, n) => policy.revokeEarnedGrant(nameHash, nullifierBytes(n)),
+        reissueGrant,
         holdsGrant: (nameHash, n) => policy.holdsEarnedGrant(nameHash, nullifierBytes(n)),
         assertGrantable: async (nameHash) => {
           const open = await policy.checkAvailability(nameHash, Math.floor(Date.now() / 1000))

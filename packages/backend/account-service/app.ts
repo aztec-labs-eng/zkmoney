@@ -312,9 +312,10 @@ export async function createApp(
       createPastUserRouter(gateDeps, limiters.pastUser, {
         root: eligibilityRoot,
         store: new PgEligibilityClaimStore(pool),
-        mintGrant: (nameHash, nullifier) => service.mintEarnedGrant(nameHash, nullifier),
+        mintGrant: (nameHash, nullifier, spend) =>
+          service.mintEarnedGrant(nameHash, nullifier, spend),
         assertGrantable: (nameHash) => service.assertGrantable(nameHash),
-        revokeGrant: (nameHash, nullifier) => service.revokeEarnedGrant(nameHash, nullifier),
+        reissueGrant: (nameHash, nullifier) => service.reissueEarnedGrant(nameHash, nullifier),
         holdsGrant: (nameHash, nullifier) => service.holdsEarnedGrant(nameHash, nullifier),
         listed,
         links: pastUserLinks,

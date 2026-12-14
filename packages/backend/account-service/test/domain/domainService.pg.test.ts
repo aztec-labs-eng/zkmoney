@@ -10,7 +10,11 @@ import { DomainService } from "../../src/services/domain/domain_service.js"
 import type { PgGoldenTicketStore, RedeemedTicket } from "../../src/stores/PgGoldenTicketStore.js"
 import { composeWireNameHash } from "../../src/db/seed/wireNameHash.js"
 import { DRAWN_TAG_SHAPE } from "../../src/services/domain/drawnNames.js"
-import { NameRegisteredError, TicketBoundError } from "../../src/stores/PgNamePolicyStore.js"
+import {
+  NameHeldError,
+  NameRegisteredError,
+  TicketBoundError,
+} from "../../src/stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "../../src/services/domain/config.js"
 import type { OperatorSigner } from "../../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../src/stores/PgClaimStore.js"
@@ -936,6 +940,24 @@ describe("DomainService — the reduced path", () => {
     await signAsSubject(service)
     const context = getOrCreateTerms.mock.calls[0][6] as { termsConsumed?: unknown }
     expect(context.termsConsumed).toBe(termsConsumed)
+  })
+
+  it("hands the store the credential subject, so its earned grant is held for it", async () => {
+    const { service, getOrCreateTerms } = entitled()
+    await signAsSubject(service)
+    expect((getOrCreateTerms.mock.calls[0][6] as { subject?: Address }).subject).toBe(BOOTSTRAP)
+  })
+
+  it("maps a name another subject's earned grant still holds to name_reserved", async () => {
+    const { service } = entitled({
+      getOrCreateTerms: async () => {
+        throw new NameHeldError(NAME_HASH)
+      },
+    })
+    await expect(signAsSubject(service)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "name_reserved" } },
+    })
   })
 
   it("maps a registered name to its own 409 reason", async () => {
