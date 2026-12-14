@@ -343,13 +343,19 @@ test("the wallet alias answers its asset links beside the AASA, to GET and HEAD,
   assert.equal((await handler(request(CANONICAL, ASSET_LINKS, undefined, "POST"))).statusCode, 401)
 })
 
-test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
+const PUBLIC_POSTS = [
+  "/svc/usage/events",
+  "/svc/usage/error-reports",
+  "/svc/predicate/v2/attestation",
+]
+
+test("metrics and screening: only the three exact POST paths on the wallet alias bypass basic auth", async () => {
   for (const handler of [
     load({ "basic-auth": CREDENTIAL }),
     load({}),
     load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable")),
   ]) {
-    for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+    for (const path of PUBLIC_POSTS) {
       const out = await handler(request(CANONICAL, path, undefined, "POST"))
       assert.equal(out.uri, path)
       assert.equal(out.headers.authorization, undefined)
@@ -358,7 +364,7 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
   }
 
   const handler = load({ "basic-auth": CREDENTIAL })
-  for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+  for (const path of PUBLIC_POSTS) {
     for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
       assert.equal((await handler(request(CANONICAL, path, undefined, method))).statusCode, 401)
     }
@@ -386,6 +392,12 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
     "/svc/usage/feedback",
     "/svc/other/events",
     "/svc/usage/%65vents",
+    "/svc/predicate",
+    "/svc/predicate/",
+    "/svc/predicate/v2/attestation/",
+    "/svc/predicate/v2/attestation/extra",
+    "/svc/predicate/v1/attestation",
+    "/svc/predicate/v2/other",
   ]) {
     assert.equal((await handler(request(CANONICAL, path, undefined, "POST"))).statusCode, 401, path)
   }

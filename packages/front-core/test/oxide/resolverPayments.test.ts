@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
 
 // The derivation runs for real. Only the chain reads are stubbed: the resolver's records and each
 // factory's deposit implementation.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
@@ -290,7 +291,7 @@ describe("readResolverDeployments", () => {
       stealthPublicKey: STEALTH_PUBLIC,
     })
 
-  it("serves only the forwarding table the account's operator names, with that deployment's tokens", async () => {
+  it("serves only the deployment whose forwarding table the account's operator names, with its tokens", async () => {
     mocks.readAccountResolution.mockResolvedValue(resolution(DAI_TABLE))
 
     expect(await read(sources)).toEqual([deployment("DAI")])

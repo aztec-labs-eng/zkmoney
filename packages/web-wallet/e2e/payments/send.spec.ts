@@ -29,7 +29,7 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * sender's XMTP hint, which registers the sender and pushes the note in, and neither test wallet
  * has an inbox — the sender logs `no-xmtp-address`. The note is on-chain and theirs, but a PXE
  * only scans senders it was told about, so it stays unseen; reopening the wallet does not change
- * that. Chain-native receive (the TransferEventScanner stack, #1350) drops the hint, and with it
+ * that. Chain-native receive (the transfer event scan, #1350) drops the hint, and with it
  * the reason this is missing. Turn it on then: keep the recipient's context open, take a baseline
  * after their registration credit lands, and poll for `baseline + SEND_AMOUNT`. Anything looser
  * passes on that credit alone and proves nothing.

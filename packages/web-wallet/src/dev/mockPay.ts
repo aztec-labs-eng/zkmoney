@@ -8,7 +8,7 @@ import type { FoundPayDetails, FoundSplit, RequestInlinePacket, Split } from "@o
 import type { WebWalletConfig } from "../config/env"
 import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
 import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import { holdPayment } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+import { holdPayment, paymentOf } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { DEMO_HANDLE } from "./demoFixtures"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"
 import { chainFor, type DemoMock } from "./demoMock"
@@ -218,7 +218,15 @@ export function payMock(
     },
     async seed(session) {
       const { page } = session
-      if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock", page.now())
+      const payment = paymentOf(request, false)
+      if (def.unresolved)
+        await holdPayment(
+          page.database,
+          config.network,
+          payment,
+          { submission: "mock", sent: (REQUESTED + FEE).toString() },
+          page.now(),
+        )
       const status = def.bridge?.status
       const record =
         status &&

@@ -1,6 +1,5 @@
-# A protected v-tag is the production release event. zkMoney deploys from that immutable commit
-# through its deployment entry point, which retains manual staging dispatch; an immutable run can be
-# replayed for production recovery without selecting a different ref or input set.
+# A protected release tag pins the commit that zkMoney or Oxide periphery deploys.
+# Rerun the deployment to recover with the same commit and inputs.
 
 name: Deploy Production Release
 
@@ -9,7 +8,10 @@ run-name: Deploy ${{ github.ref_name }}
 # Semver-exact: "v*" would also match a scratch tag like v2-spike.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-bootstrap"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-bootstrap"
+      - "periphery-v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
   contents: read
@@ -17,6 +19,7 @@ permissions:
 jobs:
   zkmoney:
     name: zkMoney
+    if: ${{ startsWith(github.ref_name, 'v') }}
     permissions:
       contents: read
       id-token: write
@@ -28,6 +31,17 @@ jobs:
       backend: true
       bootstrap_generation: ${{ endsWith(github.ref_name, '-bootstrap') }}
       web_wallet: ${{ !endsWith(github.ref_name, '-bootstrap') }}
+    secrets: inherit
+
+  periphery:
+    name: Oxide periphery
+    if: ${{ startsWith(github.ref_name, 'periphery-v') && github.event.created }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-oxide-periphery.yml
+    with:
+      target: prod
     secrets: inherit
 
   desktop:

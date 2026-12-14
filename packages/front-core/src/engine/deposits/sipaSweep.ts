@@ -33,11 +33,9 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import {
-  computeAccountSIPAAddress,
-  computeIntentSIPAAddress,
-  computeSIPAAddress,
-} from "../../core/services/deposits/sipa/sipaAddress"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import {
   sipaSweepAllowed,
   type SipaProcessingState,
@@ -142,7 +140,7 @@ export interface SweepDeps {
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
-  /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
+  /** Offline create2 prediction (`computeLegacySIPAAddress`), checked before any deploy. */
   predict: (args: SipaSweepDeployArgs) => Promise<Address>
   store: Pick<SipaDeposits, "apply">
   /**
@@ -161,7 +159,7 @@ export interface SweepDeps {
  * the intent's `recipientCommitment`; the clone commits to `(implementation, intentHash)` where
  * `intentHash = keccak256(abi.encode(recipientCommitment))` and `implementation` is the deposit
  * intent type. `resweepable` is the web wallet's own broadcast flag — every address this wallet
- * hands out is derived under it — and the args are checked against `computeSIPAAddress` before they
+ * hands out is derived under it — and the args are checked against `computeLegacySIPAAddress` before they
  * are used, so a record derived under anything else fails closed rather than deploying to a
  * stranger's address.
  */
@@ -325,7 +323,7 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
     resweepable: args.resweepable,
   }
   if ("recoveryAddress" in args) {
-    return computeSIPAAddress({
+    return computeLegacySIPAAddress({
       ...common,
       rollupVersion: args.rollupVersion,
       recoveryAddress: EthAddress.fromString(args.recoveryAddress),
@@ -340,7 +338,7 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
           rollupVersion: args.rollupVersion,
           forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
-      : computeAccountSIPAAddress({ ...common, recoveryCommitment })
+      : computeSIPAAddress({ ...common, recoveryCommitment })
   ).toString() as Address
 }
 
