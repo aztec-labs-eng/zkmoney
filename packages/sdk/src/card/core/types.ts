@@ -25,6 +25,26 @@ export type HoldReason =
 
 export type TxnStatus = "pending" | "settled" | "declined" | "reversed" | "refunded"
 
+/** `GET /v1/config` of the Ledger API: the program constants. It needs no auth. */
+export type CardProgramConfig = {
+  chainId: string | number
+  rollupVersion: string | number
+  token: string
+  registry: string
+  batcher: string
+  /** The account that makes the Vault notes of settlements and credits. */
+  settlerAccount: string
+  vaultParams: {
+    rateCap: string
+    maxTransfer: string
+    exitDelay: string
+    requestWindow: string
+  }
+  /** Seconds. A caps change applies after this delay. */
+  userChangeDelay: string | number
+  provider: string
+}
+
 export type ApplicationRequest = {
   kycProof: string
   phone: string
