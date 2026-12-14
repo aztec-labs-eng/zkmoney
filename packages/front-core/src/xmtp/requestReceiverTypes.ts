@@ -33,10 +33,7 @@ export interface RequestStoreWrites {
 export interface StoredRequestView {
   contactTag: string
   direction: "outgoing" | "incoming"
-  /** Display amount when atomic fields are absent. */
-  amount?: number
-  amountAtomic?: string
-  tokenDecimals?: number
+  amountAtomic: string
   tokenAddress?: string
 }
 

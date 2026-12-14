@@ -115,7 +115,7 @@ export async function seedRegistrationRail(
     messageSecret: record.nameHash,
     recoveryAddress: record.account,
     recipientHash: record.nameHash,
-    amount: "15",
+    amountAtomic: "15000000000000000000",
     startTime: 1,
     intent: "registration",
     ...over,

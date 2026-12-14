@@ -14,7 +14,6 @@ function pendingLink(overrides: Partial<StoredRequest> = {}): StoredRequest {
   return {
     id: "req-1",
     contactTag: "",
-    amount: 1,
     asset: "DAI",
     direction: "outgoing",
     status: "pending",
@@ -35,7 +34,7 @@ function deposit(overrides: Partial<SipaDeposit> = {}): SipaDeposit {
     recipientHash: "0x3",
     recoveryAddress: "0x4",
     l1ChainId: 31337,
-    amount: "1",
+    amountAtomic: NET,
     tokenSymbol: "DAI",
     phase: "claimed",
     startTime: 1,
@@ -70,12 +69,6 @@ describe("sipaDepositFulfillsRequest", () => {
   it("fulfils an any-amount link on the first claimed deposit", () => {
     expect(
       sipaDepositFulfillsRequest(deposit({ netAmount: "1" }), pendingLink({ amountAtomic: "0" })),
-    ).toBe(true)
-    expect(
-      sipaDepositFulfillsRequest(
-        deposit({ netAmount: "1" }),
-        pendingLink({ amountAtomic: undefined }),
-      ),
     ).toBe(true)
   })
 

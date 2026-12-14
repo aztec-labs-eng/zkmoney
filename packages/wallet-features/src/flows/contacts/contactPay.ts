@@ -40,8 +40,8 @@ export type ContactSession = Session & SponsorParts & { page: Page; requests: Re
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
-/** The wallet token's logo and price, which a send's row keeps. */
-export type WalletAsset = { logo: string; price: number }
+/** The wallet token's logo, which a send's row keeps. */
+export type WalletAsset = { logo: string }
 
 /** The front-core reads a contact send makes, which its tests replace. */
 export interface ContactSendReads {
@@ -203,8 +203,6 @@ async function sendResolved(
         symbol: token.symbol,
         decimals: token.decimals,
         logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
       },
       amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
       to: l2Address,
@@ -308,7 +306,6 @@ export async function requestFromContact(
   await session.requests.add({
     id: requestId,
     contactTag: args.tag,
-    amount: Number(args.amountDisplay),
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",

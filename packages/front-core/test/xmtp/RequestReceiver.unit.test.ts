@@ -71,10 +71,9 @@ function receiveTx(overrides: Partial<TokenTransaction["token"]> = {}): TokenTra
       symbol: "DAI",
       decimals: 6,
       logo: "",
-      amount: 1,
-      price: 1,
       ...overrides,
     },
+    amountAtomic: 1_000_000n,
   }
 }
 
@@ -227,7 +226,7 @@ describe("RequestReceiver", () => {
 
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
-      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
+      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing", amountAtomic: "0" }
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
@@ -339,45 +338,25 @@ describe("RequestReceiver", () => {
     const tx = receiveTx()
 
     it("matches token addresses, skipping the check when the row has none", () => {
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, tx)).toBe(
-        true,
-      )
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, tx)).toBe(true)
       expect(
         fulfillmentSatisfiesRequest(
-          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: "0x" + "11".repeat(32) },
+          { amountAtomic: "1000000", tokenAddress: "0x" + "11".repeat(32) },
           tx,
         ),
       ).toBe(false)
     })
 
     it('treats amountAtomic "0" as any-amount', () => {
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "0", tokenDecimals: 6 }, tx)).toBe(true)
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "0" }, tx)).toBe(true)
     })
 
-    it("falls back to the display amount when atomic fields are absent", () => {
-      expect(fulfillmentSatisfiesRequest({ amount: 2 }, tx)).toBe(false)
-      expect(fulfillmentSatisfiesRequest({ amount: 1 }, tx)).toBe(true)
-    })
-
-    it("tolerates float drift just below the exact-amount boundary", () => {
-      expect(
-        fulfillmentSatisfiesRequest(
-          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: TOKEN },
-          receiveTx({ amount: 0.9999999999999999 }),
-        ),
-      ).toBe(true)
-    })
-
-    it("compares raw base units when both sides carry them — an inflated display cannot mask dust", () => {
-      // A payer asserting decimals:0 makes 1 base unit display as 1.0 whole token.
-      const dust: TokenTransaction = { ...receiveTx({ amount: 1, decimals: 0 }), amountAtomic: "1" }
-      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, dust)).toBe(
-        false,
-      )
-      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: "1000000" }
-      expect(
-        fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
-      ).toBe(true)
+    it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {
+      // A payer asserting decimals:0 makes 1 base unit read as 1 whole token.
+      const dust: TokenTransaction = { ...receiveTx({ decimals: 0 }), amountAtomic: 1n }
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, dust)).toBe(false)
+      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, exact)).toBe(true)
     })
   })
 })

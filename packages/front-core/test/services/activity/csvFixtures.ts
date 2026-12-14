@@ -18,8 +18,6 @@ export const TOKEN = {
   symbol: "DAI",
   decimals: 18,
   logo: "",
-  amount: 12.5,
-  price: 1,
 }
 export const DAI = { symbol: "DAI", decimals: 18 }
 export const EMPTY: ActivityCsvSources = {
@@ -42,6 +40,7 @@ export function tx(action: string, extra: Record<string, unknown> = {}): Transac
     timestamp: T0,
     txHash: `0x${action.length}`,
     token: TOKEN,
+    amountAtomic: parseUnits("12.5", 18),
     ...extra,
   } as unknown as Transaction
 }

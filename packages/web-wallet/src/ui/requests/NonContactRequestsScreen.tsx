@@ -4,7 +4,7 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { WalletError } from "@obsidion/front-core"
+import { requestMoney, WalletError } from "@obsidion/front-core"
 import {
   avatarColors,
   AvatarStack,
@@ -216,7 +216,7 @@ export function NonContactRequestsScreen({
               title={requesterHandle(request.contactTag)}
               titleBadge={compact ? undefined : copy.notContact}
               subtitle={requestMeta(request, relativeTimeLabel(request.createdAt, now))}
-              value={requestAmountLabel(request.amount)}
+              value={requestAmountLabel(requestMoney(request))}
               stack
               control={
                 <>

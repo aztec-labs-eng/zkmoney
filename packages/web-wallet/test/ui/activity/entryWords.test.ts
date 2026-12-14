@@ -104,7 +104,12 @@ describe("entryWords", () => {
       kind: "deposit",
       direction: "in",
       intent: "deposit",
-      record: { phase: "claimed", walletAddress: WALLET, amount: "8400", tokenSymbol: "USDC" },
+      record: {
+        phase: "claimed",
+        walletAddress: WALLET,
+        amountAtomic: String(8400n * DOLLAR),
+        tokenSymbol: "USDC",
+      },
       offer: { action: "recover" },
     })
     expect(row(recovery)[2]).toBe("$8,400.00")
@@ -123,7 +128,12 @@ describe("entryWords", () => {
         direction: "in",
         ts: at(9, 30),
         intent: "deposit",
-        record: { phase: "claimed", walletAddress: WALLET, amount: "120", tokenSymbol: "USDC" },
+        record: {
+          phase: "claimed",
+          walletAddress: WALLET,
+          amountAtomic: String(120n * DOLLAR),
+          tokenSymbol: "USDC",
+        },
         offer,
       })
     const [title, line] = row(deposit(null))

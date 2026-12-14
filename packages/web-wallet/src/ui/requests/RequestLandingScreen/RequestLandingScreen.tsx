@@ -365,7 +365,7 @@ function AccountlessRequest({
   const way = useStore(flow.way)
 
   const amountDisplay = requestAmountDisplay(packet)
-  const amount = amountDisplay ? Number(amountDisplay) : 0
+  const bucket = requestAmountBucket(packet.amountAtomic, packet.tokenDecimals ?? 6)
   const source = standing ? "pay_page" : "link"
 
   // The signed-in path reports its open from the contact send screen; this covers the
@@ -377,7 +377,7 @@ function AccountlessRequest({
         page.platform.telemetry,
         source,
         packet.requestId,
-        requestAmountBucket(amount),
+        bucket,
         packet.requesterTag,
       )
   })
@@ -618,7 +618,7 @@ function AccountlessRequest({
                   analytics.fireEvent("request_paid", {
                     source,
                     route: "ethereum",
-                    amount_bucket: requestAmountBucket(amount),
+                    amount_bucket: bucket,
                   })
           }
         />

@@ -151,10 +151,10 @@ function ShareSheet({
   const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
-  const overspent = exceedsBalance(balance, BigInt(share.amountAtomic ?? 0))
+  const overspent = exceedsBalance(balance, BigInt(share.amountAtomic))
   // A request over the limit is one no send can pay.
   const limitError = sendLimitError(
-    BigInt(share.amountAtomic ?? 0),
+    BigInt(share.amountAtomic),
     share.tokenDecimals ?? DEFAULT_DECIMALS,
   )
   const unsponsored = useSponsoredActionBlock(true)
@@ -213,7 +213,7 @@ function ShareSheet({
             overspent && !checking && !busy && onAddMoney ? (
               <PrimaryGradientButton
                 title={copy.addMoney}
-                onClick={() => onAddMoney(BigInt(share.amountAtomic ?? 0))}
+                onClick={() => onAddMoney(BigInt(share.amountAtomic))}
               />
             ) : (
               <PrimaryGradientButton

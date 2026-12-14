@@ -11,7 +11,7 @@
  * desktop-bridge channel as the plain deposit's self-sweep.
  */
 
-import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
@@ -278,7 +278,7 @@ export async function runRegistrationSweep(
     l1ChainId: record.l1ChainId,
     origin: derivation.origin,
     phase: "funded",
-    amount: formatUnits(status.balance, token.decimals),
+    amountAtomic: status.balance.toString(),
     tokenAddress: token.address,
     tokenDecimals: token.decimals,
     intent: "registration",
