@@ -72,6 +72,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { usePayeeName } from "../../../session/contacts"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
@@ -161,6 +162,7 @@ export function BridgeInModal({
   /** Where it opens, in place of the amount. */
   start?: BridgeInStart
 }) {
+  const payeeShown = usePayeeName(toLabel)
   // A request's exact amount lands only from its own token.
   const fixed = fixedAmount !== undefined
   const routes = useMemo(
@@ -593,7 +595,7 @@ export function BridgeInModal({
         },
       }}
       receive={{
-        who: toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback),
+        who: payeeShown ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback),
         testId: "bridge-in-to",
         inputTestId: "bridge-in-receive",
         feeTestId: "bridge-in-fee",

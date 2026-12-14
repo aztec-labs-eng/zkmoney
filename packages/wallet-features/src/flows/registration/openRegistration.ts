@@ -102,6 +102,20 @@ export const registrationGone = (own: OpenRegistrationReads): ReadonlyStore<bool
     },
   )
 
+/**
+ * Whether the wallet is entered, its records are read and its tag is registered: no registration
+ * is open, or the open one has registered. False while anything is unread or a registration failed.
+ */
+export const accountActivated = (own: OpenRegistrationReads): ReadonlyStore<boolean> =>
+  derived(
+    [own.identity, own.registrations.view, own.sipaDeposits.view, own.withdrawals.list],
+    ({ value: identity }, registrations, deposits, list) => {
+      if (!identity || !registrations.loaded) return false
+      const open = openRegistrationOf({ identity, registrations, deposits, list })
+      return open === null || (open.failed !== true && open.stage === "registered")
+    },
+  )
+
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function nameClaimPending(own: OpenRegistrationReads): boolean {
   const open = openRegistration(own)

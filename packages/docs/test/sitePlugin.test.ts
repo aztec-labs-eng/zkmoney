@@ -33,7 +33,6 @@ function postBuild(dir: string) {
   const plugin = sitePlugin({ siteDir: SITE_DIR } as LoadContext, {
     pages: PAGES,
     faq: { showDrafts: false },
-    enclaveNetwork: "testnet",
   })
   return plugin.postBuild?.({ outDir: dir } as Parameters<NonNullable<Plugin["postBuild"]>>[0])
 }

@@ -16,7 +16,13 @@ export interface StatusPillProps {
  * Distinct from LiquidGlassPill (capsule, 10px label): this is the prominent
  * state indicator (Successful / Unclaimed / You owe / Unverified).
  */
-export function StatusPill({ label, icon, labelColor = "var(--ink)", iconColor = "var(--ink)", className }: StatusPillProps) {
+export function StatusPill({
+  label,
+  icon,
+  labelColor = "var(--ink)",
+  iconColor = "var(--ink)",
+  className,
+}: StatusPillProps) {
   return (
     <span className={["zkm-status-pill", className].filter(Boolean).join(" ")}>
       {icon && <Icon name={icon} size={14} color={iconColor} />}
@@ -25,7 +31,13 @@ export function StatusPill({ label, icon, labelColor = "var(--ink)", iconColor =
   )
 }
 
-export type StatusBadgeStyle = "pending" | "awaitingClaim" | "request" | "failed" | "cancelled" | "paid"
+export type StatusBadgeStyle =
+  | "pending"
+  | "awaitingClaim"
+  | "request"
+  | "failed"
+  | "cancelled"
+  | "paid"
 
 const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
   pending: "var(--accent-orange)",
@@ -48,11 +60,13 @@ const BADGE_CLOCK: Record<StatusBadgeStyle, boolean> = {
 export interface StatusBadgeProps {
   label: string
   badgeStyle: StatusBadgeStyle
+  /** False drops the clock a waiting style trails, for a detail sheet's text-only status. */
+  clock?: boolean
   className?: string
 }
 
 /** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled). */
-export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) {
+export function StatusBadge({ label, badgeStyle, clock = true, className }: StatusBadgeProps) {
   const color = BADGE_COLORS[badgeStyle]
   return (
     <span
@@ -60,7 +74,7 @@ export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) 
       style={{ color, background: `color-mix(in srgb, ${color} 3%, transparent)` }}
     >
       <span>{label}</span>
-      {BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
+      {clock && BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
     </span>
   )
 }

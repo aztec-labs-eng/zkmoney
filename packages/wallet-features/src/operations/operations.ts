@@ -15,6 +15,8 @@ import type {
 export type OperationFlow =
   | "send"
   | "withdraw"
+  | "old-version-withdraw"
+  | "deposit-refund"
   | "paylink-create"
   | "paylink-claim"
   | "paylink-claim-l1"
@@ -23,6 +25,8 @@ export type OperationFlow =
   | "request-link"
   | "pay-details"
   | "split"
+  | "split-update"
+  | "split-cancel"
   | "migration"
   | "migration-arrival"
   | "savings"
@@ -241,7 +245,7 @@ async function operate<T>(
 export type TabLine = "keep" | "safe"
 
 export function tabLineOf(record: OperationRecord | null, live: boolean): TabLine | undefined {
-  if (record?.state === "sent") return "safe"
+  if (record?.state === "sent" && record.flow !== "migration") return "safe"
   return record?.state === "local" && live ? "keep" : undefined
 }
 
@@ -258,8 +262,31 @@ export function selectTabLine(
   )
 }
 
-/** How long the keep-open notice says the tab may close before it goes. */
+/** How long the keep-open notice says the tab may close, or that it failed, before it goes. */
 export const SAFE_SHOWN_MS = 4000
+
+/**
+ * Whether the user's part is over: no passkey prompt is up, and an operation this page runs was
+ * handed off as its sheet closed, or its proof started, which it does only once its passkey signed.
+ * Until then the sheet has the user's attention, so the keep-open notice waits.
+ */
+export function userPartOver(
+  records: readonly OperationRecord[],
+  live: ReadonlySet<string>,
+  signing: { started: number; ended: number },
+): boolean {
+  if (signing.started > signing.ended) return false
+  return records.some(
+    (r) =>
+      !r.background &&
+      live.has(r.operationId) &&
+      (r.provingStartedAt !== undefined ||
+        (r.handedOffAt !== undefined && !SHEET_STAYS.has(r.flow))),
+  )
+}
+
+/** Flows whose sheet stays open after the hand-off, for approvals still to come. */
+const SHEET_STAYS: ReadonlySet<string> = new Set(["migration", "migration-arrival", "backup-move"])
 
 /** The operation the keep-open notice last followed, and when it first showed it sent. */
 export interface KeepOpenShown {
@@ -269,12 +296,14 @@ export interface KeepOpenShown {
 
 export interface KeepOpenNotice {
   operation: OperationRecord
-  line: TabLine
+  /** `failed` once the operation it followed failed, shown for as long as `safe`. */
+  line: TabLine | "failed"
 }
 
 /**
- * The operation this tab proves, and its tab line: `keep` while it binds the tab, then `safe` for a
- * moment once it is sent. A failed or cancelled one shows nothing: its flow and the bell report it.
+ * The operation this tab proves, and its tab line: `keep` while it binds the tab and the user's part
+ * is over ({@link userPartOver}), then `safe` for a moment once it is sent, or `failed` once it
+ * failed. A cancelled one shows nothing, and the bell keeps a failure after its moment.
  * `shown` is the `shown` the last call returned, the same object while it holds, and `now` the time.
  */
 export function selectKeepOpenNotice(
@@ -290,12 +319,17 @@ export function selectKeepOpenNotice(
     }
   }
   const operation = records.find((r) => r.operationId === shown?.id)
+  // A failing flow lets go of the tab before it records the failure: the keep line holds until then,
+  // so the notice never leaves between its two lines.
+  if (shown && operation?.state === "local") return { notice: { operation, line: "keep" }, shown }
+  const failed = operation?.state === "failed"
   const sent = operation?.state === "sent" || operation?.state === "settled"
-  if (!shown || !operation || !sent) return { notice: undefined, shown: undefined }
+  if (!shown || !operation || !(sent || failed) || (sent && operation.flow === "migration"))
+    return { notice: undefined, shown: undefined }
   const safeAt = shown.safeAt ?? now
   if (now - safeAt >= SAFE_SHOWN_MS) return { notice: undefined, shown: undefined }
   return {
-    notice: { operation, line: "safe" },
+    notice: { operation, line: failed ? "failed" : "safe" },
     shown: shown.safeAt === undefined ? { id: shown.id, safeAt } : shown,
   }
 }

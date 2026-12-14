@@ -30,11 +30,11 @@ Until a v5 account upgrades, every action on v6 except withdrawing v5 money wait
 3. Select **Confirm with passkey** and approve the prompt.
 4. For each further approval, select **Use passkey** and approve the prompt.
 
-Closing zk.money before it shows "Safe to close the app" stops the upgrade.
+Closing zk.money before it shows "Upgrade complete" stops the upgrade.
 
-5. Keep zk.money open until it shows "Safe to close the app".
+5. Keep zk.money open until it shows "Upgrade complete".
 
-The wallet asks for one approval to update the account and one for each batch of the balance. Batches that return money from open paylinks ask for none. A batch moves at most the old portal's cap on each transaction (see [Limits](/docs/limits)), so a larger balance can need several approvals. If the upgrade stops, open zk.money again and follow the screen to resume it.
+The wallet asks for one approval to update the account and one for each batch of the balance. Batches that return money from open paylinks ask for none. A batch moves at most the old portal's cap on each transaction (see [Limits](/docs/limits)), so a larger balance can need several approvals. If the upgrade stops, open zk.money again and select **Restart upgrade**.
 
 ## What the upgrade moves and costs
 

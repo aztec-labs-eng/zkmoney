@@ -4,6 +4,7 @@ import {
   INTERRUPTED_ERRORS,
   type NotificationEntry,
   type OperationRecord,
+  type PayMethod,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -12,25 +13,50 @@ import { describe, expect, it } from "vitest"
 import { errorCatalog } from "../../src/errorCatalog"
 import { fmt } from "../../src/fmt"
 import copy from "../../src/notifications/notifications.copy"
-import { notificationText } from "../../src/flows/notifications/notificationText"
+import {
+  notificationText,
+  toastLine,
+  type ClaimSources,
+} from "../../src/flows/notifications/notificationText"
+import { payWayInline } from "../../src/flows/payDetails/payWays"
+import { shareRequestAmount } from "../../src/splits/sharePay"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
 
-function received(tx: Partial<TokenTransaction>, amountAtomic = 5_000_000n, decimals = 6) {
-  return notificationText({
-    about: {
-      kind: "receive",
-      tx: { amountAtomic, token: { decimals }, ...tx } as TokenTransaction,
+const saved = {
+  methods: [],
+  splits: [],
+  contacts: [{ addressKind: "aztec-l2", tag: "alice", name: "Alice Lee" }],
+} as unknown as ClaimSources
+
+function received(
+  tx: Partial<TokenTransaction>,
+  amountAtomic = 5_000_000n,
+  decimals = 6,
+  claims?: ClaimSources,
+) {
+  return notificationText(
+    {
+      about: {
+        kind: "receive",
+        tx: { amountAtomic, token: { decimals }, ...tx } as TokenTransaction,
+      },
     },
-  })
+    undefined,
+    claims,
+  )
 }
 const from = (who: string, amount = "$5") => fmt(copy.receive.description, { amount, from: who })
 
 describe("a received payment's entry", () => {
   it("quotes whole dollars bare and cents to two places", () => {
-    expect(received({ from: "alice" }).description).toBe(from("alice"))
-    expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("alice", "$2.50"))
+    expect(received({ from: "alice" }).description).toBe(from("@alice"))
+    expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("@alice", "$2.50"))
+  })
+
+  it("names a tag by the name the account saved for it", () => {
+    expect(received({ from: "alice" }, 5_000_000n, 6, saved).description).toBe(from("Alice Lee"))
   })
 
   it("names a mint the faucet, keeps a tag, and cuts an address", () => {
@@ -53,11 +79,34 @@ describe("a new contact's entry", () => {
   it("names the contact by its tag, else by its short address", () => {
     const tagged = added({ address: SENDER, contactId: "bob", tag: "bob" })
     const bare = added({ address: SENDER, contactId: SENDER })
-    expect(tagged).toBe(
-      fmt(copy.contactAdded.description, { who: fmt(copy.contactAdded.tag, { tag: "bob" }) }),
-    )
+    expect(tagged).toBe(fmt(copy.contactAdded.description, { who: "@bob" }))
     expect(bare).not.toBe(tagged)
     expect(bare).not.toContain(SENDER)
+  })
+})
+
+describe("a contact's request entry", () => {
+  const asked = (claims?: ClaimSources) =>
+    notificationText(
+      {
+        about: {
+          kind: "incomingRequest",
+          request: {
+            contactTag: "alice",
+            amountAtomic: "12000000",
+            tokenDecimals: 6,
+            status: "pending",
+          },
+        },
+      } as unknown as NotificationEntry,
+      undefined,
+      claims,
+    ).title
+
+  it("names the requester by their saved name, else by their @tag", () => {
+    const amount = shareRequestAmount({ amountAtomic: "12000000", tokenDecimals: 6 })
+    expect(asked(saved)).toBe(fmt(copy.incomingRequest.asked, { name: "Alice Lee", amount }))
+    expect(asked()).toBe(fmt(copy.incomingRequest.asked, { name: "@alice", amount }))
   })
 })
 
@@ -108,6 +157,68 @@ describe("an operation's entry", () => {
     expect(ended({ flow: "paylink-claim", failure }).description).toBe(
       errorCatalog["paylink.windowNotOpen"].words,
     )
+  })
+})
+
+describe("a payer's word that they paid", () => {
+  const bank = { id: 2, kind: "bank", country: "GB", format: "gb", name: "Joe", fields: {} }
+  const claims = {
+    methods: [bank],
+    splits: [{ index: 4, shares: [{ payer: { name: "Mia" } }, { payer: { open: true } }] }],
+    contacts: [],
+  } as unknown as ClaimSources
+  const claimed = (request: Record<string, unknown>, known = true) =>
+    notificationText(
+      {
+        about: {
+          kind: "claimedPaid",
+          request: {
+            amountAtomic: "31000000",
+            tokenDecimals: 6,
+            contactTag: "",
+            claimedPaid: { method: 2, at: 1 },
+            ...request,
+          },
+        },
+      } as unknown as Pick<NotificationEntry, "about">,
+      undefined,
+      known ? claims : undefined,
+    )
+  const way = payWayInline(bank as unknown as PayMethod)
+
+  it("names who says they paid, how much and how, and asks the requester to check it arrived", () => {
+    expect(claimed({ split: { index: 4, share: 0 }, note: "Dinner" })).toEqual({
+      title: fmt(copy.claimedPaid.title, { who: "Mia", amount: "$31.00" }),
+      toast: fmt(copy.claimedPaid.title, { who: "Mia", amount: "$31.00" }),
+      description: fmt(copy.claimedPaid.byFor, { method: way, note: "Dinner" }),
+    })
+    expect(claimed({ contactTag: "ada" }).title).toBe(
+      fmt(copy.claimedPaid.title, { who: "@ada", amount: "$31.00" }),
+    )
+    expect(claimed({}).description).toBe(fmt(copy.claimedPaid.by, { method: way }))
+  })
+
+  it("toasts only who says they paid and how much", () => {
+    expect(toastLine(claimed({ note: "Dinner", contactTag: "ada" }))).toBe(
+      fmt(copy.claimedPaid.title, { who: "@ada", amount: "$31.00" }),
+    )
+    expect(toastLine({ title: "Sent", description: "To @ada" })).toBe(
+      fmt(copy.panel.toast, { title: "Sent", description: "To @ada" }),
+    )
+  })
+
+  it("says someone where the payer is open or unknown, and any amount as paid you", () => {
+    const someone = copy.claimedPaid.someone
+    expect(claimed({ split: { index: 4, share: 1 } }).title).toBe(
+      fmt(copy.claimedPaid.title, { who: someone, amount: "$31.00" }),
+    )
+    expect(claimed({ amountAtomic: "0" }).title).toBe(
+      fmt(copy.claimedPaid.anyAmount, { who: someone }),
+    )
+    expect(claimed({ note: "Dinner" }, false).description).toBe(
+      fmt(copy.claimedPaid.for, { note: "Dinner" }),
+    )
+    expect(claimed({}, false).description).toBe(copy.claimedPaid.check)
   })
 })
 
