@@ -231,7 +231,7 @@ export interface InfoBoxProps {
   action?: { title: string; onClick: () => void; disabled?: boolean }
 }
 
-/** A boxed note under a sheet's lead: calm blue-gray, pink when something went wrong, or green
+/** A boxed note under a sheet's lead: indigo, pink when something went wrong, or green
  *  for a check that passed. */
 export function InfoBox({ title, children, tone = "note", icon, action }: InfoBoxProps) {
   const toneClass = tone === "note" ? "" : ` zkm-info-box--${tone}`

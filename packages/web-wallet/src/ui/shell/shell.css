@@ -1913,8 +1913,9 @@ dialog.ww-modal-overlay[data-closing] {
   font-family: var(--font-body);
 }
 
-/* The designed canvas: one blurred vector field over --surface-canvas, sized and offset to reproduce the
-   frame. The asset is authored upside-down relative to it, hence the flip. */
+/* The invitation's blurred vector field, sized and offset to the frame and flipped because the asset is
+   authored upside-down. It stays hidden: a page open without signing in sits on the plain canvas, as
+   Paper p-Q-5 E2.S4 draws it. */
 .ww-invite__gradient {
   position: absolute;
   left: -40%;
@@ -1922,11 +1923,8 @@ dialog.ww-modal-overlay[data-closing] {
   width: 188%;
   height: 187%;
   transform: scaleY(-1);
+  opacity: 0;
   pointer-events: none;
-}
-/* The light theme's invitation: the same field as a pale wash, so dark text reads over it. */
-:root[data-theme="light"] .ww-invite__gradient {
-  opacity: 0.2;
 }
 
 /* The landing frame's field: the group's blur bounds placed on the 1280×832 frame, at half opacity. */
@@ -3064,11 +3062,10 @@ dialog.ww-modal-overlay[data-closing] {
   margin: 0;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
+  background: var(--surface-warning);
   font-size: 13px;
   line-height: 1.45;
-  color: var(--accent-yellow);
+  color: var(--accent-warning);
 }
 .ww-requests-unavailable > svg {
   flex: none;
@@ -5276,12 +5273,12 @@ details[open] .ww-withdraw__warning-chevron {
   width: 100%;
   margin: 0;
   padding: 10px 14px;
-  border: 1px solid rgba(var(--accent-gold-rgb), 0.35);
+  border: 1px solid transparent;
   border-radius: 12px;
-  background: rgba(var(--accent-gold-rgb), 0.07);
+  background: var(--surface-warning);
   font-size: 13px;
   line-height: 1.4;
-  color: var(--text-primary);
+  color: var(--accent-warning);
 }
 /* While a creation runs with an extension zk.money cannot use: close its pop-up. */
 .ww-phone-steps__warning {

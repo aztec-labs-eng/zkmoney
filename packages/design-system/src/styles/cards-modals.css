@@ -1002,14 +1002,14 @@
   align-items: flex-start;
   gap: 12px;
   padding: 16px;
-  border: 1px solid color-mix(in srgb, var(--accent-bluegrey) 35%, transparent);
+  border: 1px solid transparent;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--accent-bluegrey) 8%, transparent);
+  background: var(--surface-info);
 }
 .zkm-info-box__icon {
   flex: none;
   margin: 2px 0;
-  color: var(--text-secondary);
+  color: var(--accent-info);
 }
 .zkm-info-box--alert {
   border-color: color-mix(in srgb, var(--accent-pink) 35%, transparent);
@@ -1035,6 +1035,10 @@
   font-size: 13px;
   line-height: 1.4;
   color: rgba(var(--ink-rgb), 0.85);
+}
+.zkm-info-box:not(.zkm-info-box--alert, .zkm-info-box--success)
+  :is(.zkm-info-box__title, .zkm-info-box__body) {
+  color: var(--accent-info);
 }
 .zkm-info-box--success {
   border-color: var(--accent-green);

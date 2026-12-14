@@ -54,7 +54,7 @@ export const STATUS_STYLE = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
-  // A withdrawal between the burn and the payout: still in flight, so the pending orange.
+  // A withdrawal between the burn and the payout: still in flight, so the pending yellow.
   "Releasing": "pending",
   // A Savings move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
@@ -78,7 +78,7 @@ export const STATUS_STYLE = {
   "Recovering": "pending",
   // A backup passkey add's fee, until the add runs.
   "In progress": "pending",
-  // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
+  // Money has arrived but is not credited yet — the same in-flight yellow a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",
   "Migrated": "pending",

@@ -111,7 +111,7 @@ export function ClaimReviewStep({
         </div>
       ) : (
         <span className="ww-claim-review__status">
-          <Icon name="clock" size={14} color="var(--accent-yellow, #f5c542)" />
+          <Icon name="clock" size={14} color="var(--accent-warning)" />
           {status}
         </span>
       )}

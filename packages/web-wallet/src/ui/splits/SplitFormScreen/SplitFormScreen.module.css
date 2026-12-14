@@ -68,6 +68,7 @@
 :global(.ww-contacts__group).payees {
   gap: 0;
   padding: var(--space-4) var(--space-12);
+  background: var(--surface-faint);
 }
 .payee {
   display: flex;

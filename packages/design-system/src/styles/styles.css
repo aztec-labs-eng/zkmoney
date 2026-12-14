@@ -22,19 +22,22 @@
   --palette-neutral-850: #1e1e1e;
   --palette-neutral-900: #1d1e21;
   --palette-neutral-950: #181818;
+  --palette-indigo-50: #eef0ff;
   --palette-indigo-100: #e3e5fc;
+  --palette-indigo-150: #c9ceff;
   --palette-indigo-200: #b7bdff;
   --palette-indigo-300: #8986fe;
   --palette-indigo-400: #6656eb;
   --palette-indigo-500: #5762ea;
   --palette-indigo-600: #3f4ac9;
   --palette-indigo-900: #2e3160;
+  --palette-indigo-950: #292d49;
   --palette-blue-300: #6a8dff;
   --palette-blue-500: #4a6be8;
-  --palette-gold-100: #fbe7b5;
+  --palette-gold-50: #fffaec;
   --palette-gold-400: #f2c14e;
   --palette-gold-700: #8a5d06;
-  --palette-gold-900: #4a3c17;
+  --palette-gold-950: #2b2617;
   --palette-red-100: #fadcdc;
   --palette-red-300: #f08c8c;
   --palette-red-600: #a93232;
@@ -129,7 +132,7 @@
   --badge-progress-ink: var(--palette-indigo-200);
   --badge-failed: var(--palette-red-900);
   --badge-failed-ink: var(--palette-red-300);
-  --badge-waiting: var(--palette-gold-900);
+  --badge-waiting: var(--surface-warning);
   --tile-wait: var(--palette-gold-400);
   --badge-ring: var(--surface-activity-row);
 
@@ -172,16 +175,15 @@
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
   --chart-brand: linear-gradient(
     180deg,
-    #7380f2 0%,
-    #5762ea 100%
-  ); /* a StackedBarChart's "brand" segment */
+    var(--palette-indigo-400) 0%,
+    var(--palette-blue-500) 100%
+  ); /* a StackedBarChart's "brand" segment: the primary button's colors, top to bottom */
   --chart-brand-swatch: var(--palette-indigo-500); /* its legend swatch */
   --accent-pink-rgb: 240, 140, 140;
   --accent-pink: var(--palette-red-300); /* destructive / error */
-  --accent-amber: #f5a524; /* tx-race: mined despite cancel */
-  --accent-bluegrey: #7aa8c7; /* tx-race: informational */
-  --accent-yellow: #f5d547; /* payment warnings */
-  --accent-orange: #ee9b4e; /* in progress: pending badges */
+  --surface-warning: var(--palette-gold-950); /* warning and notice blocks, pending badges */
+  --surface-info: var(--palette-indigo-950); /* info blocks */
+  --accent-info: var(--palette-indigo-150); /* an info block's glyph and text */
   --accent-indigo: var(
     --palette-indigo-500
   ); /* count badges in the side navigation; white text holds on both themes */
@@ -388,7 +390,7 @@
   --badge-progress-ink: var(--palette-indigo-600);
   --badge-failed: var(--palette-red-100);
   --badge-failed-ink: var(--palette-red-600);
-  --badge-waiting: var(--palette-gold-100);
+  --badge-waiting: var(--surface-warning);
   --tile-wait: var(--palette-gold-700);
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
@@ -414,10 +416,9 @@
   --accent-pink: var(--palette-red-600);
   --accent-warning: var(--palette-gold-700);
   --accent-violet: var(--palette-indigo-600);
-  --accent-amber: #a85f00;
-  --accent-bluegrey: #3c6a8a;
-  --accent-yellow: #8a6a00;
-  --accent-orange: #a3560f;
+  --surface-warning: var(--palette-gold-50);
+  --surface-info: var(--palette-indigo-50);
+  --accent-info: var(--palette-indigo-600);
   --accent-indigo-soft: var(--palette-indigo-100);
   --accent-indigo-text: var(--palette-indigo-600);
 
