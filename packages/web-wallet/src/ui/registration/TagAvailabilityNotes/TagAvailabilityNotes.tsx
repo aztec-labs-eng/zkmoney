@@ -43,7 +43,7 @@ export function TagAvailabilityNotes({
   const reserved = availability === "reserved" || availability === "blocked-reserved"
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
-    <>
+    <div className="ww-tag-notes">
       {explained && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
@@ -95,6 +95,6 @@ export function TagAvailabilityNotes({
           )}
         </p>
       )}
-    </>
+    </div>
   )
 }

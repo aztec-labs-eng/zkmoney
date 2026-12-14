@@ -99,7 +99,9 @@ export function TagPickSheet(props: {
           {props.adornment?.(view)}
         </span>
         {available && name ? (
-          <p className={styles.ok}>{props.available(name)}</p>
+          <div className="ww-tag-notes">
+            <p className={styles.ok}>{props.available(name)}</p>
+          </div>
         ) : (
           <TagAvailabilityNotes
             typed={typed}
