@@ -51,7 +51,7 @@ const GLASS_STYLES = {
       brightness: 0,
       glow: 0,
       sheen: 0,
-      specular: 0.2,
+      specular: 0,
     },
   },
 } satisfies Record<string, { tint: string; optics: Partial<GlassOptics> }>

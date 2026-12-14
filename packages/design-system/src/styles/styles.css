@@ -74,7 +74,7 @@
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
   --surface-popover: var(--palette-neutral-800); /* dropdown lists */
   --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
-  --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
+  --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
   /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
   --glass-header: rgba(var(--canvas-rgb), 0.6);
   --glass-header-desktop: rgba(var(--canvas-rgb), 0.15);
@@ -124,8 +124,8 @@
     0.16
   ); /* a stepper's minus or plus under the pointer */
   /* An activity row (Paper p-L-0/17XV-1): its fill and outline, and the neutral disc behind its glyph. */
-  --surface-activity-row: var(--palette-neutral-850);
-  --border-activity-row: var(--palette-neutral-800);
+  --surface-activity-row: var(--surface-card);
+  --border-activity-row: var(--surface-card);
   --activity-tile: var(--palette-neutral-800);
   /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
      ring in the row's own fill that cuts it from the tile. */
@@ -284,6 +284,12 @@
   --row-32-text-gap: 0px;
   --row-32-subtitle-size: var(--font-size-12);
   --row-32-subtitle-line-height: 16px;
+
+  /* ---- Field label: the caption over an input, Paper p-Q-5 15ON-1 ---- */
+  --field-label-size: var(--font-size-12);
+  --field-label-weight: 500;
+  --field-label-line-height: 18px;
+  --field-label-gap: var(--space-4); /* from the label down to its input */
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
@@ -397,8 +403,8 @@
   --avatar-other-ink: var(--palette-neutral-500);
   --radio-on-dot: var(--palette-white);
   --radio-off-border: var(--palette-neutral-300);
-  --surface-activity-row: var(--palette-white);
-  --border-activity-row: var(--palette-neutral-50);
+  --surface-activity-row: var(--surface-card);
+  --border-activity-row: var(--surface-card);
   --activity-tile: var(--palette-neutral-50);
   --badge-progress: var(--palette-indigo-100);
   --badge-progress-ink: var(--palette-indigo-600);
@@ -407,7 +413,7 @@
   --badge-waiting: var(--surface-warning);
   --tile-wait: var(--palette-gold-700);
   --glass-tint: rgba(var(--ink-rgb), 0.06);
-  --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
+  --glass-secondary-tint: var(--surface-strong);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
   --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
   --brand-disabled-base: var(--palette-white);
@@ -858,13 +864,6 @@ button.zkm-glass-circle:disabled {
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   color: var(--ink);
 }
-/* Evens out the glass's top-lit rim. */
-.zkm-primary-btn--secondary {
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-primary-btn--secondary .zkm-primary-btn__label {
-  gap: var(--space-8);
-}
 .zkm-primary-btn--danger.zkm-primary-btn--disabled,
 .zkm-primary-btn--plain.zkm-primary-btn--disabled {
   opacity: 0.4;
@@ -872,10 +871,11 @@ button.zkm-glass-circle:disabled {
 .zkm-primary-btn__label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-8);
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 24px;
 }
 
 .zkm-spinner {
@@ -2001,12 +2001,13 @@ button.zkm-glass-circle:disabled {
 .zkm-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--field-label-gap);
 }
 .zkm-field__label {
   font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
   color: var(--text-primary);
 }
 /* A form a page holds, as New request: its labels step back behind what is typed. */

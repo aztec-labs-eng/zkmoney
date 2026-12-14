@@ -1772,9 +1772,9 @@
   width: 40px;
   height: 40px;
 }
-/* A circle: 5% fill, 10% outline. */
+/* A top bar control: a 12px-rounded square, Paper p-Q-5 15ON-1. */
 .zkm-top-nav-icon--outline {
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-12);
   background: var(--surface-card);
   box-shadow: inset 0 0 0 1px var(--border-panel);
   -webkit-backdrop-filter: none;
@@ -1811,7 +1811,7 @@
   gap: var(--space-4);
   height: 40px;
   padding: 0 var(--space-12) 0 var(--space-4);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-12);
   background: var(--surface-faint);
   box-shadow: 0 0 0 1.5px var(--border-card);
   font-family: var(--font-body);
@@ -1843,7 +1843,7 @@
 .zkm-account-pill--plain {
   gap: 0;
   padding: 0 var(--space-12);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-12);
   background: var(--surface-icon);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }

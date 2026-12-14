@@ -42,8 +42,9 @@
   gap: var(--space-8);
 }
 .sideLabel {
-  font-size: var(--font-size-14);
-  line-height: 20px;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
   color: var(--text-secondary);
 }
 .swap {

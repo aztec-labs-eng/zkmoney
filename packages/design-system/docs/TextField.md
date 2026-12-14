@@ -9,8 +9,8 @@ tag. `onClear` shows a `ClearButton` while the field holds a value. `trailing` t
 control, such as a paste chip.
 
 The browser's help is off by default: `autoComplete` is "off", `autoCapitalize` is "none" and
-`spellCheck` is false, so an address, a tag or a code stays as typed. A field that wants help sets it,
-such as `autoComplete="name"` for the user's own name or `autoCapitalize="sentences"` and
+`spellCheck` is false, so an address, a tag or a code stays as typed. A field that wants help sets
+it, such as `autoComplete="name"` for the user's own name or `autoCapitalize="sentences"` and
 `spellCheck` for a note. Autocorrect is always off.
 
 A click anywhere in the box focuses the input. The label above it does not: it only names the input.
@@ -25,3 +25,7 @@ never a border, from the one shared rule in `styles.css` that covers `TextField`
 `SearchField` and every `zkm-field-focus` box. A box sets `--field-edge` (none means no edge), and
 focus adds the ring outside it, so a focused input keeps its size. A box in the error or valid state
 keeps its pink or green edge inside the ring.
+
+The label above the box takes the field label tokens in `styles.css`: `--field-label-size` (12px),
+`--field-label-weight` (500), `--field-label-line-height` (18px) and `--field-label-gap` (4px) down
+to the box. The wallet's other input labels use the same tokens.

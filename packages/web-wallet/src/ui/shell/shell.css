@@ -1310,14 +1310,14 @@
 .ww-verify-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--field-label-gap);
   text-align: left;
 }
 .ww-verify-field__label {
   margin: 0;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
   color: var(--text-secondary);
 }
 .ww-verify-field__input {
@@ -2424,14 +2424,14 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-invite-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--field-label-gap);
   margin: 24px 0;
 }
 .ww-invite-field__label {
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
 }
 .ww-invite-field__input {
   display: flex;
@@ -2777,8 +2777,9 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
 }
 .ww-contacts__label {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
   color: var(--text-secondary);
 }
 .ww-contacts__group {
@@ -2787,7 +2788,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 16px;
   padding: 12px;
   border-radius: 12px;
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-card);
 }
 /* A group whose rows a hairline divides, as the ways to pay on Split a bill and Other ways to pay. */
 .ww-contacts__group.ww-lined-list {
@@ -4933,6 +4934,9 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -7085,7 +7089,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 16px;
 }
 .ww-receive__actions .zkm-primary-btn__label {
-  gap: 6px;
   white-space: nowrap;
 }
 .ww-receive__actions .zkm-primary-btn__label svg {
