@@ -205,7 +205,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     case ("create", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
-      answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
+      answer(replyHandler) { [web, creator] in try await creator.read(ask, in: { web.window }) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
     case ("app", _):
