@@ -12,15 +12,15 @@ type Problem = Omit<RejectedHolding, "id">
 
 /**
  * Where a spot holding's dollar price is read. `defillama`: DefiLlama's price of `coin`, its id
- * of a token as `<chain>:<address>`. The profile names the coin, so a test chain's asset is priced
- * as the mainnet token it stands for.
+ * of an Ethereum token as `ethereum:<address>`. The profile names the coin, so a test chain's
+ * asset is priced as the mainnet token it stands for.
  */
 export interface PriceSource {
   kind: "defillama"
   coin: string
 }
 
-const DEFILLAMA_COIN = /^[a-z0-9-]+:0x[0-9a-fA-F]{40}$/
+const DEFILLAMA_COIN = /^ethereum:0x[0-9a-fA-F]{40}$/
 
 /** An investing asset the profile names: `portal`'s token, priced in dollars by `price`. */
 export interface InvestPortal {
