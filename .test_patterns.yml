@@ -107,12 +107,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2671: the refund tests read the sender's balance before the refund at a stale anchor, which can predate the
-  # deposit, so the balance after the refund reads equal. The expired-window test failed twice on #4579 (CI3
-  # d451e66aabc98c3e), and the in-window test once on #5363 (CI3 f1dad09db81b1f79). Remove this entry once both tests
-  # read that balance at a fresh anchor.
-  - regex: 'scripts/run_test\.sh packages/sdk test/paylink/direct/happy-path\.sandbox\.test\.ts'
-    error_regex: 'refund (after the claim window expired|in window while claimable)'
-    retry: true
-    channel: *ci_channel
-    owners: [*LeilaWang]
