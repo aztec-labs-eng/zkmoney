@@ -96,6 +96,16 @@ export type ErrorCode =
    * and an `import` carries the hex `data.messageHash` to wait on.
    */
   | "registration.pending"
+  /** The Card API refused a card request; `data.status` and `data.reason` say how. */
+  | "card.refused"
+  /** The Card API did not answer. */
+  | "card.unreachable"
+  /** A card flow needs a Vault, a card or an approved application that the account does not have yet. */
+  | "card.notReady"
+  /** A card amount that is not a positive dollar amount with at most two decimals. */
+  | "card.badAmount"
+  /** An independent exit that has not reached its payout time. */
+  | "card.tooEarly"
   | "contact.unavailable"
   | "contact.unregistered"
   | "contact.requestMismatch"

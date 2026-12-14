@@ -58,6 +58,11 @@ export default {
     "The original address is still being published. Try again in a few minutes.",
   "registration.walletDisconnected":
     "Your wallet disconnected during the payment. Connect it again to continue.",
+  "card.refused": "The card service did not accept this. Try again.",
+  "card.unreachable": "The card service did not answer. Try again.",
+  "card.notReady": "Finish the earlier card steps first.",
+  "card.badAmount": "Enter an amount such as 50.00.",
+  "card.tooEarly": "This withdrawal pays out after its waiting time.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this request, so the payment was cancelled.",

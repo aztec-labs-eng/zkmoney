@@ -1,0 +1,176 @@
+/**
+ * The Card API client. Each request carries `X-Card-Auth: <authPubKeyHex>.<unixSeconds>.<sigHex>`.
+ * The signature is secp256k1 (low-s, compact `r||s`) by the card auth key over
+ * `sha256(method + "\n" + path + "\n" + ts + "\n" + sha256hex(body))`. The path includes the query.
+ */
+import { diagnosticText, WalletError } from "@obsidion/core/errors"
+import { secp256k1 } from "@noble/curves/secp256k1"
+import { sha256 } from "@noble/hashes/sha2"
+import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils"
+
+export type CardApiFetch = (url: string, init: RequestInit) => Promise<Response>
+
+/** A refusal by the Card API (`status` 4xx or 5xx), or no answer (`card.unreachable`). */
+export function cardFailure(status: number, reason: string, detail: string): WalletError {
+  return status === 0
+    ? new WalletError("card.unreachable", detail)
+    : new WalletError("card.refused", detail, { data: { status: String(status), reason } })
+}
+
+/** The HTTP status of a `card.refused` failure; 0 for any other error. */
+export const refusedStatus = (err: unknown): number =>
+  err instanceof WalletError && err.code === "card.refused" ? Number(err.data?.status ?? 0) : 0
+
+export function signingPayload(method: string, path: string, ts: number, body: string): Uint8Array {
+  const bodyHash = bytesToHex(sha256(utf8ToBytes(body)))
+  return sha256(utf8ToBytes(`${method.toUpperCase()}\n${path}\n${ts}\n${bodyHash}`))
+}
+
+export function authHeader(
+  key: { privateKey: string; publicKey: string },
+  method: string,
+  path: string,
+  ts: number,
+  body: string,
+): string {
+  const digest = signingPayload(method, path, ts, body)
+  const sig = secp256k1.sign(digest, hexToBytes(key.privateKey), { lowS: true })
+  return `${key.publicKey}.${ts}.${bytesToHex(sig.toCompactRawBytes())}`
+}
+
+export interface CardApiDeps {
+  baseUrl: string
+  /** Seconds since the epoch; the page clock. */
+  nowSeconds(): number
+  fetch: CardApiFetch
+  key: { privateKey: string; publicKey: string }
+}
+
+export type ApplicationStatus = "none" | "pending" | "approved" | "denied"
+export interface ApplicationView {
+  status: ApplicationStatus
+  reason?: string
+  submittedAt?: number
+}
+export type CardStatus = "issuing" | "active" | "locked" | "cancelled"
+export interface CardView {
+  id: string
+  status: CardStatus
+  last4: string
+  userLocked: boolean
+  registered: boolean
+  vault: string
+  cardHash: string
+  issuedAt: number
+}
+export interface VaultView {
+  vault: string
+  /** Amounts are token base units as decimal strings (18 decimals). */
+  deposits: string
+  finalDeposits: string
+  available: string
+  cardCredit: string
+  shortfall: string
+  pending: string
+  caps: { perTxn: string; perDay: string }
+  /** Plain-word reasons that funds cannot be withdrawn now. */
+  withdrawBlockers: string[]
+  exitRequestedAt?: number
+  /** Exit requests the Vault holds, in order; the index is the `complete_exit` argument. */
+  exits?: { index: number; amount: string; payoutAt: number }[]
+}
+export interface TransactionView {
+  id: string
+  merchant: string
+  mcc?: string
+  amount: string
+  kind: "purchase" | "refund" | "reversal" | "chargeback"
+  status: "pending" | "settled" | "declined"
+  declineReason?: string
+  at: number
+  cardLast4: string
+}
+export interface WithdrawalView {
+  id: string
+  requestId: string
+  amount: string
+  status: "reserved" | "executed" | "failed" | "expired"
+}
+export interface RegisterBody {
+  vault: string
+  vaultSecretKey: string
+  accountAddress: string
+}
+export interface CardSecretsReply {
+  /** Provider-encrypted card number, CVV and expiry. The server never sees them in plain text. */
+  encryptedPan: string
+  encryptedCvc: string
+  iv: string
+  expiryMonth: string
+  expiryYear: string
+}
+
+export function createCardApi(deps: CardApiDeps) {
+  async function call<T>(method: "GET" | "POST", path: string, payload?: unknown): Promise<T> {
+    const body = payload === undefined ? "" : JSON.stringify(payload)
+    const header = authHeader(deps.key, method, path, deps.nowSeconds(), body)
+    let res: Response
+    try {
+      res = await deps.fetch(deps.baseUrl + path, {
+        method,
+        headers: {
+          "X-Card-Auth": header,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body } : {}),
+      })
+    } catch (cause) {
+      throw cardFailure(0, "network", diagnosticText(cause))
+    }
+    const text = await res.text()
+    let parsed: unknown
+    try {
+      parsed = text ? JSON.parse(text) : undefined
+    } catch {
+      throw cardFailure(res.status, "bad_reply", "The Card API sent a reply that is not JSON")
+    }
+    if (!res.ok) {
+      const { code = "refused", message = res.statusText } =
+        (parsed as { error?: { code?: string; message?: string } } | undefined)?.error ?? {}
+      throw cardFailure(res.status, code, message)
+    }
+    return parsed as T
+  }
+  return {
+    register: (body: RegisterBody) => call<{ ok: true }>("POST", "/v1/register", body),
+    applications: {
+      submit: (body: {
+        signedApplication: string
+        applicationHash: string
+        passportProof: string
+      }) => call<ApplicationView>("POST", "/v1/applications", body),
+      me: () => call<ApplicationView>("GET", "/v1/applications/me"),
+    },
+    cards: {
+      issue: () => call<CardView>("POST", "/v1/cards", {}),
+      list: () => call<{ cards: CardView[] }>("GET", "/v1/cards"),
+      lock: (id: string) => call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/lock`, {}),
+      unlock: (id: string) =>
+        call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/unlock`, {}),
+      replace: (id: string) =>
+        call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/replace`, {}),
+      secrets: (id: string, sessionId: string) =>
+        call<CardSecretsReply>("POST", `/v1/cards/${encodeURIComponent(id)}/secrets`, {
+          sessionId,
+        }),
+    },
+    vault: () => call<VaultView>("GET", "/v1/vault"),
+    transactions: () => call<{ transactions: TransactionView[] }>("GET", "/v1/transactions"),
+    withdrawals: {
+      create: (body: { requestId: string; amount: string }) =>
+        call<WithdrawalView>("POST", "/v1/withdrawals", body),
+      list: () => call<{ withdrawals: WithdrawalView[] }>("GET", "/v1/withdrawals"),
+    },
+  }
+}
+export type CardApi = ReturnType<typeof createCardApi>
