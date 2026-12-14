@@ -443,6 +443,13 @@ export type ErrorCode =
   /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
   | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
+  /**
+   * The previous version's resolver search stopped short of every nonce. `data.searched` is how
+   * many nonces of each day it checked, and where it resumes.
+   */
+  | "recovery.searchIncomplete"
+  /** The current version's resolver search stopped short of every nonce, as `recovery.searchIncomplete`. */
+  | "recovery.currentSearchIncomplete"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
   | "recovery.passkeyNotInstalled"
