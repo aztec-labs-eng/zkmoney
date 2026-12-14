@@ -294,6 +294,18 @@ describe("across two rows", () => {
     })
   })
 
+  it("counts ether the row names by the route's marker as the ether the address holds", async () => {
+    const MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const ether = { address: MARKER as Address, symbol: "ETH", decimals: 18 }
+    const w = await pipelineWorld([{ ...DAI_ROW, swapped: [...DAI_ROW.swapped, ether] }])
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE, "0x0000000000000000000000000000000000000000")
+
+    await w.scan()
+
+    expect((await w.get(sipa.address))?.heldBalances).toEqual({ [MARKER.toLowerCase()]: `${ONE}` })
+  })
+
   it("holds a registration's balance to the rows it settles on, so sUSDS alone does not fund it", async () => {
     const w = await twoRows()
     const sipa = await w.derive(salt(1))

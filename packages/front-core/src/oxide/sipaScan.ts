@@ -83,6 +83,7 @@ import {
 } from "./sipaRows"
 import {
   firstFunding,
+  isNativeEth,
   NATIVE_ETH,
   inRowUnits,
   readSipaFunding,
@@ -2126,7 +2127,9 @@ function heldByToken(
   for (const row of rows) {
     for (const token of [row.token, ...row.swapped]) {
       const key = token.address.toLowerCase()
-      const balance = balances.get(key) ?? 0n
+      // The balance reader keeps ether under the zero address, where a row names it by the route's marker.
+      const balance =
+        balances.get(key) ?? (isNativeEth(key) ? balances.get(NATIVE_ETH.address) : undefined) ?? 0n
       if (balance > 0n) held[key] = balance.toString()
     }
   }
