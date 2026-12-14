@@ -75,6 +75,16 @@ it("stays on the form until the amounts add up", async () => {
   expect(flow.state.get().step).toBe("ways")
 })
 
+it("fills the requester's own part with what is left", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.custom()
+  flow.setMine("")
+  flow.setAmount(0, "150")
+  flow.fill("mine")
+  expect(flow.state.get().mine).toBe("36.00")
+})
+
 it("starts custom amounts at each one's even share", async () => {
   const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
   await settled()
