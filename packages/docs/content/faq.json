@@ -3,19 +3,19 @@
     "id": "what-is-zk-money",
     "status": "published",
     "question": "What is zk.money?",
-    "answer": "zk.money is an open-source, non-custodial wallet for sending and receiving crypto privately.\n\nBalances are held privately on the [Aztec Network](/docs/glossary#aztec-network). Amounts and activity are not public. Deposits from Ethereum are public, like every Ethereum transaction. No zk.money service holds a user's keys or can move a user's money.\n\nUsers have the option to use zk.money in a browser as a web wallet, or locally on their own device as a desktop app."
+    "answer": "zk.money is an open-source, non-custodial wallet that is private by default.\n\nYour private balance is held on the [Aztec Network](/docs/glossary#aztec-network). Amounts and activity are not public. Deposits from Ethereum are public, like every Ethereum transaction. No zk.money service holds a user's keys or can move a user's money.\n\nUsers have the option to use zk.money in a browser as a web wallet, or locally on their own device as a desktop app."
   },
   {
     "id": "who-can-see-my-payments",
     "status": "published",
     "question": "Who can see my payments?",
-    "answer": "Payments inside zk.money are private. Payment amounts, the sender, the recipient and balances are not public.\n\nDeposits and withdrawals are public on Ethereum, like every Ethereum transaction. A [tag](/docs/glossary#tag) is public too. Anyone who knows the tag can look up the addresses behind the tag, but cannot see the balance or activity.\n\nThe [Privacy](/docs/privacy) page sets out what each party can see and what zk.money services keep."
+    "answer": "Payments inside zk.money are private. Payment amounts, the sender, the recipient and balances are not public.\n\nDeposits and withdrawals are public on Ethereum, like every Ethereum transaction. A [tag](/docs/glossary#tag) is public too. A tag does not show your balance or activity.\n\nThe [Privacy](/docs/privacy) page sets out what each party can see and what zk.money services keep."
   },
   {
     "id": "network-and-tokens",
     "status": "published",
     "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a private Layer 2 on Ethereum. zk.money proves every transaction on your device. Your keys never leave your device, so no zk.money service can sign a transaction for you. Balances are held in DAI.\n\nYou can deposit DAI, USDC or USDT on Ethereum. USDC and USDT are swapped to DAI on the way in. You can withdraw to an Ethereum address as DAI, USDC, USDT or ETH, or to another network as USDC or USDT.\n\n[Deposit](/docs/deposit) and [Withdraw](/docs/withdraw) cover both routes, including deposits from Base, Arbitrum and Avalanche."
+    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a private Layer 2 on Ethereum. zk.money proves every transaction on your device. Your keys never leave your device, so no zk.money service can sign a transaction for you. Your private balance is held in DAI.\n\nYou can deposit DAI, USDC or USDT on Ethereum. USDC and USDT are swapped to DAI on the way in. You can withdraw to an Ethereum address as DAI, USDC, USDT or ETH, or to another network as USDC or USDT.\n\n[Deposit](/docs/deposit) and [Withdraw](/docs/withdraw) cover both routes, including deposits from Base, Arbitrum and Avalanche."
   },
   {
     "id": "same-zk-money-as-before",
@@ -33,13 +33,13 @@
     "id": "fees",
     "status": "published",
     "question": "Does zk.money charge fees?",
-    "answer": "Deposits cost $0.40 and withdrawals cost $0.20, taken out of the amount. Part of each fee tops up the [fee-paying contract](/docs/glossary#fee-paying-contract), which covers network fees inside zk.money. The rest pays the Ethereum network fee for moving money in and out.\n\nNetwork fees inside zk.money are covered for up to 100 transactions a day per user. This cover can change.\n\nThe first deposit also claims a [tag](/docs/glossary#tag). zk.money asks for $1 with a free random tag: $0.50 is network funding and the rest is your opening balance. To choose your own tag, zk.money asks for $5, which covers the tag price, the $0.50 network funding and your opening balance. Choosing your own tag is free if you prove that you own a wallet from the prior zk.money system that sunset in 2024. Choosing your own tag is also free if one person claims a zk.money tag through your invite link. USDC and USDT are swapped to DAI on the way in, so the opening balance moves with the swap rate.\n\n[Get started](/docs/get-started) explains what each deposit covers, and [Limits](/docs/limits) breaks down every fee."
+    "answer": "Aztec Network fees are covered through the [fee-paying contract](/docs/glossary#fee-paying-contract) today, but users pay Ethereum network fees when they deposit. Deposits cost $0.40 and withdrawals cost $0.20, taken out of the amount. Part of each fee tops up the fee-paying contract. The rest is the [tip](/docs/glossary#tip) that pays the relayer who sends the Ethereum transaction. Do that job yourself and you keep the tip.\n\nNetwork fees inside zk.money are covered for up to 100 transactions a day per user. This cover can change.\n\nThe first deposit also claims a [tag](/docs/glossary#tag). zk.money asks for $1 with a free random tag: $0.50 is network funding and the rest is your opening balance. To choose your own tag, zk.money asks for $5, which covers the tag price, the $0.50 network funding and your opening balance. Choosing your own tag is free if you prove that you own a wallet from the prior zk.money system that sunset in 2024. Choosing your own tag is also free if one person claims a zk.money tag through your invite link. USDC and USDT are swapped to DAI on the way in, so the opening balance moves with the swap rate.\n\n[Get started](/docs/get-started) explains what each deposit covers, and [Limits](/docs/limits) breaks down every fee."
   },
   {
     "id": "is-my-tag-private",
     "status": "published",
     "question": "Is my tag private?",
-    "answer": "No. A [tag](/docs/glossary#tag) is a public handle, so people can send money to the tag by name instead of a long address. Anyone who knows the tag can look up the addresses behind the tag. They cannot see the balance, amounts or activity.\n\nTags are first come, first served. zk.money gives you a free random tag to start, and you can choose any name that is not taken. A small number of names are reserved."
+    "answer": "No. A [tag](/docs/glossary#tag) is the public name people use to send you money, like `bob.zk.money`. Your tag is public, but the tag does not show your balance or activity.\n\nTags are first come, first served. zk.money gives you a free random tag to start, and you can choose any name that is not taken. A small number of names are reserved."
   },
   {
     "id": "reserved-names",
@@ -57,7 +57,7 @@
     "id": "receive-from-non-users",
     "status": "published",
     "question": "Can I receive money from someone who does not use zk.money?",
-    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange. They do not need a zk.money account. A relayer moves the deposit into your private balance automatically.\n\nEach deposit gets a new address. An address you already shared keeps working, but use the address only once for the best privacy.\n\nTo avoid handing out an address, send a [request link](/docs/glossary#payment-request). Whoever opens the request link can send you money. Or, in an Ethereum wallet that supports ENS CCIP, they can type your [tag](/docs/glossary#tag) as bob.zk.money. The [resolver](/docs/glossary#oxide-resolver) derives a fresh deposit address behind the tag."
+    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange. They do not need a zk.money account. A relayer moves the deposit into your private balance automatically.\n\nEach deposit gets a new address. An address you already shared keeps working, but use the address only once for the best privacy.\n\nTo avoid handing out an address, send a [request link](/docs/glossary#payment-request). Whoever opens the request link can send you money. Or, in an Ethereum wallet that supports ENS CCIP, they can type your [tag](/docs/glossary#tag) as `bob.zk.money`. The [resolver](/docs/glossary#oxide-resolver) derives a fresh deposit address behind the tag."
   },
   {
     "id": "refund-a-payment-link",
