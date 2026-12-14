@@ -294,6 +294,37 @@ describe("reportedWithdrawal", () => {
     },
   )
 
+  it.each([
+    {
+      breaks: "the telemetry",
+      rawAmount: "25000000",
+      telemetryThrows: true,
+      attempted: ["withdraw_confirmed", "withdraw_submitted"],
+    },
+    {
+      breaks: "an unreadable amount",
+      rawAmount: "not a number",
+      telemetryThrows: false,
+      attempted: ["withdraw_confirmed"],
+    },
+  ])(
+    "returns the sent burn when $breaks throws, so the withdrawal never reads as failed",
+    async ({ rawAmount, telemetryThrows, attempted }) => {
+      const { telemetry, now, send, sent } = reporting(0)
+      const reporter = telemetryThrows
+        ? {
+            event: (name: string, props?: object) => {
+              telemetry.event(name, props)
+              throw new Error("telemetry broke")
+            },
+          }
+        : telemetry
+      const burned = { ...burn("l2_mined"), rawAmount }
+      expect(await reportedWithdrawal(reporter, now, send(burned))).toBe(burned)
+      expect(sent.map(([name]) => name)).toEqual(attempted)
+    },
+  )
+
   it("sends no submit for a withdrawal that failed or was cancelled before its burn", async () => {
     const { telemetry, now, sent } = reporting(0)
     const failed = reportedWithdrawal(telemetry, now, () => Promise.reject(new Error("refused")))
