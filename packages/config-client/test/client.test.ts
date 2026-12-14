@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 import {
   ConfigProfileError,
   fetchConfigProfile,
@@ -9,7 +10,8 @@ import {
   retiredRollupVersions,
 } from "../src/client.js"
 import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
-import { stagingDoc, withVersions } from "./fixture.js"
+import { withoutUnknownKeys } from "../src/wire.js"
+import { investDoc, stagingDoc, withVersions } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
@@ -286,6 +288,32 @@ describe("parseServedProfile — the rulebook a baked document shares with a fet
     const doc = stagingDoc()
     doc.futureKey = true
     expect(parseServedProfile(doc)).not.toHaveProperty("futureKey")
+  })
+
+  it("leaves a document with the Invest keys bootable by a build that predates them", () => {
+    const doc = investDoc()
+    const version = ["versions", "0.0.2"]
+    // The issues a build without the Invest keys raises: its strict shapes refuse them by name.
+    const predates = new z.ZodError([
+      {
+        code: "unrecognized_keys",
+        keys: ["invest", "investCopy"],
+        path: version,
+        input: {},
+        message: "",
+      },
+      {
+        code: "unrecognized_keys",
+        keys: ["invest"],
+        path: [...version, "portals"],
+        input: {},
+        message: "",
+      },
+    ])
+    const live = parseServedProfile(withoutUnknownKeys(doc, predates)).versions["0.0.2"]
+    const { invest, investCopy, ...kept } = doc.versions["0.0.2"]
+    const { invest: investPortals, ...portals } = kept.portals
+    expect(live).toEqual({ ...kept, portals })
   })
 
   it("rejects an expired document against the caller's clock", () => {
